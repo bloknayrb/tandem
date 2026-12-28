@@ -2,7 +2,7 @@
 
 /**
  * The send-time toast's wait (#1123, #2433 M1): a chat send's own
- * chat-answerer read (`noteChatSent`'s record), taken by App's addressed-ai
+ * chat-answerer read (`noteChatSent`'s record), taken by the addressed-ai
  * handler (`takeSendRead`) and settled after the probe
  * (`settleSendLocalPeriod`). The REAL store with only `fetch` stubbed (held
  * open and released by hand), as in `chat-answerer-store.svelte.test.ts`.

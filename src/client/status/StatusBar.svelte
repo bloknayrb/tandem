@@ -160,7 +160,7 @@ interface Props {
    * nothing". Every gate — the server's verdict, the user's suppression, and the
    * stale-CTA check — is applied by the caller.
    *
-   * The composed VIEW is passed rather than the raw drift because App needs the
+   * The composed VIEW is passed rather than the raw drift because its owner needs the
    * same answer for the one-time explainer, whose copy points at this pill.
    * Computing it in both places is how the explainer's precondition drifted
    * weaker than the pill's render condition in the first place.
@@ -380,7 +380,7 @@ const launcherDown = $derived(
  * a silently-inherited fallthrough.
  *
  * Copy and the handler *choice* live in `AI_CTA` (ai-cta.ts), shared with
- * App.svelte's "no AI connected" toast, which had the same bug. The handler
+ * the send-time "no AI connected" toast, which had the same bug. The handler
  * *values* are props, so they're bound inside `aiCta` here: a plain top-level
  * object would freeze stale closures over the props' initial values.
  */

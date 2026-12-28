@@ -47,6 +47,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { readAppSource } from "../helpers/app-source";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 const APP_SVELTE = join(ROOT, "src", "client", "App.svelte");
@@ -728,5 +729,64 @@ describe("App.svelte wires the shortcut table to its own state", () => {
     expect(flat).toContain("focusCommentComposer: () => { commentFocusTrigger += 1; },");
     expect(flat).toContain("openNewTabMenu: () => { newTabMenuTrigger += 1; },");
     expect(flat).toContain("startRenameTab: () => { renameTabTrigger += 1; },");
+  });
+});
+
+// Tech-debt step D3.5: two more controllers read App.svelte's state through the
+// object they are handed. Their own tests run against stand-ins, so a getter
+// answering from the wrong value has no other witness; and the status bar's
+// three drift actions are all `() => void`, so swapped props typecheck.
+describe("App.svelte wires the send-time notice and the working-folder nudge", () => {
+  // Comments stripped, strings kept (`prepare` blanks strings, and one line
+  // here compares against one).
+  const source = readAppSource();
+  const callOf = (name: string): string => {
+    const from = source.indexOf(`${name}({`);
+    expect(from).toBeGreaterThan(-1);
+    expect(source.split(`${name}(`)).toHaveLength(2);
+    return source.slice(from, source.indexOf("\n});", from) + 4);
+  };
+
+  it("the send-time notice", () => {
+    expect(callOf("createAddressedAiNotice")).toBe(
+      [
+        "createAddressedAiNotice({",
+        '  isSolo: () => modeState.tandemMode === "solo",',
+        "  aiReadiness,",
+        "  localPeriodNow: () => localPeriodNow,",
+        "  chatResumePending: () => chatResumeState.pending,",
+        "  acp,",
+        "  notifications,",
+        "  aiCtaHandler,",
+        "});",
+      ].join("\n"),
+    );
+  });
+
+  it("the working-folder nudge, its two re-probes and the status bar's four props", () => {
+    expect(callOf("createCwdDriftNudge")).toBe(
+      [
+        "createCwdDriftNudge({",
+        "  activeDocPath: () => yjsSync.tabs.find((t) => t.id === yjsSync.activeTabId)?.filePath ?? null,",
+        "  aiReadiness,",
+        "  notifications,",
+        "  relaunchHere: relaunchClaudeHere,",
+        "});",
+      ].join("\n"),
+    );
+    expect(source).toContain(
+      [
+        "  setTimeout(() => cwdDriftNudge.refresh(), 2_000);",
+        "  setTimeout(() => cwdDriftNudge.refresh(), 5_000);",
+      ].join("\n"),
+    );
+    expect(source).toContain(
+      [
+        "        cwdDriftView={cwdDriftNudge.view}",
+        "        onRelaunchInFolder={cwdDriftNudge.relaunch}",
+        "        onDismissDrift={cwdDriftNudge.dismiss}",
+        "        onOptOutDrift={cwdDriftNudge.optOut}",
+      ].join("\n"),
+    );
   });
 });

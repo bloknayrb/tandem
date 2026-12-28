@@ -43,16 +43,32 @@
  *   as `accept="image/*"` would start a block strip; but the script comes
  *   before the markup, so such a strip removes only later markup or CSS and
  *   cannot reach the handler or the count pins.
- * There is no mount test of App (Ruling S-e): 129 imports and a live
+ * Since tech-debt step D3.5 the handler and its `await` counts are in
+ * `hooks/useAddressedAiNotice.svelte.ts`, read through the same strip, so the
+ * script-string and `//` limits above apply to that file (it has no markup).
+ * There was no mount test of App when these pins were written (Ruling S-e): 129 imports and a live
  * Hocuspocus provider.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { chatMount, readAppSource } from "../helpers/app-source";
+import { chatMount, readAppSource, stripAppComments } from "../helpers/app-source";
 import { stripComments } from "../helpers/src-tree";
 
 const app = readAppSource();
+/** The send-time toast's handler lives here since tech-debt step D3.5; App.svelte
+ *  passes it `localPeriodNow` and `chatResumeState.pending` as getters. */
+const notice = stripAppComments(
+  readFileSync(
+    join(process.cwd(), "src", "client", "hooks", "useAddressedAiNotice.svelte.ts"),
+    "utf-8",
+  ),
+);
+/** The object App.svelte hands `createAddressedAiNotice`. */
+const noticeDeps = app.slice(
+  app.indexOf("createAddressedAiNotice({"),
+  app.indexOf("});", app.indexOf("createAddressedAiNotice({")),
+);
 
 /** The body of the `$effect(() => { … })` that contains `marker`, from the
  *  effect's start to the END of the marker (nothing after it is seen). */
@@ -183,20 +199,28 @@ describe("App wires who answers chat (R1.2, R5.5, R7, R8)", () => {
 
   it("the resume row and the send-time toast read the local period", () => {
     expect(app).toMatch(/createChatResume\([\s\S]{0,600}\(\) => localPeriodNow,\s*\)/);
-    expect(app).toMatch(/localPeriod: localPeriodNow,/);
-    expect(app).toMatch(/!\(via === "comment" && localPeriodNow\)/);
+    expect(notice).toMatch(/localPeriod: deps\.localPeriodNow\(\),/);
+    expect(notice).toMatch(/!\(via === "comment" && deps\.localPeriodNow\(\)\)/);
+    expect(noticeDeps).toContain("\n  localPeriodNow: () => localPeriodNow,\n");
+    expect(noticeDeps).toContain("\n  chatResumePending: () => chatResumeState.pending,\n");
   });
 });
 
 describe("the send-time toast waits for the send's own read (#2433 M1)", () => {
-  const handler = sliceFrom(app, "const handleAddressedAi", "const onAddressedAi");
+  const handler = sliceFrom(notice, "const handleAddressedAi", "const onAddressedAi");
+  /** The fast path's predicate, a function of its own since the move. */
+  const fastPredicate = sliceFrom(notice, "const polledStateProvesSilence", ";\n");
 
   it("the take is in the send's frame: after the fast path, before the probe, only for a chat", () => {
-    const fastPath = handler.indexOf('!(via === "comment" && localPeriodNow)');
+    expect(fastPredicate.replace(/\s+/g, " ")).toContain(
+      'deps.aiReadiness.chip === null && deps.aiReadiness.pushDelivery === "attached" && !(via === "comment" && deps.localPeriodNow());',
+    );
+    expect(count(notice, "polledStateProvesSilence(")).toBe(1);
+    const fastPath = handler.indexOf("if (polledStateProvesSilence(via)) return;");
     expect(fastPath).toBeGreaterThan(-1);
     const fastReturn = handler.indexOf("return;", fastPath);
     const take = handler.search(/const sendRead = viaKey === "chat" \? takeSendRead\(\) : null;/);
-    const probe = handler.indexOf("await aiReadiness.probeSession()");
+    const probe = handler.indexOf("await deps.aiReadiness.probeSession()");
     expect(fastReturn).toBeGreaterThan(fastPath);
     expect(take).toBeGreaterThan(fastReturn);
     expect(probe).toBeGreaterThan(take);
@@ -204,7 +228,7 @@ describe("the send-time toast waits for the send's own read (#2433 M1)", () => {
   });
 
   it("the settle is awaited after the probe, only inside the no-agent / no-push condition", () => {
-    const probe = handler.indexOf("await aiReadiness.probeSession()");
+    const probe = handler.indexOf("await deps.aiReadiness.probeSession()");
     expect(handler).toMatch(
       /if \(\s*\(notice\?\.kind === "no-agent" \|\| notice\?\.kind === "no-push"\) &&\s*viaKey === "chat" &&\s*sendRead !== null\s*\) \{\s*const localPeriodAfterRead = await settleSendLocalPeriod\(sendRead\);/,
     );
@@ -224,16 +248,18 @@ describe("the send-time toast waits for the send's own read (#2433 M1)", () => {
     const firstArg = handler.slice(first, handler.indexOf("});", first));
     const secondArg = handler.slice(second, handler.indexOf("});", second));
     // The first call is today's, unmoved (its own `startingForMessage`).
-    expect(firstArg).toMatch(/startingForMessage: viaKey === "chat" && chatResumeState\.pending,/);
-    expect(firstArg).toMatch(/localPeriod: localPeriodNow,/);
+    expect(firstArg).toMatch(
+      /startingForMessage: viaKey === "chat" && deps\.chatResumePending\(\),/,
+    );
+    expect(firstArg).toMatch(/localPeriod: deps\.localPeriodNow\(\),/);
     for (const input of [
       /soloMode: isSoloNow\(\),/,
-      /serverUnreachable: aiReadiness\.serverUnreachable,/,
+      /serverUnreachable: deps\.aiReadiness\.serverUnreachable,/,
       /probeAnswered: probe\.answered,/,
       /sessionLive: probe\.sessionLive,/,
-      /chip: aiReadiness\.chip,/,
-      /pushDelivery: aiReadiness\.pushDelivery,/,
-      /startingForMessage: viaKey === "chat" && chatResumeState\.pending,/,
+      /chip: deps\.aiReadiness\.chip,/,
+      /pushDelivery: deps\.aiReadiness\.pushDelivery,/,
+      /startingForMessage: viaKey === "chat" && deps\.chatResumePending\(\),/,
       /via: "chat",/,
       // Anchored at the end: `localPeriodAfterRead || localPeriodNow` fails.
       /localPeriod: localPeriodAfterRead,?\s*$/,
