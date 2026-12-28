@@ -45,6 +45,7 @@ import { getDocument, getOrCreateDocument } from "../yjs/provider.js";
 import { applyAfterSwap, captureForSwap } from "./attribution.js";
 import { flagExternalConflict, readPendingConflict } from "./conflict.js";
 import { bumpContentGeneration } from "./content-generation.js";
+import { notifyDetached } from "./detached-notice.js";
 import { isDirty, markClean } from "./dirty.js";
 import { noteReplacing, settle } from "./just-opened.js";
 import { syncFileComments } from "./pmd-comments-in.js";
@@ -55,6 +56,7 @@ import {
   revokeOverwriteApproval,
 } from "./read-only-file.js";
 import { getOpenDocs } from "./registry.js";
+import type { ReloadRemap } from "./reload-remap.js";
 import { assertReloadFits, fileTooLargeError, isTooLargeError } from "./sync-state-cap.js";
 
 /** Per-document concurrent-reload guard -- see the module header. */
@@ -169,7 +171,8 @@ function deferDelivery(
  * `rebaseline` the content mirrors the file on disk: the saved-at stamp, the
  * conflict flag and the dirty flag are reset. Without it (a `.pmd` restore,
  * which never writes the file) the document is left dirty, as unsaved edits.
- * The caller holds the reload guard.
+ * The caller holds the reload guard, and tells the user which annotations lost
+ * their text (`notifyDetached`).
  */
 export function swapContent(
   id: string,
@@ -180,7 +183,8 @@ export function swapContent(
     atSwap?: (doc: Y.Doc) => void;
     rebaseline?: { mtimeMs: number; rawConflict: unknown };
   },
-): void {
+): ReloadRemap | undefined {
+  let remapped: ReloadRemap | undefined;
   const adapter = getAdapter(prepared.format);
   noteReplacing(filePath);
   // Single transaction: capture annotation ranges, clear awareness,
@@ -238,7 +242,7 @@ export function swapContent(
     // the reload. The records then keep dead relRanges, which `refreshRange`
     // strips and reports `degraded`.
     try {
-      if (remapInput) applyAfterSwap(doc, remapInput);
+      if (remapInput) remapped = applyAfterSwap(doc, remapInput);
     } catch (err) {
       console.error("[FileWatcher] reloadFromDisk: annotation remap failed for %s:", id, err);
     }
@@ -253,6 +257,7 @@ export function swapContent(
   // autosave dirty flag so a file-watcher reload doesn't trigger a redundant
   // write-back (#851). Not for a content swap that is not the disk's.
   if (opts.rebaseline) markClean(id);
+  return remapped;
 }
 
 /** A reload's swap: the file just read is the new baseline (its mtime, or now when unstatted). */
@@ -373,13 +378,8 @@ export async function reloadFromDisk(
     if (lost) throw lost;
     if (opts?.abortIf?.()) return false;
 
-    swapContent(
-      id,
-      doc,
-      filePath,
-      reloadPrepared,
-      reloadSwap(opts, diskStat, rawConflictBeforeReload),
-    );
+    const swap = reloadSwap(opts, diskStat, rawConflictBeforeReload);
+    notifyDetached(id, doc, swapContent(id, doc, filePath, reloadPrepared, swap));
     notifyReloadIssues(reloadPrepared, filePath);
     syncFileComments(id, filePath);
     console.error("[FileWatcher] reloadFromDisk: complete for %s", id);

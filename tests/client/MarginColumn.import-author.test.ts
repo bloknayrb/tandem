@@ -36,6 +36,7 @@ describe("MarginColumn — import-author render path", () => {
     const { container } = render(MarginColumn, {
       annotations: [ann],
       isTargetLost: () => false,
+      isTextGone: () => false,
       positions,
       side: "right",
       mode: "full",
@@ -86,6 +87,7 @@ describe("MarginColumn — a PROMOTED import keeps the import leader (#1714)", (
     return render(MarginColumn, {
       annotations: [ann],
       isTargetLost: () => false,
+      isTextGone: () => false,
       positions: new Map<string, number>([[ann.id, 100]]),
       side: "right",
       mode: "full",

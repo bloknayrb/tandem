@@ -347,6 +347,7 @@ describe("the panels wire Accept onto a user card", () => {
       getReviewIndex: () => 0,
       getReviewTargets: () => [],
       isTargetLost: () => false,
+      isTextGone: () => false,
     };
   }
 
@@ -382,6 +383,7 @@ describe("the panels wire Accept onto a user card", () => {
     const { container } = render(MarginColumn, {
       annotations: [userComment({ textSnapshot: "world" })],
       isTargetLost: () => false,
+      isTextGone: () => false,
       positions: new Map<string, number>([[PARENT_ID, 100]]),
       side: "right",
       mode: "full",

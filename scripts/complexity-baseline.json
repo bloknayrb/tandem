@@ -47,7 +47,6 @@
     "src/client/panels/annotation-context-menu-host.ts|Function 'runAnnotationAction'": 27,
     "src/client/panels/chat-pickup.ts|Function 'chatPickup'": 16,
     "src/client/panels/marginPressure.ts|Function 'resolveCrowding'": 18,
-    "src/client/panels/useAnnotationReview.svelte.ts|Arrow function": 22,
     "src/client/panels/useAnnotationReview.svelte.ts|Function 'undoResolveAnnotation'": 26,
     "src/client/status/status-ai-view.ts|Function 'baseIndicatorView'": 22,
     "src/client/status/status-ai-view.ts|Function 'localIndicatorView'": 20,

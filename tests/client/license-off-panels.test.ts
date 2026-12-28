@@ -141,6 +141,7 @@ function mountSidePanel(annotations: Annotation[], reviewOverrides: Record<strin
         getReviewIndex: () => 0,
         getReviewTargets: () => [],
         isTargetLost: () => false,
+        isTextGone: () => false,
         ...reviewOverrides,
       },
     },
@@ -223,6 +224,7 @@ function mountMarginColumn(annotations: Annotation[]) {
     props: {
       annotations,
       isTargetLost: () => false,
+      isTextGone: () => false,
       positions: new Map(annotations.map((a, i) => [a.id, 100 + i * 120])),
       side: "right",
       mode: "full",

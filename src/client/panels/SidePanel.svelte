@@ -767,14 +767,13 @@ function handleRailBackgroundClick(e: MouseEvent) {
     onclick={handleRailBackgroundClick}
   >
       {#each filteredData.pending as ann (ann.id)}
-        {@const isTarget = activeAnnotationId === ann.id}
         <!-- `canX(ann, false)`: does this card type ever offer the action? The
              licence applies through `aiDisabled`, which disables rather than
              hides the button (Critical Rule 7). -->
         <AnnotationCard
           annotation={ann}
           replies={repliesMap.get(ann.id) ?? []}
-          isReviewTarget={isTarget}
+          isReviewTarget={activeAnnotationId === ann.id}
           claudeTyping={claudeWorkingAnnotationId === ann.id}
           lifecycleMotion={true}
           {reduceMotion}
@@ -788,6 +787,7 @@ function handleRailBackgroundClick(e: MouseEvent) {
           onReply={canReply(ann, false) ? handleReply : undefined}
           onAcceptReplySuggestion={ann.type === "comment" ? review.acceptReplySuggestion : undefined}
           targetLost={review.isTargetLost(ann.id)}
+          textGone={review.isTextGone(ann.id)}
           openRequest={cardOpenRequest?.id === ann.id ? cardOpenRequest : null}
           onClick={() => review.scrollToAnnotation(ann)}
           selected={selectedImportIds.has(ann.id)}

@@ -70,6 +70,8 @@ interface Props {
    * leaves it out. Required, so the one App mount cannot forget it.
    */
   isTargetLost: (id: string) => boolean;
+  /** Likewise, `isTextGone`: the card says its text is no longer there. */
+  isTextGone: (id: string) => boolean;
   /**
    * #1626/#2360: accept a reply's rewrite. Passed on comment cards; the thread
    * gates each reply with `canAcceptReplySuggestion`, user cards included.
@@ -101,6 +103,7 @@ let {
   onReply,
   onSendToClaude,
   isTargetLost,
+  isTextGone,
   onAcceptReplySuggestion,
   reduceMotion = false,
 }: Props = $props();
@@ -228,6 +231,7 @@ function toCardModel(a: Annotation): CardModel {
     hasSnippet: Boolean(a.textSnapshot),
     hasSuggestion: a.suggestedText !== undefined,
     replyCount: getVisibleReplies(a, repliesById.get(a.id)).length,
+    textGone: isTextGone(a.id),
     hasActions: canAccept(a) || canDismiss(a) || canRemove(a),
   };
 }
@@ -572,6 +576,7 @@ $effect(() => subscribeAnnotationActions());
         onAcceptReplySuggestion={ann.type === "comment" ? onAcceptReplySuggestion : undefined}
         openRequest={cardOpenRequest?.id === ann.id ? cardOpenRequest : null}
         targetLost={isTargetLost(ann.id)}
+        textGone={isTextGone(ann.id)}
         {aiDisabled}
       />
     </div>

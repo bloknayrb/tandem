@@ -29,6 +29,7 @@ function makeReview(): UseAnnotationReviewReturn {
     getReviewIndex: () => 0,
     getReviewTargets: () => [],
     isTargetLost: () => false,
+    isTextGone: () => false,
   };
 }
 

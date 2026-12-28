@@ -2216,9 +2216,8 @@ const tutorial = createTutorial(
          call site rather than in two near-identical bodies. -->
     {#snippet marginColumn(side: "left" | "right", annotations: readonly Annotation[])}
       <!-- Per-side geometry + mode resolved from `side`: presence-collapse
-           (empty side → off) lives in the editorStage getters, so each call site gets its side-correct width.
-           A side rendered here is never `off` (the {#if leftVisible/rightVisible}
-           guards gate mounting), so `geom` is always the live widthMode track. -->
+           (empty side → off) lives in the editorStage getters. A side rendered here is never `off`
+           (the {#if leftVisible/rightVisible} guards), so `geom` is always the live track. -->
       {@const geom = side === "left" ? editorStage.leftGeometry : editorStage.rightGeometry}
       {@const mode = side === "left" ? editorStage.leftMode : editorStage.rightMode}
       <MarginColumn
@@ -2245,6 +2244,7 @@ const tutorial = createTutorial(
         onReply={marginHandlers.onReply}
         onSendToClaude={marginHandlers.onSendToClaude}
         isTargetLost={review.isTargetLost}
+        isTextGone={review.isTextGone}
         onAcceptReplySuggestion={review.acceptReplySuggestion}
       />
     {/snippet}

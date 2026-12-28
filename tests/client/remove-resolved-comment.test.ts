@@ -225,6 +225,7 @@ describe("SidePanel: the resolved list offers Remove, and Remove forgets the res
       getReviewIndex: () => 0,
       getReviewTargets: () => [],
       isTargetLost: () => false,
+      isTextGone: () => false,
     };
   }
 

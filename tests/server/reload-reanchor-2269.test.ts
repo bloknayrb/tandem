@@ -69,6 +69,7 @@ import {
 } from "../../src/server/file-io/doc-backup.js";
 import { docIdFromPath, extractText } from "../../src/server/mcp/document-model.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
+import { pushNotification } from "../../src/server/notifications.js";
 import { resolveAppDataDir } from "../../src/server/platform.js";
 import { anchoredRange, refreshRange } from "../../src/server/positions.js";
 import { relPosToFlatOffset } from "../../src/server/rel-pos-flat.js";
@@ -183,6 +184,13 @@ async function flushEnvelope(filePath: string): Promise<{
   return JSON.parse(await fs.readFile(envelopePath(hash), "utf-8"));
 }
 
+/** The "text changed" notices pushed since the last clear (`detached-notice.ts`). */
+const detachedNotices = () =>
+  vi
+    .mocked(pushNotification)
+    .mock.calls.map(([n]) => n)
+    .filter((n) => n.dedupKey?.startsWith("detached:"));
+
 interface Opened {
   id: string;
   doc: Y.Doc;
@@ -295,6 +303,39 @@ describe.each(Object.keys(PATHS))("%s carries annotations onto the new content",
     // The browser record had no snapshot; the collapse gave it one, from the
     // OLD text, which is what keeps it degraded instead of re-attached.
     expect(annMap(doc).get("browser")?.textSnapshot).toBe("goes away");
+  });
+
+  it("tells the editor how many annotations lost their text, once", async () => {
+    const { id, doc, reload } = await open(OLD);
+    seedMcp(doc, "gone", "First paragraph");
+    seedBrowser(doc, "gone-too", "goes away");
+    seedMcp(doc, "moved", "target sentence");
+    seedMcp(doc, "answered", "paragraph goes", { status: "accepted" });
+    seedMcp(doc, "tutorial-ann-1", "paragraph");
+    seedMcp(doc, "from-file", "First", { author: "import", type: "note", audience: "private" });
+
+    await reload(NEW);
+
+    expect(detachedNotices()).toHaveLength(1);
+    expect(detachedNotices()[0]).toMatchObject({
+      type: "file-reloaded",
+      severity: "warning",
+      documentId: id,
+      message: expect.stringMatching(/^2 annotations were on text that changed in /),
+    });
+
+    // They were already without their text: the next reload says nothing new.
+    vi.mocked(pushNotification).mockClear();
+    await reload(NEW.replace("edited", "edited again"));
+    expect(detachedNotices()).toEqual([]);
+  });
+
+  it("says nothing when every annotation kept its text", async () => {
+    const { doc, reload } = await open(OLD);
+    seedMcp(doc, "mcp", "target sentence");
+    seedBrowser(doc, "browser", "stays put");
+    await reload(NEW);
+    expect(detachedNotices()).toEqual([]);
   });
 
   it("an unrelated edit leaves records on their text, and replies and fields survive", async () => {

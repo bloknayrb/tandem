@@ -66,6 +66,7 @@ import { getDocument, getOrCreateDocument } from "../yjs/provider.js";
 import { persistEnvelopeNow, wireAnnotationStore } from "./annotation-wiring.js";
 import { ensureAutoSave } from "./autosave.js";
 import { readPendingConflict } from "./conflict.js";
+import { notifyDetached } from "./detached-notice.js";
 import { isDirty } from "./dirty.js";
 import {
   captureAtSwap,
@@ -215,6 +216,7 @@ export async function reloadDocumentFromMarkdown(id: string, markdown: string): 
         );
       }
     }
+    notifyDetached(id, doc, remap);
     broadcastOpenDocs();
     ensureAutoSave();
   } finally {
