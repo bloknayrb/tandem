@@ -1,14 +1,8 @@
-/** Whether startup may reopen a file, and what happens to its session after it did or did not. */
+/** What happens to a session whose document did not reopen at startup. */
 
-import { isStoreReadOnly } from "../annotations/store.js";
 import { docIdFromPath } from "../mcp/document-model.js";
-import { deleteSession, type SessionFileEntry } from "../session/manager.js";
-import { markSettling, touchSession } from "../session/session-patch.js";
-import { beginSettling, endSettling, holdMark, reopenedJustNow } from "../session/settling.js";
-import { isShuttingDown, markShuttingDown } from "../shutdown-state.js";
-import { tellNotMarked } from "./not-reopened.js";
-import { getOpenDocs } from "./registry.js";
-import { saveDocumentSession } from "./session-save.js";
+import { deleteSession, type SessionFileEntry, touchSession } from "../session/manager.js";
+import { noteRefused } from "./just-opened.js";
 
 /**
  * Reopen failures that can clear on their own, and so earn a `touchSession`
@@ -39,91 +33,6 @@ const TRANSIENT_RESTORE_ERRORS = new Set([
 ]);
 
 /**
- * Whether a reopening of `session` is counted in its mark (#2900). Not one with
- * unsaved work, which reopens whatever its mark. Not in a second Tandem, which
- * must not write the files of the one that holds the store.
- */
-const isCounted = (s: SessionFileEntry): boolean =>
-  s.settling === "first" && !s.holdsUnsavedWork && !isStoreReadOnly();
-
-/** The mark being written, if any: a quit waits for it before it takes marks back. */
-let marking: Promise<boolean> = Promise.resolve(true);
-
-/**
- * Whether startup may open `session`'s file now. One that was open for only
- * seconds when Tandem stopped is marked before it is opened (#2900): if opening
- * it stops Tandem again, the next start finds the mark and leaves it closed.
- * Without the mark on disk it stays closed this time, and the user is told.
- */
-export async function mayReopen(
-  session: SessionFileEntry,
-  windowAnchor: number,
-  canTellUser: boolean,
-): Promise<boolean> {
-  if (!isCounted(session)) return true;
-  if (isShuttingDown()) return false;
-  const { filePath } = session;
-  // Held until the open succeeds or fails, however long the parse takes.
-  holdMark(filePath, "retried");
-  marking = markSettling(filePath, "retried");
-  // A quit during the write takes the mark back itself.
-  if (await marking) return !isShuttingDown();
-  endSettling(filePath);
-  if (canTellUser) tellNotMarked(filePath);
-  await touchSession(filePath, windowAnchor);
-  return false;
-}
-
-/** How long a quit waits for {@link forgiveReopens}. */
-const FORGIVE_MS = 1_000;
-
-/**
- * Quit before startup is over. It saves nothing: the tabs and chat may be half
- * restored, and a save would replace the last run's.
- */
-export async function quitDuringStartup(): Promise<void> {
-  if (!markShuttingDown()) return;
-  await forgiveReopens();
-  process.exit(0);
-}
-
-/** No file caused a clean quit, so the ones just reopened may reopen as if this start had not been. */
-async function forgiveReopens(): Promise<void> {
-  const undo = async () => {
-    await marking;
-    for (const filePath of reopenedJustNow()) await markSettling(filePath, "first");
-  };
-  await Promise.race([undo(), new Promise((done) => setTimeout(done, FORGIVE_MS))]);
-}
-
-/**
- * After `session`'s document reopened: true when that was under another path,
- * and so without the unsaved edits this session holds. A Windows short spelling
- * is not one: its session moves to the long spelling as the document opens.
- *
- * Once the file has stayed open its session is written
- * without the mark, rather than when startup is over: a crash while a later file
- * opens must not be blamed on this one.
- */
-export function noteReopened(
-  session: SessionFileEntry,
-  opened: { documentId: string; filePath: string },
-): boolean {
-  const { documentId, filePath } = opened;
-  if (isCounted(session)) {
-    endSettling(session.filePath);
-    beginSettling(filePath, "retried", () => {
-      const state = getOpenDocs().get(documentId);
-      if (!state || isShuttingDown()) return;
-      saveDocumentSession(documentId, state).catch((err) => {
-        console.error("[Tandem] Failed to unmark the session of %s:", filePath, err);
-      });
-    });
-  }
-  return session.holdsUnsavedWork && docIdFromPath(session.filePath) !== docIdFromPath(filePath);
-}
-
-/**
  * Keep, refresh or delete `session` after its document failed to reopen with
  * `err`. True when it holds unsaved edits and the failure will not clear on its
  * own: the caller then rescues them (`stranded-edits.ts`).
@@ -134,16 +43,9 @@ export async function settleFailedRestore(
   windowAnchor: number,
 ): Promise<boolean> {
   const { filePath, holdsUnsavedWork } = session;
+  noteRefused(filePath);
   const code = (err as NodeJS.ErrnoException).code ?? "";
-  const mayClear = TRANSIENT_RESTORE_ERRORS.has(code);
-  // The file was refused and Tandem is still running, so the attempt doesn't count (#2900).
-  if (isCounted(session)) {
-    endSettling(filePath);
-    // A mark that can't be undone would blame the file for stops that never happened. But a
-    // file worth another try keeps its session: what holds the one may hold the other.
-    if (!(await markSettling(filePath, "first")) && !mayClear) await deleteSession(filePath);
-  }
-  if (mayClear) {
+  if (TRANSIENT_RESTORE_ERRORS.has(code)) {
     console.error("[Tandem] Failed to restore %s:", filePath, err);
     // Keep the record in the next window, but ONLY for a failure that can
     // plausibly clear on its own. Without this it keeps its old `lastAccessed`
@@ -174,4 +76,18 @@ export async function settleFailedRestore(
     console.error("[Tandem] Failed to restore %s:", filePath, err);
   }
   return false;
+}
+
+/**
+ * True when restoring `session` opened a document under another path, and so
+ * without the unsaved edits this session holds. A Windows short spelling is not
+ * one: its session moves to the long spelling as the document opens.
+ */
+export function leavesEditsBehind(
+  session: SessionFileEntry,
+  opened: { filePath: string },
+): boolean {
+  return (
+    session.holdsUnsavedWork && docIdFromPath(session.filePath) !== docIdFromPath(opened.filePath)
+  );
 }

@@ -289,6 +289,8 @@ const FAN_IN = [
   "server/events/queue.ts -> server/documents/review-choice.ts (value) x1",
   "server/index.ts -> server/documents/closed-attribution.ts (value) x1",
   "server/mcp/direct-edit-recording.ts -> server/documents/direct-edits.ts (value) x1",
+  "server/mcp/document-service.ts -> server/documents/just-opened.ts (value) x1",
+  "server/mcp/document-service.ts -> server/documents/not-reopened.ts (value) x1",
   "server/mcp/document-service.ts -> server/documents/closed-attribution.ts (value) x1",
   "server/mcp/routes/sessions.ts -> server/documents/closed-attribution.ts (value) x1",
   // #2610: the md adapter's parse skips the (bounded but costly) parse when the
@@ -298,8 +300,8 @@ const FAN_IN = [
   // The .pmd adapter caps the blocks its worker may read by the same floor.
   "server/file-io/pmd-adapter.ts -> server/documents/block-count.ts (value) x1",
   "server/index.ts -> server/documents/crash-saves.ts (value) x1",
+  "server/index.ts -> server/documents/just-opened.ts (value) x1",
   "server/index.ts -> server/documents/open.ts (value) x1",
-  "server/index.ts -> server/documents/restore-failure.ts (value) x1",
   // #2070: a parked local-model turn re-validates its captured Y.Doc against
   // the content generation the reloads bump — identity alone cannot see a
   // reload, which keeps the instance.
@@ -370,7 +372,6 @@ const FAN_IN = [
   // #2619: what happens to a session whose document did not reopen, and the
   // copying out of the unsaved edits that failure would strand.
   "server/mcp/document-service.ts -> server/documents/restore-failure.ts (value) x1",
-  "server/mcp/document-service.ts -> server/documents/not-reopened.ts (value) x1",
   // #2618: a save that leaves the file too large to open again says so.
   "server/mcp/document-service.ts -> server/documents/file-size-notice.ts (value) x1",
   "server/mcp/document-service.ts -> server/documents/stranded-edits.ts (value) x1",
@@ -541,6 +542,7 @@ const FAN_OUT = [
   "server/documents/reload-family.ts -> shared/constants.ts (value) x1",
   "server/documents/reload-family.ts -> shared/origins.ts (value) x1",
   "server/documents/reload-family.ts -> shared/utils.ts (value) x1",
+  "server/documents/autosave.ts -> server/yjs/provider.ts (value) x1",
   // ADR-057: keep the unsaved edits a Claude force-open, restore or close
   // would discard. The backup store, the format adapter that serializes the
   // edits as the next autosave would, the app-data root, and the notice.
@@ -604,16 +606,7 @@ const FAN_OUT = [
   "server/documents/open-state-cap.ts -> shared/utils.ts (value) x1",
   // #2619: a document that no longer reopens. Its session's unsaved edits are
   // read in the parse worker, kept as a backup, and the user is told once.
-  "server/documents/restore-failure.ts -> server/annotations/store.ts (value) x1",
   "server/documents/restore-failure.ts -> server/session/manager.ts (value) x1",
-  // #2900: a file open for only seconds is marked before startup reopens it.
-  "server/documents/restore-failure.ts -> server/session/session-patch.ts (value) x1",
-  "server/documents/restore-failure.ts -> server/session/settling.ts (value) x1",
-  "server/documents/restore-failure.ts -> server/shutdown-state.ts (value) x1",
-  "server/documents/not-reopened.ts -> server/session/manager.ts (value) x1",
-  "server/documents/not-reopened.ts -> server/startup-notices.ts (value) x1",
-  "server/documents/not-reopened.ts -> shared/constants.ts (value) x1",
-  "server/documents/not-reopened.ts -> shared/utils.ts (value) x1",
   "server/documents/restore-failure.ts -> server/mcp/document-model.ts (value) x1",
   "server/documents/file-size-notice.ts -> server/notifications.ts (value) x1",
   "server/documents/file-size-notice.ts -> shared/constants.ts (value) x1",
@@ -792,10 +785,18 @@ const FAN_OUT = [
   // #2361: a scratchpad's session is its only copy, so it is saved within
   // seconds of a change and reopened at startup, with its replies' trust.
   "server/documents/open.ts -> server/annotations/thread-answers-trust.ts (value) x1",
+  // #2900: which files were opened only seconds ago, and the ones startup then leaves closed.
+  "server/documents/just-opened.ts -> server/annotations/store.ts (value) x1",
+  "server/documents/just-opened.ts -> server/file-io/publish-file.ts (value) x1",
+  "server/documents/just-opened.ts -> server/platform.ts (value) x1",
+  "server/documents/just-opened.ts -> shared/paths.ts (value) x1",
+  "server/documents/not-reopened.ts -> server/session/manager.ts (value) x1",
+  "server/documents/not-reopened.ts -> server/startup-notices.ts (value) x1",
+  "server/documents/not-reopened.ts -> shared/constants.ts (value) x1",
+  "server/documents/not-reopened.ts -> shared/utils.ts (value) x1",
   "server/documents/crash-saves.ts -> server/annotations/store.ts (value) x1",
   "server/documents/crash-saves.ts -> server/platform.ts (value) x1",
   "server/documents/crash-saves.ts -> server/session/manager.ts (value) x1",
-  "server/documents/crash-saves.ts -> server/session/settling.ts (value) x1",
   "server/documents/crash-saves.ts -> server/shutdown-state.ts (value) x1",
   "server/documents/restore-window.ts -> server/session/manager.ts (type) x1",
   "server/documents/crash-saves.ts -> server/yjs/provider.ts (value) x1",
@@ -805,9 +806,6 @@ const FAN_OUT = [
   "server/documents/scratchpad-saves.ts -> server/yjs/provider.ts (value) x1",
   "server/documents/scratchpad-saves.ts -> shared/constants.ts (value) x1",
   "server/documents/scratchpad-saves.ts -> shared/paths.ts (value) x1",
-  // One open document's session write, a leaf so that restore can use it without joining a loop.
-  "server/documents/session-save.ts -> server/session/manager.ts (value) x1",
-  "server/documents/session-save.ts -> server/yjs/provider.ts (value) x1",
   "server/documents/scratchpad-session.ts -> server/annotations/key-identity.ts (value) x1",
   "server/documents/scratchpad-session.ts -> server/annotations/store.ts (value) x1",
   "server/documents/scratchpad-session.ts -> server/platform.ts (value) x1",

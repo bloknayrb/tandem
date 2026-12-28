@@ -40,12 +40,13 @@ import {
   snapshotDirtyVersion,
 } from "../documents/dirty.js";
 import { warnIfTooLargeToReopen } from "../documents/file-size-notice.js";
+import { noteReopened } from "../documents/just-opened.js";
 import {
   type KeptBackup,
   reportKeptBackupOnFailure,
   unsavedEditsOf,
 } from "../documents/keep-unsaved.js";
-import { dropUnsettled, dropWordSessions, isWordSession } from "../documents/not-reopened.js";
+import { dropWordSessions, isWordSession, withoutSuspects } from "../documents/not-reopened.js";
 import { openFromRestore } from "../documents/open.js";
 import { PmdSaveRefusal } from "../documents/pmd-save.js";
 import {
@@ -56,7 +57,7 @@ import {
   isWritableOnDisk,
   noteFileWritable,
 } from "../documents/read-only-file.js";
-import { mayReopen, noteReopened, settleFailedRestore } from "../documents/restore-failure.js";
+import { leavesEditsBehind, settleFailedRestore } from "../documents/restore-failure.js";
 import { partitionByRestoreWindow, RESTORE_WINDOW_MS } from "../documents/restore-window.js";
 import { restoreScratchpads } from "../documents/scratchpad-session.js";
 import { OPENED_ELSEWHERE, rescueStrandedEdits } from "../documents/stranded-edits.js";
@@ -1948,7 +1949,7 @@ async function restoreSessions(
     restore = restore.filter((s) => !isWordSession(s));
     skip = skip.filter((s) => !isWordSession(s));
   }
-  restore = await dropUnsettled(restore, options.canTellUser === true);
+  restore = await withoutSuspects(restore, newest, options.canTellUser === true);
 
   for (const skipped of skip) {
     // Only reached for a `.docx` when the drop didn't run (stdio, read-only
@@ -1968,14 +1969,14 @@ async function restoreSessions(
   const stranded: Array<{ filePath: string; err: unknown }> = [];
   for (const session of inTabOrder(restore, previousTabs)) {
     const { filePath, readOnly } = session;
-    if (!(await mayReopen(session, newest, options.canTellUser === true))) continue;
     try {
       // Carry the persisted read-only flag back through: without it every
       // restored document takes `resolveAndValidatePath`'s hardcoded `false`,
       // and a read-only tab (View Changelog) comes back writable.
       const opened = await openFromRestore({ filePath, readOnly });
       restoredCount++;
-      if (noteReopened(session, opened)) stranded.push({ filePath, err: OPENED_ELSEWHERE });
+      noteReopened(filePath);
+      if (leavesEditsBehind(session, opened)) stranded.push({ filePath, err: OPENED_ELSEWHERE });
     } catch (err) {
       if (await settleFailedRestore(session, err, newest)) stranded.push({ filePath, err });
     }

@@ -3,8 +3,9 @@
 import path from "node:path";
 import { DOCX_EXTENSION } from "../../shared/constants.js";
 import { generateNotificationId } from "../../shared/utils.js";
-import { deleteSession, type SessionFileEntry } from "../session/manager.js";
+import { deleteSession, type SessionFileEntry, touchSession } from "../session/manager.js";
 import { addStartupNotice } from "../startup-notices.js";
+import { noteReopening, readJustOpened } from "./just-opened.js";
 
 export function isWordSession(s: SessionFileEntry): boolean {
   return path.extname(s.filePath).toLowerCase() === DOCX_EXTENSION;
@@ -20,6 +21,8 @@ function tellUser(dedupKey: string, message: string): void {
     timestamp: Date.now(),
   });
 }
+
+const fileName = (s: SessionFileEntry) => path.basename(s.filePath.replace(/\\/g, "/"));
 
 /**
  * Tandem no longer opens `.docx` (ADR-053, ADR-061), so a `.docx` session left
@@ -42,7 +45,7 @@ export async function dropWordSessions(
   await Promise.all([...wouldReopen, ...outOfWindow].map((s) => deleteSession(s.filePath)));
   if (wouldReopen.length === 0) return;
 
-  const names = wouldReopen.map((s) => path.basename(s.filePath)).join(", ");
+  const names = wouldReopen.map(fileName).join(", ");
   const count = wouldReopen.length;
   const discarded = wouldReopen.some((s) => s.holdsUnsavedWork)
     ? " Unsaved edits to them were discarded."
@@ -55,48 +58,66 @@ export async function dropWordSessions(
   tellUser("docx-not-reopened", message);
 }
 
-/** `filePath` stayed closed because its session could not be marked first (`mayReopen`). */
-export function tellNotMarked(filePath: string): void {
-  tellUser(
-    `not-marked:${filePath}`,
-    `${path.basename(filePath)} wasn't reopened, because Tandem couldn't update what it remembers about it. ` +
-      "The file on disk was not changed. Open it again to continue.",
-  );
-}
-
-/** How many files the notice names before it counts the rest. */
+/** How many files a notice names before it counts the rest. */
 const NAMED = 5;
 
-/**
- * `restore` without the files Tandem already reopened once and stopped again
- * within seconds of doing so (`SessionData.settling`, #2900): one of them may be
- * what stops it. A file with unsaved work reopens regardless, because its
- * session is the only copy. Where no window can be told, the sessions stay, for
- * a start that can.
- */
-export async function dropUnsettled(
-  restore: SessionFileEntry[],
-  canTellUser: boolean,
-): Promise<SessionFileEntry[]> {
-  const isUnsettled = (s: SessionFileEntry) => s.settling === "retried" && !s.holdsUnsavedWork;
-  const dropped = restore.filter(isUnsettled);
-  if (dropped.length === 0) return restore;
+function nameThem(sessions: SessionFileEntry[]): { names: string; one: boolean } {
+  const names = sessions.slice(0, NAMED).map(fileName);
+  if (sessions.length > NAMED) names.push(`${sessions.length - NAMED} more`);
+  return { names: names.join(", "), one: sessions.length === 1 };
+}
 
-  const names = dropped.slice(0, NAMED).map((s) => path.basename(s.filePath));
-  if (dropped.length > NAMED) names.push(`${dropped.length - NAMED} more`);
-  const one = dropped.length === 1;
+/** Tandem stopped within seconds of opening each, and again as it reopened them. */
+async function leaveClosed(dropped: SessionFileEntry[]): Promise<void> {
+  const { names, one } = nameThem(dropped);
   const message =
-    `Tandem stopped twice soon after opening ${names.join(", ")}, so ` +
+    `Tandem stopped twice soon after opening ${names}, so ` +
     `${one ? "it wasn't" : "they weren't"} reopened. ` +
     `${one ? "The file on disk was" : "The files on disk were"} not changed. ` +
     `Open ${one ? "it" : "them"} again to retry.`;
-  if (canTellUser) {
-    console.error("[Tandem] %s", message);
-    await Promise.all(dropped.map((s) => deleteSession(s.filePath)));
-    tellUser("unsettled-not-reopened", message);
-  } else {
-    // Beside another Tandem the mark may be that one's, opening the file right now.
-    console.error("[Tandem] Leaving %s closed: opening may stop Tandem.", names.join(", "));
+  console.error("[Tandem] %s", message);
+  await Promise.all(dropped.map((s) => deleteSession(s.filePath)));
+  tellUser("unsettled-not-reopened", message);
+}
+
+/**
+ * `restore` without the files that may be what stopped Tandem: those the last
+ * start was itself reopening, seconds after the start before had opened them
+ * (`just-opened.ts`, #2900). A file with unsaved work reopens regardless,
+ * because its session is the only copy. Where no window can be told, they stay
+ * closed but are not forgotten, for a start that can tell.
+ */
+export async function withoutSuspects(
+  restore: SessionFileEntry[],
+  windowAnchor: number,
+  canTellUser: boolean,
+): Promise<SessionFileEntry[]> {
+  const justOpened = readJustOpened();
+  const suspects = restore.filter((s) => justOpened.has(s.filePath) && !s.holdsUnsavedWork);
+  const isStopped = (s: SessionFileEntry) => justOpened.get(s.filePath) === "reopening";
+  const dropped = suspects.filter(isStopped);
+  if (dropped.length > 0 && canTellUser) await leaveClosed(dropped);
+  else if (dropped.length > 0) {
+    console.error("[Tandem] Leaving %s closed: opening may stop Tandem.", nameThem(dropped).names);
+    for (const s of dropped) await touchSession(s.filePath, windowAnchor);
   }
-  return restore.filter((s) => !isUnsettled(s));
+
+  const retried = suspects.filter((s) => !isStopped(s));
+  const recorded = noteReopening(
+    retried.map((s) => s.filePath),
+    canTellUser ? [] : dropped.map((s) => s.filePath),
+  );
+  if (recorded || retried.length === 0) {
+    return restore.filter((s) => !dropped.includes(s));
+  }
+  // Without the record, one that stops Tandem would do so at every start.
+  const { names, one } = nameThem(retried);
+  const message =
+    `${names} ${one ? "wasn't" : "weren't"} reopened, because Tandem couldn't write to its data folder. ` +
+    `${one ? "The file on disk was" : "The files on disk were"} not changed. ` +
+    `Open ${one ? "it" : "them"} again to continue.`;
+  console.error("[Tandem] %s", message);
+  if (canTellUser) tellUser("not-recorded", message);
+  for (const s of retried) await touchSession(s.filePath, windowAnchor);
+  return restore.filter((s) => !suspects.includes(s));
 }

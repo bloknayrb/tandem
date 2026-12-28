@@ -53,6 +53,7 @@ import { withInternal } from "../../shared/origins.js";
 import { publishedOwnerFields } from "../sessions/ownership.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
 import { editableTier } from "./editable-tier.js";
+import { noteOpened } from "./just-opened.js";
 
 export interface OpenDoc {
   id: string;
@@ -335,6 +336,7 @@ export function unsafeResetPublished(): void {
 
 /** Track a document and make it active, publishing both in one broadcast. */
 export function openDocument(entry: OpenDoc): void {
+  if (!openDocs.has(entry.id)) noteOpened(entry.filePath);
   openDocs.set(entry.id, entry);
   setActive(entry.id);
   broadcastOpenDocs();
@@ -362,6 +364,7 @@ export async function openDocumentWhenReady(
   prepare: () => void | Promise<void>,
   { activate = true }: { activate?: boolean } = {},
 ): Promise<void> {
+  if (!openDocs.has(entry.id)) noteOpened(entry.filePath);
   openDocs.set(entry.id, entry);
   if (activate) setActive(entry.id);
   await prepare();

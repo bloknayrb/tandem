@@ -31,8 +31,8 @@ import { setChatRowsDeletedListener } from "./chat-row-deletions.js";
 import { lookForCodexWork } from "./codex-wake/index.js";
 import { sweepClosed } from "./documents/closed-attribution.js";
 import { startCrashSaves } from "./documents/crash-saves.js";
+import { noteFatalError } from "./documents/just-opened.js";
 import { openFromDisk } from "./documents/open.js";
-import { quitDuringStartup } from "./documents/restore-failure.js";
 import { isKnownHocuspocusError } from "./error-filter.js";
 import { setDeliveryRoundSeam } from "./events/delivery-state.js";
 import { attachCtrlObservers, openRoundsForOwedWork } from "./events/queue.js";
@@ -294,6 +294,7 @@ async function handleFatalError(label: string, value: unknown): Promise<void> {
     console.error(`[Tandem] ${label} during shutdown (ignored):`, value);
     return;
   }
+  noteFatalError();
   if (value instanceof Error) {
     console.error(`[Tandem] ${label} (FATAL):`, value.name, value.message, value.stack);
   } else {
@@ -318,9 +319,8 @@ process.on("exit", (code) => {
  * Has `main()` finished restoring the session and the open documents?
  *
  * `shutdown()`'s callers (stdin EOF, signals) are armed at MODULE scope, while
- * `restoreCtrlSession()` / `restoreOpenDocuments()` are awaited in `main()`.
- * One arriving during boot must save nothing: `saveCtrlSession` has NO restore
- * guard and would clone a still-empty CTRL doc over the user's real chat.
+ * the restore is awaited in `main()`. One during boot would clone a still-empty CTRL
+ * doc over the user's real chat. So until it completes `shutdown()` saves nothing.
  */
 let startupComplete = false;
 
@@ -336,7 +336,7 @@ if (transportMode === "stdio") {
 
 // Graceful shutdown: save session + stop auto-save before exit
 async function shutdown(signal: string) {
-  if (!startupComplete) return quitDuringStartup();
+  if (!startupComplete) process.exit(0);
   // Latch and single-flight guard in one call: `/health` reads the same flag.
   if (!markShuttingDown()) return;
   armShutdownDeadline();

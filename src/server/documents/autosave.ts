@@ -10,10 +10,27 @@
 import { generateNotificationId } from "../../shared/utils.js";
 import { autoSaveAllToDisk } from "../mcp/document-service.js";
 import { pushNotification } from "../notifications.js";
-import { isAutoSaveRunning, startAutoSave } from "../session/manager.js";
-import { getOpenDocs } from "./registry.js";
+import { isAutoSaveRunning, saveSession, startAutoSave } from "../session/manager.js";
+import { getOrCreateDocument } from "../yjs/provider.js";
+import { readPendingConflict } from "./conflict.js";
+import { isDirty } from "./dirty.js";
+import { getOpenDocs, isStillOpenAs, type OpenDoc } from "./registry.js";
 import { ensureScratchpadSaves } from "./scratchpad-saves.js";
-import { saveDocumentSession } from "./session-save.js";
+
+/** Write one open document's session, with what a reopen needs to know about its unsaved state. */
+export async function saveDocumentSession(
+  docId: string,
+  { filePath, format }: Pick<OpenDoc, "filePath" | "format">,
+  opts?: { skipIfUnchanged?: boolean },
+): Promise<void> {
+  const doc = getOrCreateDocument(docId);
+  await saveSession(filePath, format, doc, {
+    dirty: isDirty(docId),
+    conflict: readPendingConflict(doc),
+    stillOpen: () => isStillOpenAs(docId, filePath),
+    ...opts,
+  });
+}
 
 export function ensureAutoSave(): void {
   if (isAutoSaveRunning()) return;

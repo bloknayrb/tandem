@@ -50,7 +50,7 @@ describe("stdio stdin-EOF shutdown (#1823)", () => {
     // Inside `shutdown()`, so no caller (stdin, signals, a dead pipe) can skip it.
     const src = await readIndex();
     expect(src).toMatch(
-      /async function shutdown\(signal: string\) \{\n\s*if \(!startupComplete\) return quitDuringStartup\(\);/,
+      /async function shutdown\(signal: string\) \{\n\s*if \(!startupComplete\) process\.exit\(0\);/,
     );
   });
 });

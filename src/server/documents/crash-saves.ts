@@ -25,12 +25,12 @@ import { isUploadPath } from "../../shared/paths.js";
 import { isStoreReadOnly } from "../annotations/store.js";
 import { SESSION_DIR } from "../platform.js";
 import { saveCtrlSession, sessionNamesNewestFirst } from "../session/manager.js";
-import { beginSettling, SETTLE_MS, settlingMark } from "../session/settling.js";
 import { isShuttingDown } from "../shutdown-state.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
+import { saveDocumentSession } from "./autosave.js";
+import { SETTLE_MS, startCounting } from "./just-opened.js";
 import { getOpenDocs, isStillOpenAs, type OpenDoc, publishedRoomIds } from "./registry.js";
 import { saveIfChanged, TICK_MS, type Tracked } from "./scratchpad-saves.js";
-import { saveDocumentSession } from "./session-save.js";
 
 /** By Y.Doc: Hocuspocus replaces it when a tab connects, and a new one counts as changed. */
 const control = new WeakMap<Y.Doc, Tracked>();
@@ -38,7 +38,7 @@ const documents = new WeakMap<Y.Doc, TrackedFile>();
 
 interface TrackedFile extends Tracked {
   filePath: string;
-  /** When a marked session may next be written; it is, whenever the file has none. */
+  /** When a first session may next be written; it is, whenever the file has none. */
   firstAt: number;
 }
 
@@ -84,9 +84,8 @@ const isMissing = (file: string): Promise<boolean> =>
   );
 
 /**
- * Write a marked session for a file that has none: just opened, or its session
- * was deleted under it (a forced reload, "Clear all"). One that has a session is
- * left alone, so a file known to be fine is never marked.
+ * Write a session for a file that has none: just opened, or its session was
+ * deleted under it (a forced reload, "Clear all").
  */
 async function saveFirst(id: string, state: OpenDoc, tracked: TrackedFile): Promise<void> {
   const { filePath } = state;
@@ -96,11 +95,8 @@ async function saveFirst(id: string, state: OpenDoc, tracked: TrackedFile): Prom
   if (!isStillOpenAs(id, filePath)) return;
   const first: Tracked = { changed: true, nextSaveAt: tracked.firstAt };
   await saveIfChanged(first, `the first session of ${id}`, async () => {
-    // A file startup has just reopened stays "retried", or it would get another try at every start.
-    beginSettling(filePath, settlingMark(filePath) ?? "first");
     await saveDocumentSession(id, state);
-    tracked.changed = true;
-    tracked.nextSaveAt = Date.now() + SETTLE_MS;
+    tracked.changed = false;
   });
   tracked.firstAt = first.nextSaveAt;
 }
@@ -149,6 +145,7 @@ const SOON_MS = 50;
  */
 export async function startCrashSaves(restored: boolean): Promise<() => void> {
   await noteControlRestore(restored);
+  startCounting();
   trackControl(getOrCreateDocument(CTRL_ROOM));
   let soon: NodeJS.Timeout | null = null;
   const pass = () => {

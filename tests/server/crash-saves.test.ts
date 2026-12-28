@@ -1,3 +1,4 @@
+import syncFs from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -36,14 +37,16 @@ import {
   saveForCrash,
   startCrashSaves,
 } from "../../src/server/documents/crash-saves.js";
+import {
+  endRunForTests,
+  justOpenedFile,
+  noteFatalError,
+  SETTLE_MS,
+  startCounting,
+} from "../../src/server/documents/just-opened.js";
 import { openFromDisk, openScratchpad } from "../../src/server/documents/open.js";
 import { activateDocument, openDocumentWhenReady } from "../../src/server/documents/registry.js";
 import { removeDoc } from "../../src/server/documents/registry-testing.js";
-import {
-  mayReopen,
-  quitDuringStartup,
-  settleFailedRestore,
-} from "../../src/server/documents/restore-failure.js";
 import { saveChangedScratchpads } from "../../src/server/documents/scratchpad-saves.js";
 import {
   closeDocumentById,
@@ -51,23 +54,15 @@ import {
   getOpenDocs,
   restoreCtrlSession,
   restoreOpenDocuments,
-  saveCurrentSession,
 } from "../../src/server/mcp/document-service.js";
 import { readModeState } from "../../src/server/mode.js";
 import { SESSION_DIR } from "../../src/server/platform.js";
 import {
   deleteSession,
-  listSessionFilePaths,
   saveSession,
   sessionKey,
   stopAutoSave,
 } from "../../src/server/session/manager.js";
-import { markSettling } from "../../src/server/session/session-patch.js";
-import {
-  resetSettlingForTests,
-  SETTLE_MS,
-  settlingMark,
-} from "../../src/server/session/settling.js";
 import { markShuttingDown, resetShutdownStateForTests } from "../../src/server/shutdown-state.js";
 import { clearStartupNotices, getStartupNotices } from "../../src/server/startup-notices.js";
 import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
@@ -95,21 +90,30 @@ function dropRooms(): void {
   removeDocument(CTRL_ROOM);
 }
 
-async function crashAndStart(canTellUser = true): Promise<void> {
+async function start(canTellUser = true): Promise<void> {
   stopAutoSave();
   dropRooms();
-  resetSettlingForTests();
   clearStartupNotices();
   await restoreOpenDocuments(await restoreCtrlSession(), { canTellUser });
 }
 
-const settlingOf = async (filePath: string) =>
-  JSON.parse(await fs.readFile(sessionFile(filePath), "utf-8")).settling;
+async function crashAndStart(canTellUser = true): Promise<void> {
+  endRunForTests("crash");
+  await start(canTellUser);
+}
+
+/** The last run ended by itself, with what it had saved so far. */
+async function exitAndStart(): Promise<void> {
+  endRunForTests("exit");
+  await start();
+}
+
+const justOpened = async () =>
+  JSON.parse(await fs.readFile(justOpenedFile(), "utf-8").catch(() => "{}"));
 const notices = () => getStartupNotices().map((n) => n.message);
 
-/** Two passes with the settling time between them; the clock then runs on from there. */
+/** Two passes with the settling time between them. */
 async function settle(): Promise<void> {
-  if (!vi.isFakeTimers()) vi.useFakeTimers({ toFake: ["Date"] });
   await saveForCrash();
   vi.advanceTimersByTime(10_000);
   await saveForCrash();
@@ -124,9 +128,14 @@ async function open(name: string): Promise<string> {
   await fs.writeFile(filePath, `# ${name}\n`);
   return (await openFromDisk(filePath)).documentId;
 }
+async function openPath(name: string): Promise<string> {
+  return getOpenDocs().get(await open(name))?.filePath as string;
+}
 
 beforeEach(async () => {
   store.readOnly = false;
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+  startCounting();
   dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "tandem-crash-docs-")));
   await fs.mkdir(SESSION_DIR, { recursive: true });
 });
@@ -134,12 +143,13 @@ beforeEach(async () => {
 afterEach(async () => {
   stopTimer();
   resetShutdownStateForTests();
-  resetSettlingForTests();
+  endRunForTests("crash");
   vi.useRealTimers();
   vi.restoreAllMocks();
   stopAutoSave();
   dropRooms();
   await fs.rm(SESSION_DIR, { recursive: true, force: true });
+  await fs.rm(justOpenedFile(), { force: true });
   await fs.rm(dir, { recursive: true, force: true });
 });
 
@@ -283,291 +293,183 @@ describe("saveForCrash", () => {
       expect(notices()).toEqual([]);
     });
 
-    it("counts as any other file once it has stayed open", async () => {
-      const id = await open("new.md");
-      const filePath = getOpenDocs().get(id)?.filePath as string;
+    it("counts as any other file once it has stayed open, before or after startup is over", async () => {
+      const filePath = await openPath("new.md");
       await saveForCrash();
-      expect(await settlingOf(filePath)).toBe("first");
+      expect(await justOpened()).toEqual({ [filePath]: "opened" });
       await crashAndStart();
-      expect(await settlingOf(filePath)).toBe("retried");
-      await settle();
-      expect(await settlingOf(filePath)).toBeUndefined();
+      expect(await justOpened()).toEqual({ [filePath]: "reopening" });
+      vi.advanceTimersByTime(SETTLE_MS);
+      expect(await justOpened()).toEqual({});
       await crashAndStart();
       await crashAndStart();
       expect(openPaths()).toEqual(["new.md"]);
     });
 
-    it("never marks a file that has a session", async () => {
+    it("is counted whatever session it already had, and whoever writes it", async () => {
       const id = await open("a.md");
-      const filePath = getOpenDocs().get(id)?.filePath as string;
+      const filePath = path.join(dir, "a.md");
       await settle();
-      await crashAndStart();
+      expect(await exists(sessionFile(filePath))).toBe(true);
+      removeDoc(id); // closed, its session left behind, and opened again
+      removeDocument(id);
+      await openFromDisk(filePath);
+      await saveSession(filePath, "md", getOrCreateDocument(id), { dirty: false });
       await saveForCrash();
-      expect(await settlingOf(filePath)).toBeUndefined();
+      await crashAndStart();
+      expect(openPaths()).toEqual(["a.md"]);
+      await saveSession(filePath, "md", getOrCreateDocument(id), { dirty: false });
+      await crashAndStart();
+      expect(openPaths()).toEqual([]);
+    });
+
+    it("is not counted when it was only reopened, or raised again", async () => {
+      const filePath = await openPath("a.md");
+      await settle();
+      await openFromDisk(filePath);
+      expect(await justOpened()).toEqual({});
+      await crashAndStart();
+      expect(await justOpened()).toEqual({});
     });
 
     it("gives an open file whose session was deleted a new one", async () => {
-      const id = await open("a.md");
-      const filePath = getOpenDocs().get(id)?.filePath as string;
+      const filePath = await openPath("a.md");
       await settle();
       await deleteSession(filePath);
       await saveForCrash();
-      expect(await settlingOf(filePath)).toBe("first");
-      await settle();
-      expect(await settlingOf(filePath)).toBeUndefined();
+      expect(await exists(sessionFile(filePath))).toBe(true);
+      expect(await justOpened()).toEqual({});
     });
 
-    it("does not count a start whose open was refused", async () => {
-      const id = await open("a.md");
-      const filePath = getOpenDocs().get(id)?.filePath as string;
+    it("does not count a start whose open was refused, even across a clean quit", async () => {
+      const filePath = await openPath("a.md");
       await saveForCrash();
       await fs.rm(filePath);
       await fs.mkdir(filePath); // refused, and not as a missing file
       await crashAndStart();
       expect(openPaths()).toEqual([]);
-      expect(await settlingOf(filePath)).toBe("first");
-    });
-
-    it("lets the 30-day sweep reach one that can never reopen", async () => {
-      const id = await open("a.md");
-      const filePath = getOpenDocs().get(id)?.filePath as string;
-      await saveForCrash();
-      await fs.rm(filePath);
-      await fs.mkdir(filePath);
-      const old = new Date(Date.now() - 20 * 24 * 60 * 60_000);
-      await fs.utimes(sessionFile(filePath), old, old);
-      await crashAndStart();
-      const { mtimeMs } = await fs.stat(sessionFile(filePath));
-      expect(Math.abs(mtimeMs - old.getTime())).toBeLessThan(1_000);
-    });
-
-    it("is not blamed for a refused open whose mark can't be undone", async () => {
-      const id = await open("a.md");
-      const filePath = getOpenDocs().get(id)?.filePath as string;
-      await saveForCrash();
-      await fs.rm(filePath);
-      await fs.mkdir(filePath);
-      const rename = fs.rename;
-      let writes = 0;
-      vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
-        if (to === sessionFile(filePath) && ++writes > 1) throw new Error("full");
-        return rename(from, to);
-      });
-      await crashAndStart();
-      expect(writes).toBeGreaterThan(1);
-      await crashAndStart();
-      expect(notices()).toEqual([]);
-    });
-
-    it("keeps its mark whoever writes its session in the first seconds", async () => {
-      const id = await open("a.md");
-      const state = getOpenDocs().get(id);
-      const filePath = state?.filePath as string;
-      await saveForCrash();
-      const doc = getOrCreateDocument(id);
-      await saveSession(filePath, "md", doc, { dirty: false });
-      expect(await settlingOf(filePath)).toBe("first");
-      await crashAndStart();
-      await saveSession(filePath, "md", getOrCreateDocument(id), { dirty: false });
-      expect(await settlingOf(filePath)).toBe("retried");
-      await settle();
-      expect(await settlingOf(filePath)).toBeUndefined();
-    });
-
-    it("is not blamed for a stop after it has stayed open, though startup isn't over", async () => {
-      await open("a.md");
-      const filePath = path.join(dir, "a.md");
-      await saveForCrash();
-      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
-      await crashAndStart();
-      expect(await settlingOf(filePath)).toBe("retried");
-      vi.advanceTimersByTime(SETTLE_MS);
-      vi.useRealTimers();
-      // No `saveForCrash`: its timer starts only once every file has been reopened.
-      await vi.waitFor(async () => expect(await settlingOf(filePath)).toBeUndefined());
-      await crashAndStart();
+      expect(await justOpened()).toEqual({ [filePath]: "opened" });
+      await exitAndStart();
+      await fs.rmdir(filePath);
+      await fs.writeFile(filePath, "# back\n");
+      await exitAndStart();
       expect(openPaths()).toEqual(["a.md"]);
+      expect(await justOpened()).toEqual({ [filePath]: "reopening" });
       expect(notices()).toEqual([]);
     });
 
-    it("opens unmarked when its session went away after startup listed it", async () => {
-      expect(await markSettling(path.join(dir, "gone.md"), "retried")).toBe(true);
-    });
-
-    it("is not blamed for a clean quit", async () => {
-      await open("a.md");
-      const filePath = path.join(dir, "a.md");
+    it("stays counted for as long as its open takes", async () => {
+      const filePath = await openPath("a.md");
       await saveForCrash();
-      expect(await settlingOf(filePath)).toBe("first");
-      for (let i = 0; i < 2; i++) {
-        markShuttingDown();
-        await saveCurrentSession();
-        expect(await settlingOf(filePath)).toBeUndefined();
-        resetShutdownStateForTests();
-        await crashAndStart();
-        expect(openPaths()).toEqual(["a.md"]);
-      }
-      expect(notices()).toEqual([]);
-    });
-
-    it("is not blamed for a clean quit while startup is still reopening files", async () => {
-      await open("a.md");
-      const filePath = path.join(dir, "a.md");
-      await saveForCrash();
-      const before = await fs.readFile(ctrlFile(), "utf-8");
-      const exit = vi.spyOn(process, "exit").mockImplementation((() => {}) as never);
-      for (let i = 0; i < 2; i++) {
-        await crashAndStart();
-        expect(await settlingOf(filePath)).toBe("retried");
-        await quitDuringStartup();
-        expect(exit).toHaveBeenCalledTimes(i + 1);
-        expect(await settlingOf(filePath)).toBe("first");
-        resetShutdownStateForTests();
-      }
-      // The half-restored tabs and chat are not written over the last run's.
-      expect(await fs.readFile(ctrlFile(), "utf-8")).toBe(before);
-    });
-
-    it("is not blamed when the quit comes while it is being marked", async () => {
-      await open("a.md");
-      const filePath = path.join(dir, "a.md");
-      await saveForCrash();
-      vi.spyOn(process, "exit").mockImplementation((() => {}) as never);
-      let quit: Promise<void> | undefined;
-      const rename = fs.rename;
-      vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
-        if (to === sessionFile(filePath)) quit ??= quitDuringStartup();
-        return rename(from, to);
-      });
-      await crashAndStart();
-      await quit;
-      expect(openPaths()).toEqual([]);
-      expect(await settlingOf(filePath)).toBe("first");
-    });
-
-    it("keeps its mark for as long as its open takes", async () => {
-      await open("a.md");
-      const filePath = path.join(dir, "a.md");
-      await saveForCrash();
-      vi.useFakeTimers({ toFake: ["Date"] });
-      const marks: unknown[] = [];
+      const seen: unknown[] = [];
       const stat = fs.stat;
       vi.spyOn(fs, "stat").mockImplementation((async (...args: Parameters<typeof stat>) => {
         if (args[0] === filePath) {
           vi.advanceTimersByTime(SETTLE_MS * 2);
-          marks.push(settlingMark(filePath));
+          seen.push(await justOpened());
         }
         return stat(...args);
       }) as typeof stat);
       await crashAndStart();
-      expect(marks[0]).toBe("retried");
-    });
-
-    it("keeps the session of a file that was only locked, even when its mark can't be undone", async () => {
-      await open("a.md");
-      const filePath = path.join(dir, "a.md");
-      await saveForCrash();
-      const [session] = await listSessionFilePaths();
-      expect(await mayReopen(session, Date.now(), true)).toBe(true);
-      vi.spyOn(fs, "rename").mockRejectedValue(new Error("locked"));
-      const locked = Object.assign(new Error("locked"), { code: "EBUSY" });
-      await settleFailedRestore(session, locked, Date.now());
-      expect(await exists(sessionFile(filePath))).toBe(true);
-    });
-
-    it("gets no third try when its session is deleted just after it reopened", async () => {
-      await open("a.md");
-      const filePath = path.join(dir, "a.md");
-      await saveForCrash();
-      await crashAndStart();
-      await deleteSession(filePath);
-      await saveForCrash();
-      expect(await settlingOf(filePath)).toBe("retried");
-    });
-
-    it("reopens when only the session's old time can't be put back", async () => {
-      await open("a.md");
-      await saveForCrash();
-      const utimes = vi.spyOn(fs, "utimes").mockRejectedValue(new Error("EPERM"));
-      await crashAndStart();
-      expect(utimes).toHaveBeenCalled();
-      utimes.mockRestore();
       expect(openPaths()).toEqual(["a.md"]);
-      expect(notices()).toEqual([]);
+      // Recorded before the file is touched, too.
+      expect(seen[0]).toEqual({ [filePath]: "reopening" });
     });
 
-    it("reopens one with unsaved work whatever its mark", async () => {
-      const id = await open("a.md");
-      const filePath = getOpenDocs().get(id)?.filePath as string;
+    it("is not blamed for a clean quit, or for a start that ended by itself", async () => {
+      await open("a.md");
+      await saveForCrash();
+      await crashAndStart();
+      for (let i = 0; i < 3; i++) {
+        await exitAndStart();
+        expect(openPaths()).toEqual(["a.md"]);
+      }
+      expect(notices()).toEqual([]);
+      // Nor does the clean quit forget the one real stop.
+      await crashAndStart();
+      expect(openPaths()).toEqual([]);
+    });
+
+    it("is forgotten by a clean quit of the run that opened it", async () => {
+      await open("a.md");
+      await saveForCrash();
+      endRunForTests("exit");
+      expect(await justOpened()).toEqual({});
+    });
+
+    it("is still counted when an error ends Tandem", async () => {
+      const filePath = await openPath("a.md");
+      noteFatalError();
+      vi.advanceTimersByTime(SETTLE_MS);
+      endRunForTests("exit");
+      expect(await justOpened()).toEqual({ [filePath]: "opened" });
+    });
+
+    it("reopens one with unsaved work however often Tandem stopped", async () => {
+      const filePath = await openPath("a.md");
       await saveForCrash();
       const data = JSON.parse(await fs.readFile(sessionFile(filePath), "utf-8"));
-      await fs.writeFile(
-        sessionFile(filePath),
-        JSON.stringify({ ...data, settling: "retried", dirty: true }),
-      );
-      await crashAndStart();
+      await fs.writeFile(sessionFile(filePath), JSON.stringify({ ...data, dirty: true }));
+      for (let i = 0; i < 3; i++) await crashAndStart();
       expect(openPaths()).toEqual(["a.md"]);
     });
 
-    it("is marked on disk before its file is touched", async () => {
-      const id = await open("a.md");
-      const filePath = getOpenDocs().get(id)?.filePath as string;
+    it("stays closed when it can't be recorded, unless it holds unsaved work", async () => {
+      await open("clean.md");
+      const unsaved = await openPath("unsaved.md");
       await saveForCrash();
-      const marks: unknown[] = [];
-      const stat = fs.stat;
-      vi.spyOn(fs, "stat").mockImplementation((async (...args: Parameters<typeof stat>) => {
-        if (args[0] === filePath) marks.push(await settlingOf(filePath));
-        return stat(...args);
-      }) as typeof stat);
-      await crashAndStart();
-      expect(openPaths()).toEqual(["a.md"]);
-      expect(marks[0]).toBe("retried");
-    });
-
-    it("stays closed when the mark can't be written, unless it holds unsaved work", async () => {
-      const paths: string[] = [];
-      for (const name of ["clean.md", "unsaved.md"]) {
-        paths.push(getOpenDocs().get(await open(name))?.filePath as string);
-      }
-      await saveForCrash();
-      const file = sessionFile(paths[1]);
-      const data = JSON.parse(await fs.readFile(file, "utf-8"));
-      await fs.writeFile(file, JSON.stringify({ ...data, dirty: true }));
-      vi.spyOn(fs, "rename").mockRejectedValue(
-        Object.assign(new Error("full"), { code: "ENOSPC" }),
-      );
+      const data = JSON.parse(await fs.readFile(sessionFile(unsaved), "utf-8"));
+      await fs.writeFile(sessionFile(unsaved), JSON.stringify({ ...data, dirty: true }));
+      const full = vi.spyOn(syncFs, "renameSync").mockImplementation(() => {
+        throw new Error("full");
+      });
       await crashAndStart();
       expect(openPaths()).toEqual(["unsaved.md"]);
       expect(notices()).toEqual([expect.stringContaining("clean.md wasn't reopened")]);
-      expect(await settlingOf(paths[0])).toBe("first");
+      full.mockRestore();
+      await crashAndStart();
+      expect(openPaths()).toContain("clean.md");
     });
 
-    it("is not marked by a second Tandem", async () => {
-      const id = await open("a.md");
-      const filePath = getOpenDocs().get(id)?.filePath as string;
+    it("is neither judged nor recorded by a second Tandem", async () => {
+      const filePath = await openPath("a.md");
       await saveForCrash();
+      await crashAndStart();
       store.readOnly = true;
       await crashAndStart(false);
       expect(openPaths()).toEqual(["a.md"]);
-      expect(await settlingOf(filePath)).toBe("first");
+      startCounting();
+      await open("b.md");
+      endRunForTests("exit");
+      expect(await justOpened()).toEqual({ [filePath]: "reopening" });
     });
 
     it("gets no session under a path its file has left", async () => {
-      const id = await open("old.md");
-      const filePath = getOpenDocs().get(id)?.filePath as string;
+      const filePath = await openPath("old.md");
       await fs.rename(filePath, path.join(dir, "new.md")); // a rename part way through
       await saveForCrash();
       expect(await exists(sessionFile(filePath))).toBe(false);
     });
 
-    it("keeps the session for a start that can tell the user", async () => {
+    it("stays closed but remembered until a start that can tell the user", async () => {
       await open("a.md");
       await saveForCrash();
       await crashAndStart();
       await crashAndStart(false);
       expect([openPaths(), notices()]).toEqual([[], []]);
+      startCounting();
+      await open("b.md");
+      endRunForTests("exit");
       await crashAndStart();
-      expect(notices()).toHaveLength(1);
+      expect(notices()).toEqual([expect.stringContaining("opening a.md,")]);
+    });
+
+    it("reopens everything when the record can't be read", async () => {
+      await open("a.md");
+      await saveForCrash();
+      await fs.writeFile(justOpenedFile(), "{ torn");
+      await crashAndStart();
+      expect(openPaths()).toEqual(["a.md"]);
     });
 
     it("names five and counts the rest", async () => {
