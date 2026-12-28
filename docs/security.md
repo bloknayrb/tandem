@@ -390,7 +390,12 @@ bounds it once on:
   page-drawing check as any page, and any doubt draws the page whole (rule 8). Own window only,
   `no-store`, never written to a Y.Doc. **Void if** a stripped page is ever served from a disk or
   conflicted layout or from another token's runs, or the window shows a stripped page while it
-  does not draw every block it named.
+  does not draw every block it named. Since PR 4.4 the window loads page drawings lazily, near
+  the view: each page is asked with the blocks paired on it in the applied layout (a page with
+  none is asked whole, from the page route), an answer that reaches the window after its layout
+  was replaced is dropped unused and its URL revoked, and a `conflict` answer ends editing on
+  the page. That keeps the bound above: a shown stripped page is always one of the applied
+  layout's, and the editor draws every block it named.
 - **Void if** a face reaches the window without passing the rebuild, the window loads a face
   any other way, the route answers another origin, or a table joins the kept set without a
   check of its own.
