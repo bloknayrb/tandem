@@ -255,17 +255,26 @@ export async function placement(page: Page, documentId: string): Promise<Placeme
         out.issues.push(`block ${pb.ordinal}: DOM text ${len} chars, model ${want}`);
         continue;
       }
-      const rangeAt = (offset: number): DOMRect | null => {
+      const pointAt = (offset: number, end: boolean): [Text, number] | null => {
         for (let i = at.length - 1; i >= 0; i--) {
           const [t, s] = at[i];
-          if (offset >= s && offset < s + t.length) {
-            const r = document.createRange();
-            r.setStart(t, offset - s);
-            r.setEnd(t, offset - s + 1);
-            return r.getClientRects()[0] ?? null;
-          }
+          if (end ? offset > s && offset <= s + t.length : offset >= s && offset < s + t.length)
+            return [t, offset - s];
         }
         return null;
+      };
+      // The box of characters `from` to `to`. A word is measured whole, never
+      // by its first character: WebKit snaps the rect of part of a text box
+      // to whole pixels (up to 0.75 pt here), and in this DOM each word is a
+      // text box of its own between gap spans.
+      const rangeAt = (from: number, to = from + 1): DOMRect | null => {
+        const a = pointAt(from, false);
+        const b = pointAt(to, true);
+        if (!a || !b) return null;
+        const r = document.createRange();
+        r.setStart(a[0], a[1]);
+        r.setEnd(b[0], b[1]);
+        return r.getClientRects()[0] ?? null;
       };
       const textAt = (offset: number): Element | null => {
         for (let i = at.length - 1; i >= 0; i--) {
@@ -302,7 +311,7 @@ export async function placement(page: Page, documentId: string): Promise<Placeme
           out.worstBaseline = Math.max(out.worstBaseline, Math.abs(y - line.baseline / 1000));
         }
         line.words.forEach((w, wi) => {
-          const r = rangeAt(w[0]);
+          const r = rangeAt(w[0], w[0] + Math.max(1, w[1]));
           if (!r) {
             out.issues.push(`block ${pb.ordinal}: word at ${w[0]} has no box`);
             return;
@@ -317,7 +326,7 @@ export async function placement(page: Page, documentId: string): Promise<Placeme
             out.worstStartAt = `block ${pb.ordinal} (${el.tagName.toLowerCase()}) line ${li} word ${wi} ${JSON.stringify(word)}: at ${x.toFixed(3)} pt, record ${(w[2] / 1000).toFixed(3)} pt`;
             out.worstLine = line.words
               .map((v) => {
-                const vr = rangeAt(v[0]);
+                const vr = rangeAt(v[0], v[0] + Math.max(1, v[1]));
                 const vx = vr ? ptOf(vr.left - box.left, img).toFixed(2) : "?";
                 const gr = rangeAt(v[0] - 1);
                 const gw = gr ? ptOf(gr.width, img).toFixed(2) : "?";
