@@ -719,7 +719,13 @@ const FAN_OUT = [
   "server/documents/reload-remap.ts -> shared/positions/types.ts (value) x1",
   "server/documents/reload-remap.ts -> shared/sanitize.ts (value) x1",
   "server/documents/reload-remap.ts -> shared/snapshot.ts (value) x1",
+  "server/documents/reload-remap.ts -> shared/detached.ts (value) x1",
   "server/documents/reload-remap.ts -> shared/types.ts (type) x1",
+  // Text a reload took away, found again by the one that brings it back (1.5).
+  "server/documents/touched-hunks.ts -> shared/detached.ts (value) x1",
+  "server/documents/touched-hunks.ts -> shared/positions/types.ts (value) x1",
+  "server/documents/touched-hunks.ts -> shared/snapshot.ts (value) x1",
+  "server/documents/touched-hunks.ts -> shared/types.ts (type) x1",
   // #2400: moving records stored under a short spelling's key to the long
   // spelling's. It touches the session and annotation-envelope stores through
   // one move function each, and nothing else.

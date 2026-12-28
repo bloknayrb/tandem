@@ -1,7 +1,11 @@
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { isDetached } from "../../shared/detached";
 import { type PmRangeResult, toFlatOffset } from "../../shared/positions/index";
-import { snapshotContradicts, snapshotSearchPrefix } from "../../shared/snapshot";
+import {
+  isSnapshotTruncated,
+  snapshotContradicts,
+  snapshotSearchPrefix,
+} from "../../shared/snapshot";
 import type { Annotation } from "../../shared/types";
 import { flatOffsetToPmPos, pmDocFlatText } from "../positions";
 
@@ -39,23 +43,21 @@ function* occurrences(text: string, flat: string): Generator<{ from: number; to:
 
 /**
  * Where the text of a record whose stored offsets cover something else stands
- * now: of several places the nearest. When a reload took the text away, a copy
- * elsewhere is not it (the server's remap refused it). Its return can only be the
- * one place there is, from where the change began, which is where the record was
- * left, to the end of that line: a sentence changed on disk and changed back.
+ * now: of several places the nearest. Null once a reload took the text away: a
+ * copy elsewhere is not it, and the reload that brings it back anchors it again.
  */
 function findText(ann: Annotation, flat: string): { from: number; to: number } | null {
+  if (isDetached(ann)) return null;
   let nearest: { from: number; to: number } | null = null;
   const distance = (at: number) => Math.abs(at - ann.range.from);
-  const detached = isDetached(ann);
-  const left = ann.range.from;
-  const returned = (place: { from: number; to: number }) =>
-    place.to >= left && !flat.slice(left, place.from).includes("\n");
   for (const place of occurrences(snapshotSearchPrefix(ann), flat)) {
-    if (detached && (nearest || !returned(place))) return null;
     // They come in order, so the first that is further away ends the search.
     if (nearest && distance(place.from) >= distance(nearest.from)) break;
     nearest = place;
+  }
+  if (nearest && isSnapshotTruncated(ann)) {
+    const end = Math.min(flat.length, nearest.from + ann.range.to - ann.range.from);
+    nearest.to = Math.max(nearest.to, end);
   }
   return nearest;
 }
@@ -75,10 +77,10 @@ const isElsewhere = (ann: Annotation, flat: string): boolean =>
  */
 export function isTextGone(ann: Annotation, flatText: () => string): boolean {
   if (ann.status !== "pending" || ann.relRange || !ann.range) return false;
+  if (isDetached(ann)) return true;
   const flat = flatText();
-  // An editor still filling up holds nothing yet; only the server detaches.
-  if (flat === "") return isDetached(ann);
-  return isElsewhere(ann, flat) && findText(ann, flat) === null;
+  // An editor still filling up holds nothing yet.
+  return flat !== "" && isElsewhere(ann, flat) && findText(ann, flat) === null;
 }
 
 /**

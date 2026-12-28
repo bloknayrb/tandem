@@ -14,7 +14,8 @@ const isOpenAndDetached = (ann: Annotation | undefined): boolean =>
  * Tell the editor how many annotations a reload took the text away from. Call it
  * once the reload has settled, after any envelope merge. A count only: private
  * notes are in it. Not counted: the tutorial's own, which are put back, and a
- * file's comments, which a sync places again.
+ * file's comments, which a sync places again. Not for a source view commit,
+ * which is the user's own edit.
  */
 export function notifyDetached(id: string, doc: Y.Doc, remap: ReloadRemap | undefined): void {
   if (!remap) return;
@@ -27,15 +28,17 @@ export function notifyDetached(id: string, doc: Y.Doc, remap: ReloadRemap | unde
   if (count === 0) return;
   const [were, cards] =
     count === 1 ? ["annotation was", "Its card"] : ["annotations were", "Their cards"];
+  const noticeId = generateNotificationId();
   pushNotification({
-    id: generateNotificationId(),
+    id: noticeId,
     type: "file-reloaded",
     severity: "warning",
     message:
       `${count} ${were} on text that changed in ${path.basename(remap.filePath.replace(/\\/g, "/"))}. ` +
       `${cards} still ${count === 1 ? "shows" : "show"} the old text.`,
     documentId: id,
-    dedupKey: `detached:${id}`,
+    // One of its own: a repeat count beside this message would read as annotations.
+    dedupKey: `detached:${noticeId}`,
     timestamp: Date.now(),
   });
 }

@@ -14,12 +14,12 @@ import {
   applyRemap,
   captureRemapInput,
   editBudgetFor,
-  type Hunk,
   lineHunks,
   mapRange,
   type ReloadRemap,
   remapEnvelopeWins,
 } from "../../src/server/documents/reload-remap.js";
+import type { Hunk } from "../../src/server/documents/touched-hunks.js";
 import { loadMarkdown } from "../../src/server/file-io/markdown.js";
 import { extractText } from "../../src/server/mcp/document-model.js";
 import { anchoredRange, refreshRange } from "../../src/server/positions.js";
@@ -497,6 +497,46 @@ describe("applyRemap — moved text", () => {
     );
     reload(doc, "bravo TWO\n\ncharlie\n\nzulu\n");
     expectDetached(doc, "p");
+  });
+});
+
+describe("applyRemap — text that comes back", () => {
+  const PLAN = "# Plan\n\nIntro one.\n\nThe budget is ten.\n\nMore.\n";
+  const TWICE = `${PLAN}\nEnd.\n\nThe budget is ten.\n`;
+
+  it.each([
+    ["its line rewritten", PLAN, PLAN.replace("The budget is ten", "We have no money")],
+    ["its line deleted", PLAN, PLAN.replace("The budget is ten.\n\n", "")],
+    [
+      "the paragraph above rewritten too",
+      PLAN,
+      PLAN.replace("Intro one", "Something else").replace("The budget is ten", "No money"),
+    ],
+    ["everything deleted", PLAN, ""],
+    ["a copy left standing elsewhere", TWICE, TWICE.replace("The budget is ten", "No money")],
+  ])("is attached again: %s", (_label, start, away) => {
+    const doc = makeMarkdownDoc(start);
+    const { range } = seedOn(doc, "a", "budget is ten");
+    reload(doc, away);
+    expect(annotationsOf(doc).get("a")?.relRange).toBeUndefined();
+    expect(kindOf(doc, "a")).toBe("degraded");
+    reload(doc, start);
+    expect(annotationsOf(doc).get("a")?.range).toEqual(range);
+    expect(kindOf(doc, "a")).toBe("ok");
+  });
+
+  it.each([
+    ["in another place", "Intro one.\n\nNo money.\n\nMore.\n\nThe budget is ten.\n", {}],
+    ["twice", "Intro one.\n\nThe budget is ten. The budget is ten.\n\nMore.\n", {}],
+    ["with a cut-off snapshot", PLAN.slice(8), { textSnapshotTruncated: true }],
+  ])("stays detached: %s", (_label, back, extra) => {
+    const doc = makeMarkdownDoc(PLAN.slice(8));
+    seedOn(doc, "a", "budget is ten", 0, extra);
+    reload(doc, "Intro one.\n\nNo money.\n\nMore.\n");
+    reload(doc, back);
+    const ann = annotationsOf(doc).get("a");
+    expect(ann?.range.from).toBe(ann?.range.to);
+    expect(ann?.relRange).toBeUndefined();
   });
 });
 

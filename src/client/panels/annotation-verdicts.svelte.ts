@@ -184,7 +184,13 @@ export function createAnnotationVerdicts(deps: {
     let flat: string | undefined;
     const flatText = () => (flat ??= live ? pmDocFlatText(live.state.doc) : "");
     const gone = new Set<string>();
-    for (const ann of deps.getAnnotations()) if (isTextGone(ann, flatText)) gone.add(ann.id);
+    for (const ann of deps.getAnnotations()) {
+      try {
+        if (isTextGone(ann, flatText)) gone.add(ann.id);
+      } catch {
+        // No verdict, no line: as in `lostTargets`, the panels must still render.
+      }
+    }
     if (setsEqual(gone, lastGone)) return lastGone;
     lastGone = gone;
     return gone;

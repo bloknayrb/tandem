@@ -54,6 +54,8 @@
  *          it had none. `refreshRange`'s lazy-attach gate then answers
  *          `degraded` for it forever: honest, and it paints nothing. Each
  *          collapse logs one `[reload-remap] detached annotation <id>` line.
+ *          A later reload that puts its text back there re-anchors it
+ *          (`returnedRange`, `touched-hunks.ts`).
  *        - **Found, but an endpoint cannot be anchored** (a heading prefix, an
  *          empty block's separator) — the range is kept without a relRange,
  *          which is what `anchoredRange`'s `fullyAnchored: false` means; it is
@@ -103,6 +105,7 @@
 import { diffLines } from "diff";
 import type * as Y from "yjs";
 import { Y_MAP_ANNOTATIONS } from "../../shared/constants.js";
+import { isDetached } from "../../shared/detached.js";
 import { type DocumentRange, toFlatOffset } from "../../shared/positions/types.js";
 import { atMapKey, sanitizeAnnotation } from "../../shared/sanitize.js";
 import {
@@ -125,14 +128,7 @@ import {
   splitsSurrogatePair,
   storedRangeStillMatches,
 } from "../positions.js";
-
-/** One changed region: old `[oldFrom, oldTo)` became new `[newFrom, newTo)`. */
-export interface Hunk {
-  oldFrom: number;
-  oldTo: number;
-  newFrom: number;
-  newTo: number;
-}
+import { type Hunk, returnedRange, touchedHunks } from "./touched-hunks.js";
 
 /**
  * Edit-distance budget, in LINES, before the diff gives up. Past it `diffLines`
@@ -339,29 +335,6 @@ export function mapRange(range: DocumentRange, hunks: readonly Hunk[]): Document
   const to = mapEnd(range.to, hunks);
   if (from === null || to === null) return null;
   return { from: toFlatOffset(from), to: toFlatOffset(to) };
-}
-
-/**
- * The hunks a range touches, first and last, for the probe window. A non-empty
- * hunk touches when it overlaps the range; an insertion when it falls strictly
- * inside it; and a point inside a hunk touches that hunk.
- */
-function touchedHunks(range: DocumentRange, hunks: readonly Hunk[]): [Hunk, Hunk] | null {
-  let first: Hunk | null = null;
-  let last: Hunk | null = null;
-  const { from: f, to: t } = range;
-  for (const h of hunks) {
-    const touches =
-      f === t
-        ? h.oldFrom <= f && f <= h.oldTo
-        : h.oldFrom === h.oldTo
-          ? f < h.oldFrom && h.oldFrom < t
-          : h.oldFrom < t && h.oldTo > f;
-    if (!touches) continue;
-    first ??= h;
-    last = h;
-  }
-  return first && last ? [first, last] : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -656,6 +629,15 @@ function withRange(
   return (relRange ? { ...rest, range, relRange } : { ...rest, range }) as Annotation;
 }
 
+/** The touched hunks' new span, widened to the record's own mapped edges outside them. */
+function probeWindow(range: DocumentRange, first: Hunk, last: Hunk, hunks: readonly Hunk[]) {
+  return {
+    windowFrom:
+      range.from < first.oldFrom ? (mapStart(range.from, hunks) ?? first.newFrom) : first.newFrom,
+    windowTo: range.to > last.oldTo ? (mapEnd(range.to, hunks) ?? last.newTo) : last.newTo,
+  };
+}
+
 export function remapOne(
   ydoc: Y.Doc,
   entry: RemapEntry,
@@ -706,10 +688,16 @@ export function remapOne(
     return withRange(ann, anchored.range, anchored.fullyAnchored ? anchored.relRange : undefined);
   };
 
+  // Detached by an earlier reload: only its text coming back moves it off its point.
+  const returned = returnedRange(ann, oldRange, hunks, newText);
+  if (returned) return anchorOrKeep(returned.from, returned.to);
+
   const truncated = !trusted && isSnapshotTruncated(ann);
   const probe = trusted
     ? remap.oldText.slice(oldRange.from, oldRange.to)
-    : snapshotSearchPrefix(ann);
+    : isDetached(ann)
+      ? ""
+      : snapshotSearchPrefix(ann);
   const span = oldRange.to - oldRange.from;
 
   // A truncated snapshot is a PREFIX (#1486): it places the start, and the
@@ -752,14 +740,7 @@ export function remapOne(
   // had, which `refreshRange` then reads as matching and re-attaches anyway.
   if (trusted && oldRange.from === oldRange.to) return anchorOrKeep(first.newFrom, first.newFrom);
 
-  // The window: the touched hunks' new span, widened to the record's own
-  // mapped edges where those lie outside the hunks.
-  const windowFrom =
-    oldRange.from < first.oldFrom
-      ? (mapStart(oldRange.from, hunks) ?? first.newFrom)
-      : first.newFrom;
-  const windowTo =
-    oldRange.to > last.oldTo ? (mapEnd(oldRange.to, hunks) ?? last.newTo) : last.newTo;
+  const { windowFrom, windowTo } = probeWindow(oldRange, first, last, hunks);
 
   const expected =
     mapStart(oldRange.from, hunks) ?? first.newFrom + (oldRange.from - first.oldFrom);

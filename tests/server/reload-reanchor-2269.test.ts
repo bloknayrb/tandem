@@ -316,7 +316,9 @@ describe.each(Object.keys(PATHS))("%s carries annotations onto the new content",
 
     await reload(NEW);
 
-    expect(detachedNotices()).toHaveLength(1);
+    // A source view commit is the user's own edit.
+    expect(detachedNotices()).toHaveLength(name.startsWith("source-view") ? 0 : 1);
+    if (name.startsWith("source-view")) return;
     expect(detachedNotices()[0]).toMatchObject({
       type: "file-reloaded",
       severity: "warning",

@@ -25,11 +25,11 @@ import { collectBlocks, extractText } from "../mcp/document-model.js";
 import {
   applyRemap,
   captureRemapInput,
-  type Hunk,
   lineHunks,
   type ReloadRemap,
   type RemapInput,
 } from "./reload-remap.js";
+import type { Hunk } from "./touched-hunks.js";
 
 /** One author's stretch of the flat text. */
 export interface AuthorSpan extends Pick<AuthorshipRange, "id" | "author" | "timestamp"> {

@@ -54,12 +54,8 @@ describe("isTextGone", () => {
   it.each<[string, Extras, string, boolean]>([
     ["its text stands where it was", {}, "hello world", false],
     ["a reload took its text away", DETACHED, "bye world", true],
-    ["taken away, and back where it was", DETACHED, "oh hello", false],
-    ["taken away, and back further on in its line", DETACHED, "The hello", false],
-    ["taken away, though a copy stands before it", { range: range(9, 9) }, "hello so bye", true],
-    ["taken away, though a copy stands on another line", DETACHED, "bye\nhello", true],
-    // Which of them it was can't be told.
-    ["taken away, and one of two copies there", DETACHED, "oh hello hello", true],
+    // Only the reload that brings it back attaches it again.
+    ["taken away, though a copy stands there", DETACHED, "bye hello", true],
     ["a later paragraph made a heading", { textSnapshot: "a\nb" }, "Oh a\n## b", false],
     ["a line break that became a space", { textSnapshot: "a\nb" }, "Oh! a b", false],
     ["its heading's level changed", { textSnapshot: "## a" }, "Oh!\n### a", false],
@@ -184,6 +180,10 @@ describe("in the editor", () => {
     expect(shown()).toEqual([11, "world"]);
     api.scrollToAnnotation(comment({ textSnapshot: "world", range: range(21, 26) }));
     expect(shown()).toEqual([22, "world"]);
+    // A cut-off snapshot is only the beginning of it.
+    const cut = { textSnapshot: "wor", textSnapshotTruncated: true };
+    api.scrollToAnnotation(comment({ ...cut, range: range(8, 13) }));
+    expect(shown()).toEqual([11, "world"]);
     unmount();
   });
 });
