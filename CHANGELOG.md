@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A `.pmd` file's own comments show once in the margins.** With comment cards in the margins, each comment that came with the file was drawn on both sides of the page. They now show on the right only. In a narrow window, where cards shrink to dots, theirs showed a cut-off name; they are dots now too.
 - **Files opened just before a crash come back (#2900).** Tandem recorded a file for reopening only once it had been open for five seconds, and up to a minute later after a forced reload or **Clear all…**, so a crash before that lost its tab. It now records it right away. If Tandem stops again within seconds of reopening such a file, it leaves the file closed and tells you its name, so a file that crashes Tandem can't keep it from starting.
 - **The desktop app remembers the zoom you see (#2862).** Zooming with `Ctrl` and the scroll wheel wasn't saved at all, and zooming with the keys could save a different level than the one on screen. Zoom now goes from 50% to 200% in the same steps on every system. On Windows, pinching a touch screen no longer magnifies the window. `Ctrl+Alt+0` makes plain text again instead of resetting the zoom.
 - **The outline marks the right section when one is collapsed.** With a section collapsed, the outline could mark a heading hidden inside it as the one you were reading. It now marks the collapsed heading.
