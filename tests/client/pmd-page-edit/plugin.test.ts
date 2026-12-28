@@ -14,6 +14,7 @@ import {
 } from "../../../src/client/editor/pmd-page-edit/layout-decorations";
 import { DRAWN, NOT_DRAWN, PAIRED } from "../../../src/client/editor/pmd-page-edit/mode-css";
 import {
+  flowSets,
   LOADING_NOTE,
   MODE_CSS,
   type PageEditApply,
@@ -199,6 +200,18 @@ describe("pmdPageEditPlugin", () => {
     expect(handled).toBe(true);
     expect(f.state.doc.child(1).type.name).toBe("paragraph");
     expect(f.state.doc.child(1).textContent).toBe("# three four");
+  });
+
+  it("puts the caret after typed text, even when the state's selection was elsewhere", () => {
+    // Edge 6b: ArrowLeft moved the DOM caret, its selectionchange was not read
+    // yet, and the state's caret one character on was mapped past the typed text.
+    const { e } = setup("<p>one two</p><p>three four</p>");
+    apply(e);
+    const start = topBlocks(e.state.doc)[1].pos + 1;
+    e.view.dispatch(e.state.tr.setSelection(TextSelection.create(e.state.doc, start + 1))); // selection-ok: test
+    e.view.someProp("handleTextInput", (f) => f(e.view, start, start, "Q", () => e.state.tr));
+    expect(e.state.doc.child(1).textContent).toBe("Qthree four");
+    expect(e.state.selection.head).toBe(start + 1);
   });
 
   it("maps, rather than rebuilds, the block being composed", () => {
@@ -506,5 +519,26 @@ describe("pmdPageEditPlugin", () => {
     const st = pmdPageEditKey.getState(e.state)!;
     expect(st.flowing.get("pe1")).toBe(moved);
     expect(st.runs.get("pe1")?.[0].from).toBe(moved + 1);
+  });
+});
+
+describe("flowSets", () => {
+  // Review of PR 2927: a block measured before it unpaired is still flowing for
+  // its colour (it waits for its next page's drawing, rule 4); only its fonts
+  // come from its page's sheet rather than the flow sheet.
+  it("colours every unpaired block as flowing, and leaves only unmeasured ones to the flow sheet", () => {
+    const model = { runs: [{ cls: "r" }] };
+    const layout = {
+      applied: { models: new Map([1, 2, 3].map((n) => [n, model])) },
+      families: new Map([1, 2, 3].map((n) => [n, ["F"]])),
+    } as unknown as PageEditApply;
+    const flowing = new Map<string, number | null>([
+      ["pe1", 0],
+      ["pe2", 10],
+      ["pe3", 20],
+    ]);
+    const sets = flowSets(layout, flowing, new Set(["pe3"]), new Map([["pe1", {}]]));
+    expect([...sets.colour].sort()).toEqual(["pe1", "pe2"]);
+    expect(sets.unmeasured.map((f) => f.prefix)).toEqual(["pe2"]);
   });
 });

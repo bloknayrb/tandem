@@ -201,7 +201,15 @@ export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> 
       handleTextInput: (view, from, to, text) =>
         ours("text", () => {
           if (!pmdPageEditKey.getState(view.state)?.layout || view.composing) return false;
-          const insert = () => view.state.tr.insertText(text, from, to);
+          // The caret goes after what was typed, as ProseMirror's own path sets it
+          // from the DOM: mapping the state's selection instead is wrong when the
+          // DOM caret moved (an arrow key) and its selectionchange was not read
+          // yet, which put the caret one character past the typed text.
+          const insert = () => {
+            const tr = view.state.tr.insertText(text, from, to);
+            const at = tr.mapping.map(to);
+            return tr.setSelection(TextSelection.create(tr.doc, at)); // selection-ok: the caret after typed text
+          };
           if (
             othersHandle(view, (p) =>
               p.props.handleTextInput?.call(p, view, from, to, text, insert),
@@ -263,6 +271,24 @@ function flowingRuns(
       out.push({ prefix, runs: model.runs, families });
   }
   return out;
+}
+
+/**
+ * Of the blocks paired at apply time that no longer are: every one, for colour
+ * (each waits for its next page's drawing, rule 4), and the ones never measured,
+ * whose fonts only the flow sheet holds.
+ */
+export function flowSets(
+  layout: PageEditApply,
+  flowing: ReadonlyMap<string, number | null>,
+  live: ReadonlySet<string>,
+  measured: ReadonlyMap<string, unknown>,
+) {
+  const all = flowingRuns(layout, flowing, live);
+  return {
+    colour: new Set(all.map((f) => f.prefix)) as ReadonlySet<string>,
+    unmeasured: all.filter((f) => !measured.has(f.prefix)),
+  };
 }
 
 /** Whether any block of the layout has a hidden tail (most have none, so the guards skip the walk). */
@@ -492,13 +518,15 @@ class PageEditView {
     const geo: PassGeometry = { pageHeight: u.height, pageGap: u.gap, snapZoom };
     const paired = pairedBlocks(view.state.doc, layout.applied);
     const live = new Set(paired.map((b) => b.prefix));
-    // A block that unpaired keeps its lengths, and its rules stay in its page's
-    // sheet (its fonts); the flow sheet holds only one never measured.
-    const flows = flowingRuns(layout, st.flowing, new Set([...live, ...this.known.keys()]));
-    this.flowsNow = new Set(flows.map((f) => f.prefix));
+    // Every unpaired block flows, for its colour (black until its next page is
+    // drawn, rule 4). One that was measured keeps its lengths, and its rules
+    // stay in its page's sheet (its fonts); the flow sheet holds only one never
+    // measured.
+    const flows = flowSets(layout, st.flowing, live, this.known);
+    this.flowsNow = flows.colour;
     try {
       // Inside: a run's CSS refused here clears the layout through onFail.
-      put(this.flow, flowSheetText(flows));
+      put(this.flow, flowSheetText(flows.unmeasured));
       this.showFrame(view, u);
       this.writeColours();
       this.attach();

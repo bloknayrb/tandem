@@ -51,7 +51,7 @@ export const CSS_ALLOWED: Readonly<Record<CssKind, readonly string[]>> = {
   gap: ["letter-spacing"],
   zero: ["display", "width", "overflow", "white-space"],
   margin: ["margin-inline-start"],
-  block: ["white-space", "line-height", "margin-top"],
+  block: ["white-space", "line-height"],
   break: ["display", "height"],
   mark: ["display", "width", "height"],
   collapsed: ["height", "overflow", "contain"],

@@ -37,8 +37,11 @@ describe("editOffered", () => {
     expect(editOffered(base, "msedge", 1)).toBe(true);
     // Not in a browser that cannot read the collapsed paragraph's selector.
     vi.stubGlobal("CSS", { supports: () => false });
-    expect(editOffered(base, "msedge", 1)).toBe(false);
-    vi.unstubAllGlobals();
+    try {
+      expect(editOffered(base, "msedge", 1)).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("offers no button for a layout applyPageLayout would refuse for good", () => {

@@ -290,11 +290,22 @@ if (LEG === "chromium") {
       if (how === "click") {
         const box = (await block.boundingBox())!;
         await page.mouse.click(Math.max(box.x + 1, at!.left - 4), at!.top + 4);
-        await page.keyboard.press("Home");
       } else {
-        await block.click();
-        await page.keyboard.press("Home");
-        await page.keyboard.press("ArrowRight");
+        // The caret after the first character, then ArrowLeft onto the start.
+        // Not a click and Home: Home goes to the start of the engine line the
+        // click landed on, which in a long block need not be its first.
+        await page.evaluate(
+          ([drawn, i]) => {
+            const b = [...document.querySelectorAll<HTMLElement>(drawn)][i];
+            const t = document.createTreeWalker(b, NodeFilter.SHOW_TEXT).nextNode() as Text;
+            // biome-ignore lint/suspicious/noExplicitAny: the Tiptap editor on its element
+            const ed = (document.querySelector(".ProseMirror") as any).editor;
+            const pos: number = ed.view.posAtDOM(t, 1);
+            ed.chain().setTextSelection(pos).run(); // selection-ok: test puts the caret after the first character
+            ed.view.focus();
+          },
+          [DRAWN_P, at!.i] as const,
+        );
         await page.keyboard.press("ArrowLeft");
       }
       const caretTop = await page.evaluate(() => {
@@ -317,7 +328,9 @@ if (LEG === "chromium") {
         await cdp.send("Input.insertText", { text: "ク" });
       } else await page.keyboard.type("Q");
       const typed = how === "ime" ? "ク" : "Q";
-      await expect.poll(() => block.textContent()).toBe(typed + at!.text);
+      await expect
+        .poll(() => block.textContent(), { message: `${how}: typed at the block's start` })
+        .toBe(typed + at!.text);
       const first = await page.evaluate(
         ([drawn, i, ch]) => {
           const b = [...document.querySelectorAll<HTMLElement>(drawn)][i];
