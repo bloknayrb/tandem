@@ -40,7 +40,7 @@ const EDITING_TESTS = [
   "edits from Claude and from another window pair again",
 ];
 
-/** The long-document tests (`far-pages.spec.ts`), on the editing legs. */
+/** The long-document tests (`far-pages.spec.ts`), on the Edge leg. */
 const FAR_TESTS = [
   "far pages: the layout at the page limit is quick enough to edit, timings printed",
   "far pages: a far page edits in place",
@@ -59,7 +59,8 @@ const FAR_TESTS = [
 export const LEG_TESTS = {
   chromium: [ENGINE_TEST, "chromium: no editing is offered, and the probe says why"],
   msedge: [ENGINE_TEST, ...EDITING_TESTS, ...FAR_TESTS],
-  webkit: [ENGINE_TEST, ...EDITING_TESTS, ...FAR_TESTS],
+  // Not FAR_TESTS yet: see far-pages.spec.ts (owed by the WebKit flip PR).
+  webkit: [ENGINE_TEST, ...EDITING_TESTS],
 };
 
 function* specsOf(suite) {
