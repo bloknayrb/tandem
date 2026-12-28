@@ -40,7 +40,7 @@ import {
   snapshotDirtyVersion,
 } from "../documents/dirty.js";
 import { warnIfTooLargeToReopen } from "../documents/file-size-notice.js";
-import { settle } from "../documents/just-opened.js";
+import { noteTrying, settle } from "../documents/just-opened.js";
 import {
   type KeptBackup,
   reportKeptBackupOnFailure,
@@ -1969,10 +1969,10 @@ async function restoreSessions(
   const stranded: Array<{ filePath: string; err: unknown }> = [];
   for (const session of inTabOrder(restore, previousTabs)) {
     const { filePath, readOnly } = session;
+    noteTrying(filePath);
     try {
-      // Carry the persisted read-only flag back through: without it every
-      // restored document takes `resolveAndValidatePath`'s hardcoded `false`,
-      // and a read-only tab (View Changelog) comes back writable.
+      // Without the persisted flag, `resolveAndValidatePath` says `false` and a
+      // read-only tab (View Changelog) comes back writable.
       const opened = await openFromRestore({ filePath, readOnly });
       restoredCount++;
       settle(filePath);

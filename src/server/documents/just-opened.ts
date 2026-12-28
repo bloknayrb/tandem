@@ -49,6 +49,8 @@ let counting = false;
 let exiting = false;
 /** `entries` holds what the last run left. A run that ends before that (another Tandem is running) leaves the list alone. */
 let taken = false;
+/** The file startup is reopening now, or reopened last. */
+let trying: string | null = null;
 /** The last write failed, so the file does not say what `entries` does. */
 let unwritten = false;
 
@@ -103,9 +105,17 @@ export function settle(filePath: string): void {
   entry.timer = setTimeout(() => forget(filePath), stay).unref();
 }
 
-/** The user, or an AI, is opening `filePath`. Call `settle` once it is open. */
+/**
+ * The user, or an AI, is opening `filePath`. Call `settle` once it is open. One
+ * startup reopened keeps its last chance, closed and opened again or not.
+ */
 export function noteOpened(filePath: string): void {
   if (!recording || isUploadPath(filePath)) return;
+  const known = entries.get(filePath);
+  if (known?.from === "startup") {
+    clearTimeout(known.timer);
+    return;
+  }
   add(filePath, "opened", "run");
   write();
 }
@@ -113,8 +123,7 @@ export function noteOpened(filePath: string): void {
 /**
  * An open file's content is about to be replaced (a reload, a restore): the new
  * content has not proved itself. Call it before the content is parsed, which may
- * be what stops Tandem, and `settle` once that is over. One startup reopened
- * keeps its last chance.
+ * be what stops Tandem, and `settle` once that is over.
  */
 export function noteReplacing(filePath: string): void {
   if (!entries.has(filePath)) noteOpened(filePath);
@@ -165,6 +174,11 @@ export function noteReopening(filePaths: string[], closed: string[]): boolean {
   return false;
 }
 
+/** Startup reopens `filePath` next. */
+export function noteTrying(filePath: string): void {
+  trying = filePath;
+}
+
 /** `filePath` was refused and Tandem is still running, so the attempt doesn't count. */
 export function noteRefused(filePath: string): void {
   if (!entries.has(filePath)) return;
@@ -196,15 +210,17 @@ export function noteFatalError(): void {
 
 /**
  * Any other exit, a clean quit or a port that is taken, is no file's fault. A
- * crash never gets here. Except one startup was still reopening: that may be
- * what hung, until somebody stopped Tandem. A clean quit calls this before it lets
+ * crash never gets here. Except the one startup was still reopening: that may be
+ * what hung, until somebody stopped Tandem. Those after it were never tried. A clean quit calls this before it lets
  * go of the store: after that, the list belongs to whichever Tandem takes it next.
  */
 export function noteCleanExit(): void {
   if (exiting || !taken) return;
   for (const [filePath, { from, open }] of [...entries]) {
     if (from === "run") entries.delete(filePath);
-    if (from === "startup" && (open || recording)) add(filePath, "opened", from);
+    if (from === "startup" && (open || recording || filePath !== trying)) {
+      add(filePath, "opened", from);
+    }
   }
   write();
   exiting = true;
@@ -219,6 +235,7 @@ export function endRunForTests(how: "crash" | "exit"): void {
   recording = false;
   counting = false;
   taken = false;
+  trying = null;
   exiting = false;
   unwritten = false;
 }

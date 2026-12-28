@@ -46,6 +46,7 @@ import {
   noteFatalError,
   noteReopening,
   noteReplacing,
+  noteTrying,
   REOPENED_SETTLE_MS,
   SETTLE_MS,
   settle as settleFile,
@@ -479,6 +480,27 @@ describe("saveForCrash", () => {
       expect(await exists(sessionFile(filePath))).toBe(true);
     });
 
+    it("is not named in the saved tab list either while its open is unrecorded, whatever session it has", async () => {
+      const id = await open("a.md");
+      await settle();
+      const old = await fs.readFile(sessionFile(path.join(dir, "a.md")));
+      await closeDocumentById(id);
+      await saveForCrash();
+      await fs.writeFile(sessionFile(path.join(dir, "a.md")), old);
+      const full = vi.spyOn(syncFs, "renameSync").mockImplementation(() => {
+        throw new Error("full");
+      });
+      const tabs = await fs.readFile(ctrlFile(), "utf-8");
+      await open("a.md");
+      vi.advanceTimersByTime(2_000);
+      await saveForCrash();
+      expect(await fs.readFile(ctrlFile(), "utf-8")).toBe(tabs);
+      full.mockRestore();
+      vi.advanceTimersByTime(2_000);
+      await saveForCrash();
+      expect(await fs.readFile(ctrlFile(), "utf-8")).not.toBe(tabs);
+    });
+
     it("gets no session in later passes either while its open is unrecorded, unless it has unsaved work", async () => {
       vi.spyOn(syncFs, "renameSync").mockImplementation(() => {
         throw new Error("full");
@@ -505,9 +527,12 @@ describe("saveForCrash", () => {
       const filePath = await openPath("a.md");
       await saveForCrash();
       endRunForTests("crash");
-      noteReopening([filePath], []); // and its open never ends
+      const next = path.join(dir, "next.md");
+      noteReopening([filePath, next], []);
+      noteTrying(filePath); // and its open never ends
       endRunForTests("exit");
-      expect(await justOpened()).toEqual({ [filePath]: "reopening" });
+      // The one after it was never tried, so nothing is held against it.
+      expect(await justOpened()).toEqual({ [filePath]: "reopening", [next]: "opened" });
       await start();
       expect(openPaths()).not.toContain("a.md");
     });
@@ -542,6 +567,19 @@ describe("saveForCrash", () => {
       startCounting();
       replaced(filePath);
       expect(await justOpened()).toEqual({ [filePath]: "reopening" });
+    });
+
+    it("keeps its last chance when it is closed and opened again", async () => {
+      const filePath = await openPath("a.md");
+      await saveForCrash();
+      await crashAndStart();
+      startRecording();
+      startCounting();
+      await closeDocumentById([...getOpenDocs().keys()][0]);
+      await openFromDisk(filePath);
+      expect(await justOpened()).toEqual({ [filePath]: "reopening" });
+      vi.advanceTimersByTime(REOPENED_SETTLE_MS);
+      expect(await justOpened()).toEqual({});
     });
 
     it("is counted when the reload of an external edit brings the content in", async () => {

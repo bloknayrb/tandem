@@ -122,17 +122,22 @@ export async function saveForCrash(): Promise<void> {
   // Published documents only: one still being opened may have no content yet, and
   // a session of it would replace the file's text on the next start.
   const ready = new Set(publishedRoomIds());
+  let held = false;
   for (const [id, state] of getOpenDocs()) {
     if (!ready.has(id) || isUploadPath(state.filePath)) continue;
     const tracked = trackDocument(getOrCreateDocument(id), state.filePath);
     await saveFirst(id, state, tracked);
-    if (!mayHaveSession(id, state)) continue;
+    if (!mayHaveSession(id, state)) {
+      held = true;
+      continue;
+    }
     await saveIfChanged(tracked, `the session of ${id}`, () => saveDocumentSession(id, state));
   }
   const ctrl = getOrCreateDocument(CTRL_ROOM);
   // Tracked even when it isn't saved: a new tab is what calls for a pass right away.
   const tracked = trackControl(ctrl);
-  if (keepUnreadControl) return;
+  // The tab list reopens a file too, where an older session of it is on disk.
+  if (keepUnreadControl || held) return;
   await saveIfChanged(tracked, "the open tabs, chat and mode", () => saveCtrlSession(ctrl));
 }
 
