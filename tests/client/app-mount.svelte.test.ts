@@ -395,6 +395,7 @@ describe("App.svelte mounts whole under happy-dom", () => {
     flushSync();
     await vi.waitFor(() => expect(ids()).toContain("integration-wizard"));
     await vi.waitFor(() => expect(ids()).not.toContain("settings-modal"));
+    expect(errors).toEqual([]);
   });
 
   it("fetches only from this computer or its own origin, never a real server", async () => {

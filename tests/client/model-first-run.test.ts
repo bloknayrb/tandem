@@ -13,8 +13,8 @@ import { readAppSource, stripAppComments } from "../helpers/app-source";
  * #1123, ADR-039 item 21 as amended by W1 ("Cheaper: tied to the setup
  * wizard"): the first-run local-model window is offered once, decided when the
  * integration wizard closes. The pure halves are tested here; App's wiring is
- * pinned from its comment-stripped source (`app-mount.svelte.test.ts` mounts App,
- * but with no server and no wizard to close).
+ * pinned from its comment-stripped source (`app-mount.svelte.test.ts` mounts App
+ * and closes a first-run wizard, but never offers this window).
  */
 
 // Every input set so the window IS offered; each case below flips exactly one.
@@ -354,19 +354,37 @@ describe("App.svelte wires the first-run local-model window (#1123, R1)", () => 
   });
 
   it("retries the model list on connect inside a .then, after a failed load, once per connection (R1.1a)", () => {
-    const at = app.indexOf("modelsStore.reload()");
+    // In `hooks/useConnectRechecks.svelte.ts` since tech-debt D3.7; App hands
+    // it the connection flag and the two stores, whole.
+    const rechecks = stripAppComments(
+      readFileSync(join(process.cwd(), "src/client/hooks/useConnectRechecks.svelte.ts"), "utf-8"),
+    );
+    const call = app.indexOf("createConnectRechecks({");
+    expect(call).toBeGreaterThan(-1);
+    expect(app.slice(call, app.indexOf("\n});", call) + 4)).toBe(
+      [
+        "createConnectRechecks({",
+        "  connected: () => yjsSync.connected,",
+        "  firstRun,",
+        "  models: modelsStore,",
+        "});",
+      ].join("\n"),
+    );
+    expect(app.match(/createConnectRechecks\(/g)).toHaveLength(1);
+    expect(app).not.toContain("modelsStore.reload()");
+    const at = rechecks.indexOf("deps.models.reload()");
     expect(at).toBeGreaterThan(-1);
-    const effect = app.slice(app.lastIndexOf("$effect(", at), at);
-    expect(effect).toMatch(/yjsSync\.connected/);
+    const effect = rechecks.slice(rechecks.lastIndexOf("$effect(", at), at);
+    expect(effect).toMatch(/deps\.connected\(\)/);
     // Only after a FAILED load, never while one runs, never once loaded: a
     // retry before the boot load would load the pre-reconcile list.
     expect(effect).toMatch(
-      /if \(modelsStore\.loaded \|\| !modelsStore\.loadFailed \|\| modelsStore\.loading\) return;/,
+      /if \(deps\.models\.loaded \|\| !deps\.models\.loadFailed \|\| deps\.models\.loading\) return;/,
     );
     // The latch: a plain `let` (not `$state`), tested in an early return and
     // set before the continuation. Without it a failed retry would re-fire
     // this effect (it reads `loading`) against the server in a loop.
-    expect(app).toContain("let modelsReloadTriedThisConnection = false;");
+    expect(rechecks).toContain("let modelsReloadTriedThisConnection = false;");
     const tested = effect.indexOf("if (modelsReloadTriedThisConnection) return;");
     const set = effect.indexOf("modelsReloadTriedThisConnection = true;");
     expect(tested).toBeGreaterThan(-1);
@@ -374,19 +392,20 @@ describe("App.svelte wires the first-run local-model window (#1123, R1)", () => 
     expect(effect.indexOf(".then(")).toBeGreaterThan(set);
     // A disconnect re-arms the retry, so a later reconnect retries a failed one.
     expect(effect).toMatch(
-      /if \(!yjsSync\.connected\) \{\s*modelsReloadTriedThisConnection = false;\s*return;\s*\}/,
+      /if \(!deps\.connected\(\)\) \{\s*modelsReloadTriedThisConnection = false;\s*return;\s*\}/,
     );
     expect(effect).toMatch(
-      /\.then\(\(\) => \{\s*if \(!modelsStore\.loaded && !modelsStore\.loading\) return $/,
+      /\.then\(\(\) => \{\s*if \(!deps\.models\.loaded && !deps\.models\.loading\) return $/,
     );
-    // Nothing else writes the latch: every assignment in App, in any form,
+    // Nothing else writes the latch: every assignment in the hook, in any form,
     // the declaration excluded, is the reset and the set above.
     const writes = [
-      ...app.matchAll(
+      ...rechecks.matchAll(
         /(?<!let )\bmodelsReloadTriedThisConnection\s*(\|\|=|&&=|\?\?=|=(?!=))\s*([^;\n]*)/g,
       ),
     ].map((m) => `${m[1]} ${m[2].trim()}`);
     expect(writes.sort()).toEqual(["= false", "= true"]);
+    expect(app).not.toContain("modelsReloadTriedThisConnection");
   });
 
   it("no longer derives the window from the registry", () => {
@@ -394,17 +413,18 @@ describe("App.svelte wires the first-run local-model window (#1123, R1)", () => 
   });
 });
 
-// No test drives the window's decision through a mounted App.svelte, so the wiring of that input is pinned
-// from source: the window's decision is fed the page's OWN origin verdict,
-// which is fixed for a page load. It must not be fed the refusal latch.
-describe("App.svelte feeds the window the page's own-window verdict (#2404)", () => {
-  const app = readFileSync(
+// No test drives the window's decision through a mounted App.svelte, so the
+// wiring of that input is pinned from the wizard lifecycle's source: the
+// decision is fed the page's OWN origin verdict, which is fixed for a page
+// load. It must not be fed the refusal latch.
+describe("the wizard lifecycle feeds the window the page's own-window verdict (#2404)", () => {
+  const wiz = readFileSync(
     join(import.meta.dirname, "..", "..", "src", "client", "hooks", "useWizardLifecycle.svelte.ts"),
     "utf8",
   );
 
   it("pageCannotChangeModels is the page-origin classification, not the latch", () => {
-    expect(app).toMatch(/pageCannotChangeModels:\s*modelsPageAccess\(\)\s*===\s*"foreign"/);
-    expect(app).not.toMatch(/pageCannotChangeModels:[^\n]*blocked/);
+    expect(wiz).toMatch(/pageCannotChangeModels:\s*modelsPageAccess\(\)\s*===\s*"foreign"/);
+    expect(wiz).not.toMatch(/pageCannotChangeModels:[^\n]*blocked/);
   });
 });

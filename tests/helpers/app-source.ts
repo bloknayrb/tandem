@@ -1,7 +1,7 @@
 /**
  * `src/client/App.svelte` with its comments stripped, for the source pins that
- * stand in for mounting App (only `app-mount.svelte.test.ts` mounts it, with no
- * server behind it). #2433 M2.
+ * stand in for mounting App (only `app-mount.svelte.test.ts` mounts it, against
+ * a faked server that answers a few routes). #2433 M2.
  *
  * Markup comments are cut by an `indexOf` loop, never a regex or a `.replace`
  * over `"<!--"` (CodeQL's incomplete multi-character sanitization rule): find

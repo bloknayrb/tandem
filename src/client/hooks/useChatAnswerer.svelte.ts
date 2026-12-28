@@ -352,7 +352,7 @@ export function noteCtrlSynced(doc: object): void {
   _lastCtrlDoc = doc;
   if (newProcess) {
     _processEpoch += 1;
-    // On a microtask, not here: this is called from App's effect, and no
+    // On a microtask, not here: this is called from the view's effect, and no
     // `$state` is written inside a reaction (R1.2). The cost is that the
     // pickup row may change twice (run id cleared, then the read's), one
     // flush apart.
