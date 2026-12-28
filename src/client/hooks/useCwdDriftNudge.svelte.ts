@@ -127,9 +127,10 @@ export function createCwdDriftNudge(deps: CwdDriftNudgeDeps): CwdDriftNudge {
     );
   });
 
-  /** The pill's action row. `relaunchClaudeHere` re-probes on its own (via the
-   * injected `afterLauncherAction`), so both this and the palette command recover
-   * the same way. */
+  /** The pill's action row. `deps.relaunchHere` must re-probe drift on its own
+   * (App.svelte's `relaunchClaudeHere` does, via its injected
+   * `afterLauncherAction`), so both this and the palette command recover the
+   * same way. */
   function relaunchInDriftFolder(): void {
     deps.relaunchHere();
   }

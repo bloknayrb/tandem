@@ -143,7 +143,7 @@ export function createFirstRunNeeded(): FirstRunNeededState {
         clearListAfterFailure(seq);
         // Reset serverVersion + nonce: "set only by a successful answer"
         // is a clearer invariant than "kept from prior success" —
-        // downstream consumers (App.svelte's `closeIntegrationWizard`) gate
+        // downstream consumers (`closeIntegrationWizard` in `useWizardLifecycle`) gate
         // on `serverVersion !== null`. A later list-only re-check from the
         // SAME server restores the version (never the nonce or launch id);
         // that is the answering server's own version, not a stale one.

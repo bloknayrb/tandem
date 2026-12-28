@@ -149,7 +149,12 @@ function dispatchBody(app: string, id: string): string {
 // satisfy one; the limits of that strip are in `tests/helpers/app-source.ts`.
 describe("App.svelte wires the first-run local-model window (#1123, R1)", () => {
   const app = readAppSource();
-  const close = functionBody(app, "closeIntegrationWizard");
+  // The wizard's lifecycle, the window's state included, is in its own module
+  // since tech-debt step D3.6. App.svelte hands in its dialog flags as getters.
+  const wiz = stripAppComments(
+    readFileSync(join(process.cwd(), "src/client/hooks/useWizardLifecycle.svelte.ts"), "utf-8"),
+  );
+  const close = functionBody(wiz, "closeIntegrationWizard");
 
   it("captures the wizard's state at the top of closeIntegrationWizard, before its writes", () => {
     const writes = [
@@ -165,7 +170,7 @@ describe("App.svelte wires the first-run local-model window (#1123, R1)", () => 
     for (const capture of [
       "const closeWasAutoOpen = isAutoOpenFirstRun;",
       "const closeWasManual = manuallyReopened;",
-      "const closeWasWalkthrough = firstRun.walkthrough;",
+      "const closeWasWalkthrough = deps.firstRun.walkthrough;",
     ]) {
       const at = close.indexOf(capture);
       expect(at, capture).toBeGreaterThan(-1);
@@ -201,51 +206,69 @@ describe("App.svelte wires the first-run local-model window (#1123, R1)", () => 
           "autoOpened: closeWasAutoOpen,",
           "manuallyReopened: closeWasManual,",
           "walkthrough: closeWasWalkthrough,",
-          "loaded: modelsStore\\.loaded,",
-          "savedModelCount: modelsStore\\.models\\.length,",
+          "loaded: deps\\.models\\.loaded,",
+          "savedModelCount: deps\\.models\\.models\\.length,",
           "wizardShowing: shouldShowWizard,",
-          "settingsOpen: settingsModalOpen,",
-          "helpOpen: showHelp,",
-          "paletteOpen,",
-          "fileOpenDialogOpen,",
+          "settingsOpen: deps\\.settingsOpen\\(\\),",
+          "helpOpen: deps\\.helpOpen\\(\\),",
+          "paletteOpen: deps\\.paletteOpen\\(\\),",
+          "fileOpenDialogOpen: deps\\.fileOpenDialogOpen\\(\\),",
           "dismissed: modelPickerDismissed,",
           'pageCannotChangeModels: modelsPageAccess\\(\\) === "foreign",',
           "\\}\\) \\) modelPickerShown = true;",
         ].join(" "),
       ),
     );
+    // The other half: App.svelte answers each getter from the flag of the same
+    // name. Swapping two (help for palette) would still typecheck.
+    const lifecycleCall = app.slice(app.indexOf("createWizardLifecycle({"));
+    const args = lifecycleCall.slice(0, lifecycleCall.indexOf("\n});") + 1);
+    for (const line of [
+      "  models: modelsStore,",
+      "  settingsOpen: () => settingsModalOpen,",
+      "  helpOpen: () => showHelp,",
+      "  paletteOpen: () => paletteOpen,",
+      "  fileOpenDialogOpen: () => fileOpenDialogOpen,",
+    ]) {
+      expect(args, line).toContain(`\n${line}\n`);
+    }
     // `reason` is the handler's own parameter, defaulting to "other".
-    expect(app).toMatch(
+    expect(wiz).toMatch(
       /function closeIntegrationWizard\(reason: WizardCloseReason = "other"\): void \{/,
     );
   });
 
   it("writes modelPickerShown true once (in closeIntegrationWizard) and false once (in dismissModelPicker)", () => {
     // Declared exactly once, false, as `$state`.
-    expect(app.match(/\blet modelPickerShown\b/g)).toHaveLength(1);
-    expect(app).toContain("let modelPickerShown = $state(false);");
+    expect(wiz.match(/\blet modelPickerShown\b/g)).toHaveLength(1);
+    expect(wiz).toContain("let modelPickerShown = $state(false);");
+    // App.svelte only reads the window's state, through the lifecycle object.
+    expect(app).not.toContain("modelPickerShown");
     // Every other write, in any assignment form (`=`, `||=`, `&&=`, `??=`).
     // The declaration is not a write.
     const writes = [
-      ...app.matchAll(/(?<!let )\bmodelPickerShown\s*(\|\|=|&&=|\?\?=|=(?!=))\s*([^;\n]*)/g),
+      ...wiz.matchAll(/(?<!let )\bmodelPickerShown\s*(\|\|=|&&=|\?\?=|=(?!=))\s*([^;\n]*)/g),
     ].map((m) => `${m[1]} ${m[2].trim()}`);
     expect(writes.sort()).toEqual(["= false", "= true"]);
     expect(close).toMatch(/modelPickerShown = true;/);
-    expect(functionBody(app, "dismissModelPicker")).toMatch(/modelPickerShown = false;/);
+    expect(functionBody(wiz, "dismissModelPicker")).toMatch(/modelPickerShown = false;/);
   });
 
   it("the wizard's close reason reaches closeIntegrationWizard", () => {
     // Passed by reference, so the wizard's `onClose(reason)` argument arrives.
     // A wrapper such as `() => closeIntegrationWizard()` would drop it.
     expect(app).toMatch(
-      /<IntegrationWizardModal\s+open=\{true\}\s+onClose=\{closeIntegrationWizard\}/,
+      /<IntegrationWizardModal\s+open=\{true\}\s+onClose=\{wizardLifecycle\.close\}/,
     );
+    expect(wiz).toMatch(/\n {4}close: closeIntegrationWizard,\n/);
   });
 
   it("mounts the window on the shown state alone", () => {
-    expect(app).toMatch(/const modelPickerOpen = \$derived\(modelPickerShown\);/);
+    expect(wiz).toMatch(/const modelPickerOpen = \$derived\(modelPickerShown\);/);
+    expect(wiz).toMatch(/get modelPickerOpen\(\) \{\s*return modelPickerOpen;\s*\}/);
+    expect(wiz).toMatch(/\n {4}dismissModelPicker,\n/);
     expect(app).toMatch(
-      /\{#if modelPickerOpen\}\s*<FirstRunModelPickerModal\s+onComplete=\{dismissModelPicker\}\s+onNotify=\{\(n\) => notifications\.push\(n\)\}\s*\/>/,
+      /\{#if wizardLifecycle\.modelPickerOpen\}\s*<FirstRunModelPickerModal\s+onComplete=\{wizardLifecycle\.dismissModelPicker\}\s+onNotify=\{\(n\) => notifications\.push\(n\)\}\s*\/>/,
     );
     // Exactly one mount, and the only block around it is that `{#if}`: a mount
     // nested under another condition, or a second mount elsewhere, could
@@ -269,22 +292,24 @@ describe("App.svelte wires the first-run local-model window (#1123, R1)", () => 
     // The app shell's own block, in its `{:else}` (which holds the whole app,
     // the wizard included; `yjsSync.ready` goes false only at teardown), then
     // the window's first arm: nothing else.
-    expect(open).toEqual(["{#if !yjsSync.ready}{:else}", "{#if modelPickerOpen}"]);
+    expect(open).toEqual(["{#if !yjsSync.ready}{:else}", "{#if wizardLifecycle.modelPickerOpen}"]);
   });
 
   it("the tutorial waits behind the window (R1.5)", () => {
-    expect(app).toContain("{#if tutorial.tutorialActive && !shouldShowWizard && !modelPickerOpen}");
+    expect(app).toContain(
+      "{#if tutorial.tutorialActive && !wizardLifecycle.show && !wizardLifecycle.modelPickerOpen}",
+    );
   });
 
   it("nothing opens over the window (R1.4), each refusal before its handler opens anything", () => {
     const flat = (t: string) => t.replace(/\s+/g, " ");
     // Settings: the wizard's guard, then this one, as the first two statements.
     expect(flat(functionBody(app, "openSettingsModalWithAck"))).toMatch(
-      /^\{ if \(shouldShowWizard\) return; if \(modelPickerOpen\) return; /,
+      /^\{ if \(wizardLifecycle\.show\) return; if \(wizardLifecycle\.modelPickerOpen\) return; /,
     );
     // The file-open dialog: its first statement.
     expect(flat(functionBody(app, "requestOpenFile"))).toMatch(
-      /^\{ if \(modelPickerOpen\) return Promise\.resolve\(\); return openFileForRuntime\(/,
+      /^\{ if \(wizardLifecycle\.modelPickerOpen\) return Promise\.resolve\(\); return openFileForRuntime\(/,
     );
     // Help's shortcut: before it claims the key or toggles Help.
     // The shortcut table is in its own module since tech-debt step D3.4; it
@@ -295,7 +320,7 @@ describe("App.svelte wires the first-run local-model window (#1123, R1)", () => 
         "utf-8",
       ),
     );
-    expect(app).toContain("    modelPicker: () => modelPickerOpen,\n");
+    expect(app).toContain("    modelPicker: () => wizardLifecycle.modelPickerOpen,\n");
     const help = dispatchBody(shortcuts, "toggle-help");
     const helpGuard = help.indexOf("if (deps.open.modelPicker()) return;");
     expect(helpGuard).toBeGreaterThan(-1);
@@ -311,14 +336,14 @@ describe("App.svelte wires the first-run local-model window (#1123, R1)", () => 
       app.indexOf("let fileOpenDialogOpen"),
     );
     const paletteGuard = palette.indexOf(
-      "if (!untrack(() => paletteOpen) && modelPickerOpen) return;",
+      "if (!untrack(() => paletteOpen) && wizardLifecycle.modelPickerOpen) return;",
     );
     expect(paletteGuard).toBeGreaterThan(-1);
     expect(paletteGuard).toBeLessThan(
       palette.indexOf("paletteOpen = !untrack(() => paletteOpen);"),
     );
     expect(app).toMatch(
-      /onOpenHelp=\{\(\) => \{\s*if \(!modelPickerOpen\) showHelp = true;\s*\}\}/,
+      /onOpenHelp=\{\(\) => \{\s*if \(!wizardLifecycle\.modelPickerOpen\) showHelp = true;\s*\}\}/,
     );
     // The comment shortcut does not open a composer or toast behind its scrim.
     const suppressed = shortcuts.indexOf("if (popupSuppressed) {");
@@ -369,12 +394,12 @@ describe("App.svelte wires the first-run local-model window (#1123, R1)", () => 
   });
 });
 
-// Nothing mounts App.svelte in tests, so the wiring of that input is pinned
+// No test drives the window's decision through a mounted App.svelte, so the wiring of that input is pinned
 // from source: the window's decision is fed the page's OWN origin verdict,
 // which is fixed for a page load. It must not be fed the refusal latch.
 describe("App.svelte feeds the window the page's own-window verdict (#2404)", () => {
   const app = readFileSync(
-    join(import.meta.dirname, "..", "..", "src", "client", "App.svelte"),
+    join(import.meta.dirname, "..", "..", "src", "client", "hooks", "useWizardLifecycle.svelte.ts"),
     "utf8",
   );
 

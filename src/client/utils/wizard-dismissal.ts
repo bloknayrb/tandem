@@ -1,5 +1,5 @@
 /**
- * The first-run wizard's localStorage keys (App.svelte). Every access is
+ * The first-run wizard's localStorage keys (`hooks/useWizardLifecycle.svelte.ts`). Every access is
  * wrapped: a storage-disabled browser throws.
  */
 
