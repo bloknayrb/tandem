@@ -70,11 +70,11 @@ const HARNESS_MARKERS = [
  * actually there to find.
  *
  * A bare number is a wider net than a testid string, deliberately: the current
- * clean bundle contains none of these four anywhere. If a future dependency
+ * clean bundle contains none of these six anywhere. If a future dependency
  * ever minifies to one of them, the fix is to renumber the harness port in
  * scripts/test-ports.ts, not to weaken this check.
  */
-const HARNESS_PORT_MARKERS = [4728, 4729, 4378, 4379];
+const HARNESS_PORT_MARKERS = [4728, 4729, 4378, 4379, 4828, 4829];
 
 function* walk(dir) {
   for (const entry of readdirSync(dir)) {

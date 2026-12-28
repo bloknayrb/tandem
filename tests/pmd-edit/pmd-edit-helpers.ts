@@ -108,6 +108,9 @@ export interface Placement {
   blocks: number;
   words: number;
   worstStart: number;
+  /** Where the worst start is (block, line, word, its text), and how many words miss the bound. */
+  worstStartAt: string;
+  startMisses: number;
   worstBaseline: number;
   /** Every page box's size against the page's, and each page SVG's viewBox: the worst miss, CSS px. */
   worstBox: number;
@@ -129,6 +132,8 @@ export async function placement(page: Page, documentId: string): Promise<Placeme
       blocks: 0,
       words: 0,
       worstStart: 0,
+      worstStartAt: "",
+      startMisses: 0,
       worstBaseline: 0,
       worstBox: 0,
       issues: [] as string[],
@@ -185,12 +190,16 @@ export async function placement(page: Page, documentId: string): Promise<Placeme
     // The runs, in the route's spans.
     type Line = { page: number; baseline: number; words: number[][] };
     const blocks = new Map<number, { ordinal: number; runs: Line[] }>();
-    for (let from = 0; from < imgs.length; from += 16) {
+    // Sized from the pages answer, not the drawings shown.
+    const pageCount: number = saved.pages.pages;
+    if (imgs.length !== pageCount)
+      out.issues.push(`${imgs.length} page drawings for ${pageCount} pages`);
+    for (let from = 0; from < pageCount; from += 16) {
       const r = await runsMod.loadRuns(
         docId,
         key,
         from,
-        Math.min(16, imgs.length - from),
+        Math.min(16, pageCount - from),
         fetch,
         true,
       );
@@ -198,7 +207,14 @@ export async function placement(page: Page, documentId: string): Promise<Placeme
         out.issues.push(`runs for pages ${from}+ refused`);
         return out;
       }
-      for (const b of r.blocks) if (!blocks.has(b.ordinal)) blocks.set(b.ordinal, b);
+      // The route sends a block whole in every span it has a run on; checked
+      // rather than assumed, as the plugin keeps the first copy.
+      for (const b of r.blocks) {
+        const had = blocks.get(b.ordinal);
+        if (!had) blocks.set(b.ordinal, b);
+        else if (JSON.stringify(had) !== JSON.stringify(b))
+          out.issues.push(`block ${b.ordinal}: spans disagree on its runs`);
+      }
     }
     const ptOf = (px: number, img: HTMLImageElement) =>
       (px * pageW) / img.getBoundingClientRect().width;
@@ -274,16 +290,22 @@ export async function placement(page: Page, documentId: string): Promise<Placeme
           const y = ptOf(mark.getBoundingClientRect().top - box.top, img);
           out.worstBaseline = Math.max(out.worstBaseline, Math.abs(y - line.baseline / 1000));
         }
-        for (const w of line.words) {
+        line.words.forEach((w, wi) => {
           const r = rangeAt(w[0]);
           if (!r) {
             out.issues.push(`block ${pb.ordinal}: word at ${w[0]} has no box`);
-            continue;
+            return;
           }
           out.words++;
           const x = ptOf(r.left - box.left, img);
-          out.worstStart = Math.max(out.worstStart, Math.abs(x - w[2] / 1000));
-        }
+          const miss = Math.abs(x - w[2] / 1000);
+          if (miss > 0.1) out.startMisses++;
+          if (miss > out.worstStart) {
+            out.worstStart = miss;
+            const word = (el.textContent ?? "").slice(w[0], w[0] + w[1]);
+            out.worstStartAt = `block ${pb.ordinal} (${el.tagName.toLowerCase()}) line ${li} word ${wi} ${JSON.stringify(word)}: at ${x.toFixed(3)} pt, record ${(w[2] / 1000).toFixed(3)} pt`;
+          }
+        });
       });
     }
     return out;

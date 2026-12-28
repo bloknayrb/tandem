@@ -92,10 +92,14 @@ describe("#1492 — the E2E harness runs on its own reserved ports", () => {
     expect([5173, 5174]).not.toContain(E2E_VITE_PORT);
   });
 
-  it("keeps the E2E and perf pairs disjoint", () => {
-    // A stale server from one harness must never answer the other's probe.
+  it("keeps every harness's ports disjoint", () => {
+    // A stale server from one harness must never answer another's probe.
+    const all = Object.values(TEST_PORTS) as number[];
+    expect(new Set(all).size).toBe(all.length);
     const e2e = [E2E_VITE_PORT, E2E_WS_PORT, E2E_MCP_PORT];
     for (const p of [PERF_WS_PORT, PERF_MCP_PORT]) expect(e2e).not.toContain(p);
+    for (const p of [PMD_EDIT_VITE_PORT, PMD_EDIT_WS_PORT, PMD_EDIT_MCP_PORT])
+      expect([...e2e, PERF_WS_PORT, PERF_MCP_PORT]).not.toContain(p);
   });
 
   it("moves the backend webServer onto the reserved pair, in url AND env", () => {
@@ -315,9 +319,12 @@ describe("harness ports cannot reach a shipped artifact", () => {
     const list = verifier.match(/const HARNESS_PORT_MARKERS = \[([^\]]*)\]/);
     expect(list).not.toBeNull();
     const declared = (list?.[1] ?? "").split(",").map((n) => Number(n.trim()));
-    for (const port of [E2E_WS_PORT, E2E_MCP_PORT, PERF_WS_PORT, PERF_MCP_PORT]) {
-      expect(declared).toContain(port);
-    }
+    // Every WS and MCP port test-ports.ts exports, so a new harness joins.
+    const wsMcp = Object.entries(TEST_PORTS)
+      .filter(([name]) => /_(WS|MCP)_PORT$/.test(name))
+      .map(([, port]) => port);
+    expect(wsMcp).toEqual(expect.arrayContaining([E2E_WS_PORT, PERF_MCP_PORT, PMD_EDIT_MCP_PORT]));
+    for (const port of wsMcp) expect(declared).toContain(port);
   });
 });
 

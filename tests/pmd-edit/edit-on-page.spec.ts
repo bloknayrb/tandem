@@ -69,13 +69,15 @@ test.afterEach(async () => {
 function expectPlaced(p: Awaited<ReturnType<typeof placement>>, words?: number): void {
   test.info().annotations.push({
     type: "placement",
-    description: `${p.words} words in ${p.blocks} blocks; start ${p.worstStart.toFixed(4)} pt, baseline ${p.worstBaseline.toFixed(4)} pt, box ${p.worstBox.toFixed(4)} px`,
+    description: `${p.words} words in ${p.blocks} blocks; start ${p.worstStart.toFixed(4)} pt (${p.startMisses} over, worst ${p.worstStartAt}), baseline ${p.worstBaseline.toFixed(4)} pt, box ${p.worstBox.toFixed(4)} px`,
   });
   expect(p.issues, p.issues.join("; ")).toEqual([]);
   expect(p.on).toBe(true);
   if (words !== undefined) expect(p.words).toBe(words);
   expect(p.worstBox).toBeLessThanOrEqual(1 / 64);
-  expect(p.worstStart).toBeLessThanOrEqual(PMD_EDIT_START_PT);
+  expect(p.worstStart, `${p.startMisses} words over; worst ${p.worstStartAt}`).toBeLessThanOrEqual(
+    PMD_EDIT_START_PT,
+  );
   expect(p.worstBaseline).toBeLessThanOrEqual(PMD_EDIT_START_PT);
 }
 
@@ -193,7 +195,9 @@ if (LEG === "chromium") {
         if (!p.on || p.issues.length || p.words !== GOLDEN_WORDS)
           misses.push(`${s}: on ${p.on}, words ${p.words}, ${p.issues.join("; ")}`);
         else if (p.worstStart > PMD_EDIT_START_PT || p.worstBaseline > PMD_EDIT_START_PT)
-          misses.push(`${s}: start ${p.worstStart} pt, baseline ${p.worstBaseline} pt`);
+          misses.push(
+            `${s}: start ${p.worstStart} pt (${p.startMisses} over, worst ${p.worstStartAt}), baseline ${p.worstBaseline} pt`,
+          );
         note(s, p);
       }
     } else {
@@ -206,7 +210,9 @@ if (LEG === "chromium") {
           if (!p.on || p.issues.length || p.words !== GOLDEN_WORDS)
             misses.push(`${s}: on ${p.on}, words ${p.words}, ${p.issues.join("; ")}`);
           else if (p.worstStart > PMD_EDIT_START_PT || p.worstBaseline > PMD_EDIT_START_PT)
-            misses.push(`${s}: start ${p.worstStart} pt, baseline ${p.worstBaseline} pt`);
+            misses.push(
+              `${s}: start ${p.worstStart} pt (${p.startMisses} over, worst ${p.worstStartAt}), baseline ${p.worstBaseline} pt`,
+            );
           note(s, p);
         } finally {
           await ctx.close();

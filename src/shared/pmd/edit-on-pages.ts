@@ -1,9 +1,10 @@
 /**
  * "Edit on pages" (ADR-063 rule 7), per browser engine, all dark. An engine is
- * turned on only once the fidelity check's end-to-end leg for it (6b) runs as
- * a required CI leg (#2864 Chromium, #2865 Edge, #2866 WebKit);
- * `tests/shared/pmd-edit-on-pages.test.ts` fails if an engine is on while
- * `scripts/pmd-fidelity/constants.ts`' `REQUIRED_LEGS` does not list it.
+ * turned on only once both its CI legs are required: the fidelity check (6a,
+ * `REQUIRED_LEGS`) and the end-to-end check (6b, `REQUIRED_6B_LEGS`), both in
+ * `scripts/pmd-fidelity/constants.ts` (#2864 Chromium, #2865 Edge, #2866
+ * WebKit); `tests/shared/pmd-edit-on-pages.test.ts` fails if an engine is on
+ * while either list leaves it out.
  * WebKitGTK, Firefox and any engine not named here are never offered it.
  */
 export const PMD_EDIT_ON_PAGES = {
