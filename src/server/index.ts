@@ -339,6 +339,7 @@ async function shutdown(signal: string) {
   if (!startupComplete) process.exit(0);
   // Latch and single-flight guard in one call: `/health` reads the same flag.
   if (!markShuttingDown()) return;
+  noteCleanExit(); // first: the desktop shell may kill what follows, and that is no crash
   armShutdownDeadline();
   console.error(`[Tandem] ${signal} received, saving session...`);
   // Cut off at once, awaited below: its exit must not hold up the saves.
@@ -425,7 +426,6 @@ async function shutdown(signal: string) {
   // Release the durable-annotation store lockfile last: a crash before it
   // leaves one the next boot can reclaim (it checks liveness via PID).
   try {
-    noteCleanExit(); // while the store, and so the list, is still ours
     await releaseStoreLock();
   } catch (err) {
     console.error("[Tandem] releaseStoreLock on shutdown failed:", err);

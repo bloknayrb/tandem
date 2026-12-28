@@ -38,11 +38,13 @@ import {
   saveForCrash,
   startCrashSaves,
 } from "../../src/server/documents/crash-saves.js";
+import { markDirty } from "../../src/server/documents/dirty.js";
 import {
   endRunForTests,
   justOpenedFile,
   noteCleanExit,
   noteFatalError,
+  noteReopening,
   noteReplacing,
   REOPENED_SETTLE_MS,
   SETTLE_MS,
@@ -128,6 +130,11 @@ async function settle(): Promise<void> {
   await saveForCrash();
 }
 
+/** No two-second pass: only one that a new tab asks for can write. */
+function withoutTicks(): void {
+  vi.spyOn(globalThis, "setInterval").mockImplementation((() => ({ unref() {} })) as never);
+}
+
 /** New content went into a file that is open. */
 function replaced(filePath: string): void {
   noteReplacing(filePath);
@@ -164,7 +171,8 @@ afterEach(async () => {
   vi.restoreAllMocks();
   stopAutoSave();
   dropRooms();
-  await fs.rm(SESSION_DIR, { recursive: true, force: true });
+  // Retried: a pass the timer started may still be writing.
+  await fs.rm(SESSION_DIR, { recursive: true, force: true, maxRetries: 10 });
   await fs.rm(justOpenedFile(), { force: true });
   await fs.rm(dir, { recursive: true, force: true });
 });
@@ -471,6 +479,39 @@ describe("saveForCrash", () => {
       expect(await exists(sessionFile(filePath))).toBe(true);
     });
 
+    it("gets no session in later passes either while its open is unrecorded, unless it has unsaved work", async () => {
+      vi.spyOn(syncFs, "renameSync").mockImplementation(() => {
+        throw new Error("full");
+      });
+      const logged = vi.spyOn(console, "error");
+      endRunForTests("crash");
+      startRecording(); // no window can connect yet, so nothing settles
+      const id = await open("a.md");
+      const filePath = path.join(dir, "a.md");
+      for (let pass = 0; pass < 4; pass++) {
+        await saveForCrash();
+        vi.advanceTimersByTime(SETTLE_MS);
+      }
+      expect(await exists(sessionFile(filePath))).toBe(false);
+      const told = logged.mock.calls.filter(([m]) => String(m).includes("just opened"));
+      expect(told).toHaveLength(1);
+      markDirty(id);
+      vi.advanceTimersByTime(SETTLE_MS);
+      await saveForCrash();
+      expect(await exists(sessionFile(filePath))).toBe(true);
+    });
+
+    it("stays closed when startup hung on it until somebody stopped Tandem", async () => {
+      const filePath = await openPath("a.md");
+      await saveForCrash();
+      endRunForTests("crash");
+      noteReopening([filePath], []); // and its open never ends
+      endRunForTests("exit");
+      expect(await justOpened()).toEqual({ [filePath]: "reopening" });
+      await start();
+      expect(openPaths()).not.toContain("a.md");
+    });
+
     it("is counted from when its tab shows, not from when the open began", async () => {
       const filePath = path.join(dir, "slow.md");
       await openDocumentWhenReady(
@@ -705,25 +746,21 @@ describe("saveForCrash", () => {
     });
 
     it("is saved right away in a tab list Hocuspocus has just swapped in", async () => {
+      withoutTicks();
       stopTimer = await startCrashSaves(false);
-      await vi.waitFor(() => fs.stat(ctrlFile()), { timeout: 5_000 });
       removeDocument(CTRL_ROOM);
       createHocuspocusLifecycle().onDocSwapped(CTRL_ROOM, getOrCreateDocument(CTRL_ROOM));
-      const startedAt = performance.now();
       const id = await open("a.md");
       const session = sessionFile(getOpenDocs().get(id)?.filePath as string);
       await vi.waitFor(() => fs.stat(session), { timeout: 5_000, interval: 10 });
-      expect(performance.now() - startedAt).toBeLessThan(1_000);
     });
 
     it("is saved as soon as the tab list changes", async () => {
+      withoutTicks();
       stopTimer = await startCrashSaves(false);
-      await vi.waitFor(() => fs.stat(ctrlFile()), { timeout: 5_000 });
-      const startedAt = performance.now();
       const id = await open("a.md");
       const session = sessionFile(getOpenDocs().get(id)?.filePath as string);
       await vi.waitFor(() => fs.stat(session), { timeout: 5_000, interval: 10 });
-      expect(performance.now() - startedAt).toBeLessThan(1_000);
     });
   });
 

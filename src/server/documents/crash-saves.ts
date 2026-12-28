@@ -28,8 +28,8 @@ import { SESSION_DIR } from "../platform.js";
 import { saveCtrlSession, sessionNamesNewestFirst } from "../session/manager.js";
 import { isShuttingDown } from "../shutdown-state.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
-import { saveDocumentSession } from "./autosave.js";
-import { mayBeReopened, retryUnwritten, SETTLE_MS, startRecording } from "./just-opened.js";
+import { mayHaveSession, saveDocumentSession } from "./autosave.js";
+import { retryUnwritten, SETTLE_MS, startRecording } from "./just-opened.js";
 import { getOpenDocs, isStillOpenAs, type OpenDoc, publishedRoomIds } from "./registry.js";
 import { saveIfChanged, TICK_MS, type Tracked } from "./scratchpad-saves.js";
 
@@ -103,7 +103,7 @@ async function saveFirst(id: string, state: OpenDoc, tracked: TrackedFile): Prom
   if ((await sessionNamesNewestFirst(filePath)).length > 0) return;
   // A rename moves the file and its session before the open document's path.
   if (await isMissing(filePath)) return;
-  if (!isStillOpenAs(id, filePath) || !mayBeReopened(filePath)) return;
+  if (!isStillOpenAs(id, filePath) || !mayHaveSession(id, state)) return;
   const first: Tracked = { changed: true, nextSaveAt: tracked.firstAt };
   await saveIfChanged(first, `the first session of ${id}`, async () => {
     await saveDocumentSession(id, state);
@@ -126,6 +126,7 @@ export async function saveForCrash(): Promise<void> {
     if (!ready.has(id) || isUploadPath(state.filePath)) continue;
     const tracked = trackDocument(getOrCreateDocument(id), state.filePath);
     await saveFirst(id, state, tracked);
+    if (!mayHaveSession(id, state)) continue;
     await saveIfChanged(tracked, `the session of ${id}`, () => saveDocumentSession(id, state));
   }
   const ctrl = getOrCreateDocument(CTRL_ROOM);

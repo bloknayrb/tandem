@@ -74,7 +74,10 @@ function tryWrite(): boolean {
     publishFileSync(tmp, file, JSON.stringify(list));
     return true;
   } catch (err) {
-    console.error("[Tandem] Could not record which files were just opened:", err);
+    // Once: a full disk would repeat it every two seconds.
+    if (!unwritten) {
+      console.error("[Tandem] Could not record which files were just opened:", err);
+    }
     return false;
   }
 }
@@ -193,14 +196,15 @@ export function noteFatalError(): void {
 
 /**
  * Any other exit, a clean quit or a port that is taken, is no file's fault. A
- * crash never gets here. A clean quit calls this before it lets go of the store:
- * after that, the list belongs to whichever Tandem takes the store next.
+ * crash never gets here. Except one startup was still reopening: that may be
+ * what hung, until somebody stopped Tandem. A clean quit calls this before it lets
+ * go of the store: after that, the list belongs to whichever Tandem takes it next.
  */
 export function noteCleanExit(): void {
   if (exiting || !taken) return;
-  for (const [filePath, { from }] of [...entries]) {
+  for (const [filePath, { from, open }] of [...entries]) {
     if (from === "run") entries.delete(filePath);
-    if (from === "startup") add(filePath, "opened", from);
+    if (from === "startup" && (open || recording)) add(filePath, "opened", from);
   }
   write();
   exiting = true;

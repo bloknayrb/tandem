@@ -33,6 +33,14 @@ export async function saveDocumentSession(
   });
 }
 
+/**
+ * False for a file opened seconds ago that could not be recorded as such: the
+ * crash saves retry that. Unsaved edits are saved whatever the list says.
+ */
+export function mayHaveSession(docId: string, { filePath }: OpenDoc): boolean {
+  return mayBeReopened(filePath) || isDirty(docId);
+}
+
 export function ensureAutoSave(): void {
   if (isAutoSaveRunning()) return;
   startAutoSave(async () => {
@@ -53,8 +61,7 @@ export function ensureAutoSave(): void {
     // That is why #1750 reads as "cannot save".
     let failures = 0;
     for (const [docId, state] of getOpenDocs()) {
-      // Opened seconds ago and not recorded as such: the crash saves retry that.
-      if (!mayBeReopened(state.filePath)) continue;
+      if (!mayHaveSession(docId, state)) continue;
       try {
         await saveDocumentSession(docId, state, { skipIfUnchanged: true });
       } catch (err) {
