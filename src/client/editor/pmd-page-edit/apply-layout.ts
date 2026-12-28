@@ -31,8 +31,10 @@ import { makeUnderlay, releaseUnderlay, strippedLists, type Underlay } from "./u
 /**
  * The most pages editing on the page is offered for: what the end-to-end
  * check proves (layout and per-keystroke cost on every engine, plan 4.4 §1).
+ * The plan's floor: at 150 pages the live layout took 0.95 s on the build
+ * machine (0.45 s of it the save's merge), at 75 pages 0.5 s.
  */
-export const MAX_EDIT_PAGES = 150;
+export const MAX_EDIT_PAGES = 75;
 /** How long a dispatch waits for pages that came into view while it loaded. */
 const LATE_PAGES_MS = 1000;
 

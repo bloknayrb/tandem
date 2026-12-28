@@ -117,7 +117,7 @@ describe("pmd-edit-6b job", () => {
     const upload = job.steps.find((s) => s.uses?.startsWith("actions/upload-artifact@"));
     expect(upload?.if).toBe("failure() || cancelled()");
     // The longest test's own limit stays under the step's.
-    const spec = read(`${SUITE}/edit-on-page.spec.ts`);
+    const spec = read(`${SUITE}/edit-on-page.spec.ts`) + read(`${SUITE}/far-pages.spec.ts`);
     const longest = Math.max(
       ...[...spec.matchAll(/setTimeout\((\d+) \* 60_000\)/g)].map((m) => Number(m[1])),
     );
@@ -141,8 +141,8 @@ describe("pmd-edit-6b proof", () => {
     }
   });
 
-  it("names only tests the spec defines", () => {
-    const spec = read(`${SUITE}/edit-on-page.spec.ts`);
+  it("names only tests the specs define", () => {
+    const spec = read(`${SUITE}/edit-on-page.spec.ts`) + read(`${SUITE}/far-pages.spec.ts`);
     for (const t of Object.values(LEG_TESTS).flat() as string[])
       expect(spec, t).toContain(`test(${JSON.stringify(t)}`);
   });

@@ -40,11 +40,26 @@ const EDITING_TESTS = [
   "edits from Claude and from another window pair again",
 ];
 
+/** The long-document tests (`far-pages.spec.ts`), on the editing legs. */
+const FAR_TESTS = [
+  "far pages: the layout at the page limit is quick enough to edit, timings printed",
+  "far pages: a far page edits in place",
+  "far pages: a far page shows its text, in black, before its drawing",
+  "far pages: no drawing of another layout is shown, and a re-layout keeps the page in view drawn",
+  "far pages: after a save with no edit, a far page still loads its drawing",
+  "far pages: deleting a hidden block on an undrawn page waits for it, with a note",
+  "far pages: Select All then Delete from page 1 still deletes",
+  "far pages: typed text takes the page's ink in the dark and Console themes",
+  "far pages: a second document laid out mid-scroll, then far pages still load",
+  "far pages: a block Claude edits on a far page flows until the next layout",
+  "far pages: drawings are released and reloaded, at most 40, every released URL revoked",
+];
+
 /** What each leg must run, by test title. */
 export const LEG_TESTS = {
   chromium: [ENGINE_TEST, "chromium: no editing is offered, and the probe says why"],
-  msedge: [ENGINE_TEST, ...EDITING_TESTS],
-  webkit: [ENGINE_TEST, ...EDITING_TESTS],
+  msedge: [ENGINE_TEST, ...EDITING_TESTS, ...FAR_TESTS],
+  webkit: [ENGINE_TEST, ...EDITING_TESTS, ...FAR_TESTS],
 };
 
 function* specsOf(suite) {

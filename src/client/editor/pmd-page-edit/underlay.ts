@@ -115,6 +115,7 @@ export class UnderlayLayer {
         `height:${all}px;forced-color-adjust:none`;
       for (let n = 0; n < u.images.count; n++) {
         const box = document.createElement("div");
+        box.dataset.pmdPage = String(n);
         box.style.cssText =
           `position:absolute;left:0;top:${n * (u.height + u.gap)}px;` +
           `width:${u.width}px;height:${u.height}px;background:${PMD_PAGE_PAPER};` +

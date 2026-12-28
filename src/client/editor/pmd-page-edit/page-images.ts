@@ -423,6 +423,9 @@ export class PageImages {
       this.fail(n, "transient");
       return;
     }
+    // Which instance and page it is, for the end-to-end check (6b).
+    img.dataset.pmdInstance = String(this.instance);
+    img.dataset.pmdPage = String(n);
     s.img = img;
     s.url = url;
     s.tries = 0;
