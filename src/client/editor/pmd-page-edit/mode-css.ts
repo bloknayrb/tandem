@@ -5,7 +5,6 @@
 
 import { childSelector } from "../../../shared/pmd/page-css.js";
 import { PMD_PAGE_INK } from "../../utils/colors.js";
-import { PE_BREAK } from "./decoration-specs.js";
 import { DRAWN as DRAWN_SEL, PAIRED as PAIRED_SEL, PE_ON } from "./page-sheet.js";
 
 /** The part after `.pmd-pe-on>` of a child selector. */
@@ -41,10 +40,6 @@ export const MODE_CSS = `
 .${PE_ON} > * { border: 0 !important; box-shadow: none !important; background: none !important; }
 /* Other plugins' widgets (cursors, id tags, placeholders) are off in the mode. */
 .${PE_ON} .ProseMirror-widget:not([class*="pmd-pe-"]) { display: none !important; }
-/* A click on a spacer's box, which the first line's glyphs overlap (the
-   block's line-height is below the face's), falls through to the text: in
-   WebKit it otherwise lands in the spacer and the caret draws at its top. */
-.${PE_ON} .${PE_BREAK} { pointer-events: none; }
 /* The editor's placeholder is a pseudo-element, not a widget: off too. */
 .${PE_ON} > .is-empty::before { content: none !important; }
 .${PE_ON} > ${NOT_DRAWN} { margin: 0 !important; padding: 0 !important; }
