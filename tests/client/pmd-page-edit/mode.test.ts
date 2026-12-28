@@ -51,31 +51,34 @@ async function started(instance = 7) {
   const ends: unknown[] = [];
   startPageEdit(e, "doc", new Y.Doc(), (why) => ends.push(why));
   await vi.advanceTimersByTimeAsync(0);
-  const images = {
-    instance,
-    count: 0,
-    image: () => null,
-    drawn: () => false,
-    undrawnNear: () => new Set(),
-    window: () => ({ want: [], keepFrom: 0, keepTo: -1 }),
-    setWindow: () => {},
-    destroy: () => {},
-    listen: () => {},
+  const show = (inst: number) => {
+    const images = {
+      instance: inst,
+      count: 0,
+      image: () => null,
+      drawn: () => false,
+      undrawnNear: () => new Set(),
+      window: () => ({ want: [], keepFrom: 0, keepTo: -1 }),
+      setWindow: () => {},
+      destroy: () => {},
+      listen: () => {},
+    };
+    const meta: PageEditMeta = {
+      apply: {
+        applied: { key: "k", blocks: [], models: new Map() },
+        families: new Map(),
+        underlay: { width: 1, height: 1, gap: 0, images } as never,
+        blockPages: null,
+      },
+    };
+    e.view.dispatch(e.state.tr.setMeta(pmdPageEditKey, meta));
   };
-  const meta: PageEditMeta = {
-    apply: {
-      applied: { key: "k", blocks: [], models: new Map() },
-      families: new Map(),
-      underlay: { width: 1, height: 1, gap: 0, images } as never,
-      blockPages: null,
-    },
-  };
-  e.view.dispatch(e.state.tr.setMeta(pmdPageEditKey, meta));
+  show(instance);
   const trouble = async (kind: PageTrouble, n = 3, inst = instance) => {
     seen.opts?.onPageTrouble?.(kind, n, inst);
     await vi.advanceTimersByTimeAsync(0);
   };
-  return { e, ends, trouble };
+  return { e, ends, trouble, show };
 }
 
 describe("the mode and its page drawings", () => {
@@ -157,10 +160,27 @@ describe("the mode and its page drawings", () => {
   it("a page that keeps failing to load lays out again, and past the limit ends the mode", async () => {
     const a = await started();
     const before = applied.mock.calls.length;
-    for (let i = 0; i < 5; i++) await a.trouble("transient", 4);
-    expect(applied.mock.calls.length).toBe(before + 5);
+    for (let i = 0; i < 5; i++) {
+      await a.trouble("transient", 4);
+      // After the quiet time, never at once.
+      expect(applied.mock.calls.length).toBe(before + i);
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(applied.mock.calls.length).toBe(before + i + 1);
+    }
     expect(a.ends).toEqual([]);
     await a.trouble("transient", 4);
     expect(a.ends).toEqual([{ kind: "pages-unavailable" }]);
+  });
+
+  it("a page stale in layout after layout ends the mode instead of laying out forever", async () => {
+    const a = await started(1);
+    for (let inst = 1; inst <= 5; inst++) {
+      a.show(inst);
+      await a.trouble("stale", 4, inst);
+    }
+    expect(a.ends).toEqual([]);
+    a.show(6);
+    await a.trouble("stale", 4, 6);
+    expect(a.ends).toEqual([{ kind: "refused", reason: "stale" }]);
   });
 });

@@ -114,6 +114,8 @@ export function startPageEdit(
   let lastStale = false;
   /** Per page, its drawing's failed loads in a row, across layouts. */
   const pageFails = new Map<number, number>();
+  /** Stale drawings per page, across layouts: a page shown starts it again. */
+  const pageStale = new Map<number, number>();
   /** The layout instance whose stale drawing already asked for a re-layout. */
   let relaidFor = 0;
   let waiting: (() => void) | null = null;
@@ -168,21 +170,34 @@ export function startPageEdit(
       const k = (pageFails.get(n) ?? 0) + 1;
       pageFails.set(n, k);
       if (k > MAX_STALE) return endSoon({ kind: "pages-unavailable" });
-      return apply();
+      // After the quiet time, like any other re-layout: never mid-typing.
+      return onUpdate();
     }
-    // Stale: a layout already coming (the person typed) brings the next
-    // drawings; otherwise (a save, a disk change) one re-layout per layout.
+    onStalePage(n, instance);
+  };
+  /**
+   * A layout already coming (the person typed) brings the next drawings;
+   * otherwise (a save, a disk change) one re-layout per layout, and a page
+   * stale in layout after layout ends the mode.
+   */
+  function onStalePage(n: number, instance: number): void {
     if (timer || running || relaidFor === instance) return;
+    const k = (pageStale.get(n) ?? 0) + 1;
+    pageStale.set(n, k);
+    if (k > MAX_STALE) return endSoon({ kind: "refused", reason: "stale" });
     relaidFor = instance;
     apply();
-  };
+  }
   // Prepended, so its keys come before the editor's own keymaps.
   editor.registerPlugin(
     pmdPageEditPlugin({
       zoom: () => (live ? cssZoom() : null),
       onPageTrouble,
       // Failed loads count in a row: a page shown starts its count again.
-      onPageShown: (n) => pageFails.delete(n),
+      onPageShown: (n) => {
+        pageFails.delete(n);
+        pageStale.delete(n);
+      },
       // Never inside the filtering dispatch: the caller writes UI state.
       onNote: (text) => queueMicrotask(() => live && onNote(text)),
       // Never inside the view update that failed: unregistering the plugin
@@ -235,7 +250,10 @@ export function startPageEdit(
   }
   function onUpdate(): void {
     if (timer) clearTimeout(timer);
-    timer = setTimeout(apply, RELAYOUT_AFTER_MS);
+    timer = setTimeout(() => {
+      timer = null;
+      apply();
+    }, RELAYOUT_AFTER_MS);
   }
   // The user's own edit: a run it overtook ("stale") says nothing about the
   // page, so it does not count towards giving up. Any other refusal (faces,

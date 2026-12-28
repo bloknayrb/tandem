@@ -159,9 +159,12 @@
   grid-column: 2;
   min-width: 0;
 }
+.tandem-editor li[data-checked="true"] {
+  text-decoration: line-through;
+}
+/* Its theme ink only, off the white pages of the page-editing mode. */
 .tandem-editor:where(:not(.pmd-pe-on)) li[data-checked="true"] {
   color: var(--tandem-fg-muted);
-  text-decoration: line-through;
 }
 
 /* Raw markdown passthrough (#981): footnote/reference refs + defs and inline
@@ -170,15 +173,21 @@
    default to read as metadata; fully hidden when the Appearance "Show raw
    markdown" toggle is off (`.hide-raw-md` on the .editor-scroll wrapper). The
    source always remains in the Y.Doc, so hiding never affects the saved file. */
-.tandem-editor:where(:not(.pmd-pe-on)) .tandem-raw-md {
-  color: var(--tandem-fg-subtle);
+.tandem-editor .tandem-raw-md {
   font-family: var(--tandem-font-mono);
   font-size: 0.92em;
 }
-.tandem-editor:where(:not(.pmd-pe-on)) [data-markdown-raw] {
+/* Its theme ink only, off the white pages of the page-editing mode. */
+.tandem-editor:where(:not(.pmd-pe-on)) .tandem-raw-md {
   color: var(--tandem-fg-subtle);
+}
+.tandem-editor [data-markdown-raw] {
   font-family: var(--tandem-font-mono);
   font-size: 0.92em;
+}
+/* Its theme ink only, off the white pages of the page-editing mode. */
+.tandem-editor:where(:not(.pmd-pe-on)) [data-markdown-raw] {
+  color: var(--tandem-fg-subtle);
 }
 .hide-raw-md .tandem-editor .tandem-raw-md {
   display: none;
@@ -211,7 +220,7 @@
 }
 /* Nothing below it, so the caret is at its end: it looks like an empty line, with the
    last fence's three dashes moved out of view. Text can't be typed where it is hidden. */
-.tandem-editor:where(:not(.pmd-pe-on)) .tandem-frontmatter-caret[data-markdown-frontmatter] {
+.tandem-editor .tandem-frontmatter-caret[data-markdown-frontmatter] {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -219,9 +228,12 @@
   margin-left: -3ch;
   background: none;
   color: transparent;
-  caret-color: var(--tandem-fg);
   font-family: var(--tandem-font-mono);
   visibility: visible;
+}
+/* Its theme caret only, off the white pages of the page-editing mode. */
+.tandem-editor:where(:not(.pmd-pe-on)) .tandem-frontmatter-caret[data-markdown-frontmatter] {
+  caret-color: var(--tandem-fg);
 }
 /* Inline/embedded images (issue #153): markdown `![alt](url)`, data-URI images.
    Constrain to the content width so large embedded images don't overflow. */
@@ -320,14 +332,17 @@
 .ProseMirror p.is-empty {
   position: relative;
 }
-.ProseMirror:where(:not(.pmd-pe-on)) p.is-empty::before {
+.ProseMirror p.is-empty::before {
   content: attr(data-placeholder);
-  color: var(--tandem-fg-subtle);
   pointer-events: none;
   position: absolute;
   left: 0;
   top: 0;
   white-space: nowrap;
+}
+/* Its theme ink only, off the white pages of the page-editing mode. */
+.ProseMirror:where(:not(.pmd-pe-on)) p.is-empty::before {
+  color: var(--tandem-fg-subtle);
 }
 
 /* Find / Replace decorations */
@@ -850,10 +865,13 @@ body.tandem-reduce-motion .tandem-editor .tandem-heading-chevron {
 .tandem-editor .pmd-anchor * {
   color: transparent;
 }
-.tandem-editor:where(:not(.pmd-pe-on)) .pmd-source {
-  color: var(--tandem-fg-subtle);
+.tandem-editor .pmd-source {
   font-family: var(--tandem-font-mono);
   font-size: 0.92em;
+}
+/* Its theme ink only, off the white pages of the page-editing mode. */
+.tandem-editor:where(:not(.pmd-pe-on)) .pmd-source {
+  color: var(--tandem-fg-subtle);
 }
 .tandem-editor .pmd-content,
 .tandem-editor .pmd-content .tandem-raw-md,
@@ -875,18 +893,24 @@ body.tandem-reduce-motion .tandem-editor .tandem-heading-chevron {
 }
 
 /* Marker lines: the directive's name stays as a small label. */
-.tandem-editor:where(:not(.pmd-pe-on)) .pmd-marker:not(.pmd-reveal) {
+.tandem-editor .pmd-marker:not(.pmd-reveal) {
   font-family: var(--tandem-font-sans);
   font-size: 0.72em;
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--tandem-fg-subtle);
   line-height: 1.6;
 }
-.tandem-editor:where(:not(.pmd-pe-on)) .pmd-marker.pmd-reveal {
+/* Its theme ink only, off the white pages of the page-editing mode. */
+.tandem-editor:where(:not(.pmd-pe-on)) .pmd-marker:not(.pmd-reveal) {
+  color: var(--tandem-fg-subtle);
+}
+.tandem-editor .pmd-marker.pmd-reveal {
   font-family: var(--tandem-font-mono);
   font-size: 0.92em;
+}
+/* Its theme ink only, off the white pages of the page-editing mode. */
+.tandem-editor:where(:not(.pmd-pe-on)) .pmd-marker.pmd-reveal {
   color: var(--tandem-fg-subtle);
 }
 .tandem-editor .pmd-close:not(.pmd-reveal) {
@@ -947,19 +971,25 @@ body.tandem-reduce-motion .tandem-editor .tandem-heading-chevron {
 .tandem-editor .pmd-in.pmd-box-figure {
   text-align: center;
 }
+.tandem-editor .pmd-in.pmd-box-figure + .pmd-in.pmd-box-figure {
+  font-size: 0.92em;
+}
+/* Its theme ink only, off the white pages of the page-editing mode. */
 .tandem-editor:where(:not(.pmd-pe-on)) .pmd-in.pmd-box-figure + .pmd-in.pmd-box-figure {
   color: var(--tandem-fg-muted);
-  font-size: 0.92em;
 }
 
 /* Page break: on the paper view, the sheet ends and a new one starts. */
-.tandem-editor:where(:not(.pmd-pe-on)) .pmd-page-break:not(.pmd-reveal) {
+.tandem-editor .pmd-page-break:not(.pmd-reveal) {
   text-align: center;
   font-size: 0.68em;
-  color: var(--tandem-fg-subtle);
   border-top: 1px dashed var(--tandem-border-strong);
   padding-top: var(--tandem-space-1);
   margin: var(--tandem-space-5) 0;
+}
+/* Its theme ink only, off the white pages of the page-editing mode. */
+.tandem-editor:where(:not(.pmd-pe-on)) .pmd-page-break:not(.pmd-reveal) {
+  color: var(--tandem-fg-subtle);
 }
 .tandem-paged .tandem-editor .pmd-page-break:not(.pmd-reveal) {
   border-top: 0;
@@ -986,11 +1016,15 @@ body.tandem-reduce-motion .tandem-editor .tandem-heading-chevron {
 .tandem-editor .pmd-unknown {
   text-decoration: underline dotted var(--tandem-fg-faint);
 }
+.tandem-editor .pmd-page-ref,
+.tandem-editor .pmd-token {
+  border-bottom: 1px dotted var(--tandem-fg-faint);
+  cursor: default;
+}
+/* Its theme ink only, off the white pages of the page-editing mode. */
 .tandem-editor:where(:not(.pmd-pe-on)) .pmd-page-ref,
 .tandem-editor:where(:not(.pmd-pe-on)) .pmd-token {
   color: var(--tandem-fg-subtle);
-  border-bottom: 1px dotted var(--tandem-fg-faint);
-  cursor: default;
 }
 .tandem-editor .pmd-token {
   font-size: 0.85em;
@@ -1013,14 +1047,17 @@ body.tandem-reduce-motion .tandem-editor .tandem-heading-chevron {
 .tandem-editor :is(h1, h2, h3, h4, h5, h6):hover .pmd-id-tag {
   opacity: 1;
 }
-.tandem-editor:where(:not(.pmd-pe-on)) .pmd-image {
+.tandem-editor .pmd-image {
   display: inline-block;
   min-width: 8em;
   padding: var(--tandem-space-3) var(--tandem-space-4);
   border-radius: var(--tandem-r-2);
   background: var(--tandem-surface-sunk);
-  color: var(--tandem-fg-muted);
   font-size: 0.9em;
+}
+/* Its theme ink only, off the white pages of the page-editing mode. */
+.tandem-editor:where(:not(.pmd-pe-on)) .pmd-image {
+  color: var(--tandem-fg-muted);
 }
 .tandem-editor .pmd-image-pending {
   opacity: 0.6;
@@ -1035,12 +1072,15 @@ body.tandem-reduce-motion .tandem-editor .tandem-heading-chevron {
   height: auto;
   vertical-align: bottom;
 }
-.tandem-editor:where(:not(.pmd-pe-on)) .pmd-field-field {
+.tandem-editor .pmd-field-field {
   display: inline-block;
   min-width: 12em;
   border-bottom: 1px solid var(--tandem-border-strong);
-  color: var(--tandem-accent-fg-strong);
   padding: 0 4px;
+}
+/* Its theme ink only, off the white pages of the page-editing mode. */
+.tandem-editor:where(:not(.pmd-pe-on)) .pmd-field-field {
+  color: var(--tandem-accent-fg-strong);
 }
 .tandem-editor .pmd-field-check,
 .tandem-editor .pmd-field-choice {
@@ -1098,11 +1138,14 @@ body.tandem-reduce-motion .tandem-editor .pmd-id-tag {
   white-space: normal;
   cursor: text;
 }
-.tandem-editor:where(:not(.pmd-pe-on)) .pmd-table caption {
+.tandem-editor .pmd-table caption {
   padding: var(--tandem-space-2) 0;
-  color: var(--tandem-fg-muted);
   font-size: 0.92em;
   text-align: start;
+}
+/* Its theme ink only, off the white pages of the page-editing mode. */
+.tandem-editor:where(:not(.pmd-pe-on)) .pmd-table caption {
+  color: var(--tandem-fg-muted);
 }
 .tandem-editor .pmd-table-drawn .pmd-anchor {
   font-size: 0.5em;
@@ -1206,12 +1249,15 @@ body.tandem-reduce-motion .tandem-editor .pmd-id-tag {
   display: block;
   padding: var(--tandem-space-2) var(--tandem-space-3);
 }
-.tandem-editor:where(:not(.pmd-pe-on)) .math-empty::before {
+.tandem-editor .math-empty::before {
   content: "Empty formula";
-  color: var(--tandem-fg-subtle);
   float: left;
   height: 0;
   pointer-events: none;
+}
+/* Its theme ink only, off the white pages of the page-editing mode. */
+.tandem-editor:where(:not(.pmd-pe-on)) .math-empty::before {
+  color: var(--tandem-fg-subtle);
 }
 .tandem-editor .math-preview {
   padding: var(--tandem-space-2) var(--tandem-space-3);
@@ -1219,9 +1265,12 @@ body.tandem-reduce-motion .tandem-editor .pmd-id-tag {
   user-select: none;
   cursor: default;
 }
-.tandem-editor:where(:not(.pmd-pe-on)) .math-problem {
-  color: var(--tandem-error-fg-strong);
+.tandem-editor .math-problem {
   font-family: var(--tandem-font-sans);
   font-size: 0.85em;
   white-space: normal;
+}
+/* Its theme ink only, off the white pages of the page-editing mode. */
+.tandem-editor:where(:not(.pmd-pe-on)) .math-problem {
+  color: var(--tandem-error-fg-strong);
 }
