@@ -530,6 +530,8 @@ class PageEditView {
   private shown: Underlay | null = null;
   private readonly pages = new Map<number, CSSStyleSheet>();
   private last: DecorationSet | null = null;
+  /** The applied layout whose pass threw: never passed again (its clear is queued). */
+  private failed: unknown = null;
   /** The scale (CSS zoom × device pixel ratio) the kept lengths were read at. */
   private measuredAt: number | null = null;
   private frameAsked = 0;
@@ -583,7 +585,8 @@ class PageEditView {
   /** Every paired block read back and written at the window's scale; any miss ends the mode. */
   private pass(view: EditorView, st: PageEditState, u: Underlay, snapZoom: number): void {
     const layout = st.layout;
-    if (!layout) return;
+    // A layout whose pass threw is released already, and its clear queued.
+    if (!layout || layout.applied === this.failed) return;
     const scale = snapZoom * window.devicePixelRatio;
     if (this.measuredAt !== scale || this.measuredLayout !== layout.applied) this.known.clear();
     this.measuredAt = scale;
@@ -618,6 +621,7 @@ class PageEditView {
         throw new Error("page pass left the text off its record");
       this.known = res.lengths;
     } catch (err) {
+      this.failed = layout.applied;
       this.detach();
       // Not from inside this update: the clear is its own transaction.
       queueMicrotask(() => {

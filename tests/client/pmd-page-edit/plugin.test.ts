@@ -263,6 +263,41 @@ describe("pmdPageEditPlugin", () => {
     expect(decos.length).toBe(1);
   });
 
+  it("keeps the mode's resets to a named list of properties, none of rule 9's forbidden ones", () => {
+    // MODE_CSS is the one sheet text not built by page-css.ts: the editor's own
+    // margins, padding and widgets reset, plus the root's own stacking.
+    const named = new Set([
+      "padding",
+      "margin",
+      "margin-left",
+      "margin-right",
+      "margin-bottom",
+      "max-width",
+      "box-sizing",
+      "position",
+      "z-index",
+      "background",
+      "display",
+      "box-shadow",
+      "outline",
+      "border",
+      "letter-spacing",
+      "word-spacing",
+      "font",
+    ]);
+    const bare = MODE_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
+    const found = [...bare.matchAll(/([a-z-]+)\s*:\s*[^;{}]+;/g)].map((m) => m[1]);
+    expect(found.length).toBeGreaterThan(10);
+    for (const p of found) expect(named.has(p), p).toBe(true);
+    // position only on the root, as relative (the layer under it is placed from it).
+    expect([...bare.matchAll(/position\s*:\s*([a-z]+)/g)].map((m) => m[1])).toEqual(["relative"]);
+    for (const bad of ["transform", "content", "float", "translate"])
+      expect(
+        found.some((p) => p.includes(bad)),
+        bad,
+      ).toBe(false);
+  });
+
   it("shows a section collapsed in the Text view while the mode is on", () => {
     expect(MODE_CSS).toContain(".tandem-heading-collapsed-hidden { display: revert !important; }");
   });

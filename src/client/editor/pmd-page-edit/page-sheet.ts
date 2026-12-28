@@ -1,8 +1,10 @@
 /**
  * The page-editing plugin's stylesheets' text (ADR-063 rules 1 and 9; plan
  * step 4 §4): one base sheet of static rules, and per page one sheet holding
- * every measured length of the blocks on it. Every declaration comes from
- * `src/shared/pmd/page-css.ts`, so rule 9's allowlist covers all of it.
+ * every measured length of the blocks on it. Every declaration here comes
+ * from `src/shared/pmd/page-css.ts`, so rule 9's allowlist covers all of it.
+ * The plugin's `MODE_CSS` resets, written beside it, are the exception: a test
+ * holds them to a short named list of properties.
  *
  * Pure text: the plugin hands it to a constructable stylesheet's
  * `replaceSync`, written before the decorations naming its classes are

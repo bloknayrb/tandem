@@ -24,8 +24,14 @@ import {
 import { fetchPmdPages, type PmdPages } from "../../utils/pmd-pages.js";
 import { loadRuns, type RunsReply } from "../../utils/pmd-runs.js";
 import { type AppliedLayout, modelsFor, pairedBlocks } from "./layout-decorations.js";
-import { type PageEditMeta, pmdPageEditKey } from "./plugin.js";
-import { loadUnderlay, MAX_UNDERLAY_PAGES, releaseUnderlay, strippedLists } from "./underlay.js";
+import { type PageEditApply, type PageEditMeta, pmdPageEditKey } from "./plugin.js";
+import {
+  loadUnderlay,
+  MAX_UNDERLAY_PAGES,
+  releaseUnderlay,
+  strippedLists,
+  type Underlay,
+} from "./underlay.js";
 
 export type ApplyResult =
   | { kind: "applied"; pages: PmdPages; runs: RunsReply }
@@ -130,15 +136,28 @@ export async function applyPageLayout(
     releaseUnderlay(underlay);
     return refuse(reason);
   }
+  return handOver(editor, { applied, families, underlay }) ?? { kind: "applied", pages, runs };
+}
+
+/** Dispatches the layout to the plugin; any answer but null means it was not taken (its images released). */
+function handOver(
+  editor: Editor,
+  apply: PageEditApply & { underlay: Underlay },
+): ApplyResult | null {
+  const { underlay } = apply;
+  const meta: PageEditMeta = { apply };
   // Never rebuilt mid-composition: decorations rebuilt from offsets read
   // before the composed text would land in the wrong places.
   if (editor.view.composing) {
     releaseUnderlay(underlay);
     return { kind: "busy" };
   }
-  const meta: PageEditMeta = { apply: { applied, families, underlay } };
   editor.view.dispatch(editor.state.tr.setMeta(pmdPageEditKey, meta));
-  return { kind: "applied", pages, runs };
+  // A plugin's filterTransaction can drop the meta: its page images are then
+  // nobody's, and are released here.
+  if (pmdPageEditKey.getState(editor.state)?.layout?.underlay === underlay) return null;
+  releaseUnderlay(underlay);
+  return { kind: "refused", reason: "stale" };
 }
 
 /** Before anything is sized by the page count, which the reply carries. */

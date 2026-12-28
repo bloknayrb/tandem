@@ -22,6 +22,8 @@ export const RELAYOUT_AFTER_MS = 1500;
 
 /** Refused runs in a row (each asked again) before the mode gives up. */
 const MAX_STALE = 5;
+/** Busy answers in a row (composition, overtaken face syncs) before giving up: about 30 s. */
+const MAX_BUSY = 20;
 
 /** Refusals that say nothing about whether the page can be drawn. */
 const TRANSIENT: ReadonlySet<Extract<ApplyResult, { kind: "refused" }>["reason"]> = new Set([
@@ -54,6 +56,11 @@ export function editOffered(
     !!pages &&
     engine !== null &&
     offeredTo(pages, engine) &&
+    // What applyPageLayout refuses for good ("not-live", "not-offered"): no
+    // button for a layout the mode would end on at once.
+    pages.live &&
+    !pages.unmerged &&
+    !!pages.hits &&
     pageCountOffered(pages) &&
     editScaleChecked(engine, scale)
   );
@@ -80,6 +87,7 @@ export function startPageEdit(
   let running: Promise<void> | null = null;
   let again = false;
   let staleRuns = 0;
+  let busyRuns = 0;
   let lastStale = false;
   const end = (why: EditEnd | null) => {
     if (!live) return;
@@ -118,7 +126,9 @@ export function startPageEdit(
         if (res.kind === "refused" && live && TRANSIENT.has(res.reason) && ++staleRuns <= MAX_STALE)
           onUpdate();
         else if (res.kind === "refused" && live) end({ kind: "refused", reason: res.reason });
-        else if (res.kind === "busy" && live) onUpdate();
+        else if (res.kind === "busy" && live && ++busyRuns <= MAX_BUSY) onUpdate();
+        else if (res.kind === "busy" && live) end({ kind: "refused", reason: "stale" });
+        if (res.kind !== "busy") busyRuns = 0;
         if (res.kind === "applied") staleRuns = 0;
         lastStale = res.kind === "refused" && res.reason === "stale";
       })
