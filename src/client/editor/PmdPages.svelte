@@ -189,7 +189,8 @@ $effect(() => {
           ? "Editing on the page isn't available at this zoom."
           : "Editing on the page isn't available for this document now.";
     setMode("text");
-  } else if (mode === "edit" && !pages && refusal) {
+  } else if (mode === "edit" && !pages && refusal && refusal !== "unavailable") {
+    // ("unavailable" retries on its own: a worker or server restart.)
     // The session dropped its answer (the file can no longer be laid out).
     editNote = "This page couldn't be laid out for editing, so it's back in the Text view.";
     setMode("text");

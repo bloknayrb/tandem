@@ -66,6 +66,30 @@ describe("page-editing keys", () => {
     expect(joinsHidden(at(11), [], true)).toBe(false);
   });
 
+  it("lets Backspace through inside a nested block or in an empty one", () => {
+    const nested = new Schema({
+      nodes: {
+        doc: { content: "block+" },
+        paragraph: { group: "block", content: "text*" },
+        quote: { group: "block", content: "paragraph+" },
+        text: {},
+      },
+    });
+    const np = (t: string) => nested.node("paragraph", null, t ? [nested.text(t)] : []);
+    // [p "one"] [quote [p "a"] [p "b"]] [p ""]: "one" collapsed.
+    const d2 = nested.node("doc", null, [
+      np("one"),
+      nested.node("quote", null, [np("a"), np("b")]),
+      np(""),
+    ]);
+    const st2 = (pos: number) =>
+      EditorState.create({ doc: d2, selection: TextSelection.create(d2, pos) });
+    expect(joinsHidden(st2(7), [0], true)).toBe(true); // start of "a": the quote's top edge
+    expect(joinsHidden(st2(10), [0], true)).toBe(false); // start of "b", inside the quote
+    const q = 5 + d2.child(1).nodeSize;
+    expect(joinsHidden(st2(q + 1), [5], true)).toBe(false); // the empty block after
+  });
+
   it("keeps the caret and a forward delete out of a heading's hidden {#id}", () => {
     // [p "Ab {#x}"] [p "cd"]: drawn text ends at 3 ("Ab "), the id runs to 7.
     const d = schema.node("doc", null, [p("Ab {#x}"), p("cd")]);
@@ -160,6 +184,10 @@ describe("what the reader cannot see", () => {
     expect(tails[0].tail).toBe("{#x}");
     expect(keepsHidden(ts.tr.insertText("Z", 4), [], tails)).toBe(true);
     expect(keepsHidden(ts.tr.split(4), [], tails)).toBe(false);
+    // Enter at its start puts a block before it; a split mid-text keeps the
+    // id in the part that ends with it.
+    expect(keepsHidden(ts.tr.split(1), [], tails)).toBe(true);
+    expect(keepsHidden(ts.tr.split(2), [], tails)).toBe(true);
     expect(keepsHidden(ts.tr.delete(4, 6), [], tails)).toBe(false);
     expect(keepsHidden(ts.tr.delete(0, 9), [], tails)).toBe(true);
   });

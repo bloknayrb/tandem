@@ -221,8 +221,8 @@ function applyTr(tr: Transaction, old: PageEditState, composing: boolean): PageE
     };
   if (!tr.docChanged) return old;
   // A y-sync transaction replaces the whole document in one step: its blocks
-  // are matched by content instead, and a paired block it moved is found
-  // again by its digest.
+  // are matched by content instead, and a block that pairs is found by its
+  // digest first (a content match can guess wrong between changed blocks).
   const synced = tr.getMeta(ySyncPluginKey) !== undefined;
   const remap = synced ? blockRemap(tr.before, tr.doc) : null;
   const move = (pos: number | null) =>
@@ -230,7 +230,7 @@ function applyTr(tr: Transaction, old: PageEditState, composing: boolean): PageE
   const paired = pairedBlocks(tr.doc, old.layout.applied);
   const again = synced ? new Map(paired.map((b) => [b.prefix, b.pos])) : null;
   const flowing = new Map(
-    [...old.flowing].map(([p, pos]) => [p, move(pos) ?? again?.get(p) ?? null]),
+    [...old.flowing].map(([p, pos]) => [p, again?.get(p) ?? move(pos) ?? null]),
   );
   const collapsed = old.collapsed.map(move);
   const placed = new Set(paired.map((b) => b.prefix));

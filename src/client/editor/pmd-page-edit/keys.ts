@@ -79,8 +79,16 @@ export function joinsHidden(
 ): boolean {
   const { $head, empty } = state.selection;
   if (!empty || $head.depth < 1) return false;
+  // An empty top-level block is only removed, which leaves its neighbour as it is.
+  if ($head.depth === 1 && $head.parent.content.size === 0) return false;
+  // At the edge of the top-level block, not only of a nested one (a list
+  // item's paragraph joins inside its list).
   const atEdge = back ? $head.parentOffset === 0 : $head.parentOffset === $head.parent.content.size;
   if (!atEdge) return false;
+  for (let d = 1; d < $head.depth; d++) {
+    const last = $head.node(d).childCount - 1;
+    if ($head.index(d) !== (back ? 0 : last)) return false;
+  }
   const boundary = back ? $head.before(1) : $head.after(1);
   const neighbour = back
     ? state.doc.resolve(boundary).nodeBefore
@@ -281,14 +289,19 @@ export function keepsHidden(
     const now = tr.mapping.mapResult(at, 1);
     if (now.deleted || !tr.doc.nodeAt(now.pos)?.eq(node)) return false;
   }
-  for (const t of tailed) {
-    if (goneWhole(tr, t.pos, t.node.nodeSize)) continue;
-    const now = tr.mapping.mapResult(t.pos, 1);
-    const node = now.deleted ? null : tr.doc.nodeAt(now.pos);
-    if (!node || !node.hasMarkup(t.node.type, t.node.attrs) || !node.textContent.endsWith(t.tail))
-      return false;
-  }
-  return true;
+  return tailed.every((t) => goneWhole(tr, t.pos, t.node.nodeSize) || tailKept(tr, t));
+}
+
+/** Whether a paired heading's hidden `{#id}` still ends that heading after `tr`. */
+function tailKept(tr: Transaction, t: TailedBlock): boolean {
+  // Found by its end, where the id is: Enter at its start puts a new block
+  // before it, and a split keeps the id in whichever part ends there.
+  const end = tr.mapping.mapResult(t.pos + t.node.nodeSize, -1);
+  const node = end.deleted ? null : tr.doc.resolve(end.pos).nodeBefore;
+  if (!node || !node.hasMarkup(t.node.type, t.node.attrs) || !node.textContent.endsWith(t.tail))
+    return false;
+  // The id alone in a new block (a split just before it) has left its text.
+  return node.textContent !== t.tail || t.node.textContent === t.tail;
 }
 
 /**
