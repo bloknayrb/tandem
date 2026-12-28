@@ -31,6 +31,10 @@ export function createConnectRechecks(deps: ConnectRecheckDeps): void {
   // guard, a transient failure on this second, redundant fetch would unconditionally reset
   // `needed=false` (fetchOnce's error path), yanking an already-auto-opened wizard out from under the
   // user mid-flow.
+  // It also runs while `needed === null` (the boot fetch still in flight), and then supersedes that
+  // fetch: a boot request that hangs must not hold the answer back. The cost is known and narrow: if
+  // this recheck fails, `needed` goes null -> false, which re-runs this effect for one more try, and
+  // only a second failure in a row leaves a false negative until the next reconnect.
   let firstRunRecheckedOnConnect = false;
   $effect(() => {
     if (deps.connected() && !firstRunRecheckedOnConnect && deps.firstRun.needed !== true) {

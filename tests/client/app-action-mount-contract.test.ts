@@ -47,7 +47,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { readAppSource } from "../helpers/app-source";
+import { readAppSource, stripAppComments } from "../helpers/app-source";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 const APP_SVELTE = join(ROOT, "src", "client", "App.svelte");
@@ -765,10 +765,10 @@ describe("App.svelte wires the send-time notice and the working-folder nudge", (
         '  isSolo: () => modeState.tandemMode === "solo",',
         "  aiReadiness,",
         "  localPeriodNow: () => chatAnswererView.localPeriodNow,",
-        "  chatResumePending: () => chatResumeState.pending,",
+        "  chatResumePending: () => claudeControls.resume.pending,",
         "  acp,",
         "  notifications,",
-        "  aiCtaHandler,",
+        "  aiCtaHandler: claudeControls.aiCtaHandler,",
         "});",
       ].join("\n"),
     );
@@ -785,12 +785,19 @@ describe("App.svelte wires the send-time notice and the working-folder nudge", (
         "});",
       ].join("\n"),
     );
-    expect(source).toContain(
+    // The two re-probes after a launcher action moved with the controls
+    // (tech-debt D3.8); App hands them the nudge whole.
+    expect(
+      stripAppComments(
+        readFileSync(join(ROOT, "src/client/hooks/useClaudeControls.svelte.ts"), "utf-8"),
+      ),
+    ).toContain(
       [
-        "  setTimeout(() => cwdDriftNudge.refresh(), 2_000);",
-        "  setTimeout(() => cwdDriftNudge.refresh(), 5_000);",
+        "    setTimeout(() => deps.cwdDriftNudge.refresh(), 2_000);",
+        "    setTimeout(() => deps.cwdDriftNudge.refresh(), 5_000);",
       ].join("\n"),
     );
+    expect(source).toContain("\n  cwdDriftNudge,\n  acp,\n");
     expect(source).toContain(
       [
         "        cwdDriftView={cwdDriftNudge.view}",
@@ -820,7 +827,7 @@ describe("App.svelte wires the setup wizard's lifecycle", () => {
         "const wizardLifecycle = createWizardLifecycle({",
         "  firstRun,",
         "  notifications,",
-        "  connectAi,",
+        "  connectAi: claudeControls.connectAi,",
         "  models: modelsStore,",
         "  aiReadiness,",
         "  aiOff: () => licenseStore.ui.aiOff,",
