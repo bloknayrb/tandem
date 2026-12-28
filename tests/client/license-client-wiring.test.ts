@@ -8,7 +8,7 @@
 
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { readDialogsSource } from "../helpers/app-source";
+import { readBannerStackSource, readDialogsSource } from "../helpers/app-source";
 
 // Relative to the repo root, which is vitest's cwd (as `license-store.svelte.test.ts` reads it).
 const read = (rel: string) => readFileSync(rel, "utf-8");
@@ -30,6 +30,7 @@ describe("App.svelte — the licence wall and Surface-A rebuild are gone (#1521)
   it("does not import or mount LicenseWall", () => {
     expect(APP).not.toContain("LicenseWall");
     expect(readDialogsSource()).not.toContain("LicenseWall");
+    expect(readBannerStackSource()).not.toContain("LicenseWall");
   });
 
   it("no licence input reaches editability", () => {
@@ -98,6 +99,7 @@ describe("the AI-off views read readiness's aiNotice", () => {
     expect(APP.match(/aiNotice=\{aiReadiness\.aiNotice\}/g)?.length).toBe(2);
     expect(APP).not.toMatch(/aiNotice=\{licenseStore/);
     expect(readDialogsSource()).not.toMatch(/aiNotice=\{licenseStore/);
+    expect(readBannerStackSource()).not.toMatch(/aiNotice=\{licenseStore/);
   });
 });
 

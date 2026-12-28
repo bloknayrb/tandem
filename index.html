@@ -370,8 +370,9 @@
            titlebar. Rails use rail-top-clearance as margin-top inside the
            editor row, so they track the editor content automatically. */
         /* Bottom edge of the in-flow top-of-shell banner stack (server-restart
-           strip, updater, connection, license) in viewport coordinates,
-           measured at runtime by the `bannerStackHeight` action in App.svelte
+           strip, the update, connection and licence banners, the getting-started
+           strip) in viewport coordinates,
+           measured at runtime by the `bannerStackHeight` action (BannerStack.svelte)
            and written as an inline style on <html>. **0px means "no banners
            showing"**, which the max() below maps back to the resting 52px.
 

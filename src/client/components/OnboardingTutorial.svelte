@@ -135,7 +135,7 @@ $effect(() => {
 <style>
   /* Normal flow inside the top-of-shell banner stack, never `position: fixed`:
      the stack's single ResizeObserver measures it, and a fixed box has no height
-     there (App.svelte, `.banner-stack`). It sits above the document rather than
+     there (BannerStack.svelte, `.banner-stack`). It sits above the document rather than
      over it. */
   .tut-strip {
     display: flex;

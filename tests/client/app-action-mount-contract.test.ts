@@ -47,7 +47,12 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { readAppSource, readDialogsSource, stripAppComments } from "../helpers/app-source";
+import {
+  readAppSource,
+  readBannerStackSource,
+  readDialogsSource,
+  stripAppComments,
+} from "../helpers/app-source";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 const APP_SVELTE = join(ROOT, "src", "client", "App.svelte");
@@ -848,8 +853,10 @@ describe("App.svelte wires the setup wizard's lifecycle", () => {
     // Created once, and never destructured (a destructured getter is a dead copy).
     expect(source.match(/createWizardLifecycle\(/g)).toHaveLength(1);
     expect(source).not.toMatch(/\}\s*=\s*wizardLifecycle\b/);
-    // AppDialogs.svelte is handed the object whole and must read it live too.
+    // AppDialogs.svelte and BannerStack.svelte are handed the object whole and
+    // must read it live too.
     expect(readDialogsSource()).not.toMatch(/\}\s*=\s*wizardLifecycle\b/);
+    expect(readBannerStackSource()).not.toMatch(/\}\s*=\s*wizardLifecycle\b/);
     // The same for the stale-chat clock (tech-debt D3.7); the who-answers
     // view's guard is in app-chat-answerer-wiring.test.ts.
     expect(source).not.toMatch(/\}\s*=\s*chatStaleClock\b/);

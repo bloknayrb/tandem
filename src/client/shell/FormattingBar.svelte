@@ -127,8 +127,8 @@ function handleHighlight(color: HighlightColor) {
      they displace everything below them — but not this pill, which left the
      flow. It used to paint straight over their message text and CTAs. The fix
      lives in the token, not here: --tandem-fmtbar-top is
-     `max(52px, var(--tandem-banner-stack-bottom))`, and App.svelte measures the
-     stack's bottom edge into that variable (0 when no banner is showing).
+     `max(52px, var(--tandem-banner-stack-bottom))`, and BannerStack.svelte measures its
+     own bottom edge into that variable (0 when no banner is showing).
 
      It is the stack's BOTTOM, not its height, precisely because this pill rests
      at y=52 while the TitleBar is 56px tall — the pill tucks 4px UNDER the
