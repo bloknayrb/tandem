@@ -1,33 +1,40 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { runDocOp } from "../../src/server/sessions/doc-op-queue.js";
 import {
   applyUserOpenDefault,
-  type ChatMessageFacts,
-  checkWrite,
-  getDocOwner,
-  inboxOwnership,
-  noteOwnSpawnStarted,
   noteTandemPresence,
-  noteTransportRegistered,
-  type OwnershipChatSide,
-  onDocumentClosed,
-  ownershipSnapshotForTests,
-  resetOwnershipForTests,
   setDocOwner,
-  setLossForTests,
+} from "../../src/server/ownership/changes.js";
+import { checkWrite } from "../../src/server/ownership/decisions.js";
+import { inboxOwnership } from "../../src/server/ownership/gates.js";
+import {
+  noteOwnSpawnStarted,
+  noteTransportRegistered,
+  onDocumentClosed,
+  setOwnSpawnSource,
+} from "../../src/server/ownership/lifecycle.js";
+import {
   setOpenDocumentIdsSource,
   setOwnershipChatSide,
-  setOwnSpawnSource,
   setStartOrWakeSink,
   setTandemPresenceSource,
   setTransportView,
   setWaitingProbe,
   setWakeObserverForTests,
-  startOrWake,
+} from "../../src/server/ownership/seams.js";
+import { getDocOwner, startOrWake } from "../../src/server/ownership/start-or-wake.js";
+import {
+  ownershipSnapshotForTests,
+  resetOwnershipForTests,
+  setLossForTests,
+} from "../../src/server/ownership/test-seams.js";
+import {
+  type ChatMessageFacts,
+  type OwnershipChatSide,
   TANDEM_OWNER_ID,
   type TransportViewEntry,
   type WakeCause,
-} from "../../src/server/sessions/ownership.js";
+} from "../../src/server/ownership/types.js";
+import { runDocOp } from "../../src/server/sessions/doc-op-queue.js";
 
 /**
  * Presence's consumer and the queued user-open default (#2358 PR 3b-2b4a,

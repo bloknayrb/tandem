@@ -1,5 +1,54 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CLAUDE_DESKTOP_CLIENT_NAME } from "../../src/server/mcp/transport-registry.js";
+import { setDocOwner } from "../../src/server/ownership/changes.js";
+import { checkWrite, decideTake, takeDocument } from "../../src/server/ownership/decisions.js";
+import { inboxOwnership } from "../../src/server/ownership/gates.js";
+import {
+  noteOwnSpawnStarted,
+  noteTransportChanged,
+  noteTransportRegistered,
+  setOwnSpawnSource,
+} from "../../src/server/ownership/lifecycle.js";
+import {
+  getOwnerRecord,
+  heldDocumentIds,
+  noteRecordPoll,
+  otherAnswererOf,
+  recordAnswerer,
+  recordHoldsState,
+  resolveTransportRecord,
+} from "../../src/server/ownership/records.js";
+import {
+  setOwnershipChatSide,
+  setOwnershipSeqSource,
+  setStartOrWakeSink,
+  setTandemPresenceSource,
+  setTransportView,
+  setWaitingProbe,
+  setWakeObserverForTests,
+} from "../../src/server/ownership/seams.js";
+import { getDocOwner, startOrWake } from "../../src/server/ownership/start-or-wake.js";
+import {
+  displayKindOf,
+  getOwnershipTransportMode,
+  ownSpawnRoutingActive,
+  setOwnershipTransportMode,
+} from "../../src/server/ownership/state.js";
+import {
+  ownershipSnapshotForTests,
+  resetOwnershipForTests,
+} from "../../src/server/ownership/test-seams.js";
+import {
+  type ChatMessageFacts,
+  CLAUDE_CODE_CLIENT_NAME,
+  DEFAULT_GRACE_MS,
+  LOCAL_OWNER_ID,
+  MAX_DETACHED_RECORDS,
+  type OwnerRecord,
+  type OwnSpawn,
+  TANDEM_OWNER_ID,
+  type TransportViewEntry,
+} from "../../src/server/ownership/types.js";
 import { getMcpContext, runWithMcpContext } from "../../src/server/sessions/context.js";
 import {
   confirmBind,
@@ -8,48 +57,6 @@ import {
   registerSpawn,
   resetOwnerHandleBindForTests,
 } from "../../src/server/sessions/owner-handle-bind.js";
-import {
-  type ChatMessageFacts,
-  CLAUDE_CODE_CLIENT_NAME,
-  checkWrite,
-  DEFAULT_GRACE_MS,
-  decideTake,
-  displayKindOf,
-  getDocOwner,
-  getOwnerRecord,
-  getOwnershipTransportMode,
-  heldDocumentIds,
-  inboxOwnership,
-  LOCAL_OWNER_ID,
-  MAX_DETACHED_RECORDS,
-  noteOwnSpawnStarted,
-  noteRecordPoll,
-  noteTransportChanged,
-  noteTransportRegistered,
-  type OwnerRecord,
-  type OwnSpawn,
-  otherAnswererOf,
-  ownershipSnapshotForTests,
-  ownSpawnRoutingActive,
-  recordAnswerer,
-  recordHoldsState,
-  resetOwnershipForTests,
-  resolveTransportRecord,
-  setDocOwner,
-  setOwnershipChatSide,
-  setOwnershipSeqSource,
-  setOwnershipTransportMode,
-  setOwnSpawnSource,
-  setStartOrWakeSink,
-  setTandemPresenceSource,
-  setTransportView,
-  setWaitingProbe,
-  setWakeObserverForTests,
-  startOrWake,
-  TANDEM_OWNER_ID,
-  type TransportViewEntry,
-  takeDocument,
-} from "../../src/server/sessions/ownership.js";
 
 /**
  * Owner records, attachment and lapse (#2358, ADR-054; ownership design §3.1,

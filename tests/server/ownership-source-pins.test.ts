@@ -5,6 +5,15 @@ import { docIdFromPath } from "../../src/server/mcp/document-model.js";
 import { closeMcpSession, startMcpServerHttp } from "../../src/server/mcp/server.js";
 import { allocPort } from "../helpers/alloc-port.js";
 import { inboxFilesMatching, inboxSources } from "../helpers/inbox-source.js";
+import {
+  namedInsideOwnership,
+  namedOutsideOwnership,
+  OWNERSHIP_FILES,
+  ownershipCode,
+  ownershipCodeNoComments,
+  ownershipFunction,
+  ownershipImportsOf,
+} from "../helpers/ownership-source.js";
 import { filesMentioning, SRC_FILES, stripComments } from "../helpers/src-tree.js";
 
 // The supervisor's options and public types (tech-debt plan D4 step 0).
@@ -65,7 +74,7 @@ describe("the delivery-round seam is wired in a running server (the delivery-rou
       .map(([file]) => file)
       .sort();
     expect(callers).toEqual(["src/server/events/delivery-state.ts", "src/server/index.ts"]);
-    const ownership = SRC_FILES.get("src/server/sessions/ownership.ts") as string;
+    const ownership = ownershipCode();
     expect(ownership).toMatch(
       /export function keyedDeliveryRounds\(\): boolean \{\n {2}return ownershipEnabled\(\);\n\}/,
     );
@@ -273,9 +282,9 @@ describe("an ownership entry's sinceSeq has a real source in a running server (o
       .filter(([, text]) => /\bsetOwnershipSeqSource\(/.test(text))
       .map(([file]) => file)
       .sort();
-    // `ownership.ts` is the definition (`export function setOwnershipSeqSource(`).
-    expect(callers).toEqual(["src/server/index.ts", "src/server/sessions/ownership.ts"]);
-    const ownership = SRC_FILES.get("src/server/sessions/ownership.ts") as string;
+    // the ownership module is the definition (`export function setOwnershipSeqSource(`).
+    expect(callers).toEqual(["src/server/index.ts", "src/server/ownership/seams.ts"]);
+    const ownership = ownershipCode();
     expect(ownership.match(/\bsetOwnershipSeqSource\(/g)).toHaveLength(1);
   });
 
@@ -293,7 +302,7 @@ describe("the handover is wired in a running server, and reachable only through 
   // so the call is pinned from source. (`ownership-handover.test.ts` wires the
   // same two expressions against the real inbox.)
   const index = SRC_FILES.get("src/server/index.ts") as string;
-  const ownership = SRC_FILES.get("src/server/sessions/ownership.ts") as string;
+  const ownership = ownershipCode();
   // The inbox's half lives in two files since `mcp/awareness.ts` was split.
   const inboxState = SRC_FILES.get("src/server/inbox/state.ts") as string;
   const inboxLedgers = SRC_FILES.get("src/server/inbox/ledgers.ts") as string;
@@ -302,7 +311,7 @@ describe("the handover is wired in a running server, and reachable only through 
       .filter(([, text]) => pattern.test(text))
       .map(([file]) => file)
       .sort();
-  /** The text of one top-level function in `ownership.ts`, from its declaration to the next. */
+  /** The text of one top-level function in the ownership module, from its declaration to the next. */
   const functionBody = (declaration: string): string => {
     const start = ownership.indexOf(declaration);
     expect(start, declaration).toBeGreaterThan(-1);
@@ -330,11 +339,11 @@ describe("the handover is wired in a running server, and reachable only through 
   it("nothing else in src wires the seam or names the inbox's handover", () => {
     expect(filesNaming(/\bsetOwnershipInboxHandover\(/)).toEqual([
       "src/server/index.ts",
-      "src/server/sessions/ownership.ts",
+      "src/server/ownership/seams.ts",
     ]);
     expect(ownership.match(/\bsetOwnershipInboxHandover\(/g)).toHaveLength(1);
     // The inbox side: its definition, and `index.ts`'s import and wiring line.
-    // (Comments in `ownership.ts` and `inbox-cursor.ts` name it in backticks.)
+    // (Comments in the ownership module and `inbox-cursor.ts` name it in backticks.)
     expect(filesNaming(/\bhandOverDocumentInbox\b(?!`)/)).toEqual([
       "src/server/inbox/state.ts",
       "src/server/index.ts",
@@ -411,9 +420,15 @@ describe("the handover is wired in a running server, and reachable only through 
     expect(ownership.match(/\bhandOver\(/g)).toHaveLength(4);
     expect(ownership.match(/\binboxHandover\(/g)).toHaveLength(1);
     expect(ownership.match(/\binboxHandover\(documentId\)/g)).toHaveLength(1);
-    // Private: not exported, and no other file names it.
-    expect(ownership).not.toMatch(/export\s+(?:async\s+)?function\s+handOver\b/);
-    expect(filesNaming(/\bhandOver\(/)).toEqual(["src/server/sessions/ownership.ts"]);
+    // Private to the ownership directory (exported only so its sibling files
+    // can call it): no file outside names it, and inside it is the
+    // definition's file and the two files of its three callers.
+    expect(namedOutsideOwnership("handOver")).toEqual([]);
+    expect(filesNaming(/\bhandOver\(/)).toEqual([
+      "src/server/ownership/changes.ts",
+      "src/server/ownership/lifecycle.ts",
+      "src/server/ownership/state.ts",
+    ]);
     // `setDocOwner` returns the chat keys its handover re-owed (#2358 PR
     // 3b-2b5, for the run start's delivery rounds), so its flag return
     // returns none.
@@ -460,7 +475,7 @@ describe("the handover is wired in a running server, and reachable only through 
   });
 
   /**
-   * Each line of `ownership.ts` on which the identifier `handoverSeq` is used
+   * Each line of the ownership module on which the identifier `handoverSeq` is used
    * as the map (not as a property name, such as the snapshot's key), trimmed.
    */
   function handoverSeqUses(): string[] {
@@ -500,7 +515,7 @@ describe("the handover is wired in a running server, and reachable only through 
     // `.size`, passing it along, or any other read than `settledThrough`'s,
     // the snapshot's spread and the reset's `clear()` adds a line here.
     expect(handoverSeqUses()).toEqual([
-      "const handoverSeq = new Map<string, number>();",
+      "export const handoverSeq = new Map<string, number>();",
       "handoverSeq.set(documentId, seqSource());",
       "settledThrough: (documentId) => handoverSeq.get(documentId) ?? 0,",
       "handoverSeq: [...handoverSeq],",
@@ -510,7 +525,21 @@ describe("the handover is wired in a running server, and reachable only through 
     expect(ownership).toContain(
       "settledThrough: (documentId) => handoverSeq.get(documentId) ?? 0,",
     );
-    expect(filesNaming(/\bhandoverSeq\b/)).toEqual(["src/server/sessions/ownership.ts"]);
+    // The map's file, its one reader (`gates.ts`), the snapshot and reset
+    // (`test-seams.ts`), and two type files that name it in comments. Nothing
+    // outside the directory names it.
+    expect(filesNaming(/\bhandoverSeq\b/)).toEqual([
+      "src/server/ownership/decision-types.ts",
+      "src/server/ownership/gates.ts",
+      "src/server/ownership/state.ts",
+      "src/server/ownership/test-seams.ts",
+      "src/server/ownership/types.ts",
+    ]);
+    expect(namedInsideOwnership("handoverSeq")).toEqual([
+      "src/server/ownership/gates.ts",
+      "src/server/ownership/state.ts",
+      "src/server/ownership/test-seams.ts",
+    ]);
   });
 
   it("a document id holds no colon, so a ledger key's document prefix is exact", () => {
@@ -536,7 +565,9 @@ describe("no server log line prints a raw session id", () => {
   const FILES = [
     "src/server/mcp/server.ts",
     "src/server/mcp/transport-registry.ts",
-    "src/server/sessions/ownership.ts",
+    // Every file of the directory, from the tree: a `console.*` added to any
+    // of them is scanned without being listed.
+    ...OWNERSHIP_FILES,
     "src/server/launcher/supervisor.ts",
     // Moved out of supervisor.ts with its two console.error calls (D4 step 0).
     "src/server/launcher/child-streams.ts",
@@ -650,10 +681,22 @@ describe("an ownerId is never published (ADR-054; OwnerRecord.ownerId)", () => {
       "src/server/mcp/response.ts",
       "src/server/mcp/server.ts",
       "src/server/mcp/transport-registry.ts",
+      "src/server/ownership/changes.ts",
+      "src/server/ownership/decision-types.ts",
+      "src/server/ownership/decisions.ts",
+      "src/server/ownership/gates.ts",
+      "src/server/ownership/lifecycle.ts",
+      "src/server/ownership/published.ts",
+      "src/server/ownership/records.ts",
+      "src/server/ownership/seams.ts",
+      "src/server/ownership/standing.ts",
+      "src/server/ownership/start-or-wake.ts",
+      "src/server/ownership/state.ts",
+      "src/server/ownership/test-seams.ts",
+      "src/server/ownership/types.ts",
       "src/server/sessions/caller.ts",
       "src/server/sessions/connected-client.ts",
       "src/server/sessions/context.ts",
-      "src/server/sessions/ownership.ts",
     ]);
   });
 });
@@ -666,14 +709,15 @@ describe("the inbox's door into ownership (the scope PR)", () => {
       .sort();
 
   it("the stuck-write release's clock is read only by the ownership module", () => {
-    // Recorded in the queue, read only in `ownership.ts` (the brief's amendment 3).
+    // Recorded in the queue, read only in the ownership module (the brief's amendment 3).
     expect(filesNaming(/\bdocOpBusySince\b/)).toEqual([
+      "src/server/ownership/standing.ts",
       "src/server/sessions/doc-op-queue.ts",
-      "src/server/sessions/ownership.ts",
     ]);
     expect(filesNaming(/\bdocOpWaitLimitMs\b/)).toEqual([
+      "src/server/ownership/decisions.ts",
+      "src/server/ownership/standing.ts",
       "src/server/sessions/doc-op-queue.ts",
-      "src/server/sessions/ownership.ts",
     ]);
   });
 
@@ -694,15 +738,27 @@ describe("the inbox's door into ownership (the scope PR)", () => {
       "src/server/inbox/types.ts",
       "src/server/inbox/waiting.ts",
       "src/server/mcp/inbox-tools.ts",
-      "src/server/sessions/ownership.ts",
+      "src/server/ownership/gates.ts",
+      "src/server/ownership/standing.ts",
+      "src/server/ownership/types.ts",
     ]);
-    for (const hook of [/\bsetInboxClaimCheckForTests\b/, /\bsetInboxScopeReadForTests\b/]) {
-      expect(filesNaming(hook)).toEqual(["src/server/sessions/ownership.ts"]);
+    // (`decision-types.ts` names the first in a comment on the check's type.)
+    expect(filesNaming(/\bsetInboxClaimCheckForTests\b/)).toEqual([
+      "src/server/ownership/decision-types.ts",
+      "src/server/ownership/gates.ts",
+    ]);
+    expect(filesNaming(/\bsetInboxScopeReadForTests\b/)).toEqual(["src/server/ownership/gates.ts"]);
+    for (const hook of ["setInboxClaimCheckForTests", "setInboxScopeReadForTests"]) {
+      expect(namedOutsideOwnership(hook), hook).toEqual([]);
     }
     expect(filesNaming(/\bsetInboxResponseCorruptorForTests\b/)).toEqual([
       "src/server/inbox/state.ts",
     ]);
-    expect(filesNaming(/"poll-claim"/)).toEqual(["src/server/sessions/ownership.ts"]);
+    expect(filesNaming(/"poll-claim"/)).toEqual([
+      "src/server/ownership/gates.ts",
+      "src/server/ownership/standing.ts",
+      "src/server/ownership/types.ts",
+    ]);
   });
 });
 
@@ -735,9 +791,9 @@ describe("the chat side's seams are wired in a running server (the chat owners P
     expect(index.match(/setOwnershipChatSide\(/g)).toHaveLength(1);
     expect(filesNaming(/\bsetOwnershipChatSide\(/)).toEqual([
       "src/server/index.ts",
-      "src/server/sessions/ownership.ts",
+      "src/server/ownership/seams.ts",
     ]);
-    // (A comment in `ownership.ts` names it in backticks.)
+    // (A comment in the ownership module names it in backticks.)
     // `codex-wake/waiting.ts` reads what chat is owed; it wires nothing.
     expect(filesNaming(/\bownershipChatSide\b(?!`)/)).toEqual([
       "src/server/codex-wake/waiting.ts",
@@ -781,7 +837,8 @@ describe("the chat side's seams are wired in a running server (the chat owners P
     ]);
     expect(filesNaming(/\bforgetChatMessageOwners\b/)).toEqual([
       "src/server/index.ts",
-      "src/server/sessions/ownership.ts",
+      "src/server/ownership/records.ts",
+      "src/server/ownership/state.ts",
     ]);
   });
 
@@ -806,7 +863,8 @@ describe("the chat side's seams are wired in a running server (the chat owners P
       "src/server/chat-client-writes.ts",
       "src/server/index.ts",
       "src/server/mcp/document-service.ts",
-      "src/server/sessions/ownership.ts",
+      "src/server/ownership/records.ts",
+      "src/server/ownership/types.ts",
     ]);
     // The seam imports nothing; the observer and the undo never name the
     // ownership module or the flag.
@@ -816,7 +874,7 @@ describe("the chat side's seams are wired in a running server (the chat owners P
       "src/server/events/observers/ctrl-chat.ts",
       "src/server/events/observers/chat-client-undo.ts",
     ]) {
-      expect(SRC_FILES.get(file)).not.toMatch(/["'`][^"'`]*\/ownership(\.js)?["'`]|ownership-flag/);
+      expect(ownershipImportsOf(file), file).toEqual([]);
     }
   });
 
@@ -851,10 +909,13 @@ describe("the chat side's seams are wired in a running server (the chat owners P
       "src/server/events/observers/ctrl-chat.ts",
       "src/server/session/manager.ts",
     ]);
-    for (const text of [observer, manager]) {
-      // Any specifier naming the ownership module or the flag, with or without
-      // an extension or the `sessions/` prefix.
-      expect(text).not.toMatch(/["'][^"']*\/ownership(\.js)?["']|ownership-flag/);
+    // Neither file imports a file of the ownership directory or the flag,
+    // asked of the resolved import graph (a specifier's spelling cannot hide it).
+    for (const file of [
+      "src/server/events/observers/ctrl-chat.ts",
+      "src/server/session/manager.ts",
+    ]) {
+      expect(ownershipImportsOf(file), file).toEqual([]);
     }
     // The delete arm fills the list it hands the seam.
     const arm = observer.slice(
@@ -867,13 +928,21 @@ describe("the chat side's seams are wired in a running server (the chat owners P
   });
 
   it("the reply's claim is a named unqueued change, and only the ownership module names its cause", () => {
-    expect(filesNaming(/"reply-claim"/)).toEqual(["src/server/sessions/ownership.ts"]);
+    expect(filesNaming(/"reply-claim"/)).toEqual([
+      "src/server/ownership/gates.ts",
+      "src/server/ownership/standing.ts",
+      "src/server/ownership/types.ts",
+    ]);
     const queue = SRC_FILES.get("src/server/sessions/doc-op-queue.ts") as string;
     expect(queue).toContain("a claim made by an accepted `tandem_reply`");
   });
 
   it("a post's claim is a named unqueued change too, and only the ownership module names its cause (review round 1, item 13)", () => {
-    expect(filesNaming(/"post-claim"/)).toEqual(["src/server/sessions/ownership.ts"]);
+    expect(filesNaming(/"post-claim"/)).toEqual([
+      "src/server/ownership/gates.ts",
+      "src/server/ownership/standing.ts",
+      "src/server/ownership/types.ts",
+    ]);
     const queue = SRC_FILES.get("src/server/sessions/doc-op-queue.ts") as string;
     expect(queue).toContain("a claim made by an accepted chat post");
     expect(queue).toContain("cause\n * `post-claim`");
@@ -1085,7 +1154,6 @@ describe("the supervisor's start-or-wake and requestWake are wired from ownershi
   // interfaces, and the test below holds them to declarations only, so
   // leaving the one that names a token out of its "who names this" list
   // hides no caller.
-  const OWNERSHIP = "src/server/sessions/ownership.ts";
 
   it("the supervisor's two declaration files hold no code that could call anything", () => {
     // Everything in them is an interface, a type alias, a constant set of
@@ -1143,8 +1211,8 @@ describe("the supervisor's start-or-wake and requestWake are wired from ownershi
     expect(filesMentioning("requestWake", [SUPERVISOR, SUPERVISOR_TYPES])).toEqual([SEAM]);
     expect(seam).toContain("  else claude?.requestWake?.();");
     expect(seam).toContain("  setRequestWakeSink(requestWake);");
-    expect(filesMentioning("setRequestWakeSink", [OWNERSHIP])).toEqual([SEAM]);
-    const own = stripComments(SRC_FILES.get(OWNERSHIP) as string);
+    expect(namedOutsideOwnership("setRequestWakeSink")).toEqual([SEAM]);
+    const own = ownershipCodeNoComments();
     // The declaration, the setter's and the reset's assignments, one call.
     expect(own.match(/\brequestWakeSink\s*=(?!=)/g)).toHaveLength(2);
     expect(own.match(/\brequestWakeSink\(\)/g)).toHaveLength(1);
@@ -1158,13 +1226,14 @@ describe("the supervisor's start-or-wake and requestWake are wired from ownershi
     ]);
   });
 
-  it("startOrWake outside the supervisor is the agent seam's sink and ownership.ts's own function: its definition and three bare calls", () => {
+  it("startOrWake outside the supervisor is the agent seam's sink and the ownership module's own function: its definition and three bare calls", () => {
     expect(filesMentioning("startOrWake", [SUPERVISOR, SUPERVISOR_TYPES])).toEqual([
       SEAM,
-      OWNERSHIP,
+      "src/server/ownership/changes.ts",
+      "src/server/ownership/start-or-wake.ts",
     ]);
     expect(seam).toContain("  else claude?.startOrWake?.(cause);");
-    const text = stripComments(SRC_FILES.get(OWNERSHIP) as string);
+    const text = ownershipCodeNoComments();
     const sites = [...text.matchAll(/\bstartOrWake\b/g)].map((m) => {
       const before = text.slice(0, m.index).trimEnd();
       return {
@@ -1195,7 +1264,6 @@ describe("the supervisor's start-or-wake and requestWake are wired from ownershi
 });
 
 describe("the document forward (#2358 PR 3b-2b1c-a)", () => {
-  const OWNERSHIP = "src/server/sessions/ownership.ts";
   const index = SRC_FILES.get("src/server/index.ts") as string;
   // Re-declared from the chat-side describe above (local there), not lifted.
   const beforeBothBranches = (line: string) => {
@@ -1211,9 +1279,7 @@ describe("the document forward (#2358 PR 3b-2b1c-a)", () => {
 
   it("only the agent seam sets the sink, and index.ts installs the seam once, as a statement of main() before either branch", () => {
     const seam = stripComments(SRC_FILES.get("src/server/acp/agent-seam.ts") as string);
-    expect(filesMentioning("setStartOrWakeSink", [OWNERSHIP])).toEqual([
-      "src/server/acp/agent-seam.ts",
-    ]);
+    expect(namedOutsideOwnership("setStartOrWakeSink")).toEqual(["src/server/acp/agent-seam.ts"]);
     // The import and the one call, with a function that reads the agent per call.
     expect(seam.match(/\bsetStartOrWakeSink\b/g)).toHaveLength(2);
     expect(seam).toContain("  setStartOrWakeSink(startOrWake);");
@@ -1236,8 +1302,8 @@ describe("the document forward (#2358 PR 3b-2b1c-a)", () => {
     expect(text.slice(start, end)).toContain("workWaiting: tandemWorkWaiting,");
   });
 
-  it("inside ownership.ts: the sink's declaration, and exactly two assignments (the setter and the reset)", () => {
-    const text = stripComments(SRC_FILES.get(OWNERSHIP) as string);
+  it("inside the ownership module: the sink's declaration, and exactly two assignments (the setter and the reset)", () => {
+    const text = ownershipCodeNoComments();
     expect(text).toContain(
       'let startOrWakeSink: (\n  cause: "document" | "message" | "departure" | "solo-release" | "mode-known",\n) => void =',
     );
@@ -1247,8 +1313,7 @@ describe("the document forward (#2358 PR 3b-2b1c-a)", () => {
 });
 
 describe("the message forward (#2358 PR 3b-2b1c-b)", () => {
-  const OWNERSHIP = "src/server/sessions/ownership.ts";
-  const text = stripComments(SRC_FILES.get(OWNERSHIP) as string);
+  const text = ownershipCodeNoComments();
   const fnBody = (name: string) => {
     const start = text.indexOf(`function ${name}(`);
     expect(start, name).toBeGreaterThanOrEqual(0);
@@ -1379,9 +1444,7 @@ describe("waiting on a document (#2358 PR 3b-2b1b)", () => {
   });
 
   it("only index.ts installs the probe and names documentWaiting, once, as a statement of main() before either transport branch", () => {
-    expect(filesMentioning("setWaitingProbe", ["src/server/sessions/ownership.ts"])).toEqual([
-      "src/server/index.ts",
-    ]);
+    expect(namedOutsideOwnership("setWaitingProbe")).toEqual(["src/server/index.ts"]);
     expect(filesMentioning("documentWaiting", ["src/server/inbox/waiting.ts"])).toEqual([
       "src/server/index.ts",
     ]);
@@ -1394,7 +1457,7 @@ describe("waiting on a document (#2358 PR 3b-2b1b)", () => {
     expect(stripComments(index).match(/\bsetWaitingProbe\b/g)).toHaveLength(2);
     // Inside the ownership module: the declaration, the setter and the test
     // reset are its only writes of the probe, and nothing in it calls the setter.
-    const ownership = stripComments(SRC_FILES.get("src/server/sessions/ownership.ts") as string);
+    const ownership = ownershipCodeNoComments();
     expect(ownership).toContain(
       "let waitingProbe: (documentId: string, ownerId: string) => boolean = () => false;",
     );
@@ -1404,13 +1467,14 @@ describe("waiting on a document (#2358 PR 3b-2b1b)", () => {
 });
 
 describe("waiting, the chat half and the decision (#2358 PR 3b-2b1b-chat)", () => {
-  const OWNERSHIP = "src/server/sessions/ownership.ts";
-
-  it("tandemWorkWaiting is named by the two agents' setups (each one's workWaiting) and ownership.ts only", () => {
+  it("tandemWorkWaiting is named by the two agents' setups (each one's workWaiting) and the ownership module only", () => {
     const setups = ["src/server/acp/server-wiring.ts", "src/server/index.ts"];
-    expect(filesMentioning("tandemWorkWaiting", [OWNERSHIP])).toEqual(setups);
+    expect(namedOutsideOwnership("tandemWorkWaiting")).toEqual(setups);
     // The positive anchor: the scan sees the definition.
-    expect(filesMentioning("tandemWorkWaiting")).toEqual([...setups, OWNERSHIP]);
+    expect(filesMentioning("tandemWorkWaiting")).toEqual([
+      ...setups,
+      "src/server/ownership/published.ts",
+    ]);
   });
 
   it("the pure chat rule is reached from the inbox's chat side (inbox/chat-settle.ts) only", () => {
@@ -1419,18 +1483,24 @@ describe("waiting, the chat half and the decision (#2358 PR 3b-2b1b-chat)", () =
     ).toEqual(["src/server/inbox/chat-settle.ts"]);
   });
 
-  it("the chat side's new member is named by inbox/chat-settle.ts (its body) and its two readers, ownership.ts and Codex's wake, only", () => {
-    expect(filesMentioning("owedToFreshReader")).toEqual([
+  it("the chat side's new member is named by inbox/chat-settle.ts (its body) and its two readers, the ownership module and Codex's wake, only", () => {
+    expect(namedOutsideOwnership("owedToFreshReader")).toEqual([
       "src/server/codex-wake/waiting.ts",
       "src/server/inbox/chat-settle.ts",
-      OWNERSHIP,
     ]);
+    // The positive anchor: the ownership side reads it, and declares it on
+    // the chat side's interface.
+    expect(namedInsideOwnership("owedToFreshReader")).toEqual(
+      ["changes", "published", "records", "seams", "start-or-wake", "types"].map(
+        (name) => `src/server/ownership/${name}.ts`,
+      ),
+    );
   });
 
-  it("inside ownership.ts: tandemWorkWaiting is only defined (index.ts consumes it), tandemChatWaiting defined and called three times (by tandemWorkWaiting, the step-5 composite and the message forward's admit) (review round 1, R1.3; 3b-2b1b-chat-step5; 3b-2b1c-a; 3b-2b1c-b)", () => {
-    // The per-file pin above cannot see a caller inside ownership.ts, where
+  it("inside the ownership module: tandemWorkWaiting is only defined (index.ts consumes it), tandemChatWaiting defined and called three times (by tandemWorkWaiting, the step-5 composite and the message forward's admit) (review round 1, R1.3; 3b-2b1b-chat-step5; 3b-2b1c-a; 3b-2b1c-b)", () => {
+    // The per-file pin above cannot see a caller inside the ownership module, where
     // step 5 and startOrWake live. 3b-2b1c-b added the message forward's call.
-    const text = stripComments(SRC_FILES.get(OWNERSHIP) as string);
+    const text = ownershipCodeNoComments();
     // 3b-2b4b: and asked once by the run start's wake (`noteTandemRunStart`).
     expect(text.match(/\btandemWorkWaiting\b/g)).toHaveLength(2);
     expect(text).toContain("export function tandemWorkWaiting(): boolean {");
@@ -1444,18 +1514,16 @@ describe("waiting, the chat half and the decision (#2358 PR 3b-2b1b-chat)", () =
   });
 
   it("step 5 asks the composite, once, in its condition; the composite asks the probe first and the chat that follows the document (3b-2b1b-chat-step5)", () => {
-    const text = stripComments(SRC_FILES.get(OWNERSHIP) as string);
+    const text = ownershipCodeNoComments();
     // Defined once and called twice: step 5, and a deferred take-back's wake
     // (3b-2b4b), which step 5 does not forward.
     expect(text.match(/\bwaitingAtDocumentChange\b/g)).toHaveLength(3);
     expect(text).toMatch(
       /\} else if \(waitingAtDocumentChange\(documentId, TANDEM_OWNER_ID\)\) \{\s*wakeTandem\(\);/,
     );
-    const setDocOwner = text.slice(
-      text.indexOf("export function setDocOwner("),
-      text.indexOf("function reOweDocumentChat("),
-    );
-    expect(text.indexOf("export function setDocOwner(")).toBeGreaterThanOrEqual(0);
+    // Found by name across the directory: the old slice ran to the function
+    // that followed it in one file, which is now in another.
+    const setDocOwner = ownershipFunction("setDocOwner");
     expect(setDocOwner).toMatch(
       /cause !== "take-back" &&\s*!\(cause === "release" && previousId === next\.ownerId\) &&\s*waitingAtDocumentChange\(documentId, next\.ownerId\)\s*\)\s*\{\s*if \(startOrWake\(cause\) && leavesRecord\)/,
     );
@@ -1520,36 +1588,13 @@ describe("waiting, the chat half and the decision (#2358 PR 3b-2b1b-chat)", () =
     expect(admit).toContain("replyTo: msg.replyTo");
     expect(waiting).toBe(admit);
   });
-
-  it("ownership.ts imports nothing from the inbox (the chat side is reached only through its seam)", () => {
-    const text = SRC_FILES.get(OWNERSHIP) as string;
-    const specifiers = [
-      ...text.matchAll(/^\s*(?:import|export)\b[^;]*?\bfrom\s+["']([^"']+)["']/gm),
-      ...text.matchAll(/\bimport\(\s*["']([^"']+)["']\s*\)/g),
-      // A bare side-effect import (3b-2b1b-claimable).
-      ...text.matchAll(/^\s*import\s+["']([^"']+)["']/gm),
-    ].map((m) => m[1] as string);
-    // The positive anchor: the scan finds the module's real imports.
-    expect(specifiers).toContain("../ownership-flag.js");
-    expect(specifiers.filter((spec) => /awareness|inbox\/|inbox-tools/.test(spec))).toEqual([]);
-    // 3b-2b1c-a: the supervisor is reached only through the sink.
-    expect(specifiers.filter((spec) => /launcher\//.test(spec))).toEqual([]);
-    // 3b-2b1b-claimable: the open documents come through a seam, never the
-    // registry or the document service (either import would close a cycle).
-    expect(
-      specifiers.filter((spec) => /documents\//.test(spec) || /document-service/.test(spec)),
-    ).toEqual([]);
-  });
 });
 
 describe("claimable work (#2358 PR 3b-2b1b-claimable)", () => {
-  const OWNERSHIP = "src/server/sessions/ownership.ts";
   const index = SRC_FILES.get("src/server/index.ts") as string;
 
   it("only index.ts installs the open-documents source, once, as a statement of main() before either transport branch", () => {
-    expect(filesMentioning("setOpenDocumentIdsSource", [OWNERSHIP])).toEqual([
-      "src/server/index.ts",
-    ]);
+    expect(namedOutsideOwnership("setOpenDocumentIdsSource")).toEqual(["src/server/index.ts"]);
     // The import and the one call.
     expect(stripComments(index).match(/\bsetOpenDocumentIdsSource\b/g)).toHaveLength(2);
     const line = "  setOpenDocumentIdsSource(() => getOpenDocs().keys());";
@@ -1566,27 +1611,37 @@ describe("claimable work (#2358 PR 3b-2b1b-claimable)", () => {
     // assignment regex below does not match it, a type annotation sits
     // between the name and its `=`) and two assignments, the setter's and the
     // reset's; nothing in it calls the setter.
-    const ownership = stripComments(SRC_FILES.get(OWNERSHIP) as string);
+    const ownership = ownershipCodeNoComments();
     expect(ownership).toContain("let openDocumentIds: () => Iterable<string> = () => [];");
     expect(ownership.match(/\bopenDocumentIds\s*=(?!=)/g)).toHaveLength(2);
     expect(ownership.match(/\bsetOpenDocumentIdsSource\b/g)).toHaveLength(1);
   });
 
-  it("the decision's helpers are unexported and named by no other src file", () => {
-    const ownership = stripComments(SRC_FILES.get(OWNERSHIP) as string);
-    for (const helper of ["anotherSessionConnected", "claimableByTandem", "claimableChatWaiting"]) {
+  it("the decision's helpers are named by no src file outside the ownership directory", () => {
+    // They were unexported while ownership was one file. Two are exported now
+    // so sibling files can call them; what is held is that nothing outside
+    // the directory names any of them, and which files inside do.
+    const ownership = ownershipCodeNoComments();
+    for (const [helper, inside] of [
+      ["anotherSessionConnected", ["changes", "published", "records", "start-or-wake"]],
+      ["claimableByTandem", ["published"]],
+      ["claimableChatWaiting", ["published", "records"]],
+    ] as const) {
       // The positive anchor: the definition is there.
       expect(ownership, helper).toContain(`function ${helper}(`);
-      expect(ownership, helper).not.toMatch(new RegExp(`export\\s+function\\s+${helper}\\b`));
-      expect(filesMentioning(helper), helper).toEqual([OWNERSHIP]);
+      expect(namedOutsideOwnership(helper), helper).toEqual([]);
+      expect(namedInsideOwnership(helper), helper).toEqual(
+        inside.map((name) => `src/server/ownership/${name}.ts`),
+      );
     }
+    // Used only in its own file, so still unexported.
+    expect(ownership).not.toMatch(/export\s+function\s+claimableByTandem\b/);
   });
 });
 
 describe("the switch-on: the agent seam wires the own-spawn seam and presence's consumer, and index.ts connects Claude to it inside the supervisor setup (#2358 PR 3b-2b4a; Bryan, 2026-11-23: build dark, switch on with 3b-2b4; ADR-060)", () => {
   const INDEX = "src/server/index.ts";
   const SEAM = "src/server/acp/agent-seam.ts";
-  const OWNERSHIP = "src/server/sessions/ownership.ts";
   const SUPERVISOR = "src/server/launcher/supervisor.ts";
   const index = stripComments(SRC_FILES.get(INDEX) as string);
   const seam = stripComments(SRC_FILES.get(SEAM) as string);
@@ -1609,13 +1664,13 @@ describe("the switch-on: the agent seam wires the own-spawn seam and presence's 
   });
 
   it.each([
-    ["setOwnSpawnSource", OWNERSHIP, 2],
-    ["setTandemPresenceSource", OWNERSHIP, 2],
-    ["noteOwnSpawnStarted", OWNERSHIP, 2],
-    ["noteTandemPresence", OWNERSHIP, 2],
+    ["setOwnSpawnSource", "src/server/ownership/lifecycle.ts", 2],
+    ["setTandemPresenceSource", "src/server/ownership/seams.ts", 2],
+    ["noteOwnSpawnStarted", "src/server/ownership/lifecycle.ts", 2],
+    ["noteTandemPresence", "src/server/ownership/changes.ts", 2],
     ["onSpawnStarted", SUPERVISOR, 1],
     // The failed-bind wake (#2358 PR 3b-2b5; ownership design §8.7).
-    ["noteFailedBind", OWNERSHIP, 2],
+    ["noteFailedBind", "src/server/ownership/changes.ts", 2],
     ["onFailedBind", SUPERVISOR, 1],
   ] as const)("%s is named only by its module and the agent seam, once", (name, owner, inSeam) => {
     // A supervisor member is also declared on its options' seam interface.
@@ -1635,7 +1690,7 @@ describe("the switch-on: the agent seam wires the own-spawn seam and presence's 
     expect(seam).toMatch(
       /onFailedBind\(\(\) => \{\s*if \(claudeSelected\(\)\) noteFailedBind\(\);/,
     );
-    const own = stripComments(SRC_FILES.get(OWNERSHIP) as string);
+    const own = ownershipCodeNoComments();
     const from = own.indexOf("export function noteFailedBind(): void {");
     expect(from).toBeGreaterThan(-1);
     const body = own.slice(from, own.indexOf("\n}\n", from));
@@ -1652,7 +1707,10 @@ describe("the switch-on: the agent seam wires the own-spawn seam and presence's 
   });
 
   it("the round opener is index.ts's one wiring of queue.ts's openRoundsForOwedWork, before either transport branch (#2358 PR 3b-2b5)", () => {
-    expect(filesMentioning("setDeliveryRoundOpener")).toEqual([INDEX, OWNERSHIP]);
+    expect(filesMentioning("setDeliveryRoundOpener")).toEqual([
+      INDEX,
+      "src/server/ownership/seams.ts",
+    ]);
     expect(filesMentioning("openRoundsForOwedWork")).toEqual(["src/server/events/queue.ts", INDEX]);
     expect(filesMentioning("openOwedDeliveryRounds")).toEqual([
       "src/server/events/delivery-state.ts",
@@ -1665,9 +1723,11 @@ describe("the switch-on: the agent seam wires the own-spawn seam and presence's 
   });
 
   it("only ownership listens for a spawn's end", () => {
+    // `lifecycle.ts` sets it with the own-spawn source; `test-seams.ts` clears it in the reset.
     expect(filesMentioning("setSpawnEndedListener")).toEqual([
+      "src/server/ownership/lifecycle.ts",
+      "src/server/ownership/test-seams.ts",
       "src/server/sessions/owner-handle-bind.ts",
-      OWNERSHIP,
     ]);
   });
 
@@ -1713,11 +1773,10 @@ describe("the ownership frame's sink (#2358 PR 3b-2d)", () => {
   // `ownership-wake-frame.test.ts` wires the same expression against a real
   // wake socket, and `ownership-push-narrowing.test.ts` against a real
   // `/api/events` stream (PR 4a).
-  const OWNERSHIP = "src/server/sessions/ownership.ts";
   const index = SRC_FILES.get("src/server/index.ts") as string;
 
   it("only index.ts sets it, once, to the wake socket's frame, the SSE nudge and Codex's wake, before either branch", () => {
-    expect(filesMentioning("setOwnershipFrameSink", [OWNERSHIP])).toEqual(["src/server/index.ts"]);
+    expect(namedOutsideOwnership("setOwnershipFrameSink")).toEqual(["src/server/index.ts"]);
     const line =
       "  setOwnershipFrameSink(() => {\n" +
       "    requestOwnershipFrame();\n" +
@@ -1736,8 +1795,8 @@ describe("the ownership frame's sink (#2358 PR 3b-2d)", () => {
     expect(wired).toBeLessThan(stdio);
   });
 
-  it("ownership.ts calls the sink in one place, outside any MCP request context, from four callers", () => {
-    const text = stripComments(SRC_FILES.get(OWNERSHIP) as string);
+  it("the ownership module calls the sink in one place, outside any MCP request context, from four callers", () => {
+    const text = ownershipCodeNoComments();
     // The setter's and the reset's assignments (the declaration is typed).
     expect(text.match(/\bownershipFrameSink\s*=(?!=)/g)).toHaveLength(2);
     expect(text.match(/\bownershipFrameSink\(\)/g)).toHaveLength(1);
@@ -1765,7 +1824,7 @@ describe("the mode observer's ask is replayed after the supervisor starts (#2358
     expect(filesMentioning("replayModeKnownAfterSupervisorStart").sort()).toEqual([
       "src/server/acp/agent-seam.ts",
       "src/server/index.ts",
-      "src/server/sessions/ownership.ts",
+      "src/server/ownership/changes.ts",
     ]);
   });
 });

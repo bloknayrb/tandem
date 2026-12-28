@@ -16,7 +16,7 @@ import {
   takeWakeAdvisory,
   WAKE_ADVISORY_TEXT,
 } from "../../src/server/mcp/wake-advisory.js";
-import { TANDEM_OWNER_ID } from "../../src/server/sessions/ownership.js";
+import { TANDEM_OWNER_ID } from "../../src/server/ownership/types.js";
 import { setCtrlMode } from "../helpers/ctrl-mode.js";
 import { asTestCaller } from "../helpers/ownership-caller.js";
 

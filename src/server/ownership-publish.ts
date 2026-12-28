@@ -66,13 +66,13 @@ import {
 import { subscribe, unsubscribe } from "./events/queue.js";
 import type { TandemEvent } from "./events/types.js";
 import { CHAT_SCOPE, deliveryRegistry } from "./mcp/inbox-cursor.js";
-import { ownershipEnabled } from "./ownership-flag.js";
 import {
   chatDocumentsToRefresh,
-  freshChatLook,
   ownershipSummary,
   publishedChatOwners,
-} from "./sessions/ownership.js";
+} from "./ownership/published.js";
+import { freshChatLook } from "./ownership/seams.js";
+import { ownershipEnabled } from "./ownership-flag.js";
 import { getOrCreateDocument } from "./yjs/provider.js";
 
 /** The Y.Docs whose `documentMeta` is guarded. A swapped room is a new Y.Doc. */

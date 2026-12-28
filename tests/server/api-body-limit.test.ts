@@ -643,6 +643,8 @@ describe("#2304 F — every /api POST names one body parser, after its gates", (
   let clientDir: string;
 
   beforeAll(async () => {
+    // "Every route" includes the ownership route, mounted only with ownership on.
+    vi.stubEnv("TANDEM_OWNERSHIP", "1");
     port = await allocPort();
     clientDir = mkdtempSync(join(tmpdir(), "tandem-routes-"));
     server = await startWithEveryRoute(port, clientDir);
@@ -650,6 +652,7 @@ describe("#2304 F — every /api POST names one body parser, after its gates", (
   afterAll(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     rmSync(clientDir, { recursive: true, force: true });
+    vi.unstubAllEnvs();
   });
 
   const PARSERS = new Set<unknown>([

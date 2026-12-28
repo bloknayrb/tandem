@@ -4,7 +4,7 @@
  * ownership side can drop their per-message owners. A seam rather than an
  * import, because the two chat-side delete paths (the CTRL chat observer's
  * `delete` arm and `clearCtrlChatDurably`) must not import
- * `sessions/ownership.ts`: that would pull the ownership flag into files a
+ * a file of `ownership/`: that would pull the ownership flag into files a
  * bundle without the flag's define may reach.
  *
  * `src/server/index.ts` wires the one listener at boot (pinned from source in

@@ -50,7 +50,7 @@ import {
   Y_MAP_OPEN_DOCUMENTS,
 } from "../../shared/constants.js";
 import { withInternal } from "../../shared/origins.js";
-import { publishedOwnerFields } from "../sessions/ownership.js";
+import { publishedOwnerFields } from "../ownership/published.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
 import { editableTier } from "./editable-tier.js";
 

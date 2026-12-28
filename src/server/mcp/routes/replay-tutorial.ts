@@ -36,8 +36,8 @@ import {
   assertLoopbackForMutation,
   assertOriginAllowlisted,
 } from "../../integrations/api-routes.js";
+import { applyUserOpenDefault } from "../../ownership/changes.js";
 import { resolveWelcomeSamplePath } from "../../sample-path.js";
-import { applyUserOpenDefault } from "../../sessions/ownership.js";
 import { pristineWelcomeText } from "../../welcome-pristine.js";
 import { getDocument } from "../../yjs/provider.js";
 import { extractText } from "../document-model.js";

@@ -41,36 +41,44 @@ import {
   switchRefusal,
 } from "../../src/server/mcp/owned-op.js";
 import { type McpToolResult, mcpError, mcpSuccess } from "../../src/server/mcp/response.js";
+import { setDocOwner } from "../../src/server/ownership/changes.js";
+import {
+  noteTransportChanged,
+  noteTransportRegistered,
+} from "../../src/server/ownership/lifecycle.js";
+import {
+  getOwnerRecord,
+  heldDocumentIds,
+  otherAnswererOf,
+  otherHolderOf,
+} from "../../src/server/ownership/records.js";
+import {
+  setCompositeObserverForTests,
+  setGraceMsForTests,
+  setOwnershipSeqSource,
+  setTandemPresenceSource,
+  setTransportView,
+  setWaitingProbe,
+} from "../../src/server/ownership/seams.js";
+import { inboxScopeOf } from "../../src/server/ownership/standing.js";
+import { getDocOwner } from "../../src/server/ownership/start-or-wake.js";
+import {
+  ownershipSnapshotForTests,
+  resetOwnershipForTests,
+  setHandoverSeqForTests,
+  setLossForTests,
+} from "../../src/server/ownership/test-seams.js";
+import {
+  type CompositeStep,
+  TANDEM_OWNER_ID,
+  type TransportViewEntry,
+} from "../../src/server/ownership/types.js";
 import {
   DOC_OP_WAIT_MS,
   docOpWaitTimersForTests,
   isDocOpQueueBusy,
   runDocOp,
 } from "../../src/server/sessions/doc-op-queue.js";
-import {
-  type CompositeStep,
-  getDocOwner,
-  getOwnerRecord,
-  heldDocumentIds,
-  inboxScopeOf,
-  noteTransportChanged,
-  noteTransportRegistered,
-  otherAnswererOf,
-  otherHolderOf,
-  ownershipSnapshotForTests,
-  resetOwnershipForTests,
-  setCompositeObserverForTests,
-  setDocOwner,
-  setGraceMsForTests,
-  setHandoverSeqForTests,
-  setLossForTests,
-  setOwnershipSeqSource,
-  setTandemPresenceSource,
-  setTransportView,
-  setWaitingProbe,
-  TANDEM_OWNER_ID,
-  type TransportViewEntry,
-} from "../../src/server/sessions/ownership.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import {
   CTRL_ROOM,

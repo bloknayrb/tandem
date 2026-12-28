@@ -7,6 +7,8 @@ import {
   mcpSessionOwnerIdsForTests,
   startMcpServerHttp,
 } from "../../../src/server/mcp/server.js";
+import { resetOwnershipForTests } from "../../../src/server/ownership/test-seams.js";
+import { TANDEM_OWNER_ID } from "../../../src/server/ownership/types.js";
 import {
   ACP_UNBOUND_GRACE_MS,
   endAcpSpawn,
@@ -14,7 +16,6 @@ import {
   registerAcpSpawn,
   resetAcpHandleBindForTests,
 } from "../../../src/server/sessions/acp-handle-bind.js";
-import { resetOwnershipForTests, TANDEM_OWNER_ID } from "../../../src/server/sessions/ownership.js";
 import { TANDEM_ACP_HANDLE_HEADER } from "../../../src/shared/acp/contract.js";
 import { allocPort } from "../../helpers/alloc-port.js";
 
@@ -25,6 +26,8 @@ let url: string;
 
 beforeEach(async () => {
   vi.stubEnv("TANDEM_ACP", "1");
+  // The owner record these tests read exists only with ownership on.
+  vi.stubEnv("TANDEM_OWNERSHIP", "1");
   vi.spyOn(console, "error").mockImplementation(() => {});
   installAgentSeam();
   const port = await allocPort();

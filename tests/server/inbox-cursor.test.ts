@@ -44,7 +44,8 @@ import {
 } from "../../src/server/mcp/inbox-cursor.js";
 import { registerAwarenessTools } from "../../src/server/mcp/inbox-tools.js";
 import { checkInboxOutputShape } from "../../src/server/mcp/output-schemas.js";
-import { noteTransportRegistered, setTransportView } from "../../src/server/sessions/ownership.js";
+import { noteTransportRegistered } from "../../src/server/ownership/lifecycle.js";
+import { setTransportView } from "../../src/server/ownership/seams.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import {
   CTRL_ROOM,
@@ -65,6 +66,7 @@ import {
   registerTestCallerRecord,
   TEST_OWNER_ID,
 } from "../helpers/ownership-caller.js";
+import { ownershipImportsOf } from "../helpers/ownership-source.js";
 
 // #2358 scope PR: flag-on, a poll reads only what its record holds or may
 // claim, so this suite's one caller is a registered record (see the helper).
@@ -1270,7 +1272,7 @@ describe("no per-client state", () => {
     //
     // The transport-registry check above is TEXTUAL and DIRECT only: it holds
     // for these two files' own imports, but the inbox now imports
-    // `sessions/ownership.ts`, which imports two names from
+    // `ownership/gates.ts`, whose directory imports two names from
     // `mcp/transport-registry.ts`, so it no longer holds transitively.
     for (const [file, source] of inbox) {
       expect(source, file).not.toMatch(/from "[^"]*sessions\/context/);
@@ -1296,28 +1298,33 @@ describe("no per-client state", () => {
     // The names from the ownership module, value or type: the one door, and
     // since #2358 PR 5a-3's review the shared log rate-limiter (`logLimited`,
     // for `oldestDocumentWaiting`'s failure line), which names no caller.
-    // Since the split, per file and exact: which inbox files import from the
-    // ownership module, and which names. A file missing here imports nothing
-    // from it; `types.ts` takes the door as a type only (for `PollScope`).
+    // Since the splits, per file and exact: which inbox files import from the
+    // ownership directory, from which of its files, and which names. A file
+    // missing here imports nothing from it; `types.ts` takes the door as a
+    // type only (for `PollScope`).
     const fromOwnership: Record<string, string[]> = {};
     for (const [file, source] of inbox) {
       const found = [
-        ...source.matchAll(/import (type )?\{([^}]*)\} from "\.\.\/sessions\/ownership\.js";/g),
-      ].map((m) => `${m[1] ?? ""}${m[2]?.replace(/\s+/g, " ").trim()}`);
+        ...source.matchAll(/import (type )?\{([^}]*)\} from "\.\.\/ownership\/([\w-]+)\.js";/g),
+      ].map((m) => `${m[3]}: ${m[1] ?? ""}${m[2]?.replace(/\s+/g, " ").trim()}`);
       if (found.length > 0) fromOwnership[file] = found;
       expect(source, file).not.toMatch(/\bownerId\b/);
       expect(source, file).not.toMatch(/ownership-flag|ownershipEnabled|owned-op/);
-      // One mention per importing file and none elsewhere: no namespace
+      // One mention per import statement and none elsewhere: no namespace
       // import, no re-export, no dynamic import.
-      expect(source.match(/sessions\/ownership\.js/g) ?? [], file).toHaveLength(
-        found.length > 0 ? 1 : 0,
+      expect(source.match(/\/ownership\/[\w-]+\.js/g) ?? [], file).toHaveLength(found.length);
+      // The same answer from the resolved import graph, which a specifier's
+      // spelling cannot hide from: the files reached are the ones named above,
+      // and never the switch.
+      expect(ownershipImportsOf(file), file).toEqual(
+        [...new Set(found.map((entry) => `src/server/ownership/${entry.split(":")[0]}.ts`))].sort(),
       );
     }
     expect(fromOwnership).toEqual({
-      "src/server/inbox/chat.ts": ["inboxOwnership"],
-      "src/server/inbox/types.ts": ["type inboxOwnership"],
-      "src/server/inbox/waiting.ts": ["inboxOwnership, logLimited"],
-      "src/server/mcp/inbox-tools.ts": ["inboxOwnership"],
+      "src/server/inbox/chat.ts": ["gates: inboxOwnership"],
+      "src/server/inbox/types.ts": ["gates: type inboxOwnership"],
+      "src/server/inbox/waiting.ts": ["gates: inboxOwnership", "seams: logLimited"],
+      "src/server/mcp/inbox-tools.ts": ["gates: inboxOwnership"],
     });
     // Which member of the door each file calls. Without this the split would
     // turn "only the inbox handler reaches the claim" into a four-file
@@ -1352,17 +1359,21 @@ describe("no per-client state", () => {
     expect(awareness.match(/sessions\/ownership-/g)).toHaveLength(1);
     expect(countInInbox(/sessions\/ownership-/), "the refusal copy, all inbox files").toBe(1);
     const cursorModule = readFileSync("src/server/mcp/inbox-cursor.ts", "utf8");
-    expect(cursorModule).not.toMatch(/sessions\/ownership|owned-op|ownership-flag/);
+    expect(cursorModule).not.toMatch(/owned-op/);
+    expect(ownershipImportsOf("src/server/mcp/inbox-cursor.ts")).toEqual([]);
     // R1.4: the refusal copy's one import from the ownership module is types only.
     const copy = readFileSync("src/server/sessions/ownership-refusal.ts", "utf8");
     const fromOwnershipInCopy = [
-      ...copy.matchAll(/^import (type )?\{[^}]*\} from "\.\/ownership\.js";$/gm),
+      ...copy.matchAll(/^import (type )?\{[^}]*\} from "\.\.\/ownership\/types\.js";$/gm),
     ];
     expect(fromOwnershipInCopy.map((m) => m[1])).toEqual(["type "]);
+    expect(ownershipImportsOf("src/server/sessions/ownership-refusal.ts")).toEqual([
+      "src/server/ownership/types.ts",
+    ]);
     // Every other import form names the module too (a namespace or default
     // import, a re-export, a dynamic import): exactly one mention, the type import.
     // A backtick specifier counts too (the posts PR, R0.7): `import(\`./ownership.js\`)`.
     // An interpolated template specifier too (`./ownership${ext}`), review round 1, item 13.
-    expect(copy.match(/["'`]\.\/ownership(\.js|\$\{[^}]*\})?["'`]/g)).toHaveLength(1);
+    expect(copy.match(/["'`][^"'`\n]*\/ownership\/[^"'`\n]*["'`]/g)).toHaveLength(1);
   });
 });

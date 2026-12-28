@@ -804,7 +804,7 @@ const FAN_OUT = [
   "server/documents/scratchpad-session.ts -> server/yjs/provider.ts (value) x1",
   // #2358 PR 5a-3: each published entry's owner fields (`publishedOwnerFields`,
   // undefined while ownership is off). The ownership module never imports back.
-  "server/documents/registry.ts -> server/sessions/ownership.ts (value) x1",
+  "server/documents/registry.ts -> server/ownership/published.ts (value) x1",
   "server/documents/registry.ts -> server/yjs/provider.ts (value) x1",
   "server/documents/registry.ts -> shared/constants.ts (value) x1",
   "server/documents/registry.ts -> shared/origins.ts (value) x1",

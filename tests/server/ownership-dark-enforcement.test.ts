@@ -46,20 +46,22 @@ import {
 } from "../../src/server/mcp/owned-op.js";
 import { registerRestoreBackupTool } from "../../src/server/mcp/restore-backup.js";
 import type { ToolHost } from "../../src/server/mcp/tool-host.js";
-import { runWithMcpContext } from "../../src/server/sessions/context.js";
-import { isDocOpQueueBusy, runDocOp } from "../../src/server/sessions/doc-op-queue.js";
+import { setDocOwner } from "../../src/server/ownership/changes.js";
+import { settleWriteClaim } from "../../src/server/ownership/decisions.js";
+import { noteTransportRegistered } from "../../src/server/ownership/lifecycle.js";
+import { setTransportView } from "../../src/server/ownership/seams.js";
 import {
   beginWriteClaim,
   dropWriteClaim,
   inboxScopeOf,
-  noteTransportRegistered,
+} from "../../src/server/ownership/standing.js";
+import {
   ownershipSnapshotForTests,
   resetOwnershipForTests,
-  setDocOwner,
   setHandoverSeqForTests,
-  setTransportView,
-  settleWriteClaim,
-} from "../../src/server/sessions/ownership.js";
+} from "../../src/server/ownership/test-seams.js";
+import { runWithMcpContext } from "../../src/server/sessions/context.js";
+import { isDocOpQueueBusy, runDocOp } from "../../src/server/sessions/doc-op-queue.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import { Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
 import { withInternal } from "../../src/shared/origins.js";

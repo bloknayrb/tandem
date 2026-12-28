@@ -40,35 +40,27 @@ import { getCurrentDoc, hasDoc } from "./document-service.js";
 
 export type { ToolCaller };
 
+import type { InboxScope, PendingClaim, ToolOwnerLabel } from "../ownership/decision-types.js";
+import { checkWrite, decideTake, settleWriteClaim, takeDocument } from "../ownership/decisions.js";
+import {
+  callerView,
+  heldDocumentIds,
+  otherAnswererOf,
+  otherHolderOf,
+  recordAnswerer,
+  recordThreadReplyWriter,
+  toolOwnerLabel,
+} from "../ownership/records.js";
+import { logLimited } from "../ownership/seams.js";
+import { beginWriteClaim, dropWriteClaim, inboxScopeOf } from "../ownership/standing.js";
+import { getDocOwner } from "../ownership/start-or-wake.js";
+import type { HolderView, OwnershipRefusal } from "../ownership/types.js";
 import {
   DOC_OP_WAIT_MS,
   DocOpCancelled,
   DocOpWaitExpired,
   runDocOp,
 } from "../sessions/doc-op-queue.js";
-import {
-  beginWriteClaim,
-  callerView,
-  checkWrite,
-  decideTake,
-  dropWriteClaim,
-  getDocOwner,
-  type HolderView,
-  heldDocumentIds,
-  type InboxScope,
-  inboxScopeOf,
-  logLimited,
-  type OwnershipRefusal,
-  otherAnswererOf,
-  otherHolderOf,
-  type PendingClaim,
-  recordAnswerer,
-  recordThreadReplyWriter,
-  settleWriteClaim,
-  type ToolOwnerLabel,
-  takeDocument,
-  toolOwnerLabel,
-} from "../sessions/ownership.js";
 import {
   documentBusyRefusal,
   notDocOwnerRefusal,
@@ -544,7 +536,7 @@ export function ownerLabelFor(
  * design §6.2): `"holds"`, `"may-claim"` or `"neither"`. The tool-side name
  * of the scope read. **The inbox does not use it**: the inbox's files may not
  * import this file, so since the scope PR it reaches the same read through
- * the inbox's own door in `sessions/ownership.ts`. Nothing in production calls
+ * the inbox's own door in `ownership/gates.ts`. Nothing in production calls
  * this. `"neither"` while ownership is off (`inboxScopeOf`'s own guard), and
  * for a caller with no owner id or no owner record.
  */

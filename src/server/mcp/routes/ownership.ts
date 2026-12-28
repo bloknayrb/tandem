@@ -7,13 +7,10 @@ import {
   assertLoopbackForMutation,
   assertOriginAllowlisted,
 } from "../../integrations/api-routes.js";
+import type { OwnershipControlAction } from "../../ownership/decision-types.js";
+import { controlDocumentOwner, controlMessageOwner } from "../../ownership/decisions.js";
+import { ownersList } from "../../ownership/records.js";
 import { ownershipEnabled } from "../../ownership-flag.js";
-import {
-  controlDocumentOwner,
-  controlMessageOwner,
-  type OwnershipControlAction,
-  ownersList,
-} from "../../sessions/ownership.js";
 import { getOpenDocs, hasDoc } from "../document-service.js";
 import { sendApiError } from "./_shared.js";
 

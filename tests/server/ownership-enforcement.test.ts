@@ -36,22 +36,28 @@ import { ownedOpen, ownedWrite } from "../../src/server/mcp/owned-op.js";
 import { registerRestoreBackupTool } from "../../src/server/mcp/restore-backup.js";
 import { TOOL_MODES } from "../../src/server/mcp/tool-modes.js";
 import { withTypingPresence } from "../../src/server/mcp/typing-presence.js";
-import { runDocOp } from "../../src/server/sessions/doc-op-queue.js";
+import { setDocOwner } from "../../src/server/ownership/changes.js";
 import {
-  getDocOwner,
-  getOwnerRecord,
   noteTransportChanged,
   noteTransportRegistered,
-  type OwnerRecord,
-  ownershipSnapshotForTests,
-  resetOwnershipForTests,
-  setDocOwner,
+} from "../../src/server/ownership/lifecycle.js";
+import { getOwnerRecord } from "../../src/server/ownership/records.js";
+import {
   setGraceMsForTests,
   setTandemPresenceSource,
   setTransportView,
+} from "../../src/server/ownership/seams.js";
+import { getDocOwner } from "../../src/server/ownership/start-or-wake.js";
+import {
+  ownershipSnapshotForTests,
+  resetOwnershipForTests,
+} from "../../src/server/ownership/test-seams.js";
+import {
+  type OwnerRecord,
   TANDEM_OWNER_ID,
   type TransportViewEntry,
-} from "../../src/server/sessions/ownership.js";
+} from "../../src/server/ownership/types.js";
+import { runDocOp } from "../../src/server/sessions/doc-op-queue.js";
 import { STATUS_NOT_SHOWN_WARNING } from "../../src/server/sessions/ownership-refusal.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import {

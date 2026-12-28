@@ -32,12 +32,12 @@ import { documentWaiting } from "../../src/server/inbox/waiting.js";
 import { populateYDoc } from "../../src/server/mcp/document.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import {
-  noteTransportRegistered,
-  ownershipSnapshotForTests,
   replayModeKnownAfterSupervisorStart,
-  resetOwnershipForTests,
-  setDeliveryRoundOpener,
   setDocOwner,
+} from "../../src/server/ownership/changes.js";
+import { noteTransportRegistered } from "../../src/server/ownership/lifecycle.js";
+import {
+  setDeliveryRoundOpener,
   setOpenDocumentIdsSource,
   setOwnershipChatSide,
   setOwnershipFrameSink,
@@ -45,8 +45,12 @@ import {
   setTandemPresenceSource,
   setTransportView,
   setWaitingProbe,
-  TANDEM_OWNER_ID,
-} from "../../src/server/sessions/ownership.js";
+} from "../../src/server/ownership/seams.js";
+import {
+  ownershipSnapshotForTests,
+  resetOwnershipForTests,
+} from "../../src/server/ownership/test-seams.js";
+import { TANDEM_OWNER_ID } from "../../src/server/ownership/types.js";
 import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
 import {
   CTRL_ROOM,

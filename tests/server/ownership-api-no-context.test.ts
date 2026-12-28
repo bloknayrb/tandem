@@ -26,14 +26,12 @@ import { removeDoc } from "../../src/server/documents/registry-testing.js";
 import { recordSelfWrite, unwatchFile } from "../../src/server/file-watcher.js";
 import { autoSaveAllToDisk, getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { closeMcpSession, startMcpServerHttp } from "../../src/server/mcp/server.js";
+import { setDocOwner } from "../../src/server/ownership/changes.js";
+import { noteTransportRegistered } from "../../src/server/ownership/lifecycle.js";
+import { setTransportView } from "../../src/server/ownership/seams.js";
+import { getDocOwner } from "../../src/server/ownership/start-or-wake.js";
+import { resetOwnershipForTests } from "../../src/server/ownership/test-seams.js";
 import { runDocOp } from "../../src/server/sessions/doc-op-queue.js";
-import {
-  getDocOwner,
-  noteTransportRegistered,
-  resetOwnershipForTests,
-  setDocOwner,
-  setTransportView,
-} from "../../src/server/sessions/ownership.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import * as apiPaths from "../../src/shared/api-paths.js";
 import { Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
@@ -320,9 +318,16 @@ describe("who may import the enforcement code", () => {
   });
 
   it("the operation queue is imported by the helper and the ownership module only", () => {
+    // Six files of the ownership directory (one file before the split,
+    // tech-debt D2), each listed: a seventh importer is a reviewed change.
     expect(importersOf("src/server/sessions/doc-op-queue.ts")).toEqual([
       "src/server/mcp/owned-op.ts",
-      "src/server/sessions/ownership.ts",
+      "src/server/ownership/changes.ts",
+      "src/server/ownership/decisions.ts",
+      "src/server/ownership/published.ts",
+      "src/server/ownership/standing.ts",
+      "src/server/ownership/start-or-wake.ts",
+      "src/server/ownership/test-seams.ts",
     ]);
   });
 
@@ -333,6 +338,15 @@ describe("who may import the enforcement code", () => {
       .filter(([, src]) => names.test(stripComments(src)))
       .map(([file]) => file)
       .sort();
-    expect(files).toEqual(["src/server/mcp/owned-op.ts", "src/server/sessions/ownership.ts"]);
+    // Outside the ownership directory, the helper alone. Inside it, the files
+    // listed: where each is defined, and the sibling files that call one.
+    expect(files).toEqual([
+      "src/server/mcp/owned-op.ts",
+      "src/server/ownership/decisions.ts",
+      "src/server/ownership/gates.ts",
+      "src/server/ownership/published.ts",
+      "src/server/ownership/records.ts",
+      "src/server/ownership/standing.ts",
+    ]);
   });
 });

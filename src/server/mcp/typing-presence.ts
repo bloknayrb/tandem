@@ -34,7 +34,7 @@ import { withMcp } from "../../shared/origins.js";
 import { type RawAnnotation, sanitizeAnnotation } from "../../shared/sanitize.js";
 import type { ClaudeAwareness } from "../../shared/types.js";
 import { relaySanitizationEvent } from "../annotations/migration-log.js";
-import { presenceStamp } from "../sessions/ownership.js";
+import { presenceStamp } from "../ownership/records.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
 import { getCurrentDoc } from "./document.js";
 import { noteClaudeActivity, noteWorkingToken } from "./presence-expiry.js";

@@ -100,6 +100,13 @@ import {
   recordBootSelections,
   subscribeLocalPeriod,
 } from "../../src/server/models/local-period.js";
+import { noteTransportRegistered } from "../../src/server/ownership/lifecycle.js";
+import { keyedDeliveryRounds, undoClientChatWrites } from "../../src/server/ownership/records.js";
+import { setOwnershipChatSide, setTransportView } from "../../src/server/ownership/seams.js";
+import {
+  ownershipSnapshotForTests,
+  resetOwnershipForTests,
+} from "../../src/server/ownership/test-seams.js";
 import { SESSION_DIR } from "../../src/server/platform.js";
 import {
   clearCtrlChatDurably,
@@ -107,15 +114,6 @@ import {
   restoreCtrlDoc,
   saveCtrlSession,
 } from "../../src/server/session/manager.js";
-import {
-  keyedDeliveryRounds,
-  noteTransportRegistered,
-  ownershipSnapshotForTests,
-  resetOwnershipForTests,
-  setOwnershipChatSide,
-  setTransportView,
-  undoClientChatWrites,
-} from "../../src/server/sessions/ownership.js";
 import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
 import {
   CTRL_ROOM,

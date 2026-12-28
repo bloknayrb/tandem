@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { HolderView, OwnershipRefusalReason } from "../../src/server/sessions/ownership.js";
+import type { HolderView } from "../../src/server/ownership/types.js";
+import type { OwnershipRefusalReason } from "../../src/server/sessions/ownership-refusal.js";
 import {
   chatReplyRefusal,
   documentBusyRefusal,

@@ -40,6 +40,29 @@ import {
   unsubscribe,
 } from "../../src/server/events/queue.js";
 import type { TandemEvent } from "../../src/server/events/types.js";
+import { setDocOwner } from "../../src/server/ownership/changes.js";
+import type { LauncherFacts } from "../../src/server/ownership/decision-types.js";
+import {
+  noteTransportChanged,
+  noteTransportRegistered,
+  setOwnSpawnSource,
+} from "../../src/server/ownership/lifecycle.js";
+import { ownershipSummary, publishedOwnerFields } from "../../src/server/ownership/published.js";
+import { noteRecordPoll } from "../../src/server/ownership/records.js";
+import {
+  setLauncherFactsSource,
+  setOldestWaitingProbe,
+  setOwnershipPublishSink,
+  setTandemPresenceSource,
+  setTransportView,
+} from "../../src/server/ownership/seams.js";
+import { setOwnershipTransportMode } from "../../src/server/ownership/state.js";
+import { resetOwnershipForTests, setLossForTests } from "../../src/server/ownership/test-seams.js";
+import {
+  DEFAULT_GRACE_MS,
+  TANDEM_OWNER_ID,
+  type TransportViewEntry,
+} from "../../src/server/ownership/types.js";
 import {
   guardOwnershipRoom,
   ownershipRestoresForTests,
@@ -48,27 +71,6 @@ import {
   startOwnershipPublishing,
   stopOwnershipPublishingForTests,
 } from "../../src/server/ownership-publish.js";
-import {
-  DEFAULT_GRACE_MS,
-  type LauncherFacts,
-  noteRecordPoll,
-  noteTransportChanged,
-  noteTransportRegistered,
-  ownershipSummary,
-  publishedOwnerFields,
-  resetOwnershipForTests,
-  setDocOwner,
-  setLauncherFactsSource,
-  setLossForTests,
-  setOldestWaitingProbe,
-  setOwnershipPublishSink,
-  setOwnershipTransportMode,
-  setOwnSpawnSource,
-  setTandemPresenceSource,
-  setTransportView,
-  TANDEM_OWNER_ID,
-  type TransportViewEntry,
-} from "../../src/server/sessions/ownership.js";
 import {
   getOrCreateDocument,
   type HocuspocusServer,

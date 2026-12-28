@@ -14,9 +14,9 @@ import type { Request, Response } from "express";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 
-vi.mock("../../src/server/sessions/ownership.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/server/sessions/ownership.js")>();
-  return { ...actual, noteSoloReleased: vi.fn() };
+vi.mock("../../src/server/ownership/start-or-wake.js", async (importOriginal) => {
+  const { forwardingMock } = await import("../helpers/forwarding-mock.js");
+  return forwardingMock(await importOriginal<object>(), { noteSoloReleased: vi.fn() });
 });
 
 import { getOpenDocs } from "../../src/server/documents/registry.js";
@@ -28,8 +28,8 @@ import {
   handleModeRelease,
 } from "../../src/server/mcp/routes/mode-release.js";
 import { dropRestoredModeLiveness } from "../../src/server/mode-liveness.js";
+import { noteSoloReleased } from "../../src/server/ownership/start-or-wake.js";
 import { restoreCtrlDoc } from "../../src/server/session/manager.js";
-import { noteSoloReleased } from "../../src/server/sessions/ownership.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import {
   CTRL_ROOM,

@@ -64,26 +64,34 @@ import {
 } from "../../src/server/mcp/output-schemas.js";
 import { handleOpen } from "../../src/server/mcp/routes/open.js";
 import { __resetLocalPeriodForTests } from "../../src/server/models/local-period.js";
+import { setDocOwner } from "../../src/server/ownership/changes.js";
 import {
-  DEFAULT_GRACE_MS,
-  forgetChatMessageOwners,
-  getDocOwner,
-  getOwnerRecord,
   noteTransportChanged,
   noteTransportRegistered,
-  ownershipSnapshotForTests,
-  resetOwnershipForTests,
-  setDocOwner,
+} from "../../src/server/ownership/lifecycle.js";
+import {
+  forgetChatMessageOwners,
+  getOwnerRecord,
+  undoClientChatWrites,
+} from "../../src/server/ownership/records.js";
+import {
   setOwnershipChatSide,
   setOwnershipInboxHandover,
   setOwnershipSeqSource,
   setTandemPresenceSource,
   setTransportView,
   setWaitingProbe,
+} from "../../src/server/ownership/seams.js";
+import { getDocOwner } from "../../src/server/ownership/start-or-wake.js";
+import {
+  ownershipSnapshotForTests,
+  resetOwnershipForTests,
+} from "../../src/server/ownership/test-seams.js";
+import {
+  DEFAULT_GRACE_MS,
   TANDEM_OWNER_ID,
   type TransportViewEntry,
-  undoClientChatWrites,
-} from "../../src/server/sessions/ownership.js";
+} from "../../src/server/ownership/types.js";
 import { getDocument, getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import {
   CTRL_ROOM,
@@ -1100,7 +1108,7 @@ const rowNamed = (n: number): Row => {
   return row as Row;
 };
 
-/** The handover-failed line, a non-exported constant of `ownership.ts` (copied). */
+/** The handover-failed line, a constant of `ownership/state.ts`, there for its sibling files only (copied). */
 const HANDOVER_FAILED_TEXT =
   "[ownership] a document changed hands but its inbox handover did not complete: some of what its previous owner was shown may still count as seen, or the document's handover mark was not moved";
 

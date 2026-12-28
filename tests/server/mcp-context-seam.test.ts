@@ -9,11 +9,9 @@ import {
   withErrorBoundary,
 } from "../../src/server/mcp/response.js";
 import { createMcpServer } from "../../src/server/mcp/server.js";
+import { setOwnershipTransportMode } from "../../src/server/ownership/state.js";
+import { resetOwnershipForTests } from "../../src/server/ownership/test-seams.js";
 import { runWithMcpContext } from "../../src/server/sessions/context.js";
-import {
-  resetOwnershipForTests,
-  setOwnershipTransportMode,
-} from "../../src/server/sessions/ownership.js";
 import { IMPORTS, resolveSpec } from "../helpers/import-graph.js";
 import { allMcpSource, registeredToolNames } from "../helpers/mcp-source.js";
 import { SRC_FILES, stripComments } from "../helpers/src-tree.js";
@@ -115,8 +113,12 @@ describe("the context getters have one reader (ownership design §3.1)", () => {
     expect(named).toEqual({
       "src/server/mcp/server.ts": ["runWithMcpContext"],
       "src/server/mcp/wake-url.ts": ["isCurrentPeerLoopback"],
+      // The three ownership files whose functions start work that must not
+      // inherit a tool call's context (one file before the split, tech-debt D2).
+      "src/server/ownership/changes.ts": ["runOutsideMcpContext"],
+      "src/server/ownership/lifecycle.ts": ["runOutsideMcpContext"],
+      "src/server/ownership/start-or-wake.ts": ["runOutsideMcpContext"],
       "src/server/sessions/caller.ts": ["getMcpContext"],
-      "src/server/sessions/ownership.ts": ["runOutsideMcpContext"],
     });
   });
 

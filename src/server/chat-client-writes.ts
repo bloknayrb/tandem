@@ -2,7 +2,7 @@
  * The "undo a client's chat writes" seam (#2358, the posts PR, R4.5): the
  * CTRL chat observer asks here whether a client connection's changes to the
  * chat map are undone. A seam rather than an import, because `ctrl-chat.ts`
- * must not import `sessions/ownership.ts` (which imports the ownership flag)
+ * must not import a file of `ownership/` (they import the ownership flag)
  * — the flag-importer pin in `tests/server/ownership-module-seam.test.ts`.
  *
  * `src/server/index.ts` wires the ownership side's `undoClientChatWrites`

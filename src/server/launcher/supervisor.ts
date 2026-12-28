@@ -63,6 +63,7 @@ import { STDIO_BRIDGE_DIST } from "../integrations/apply.js";
 import { createIntegrationsStore, IntegrationsMalformedError } from "../integrations/storage.js";
 import { type AiRefusal, aiRefusal } from "../license/ai-refusal.js";
 import { sanitizeForLog } from "../log-sanitize.js";
+import type { LauncherFacts } from "../ownership/decision-types.js";
 import { ownershipEnabled } from "../ownership-flag.js";
 import { sessionIdForLog } from "../sessions/log-id.js";
 import {
@@ -71,7 +72,6 @@ import {
   registerSpawn,
   type SpawnBind,
 } from "../sessions/owner-handle-bind.js";
-import type { LauncherFacts } from "../sessions/ownership.js";
 import { acpPeriodHeld, subscribeAcpPeriod } from "./acp-hold.js";
 import { childEnv, launchedClaudeEnv } from "./child-env.js";
 import { attachChildStreamErrorHandlers, makeStdinGoneHandler } from "./child-streams.js";

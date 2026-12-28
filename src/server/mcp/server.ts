@@ -56,6 +56,10 @@ import {
   createOwnWindowPolicy,
   resolveModelsDevOrigin,
 } from "../models/own-window.js";
+import { noteTransportChanged, noteTransportRegistered } from "../ownership/lifecycle.js";
+import { resolveTransportRecord } from "../ownership/records.js";
+import { setTransportView } from "../ownership/seams.js";
+import { ownSpawnRoutingActive } from "../ownership/state.js";
 import { ownershipEnabled } from "../ownership-flag.js";
 import { isTauriSidecar, resolveAppDataDir, SESSION_DIR } from "../platform.js";
 import { resolveWelcomeSamplePath } from "../sample-path.js";
@@ -71,13 +75,6 @@ import {
   noteBoundTransportRemoved,
   shouldLogUnboundHandle,
 } from "../sessions/owner-handle-bind.js";
-import {
-  noteTransportChanged,
-  noteTransportRegistered,
-  ownSpawnRoutingActive,
-  resolveTransportRecord,
-  setTransportView,
-} from "../sessions/ownership.js";
 import { isShuttingDown } from "../shutdown-state.js";
 import { registerAnnotationTools } from "./annotations.js";
 import {
