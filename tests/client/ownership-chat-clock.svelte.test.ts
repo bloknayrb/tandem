@@ -191,6 +191,7 @@ describe("wiring, from source", () => {
       "src/client/hooks/useAiReadiness.svelte.ts",
       "src/client/hooks/useChatStaleClock.svelte.ts",
       "src/client/hooks/useChatAnswererView.svelte.ts",
+      "src/client/hooks/useClaudeControls.svelte.ts",
     ];
     for (const f of files) {
       expect(read(f), f).not.toMatch(/\.set\(\s*Y_MAP_OWNERSHIP_CHAT/);

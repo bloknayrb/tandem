@@ -35,7 +35,7 @@ export const RESUME_FIRST_READ_MS = 500;
  */
 export function createChatResume(
   r: ChatResumeReadiness,
-  /** The re-reads every launcher action takes afterwards (App's
+  /** The re-reads every launcher action takes afterwards (the controls'
    *  `refreshAiReadinessAfterLauncherAction`): a message start is one. */
   afterLauncherAction: () => void,
   /** When the newest Claude-authored chat message landed, or null. A reply

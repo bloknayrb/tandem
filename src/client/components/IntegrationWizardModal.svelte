@@ -97,7 +97,7 @@ interface Props {
   /** Opened from the chat panel's offer (#2199): bring the Claude Code offer
    * into view and focus its button, when it is shown. */
   focusClaudeCodeOffer?: boolean;
-  /** Runs a launcher remedy through App's one dispatcher (`AI_CTA[...]
+  /** Runs a launcher remedy through the one dispatcher (`AI_CTA[...]
    * .action`) — the done screen's Check sign-in (#2199). */
   onLauncherRemedy?: (remedy: AiRemedy) => void;
 }

@@ -12,19 +12,13 @@ import {
 import { generateNotificationId } from "../shared/utils";
 import { bannerStackHeight } from "./actions/bannerStackHeight.svelte.js";
 import {
-  carryOnAfterAccountSwitch,
   createScratchpad,
-  relaunchClaudeCode,
   relaunchClaudeHere,
-  retryTandemClaude,
   SCRATCHPAD_EMPTY_STATE_DEBOUNCE_MS,
   saveStore,
   shouldAutoOpenScratchpad,
-  startFreshClaudeCode,
-  startTandemClaude,
   triggerSave,
   triggerSaveAs,
-  turnOffTandemClaude,
 } from "./actions/builtin.svelte.js";
 import { actionToast, mountActionExecutor } from "./actions/executor.js";
 import { effectiveBindingLabels } from "./actions/keybindings.js";
@@ -95,6 +89,7 @@ import {
 import { createChatAnswererView } from "./hooks/useChatAnswererView.svelte";
 import { createChatStaleClock } from "./hooks/useChatStaleClock.svelte";
 import { createChatState } from "./hooks/useChatState.svelte";
+import { createClaudeControls } from "./hooks/useClaudeControls.svelte";
 import { createClosedTabStack } from "./hooks/useClosedTabStack.svelte";
 import { createConnectionBanner } from "./hooks/useConnectionBanner.svelte";
 import { createConnectRechecks } from "./hooks/useConnectRechecks.svelte";
@@ -166,7 +161,6 @@ import {
 } from "./panels/annotation-actions";
 import { setCardSendRaise } from "./panels/card-send-raise";
 import { exportChatToScratchpad } from "./panels/chat-export";
-import { type GreetingAction, greetingNoteAction } from "./panels/chat-greeting";
 import { insertChatMarkdown } from "./panels/chat-insert";
 import { captureCommentsExport } from "./panels/comments-export-capture";
 import { focusToggleTarget } from "./panels/focus-toggle-target";
@@ -176,7 +170,6 @@ import PeekStrip from "./panels/PeekStrip.svelte";
 import { resolveWithUndoToast } from "./panels/resolve-with-undo-toast";
 import { setThreadAnswersContext } from "./panels/thread-answers-context";
 import { useAnnotationReview } from "./panels/useAnnotationReview.svelte";
-import { createChatResume } from "./panels/useChatResume.svelte";
 import {
   type SettingsSectionId,
   type SettingsTarget,
@@ -189,17 +182,10 @@ import ConsoleReadout from "./shell/ConsoleReadout.svelte";
 import { createConsoleSounds } from "./shell/console-sound-events.svelte";
 import FormattingBar from "./shell/FormattingBar.svelte";
 import TitleBar from "./shell/TitleBar.svelte";
-import {
-  AI_CTA,
-  type AiCtaAction,
-  type AiRemedy,
-  ctaHandler,
-  remedySection,
-} from "./status/ai-cta";
+import { remedySection } from "./status/ai-cta";
 import { attributeActivity } from "./status/attributed-activity";
 import { countHeldInSolo } from "./status/held-count";
 import StatusBar from "./status/StatusBar.svelte";
-import { type LauncherFailureDismissal, visibleLauncherFailure } from "./status/status-ai-view";
 import DocumentTabs from "./tabs/DocumentTabs.svelte";
 import { NOTIFICATION_ACTIVATED_EVENT } from "./tauri/notifications-invoke";
 import { isTauriRuntime } from "./tauri/runtime";
@@ -492,7 +478,7 @@ if (isTauriRuntime()) {
     listenTauriEvent({
       loadEvent: () => import("@tauri-apps/api/event"),
       event: "open-integration-wizard",
-      onEvent: () => connectAi(),
+      onEvent: () => claudeControls.connectAi(),
       // The tray item is the primary replacement for the removed run_setup()
       // round-trip: if its listener can't wire, clicking it would be a silent
       // no-op (Rust emits, nothing receives), so surface a recoverable warning.
@@ -567,25 +553,6 @@ const cwdDriftNudge = createCwdDriftNudge({
   relaunchHere: relaunchClaudeHere,
 });
 
-/**
- * In-memory dismissal of the "Tandem's Claude isn't running" button (rule in
- * `visibleLauncherFailure`). `lastError` persists until the next spawn, so
- * without it the button would sit beside a working terminal session all day.
- */
-let dismissedLauncherFailure = $state<LauncherFailureDismissal | null>(null);
-const launcherFailureShown = $derived(
-  visibleLauncherFailure(
-    aiReadiness.launcherFailure,
-    dismissedLauncherFailure,
-    aiReadiness.launcherRunEpoch,
-  ),
-);
-function dismissLauncherFailure(): void {
-  const failure = aiReadiness.launcherFailure;
-  dismissedLauncherFailure =
-    failure === null ? null : { failure, epoch: aiReadiness.launcherRunEpoch };
-}
-
 // Once the server is reachable: the first-run recheck and the model list's one
 // retry (`hooks/useConnectRechecks.svelte.ts`).
 createConnectRechecks({
@@ -593,66 +560,6 @@ createConnectRechecks({
   firstRun,
   models: modelsStore,
 });
-
-/** Opens the Claude Code integration wizard (the "Connect AI" CTA). Reuses the
- *  existing manual-reopen event path so dismissal isn't burned (see the
- *  `tandem:open-integration-wizard` listener in `useWizardLifecycle`). */
-function connectAi(): void {
-  window.dispatchEvent(new CustomEvent("tandem:open-integration-wizard"));
-}
-
-/** Re-polls launcher status twice after kicking off a launcher mutation, so
- *  the chip clears once Claude is back up instead of looking stuck until the
- *  next 8s background poll. The two staggered refreshes cover a slow cold
- *  start (MCP init / skill refresh). */
-function refreshAiReadinessAfterLauncherAction(): void {
-  setTimeout(() => aiReadiness.refresh(), 2_000);
-  setTimeout(() => aiReadiness.refresh(), 5_000);
-  // #1282: the launcher's cwd is not reactive state on this side — it lives
-  // behind a loopback-only status field the drift route reads server-side. So a
-  // relaunch that MOVES Claude changes nothing the drift effect is watching (the
-  // document path is the same document), and the pill would keep naming the
-  // folder Claude just left. Re-probe on the same staggered schedule.
-  setTimeout(() => cwdDriftNudge.refresh(), 2_000);
-  setTimeout(() => cwdDriftNudge.refresh(), 5_000);
-}
-
-/** The "Restart Claude Code" CTA. The action re-probes itself (`afterLauncherAction`). */
-function restartClaude(): void {
-  relaunchClaudeCode();
-}
-
-/** Drops Claude's saved conversation and restarts fresh (the EmptyState
- *  "Start a fresh conversation" secondary CTA) — irreversible, so it must
- *  never be an ambient CTA's default handler. See the `onStartFreshClaude`
- *  doc comment on `EmptyState`'s Props. */
-function startFreshClaude(): void {
-  startFreshClaudeCode();
-}
-
-/** "Try again" after Claude Code refused to start (#2339), and "Carry on" after
- *  an account switch (#2727). Wrapped, so a click's event is not taken for the
- *  actions' `onDone`. */
-function retryClaude(): void {
-  retryTandemClaude();
-}
-function carryOnClaude(): void {
-  carryOnAfterAccountSwitch();
-}
-
-function openClaudeSettings(): void {
-  openSection("tandem-claude");
-}
-
-/** The Start control (#2195): start Tandem's Claude from standby. */
-function startClaude(): void {
-  startTandemClaude();
-}
-
-/** The off switch (#2195), from the chat panel. */
-function turnOffClaude(): void {
-  turnOffTandemClaude();
-}
 
 // Who answers chat (#1123 part B): `hooks/useChatAnswererView.svelte.ts` holds
 // the editor's read of the switch and what every chat and status surface
@@ -664,86 +571,18 @@ const chatAnswererView = createChatAnswererView({
   activeOwnerFields: () => activeOwnerFields,
 });
 
-/** The chat panel's resume row (#2196): a chat sent while Tandem's Claude was
- *  stopped by choice, which the server is starting it to answer. */
-const chatResumeState = createChatResume(
+// Tandem's Claude: start, stop, restart, the resume row and the one CTA
+// dispatcher (`hooks/useClaudeControls.svelte.ts`).
+const claudeControls = createClaudeControls({
   aiReadiness,
-  refreshAiReadinessAfterLauncherAction,
-  () => {
-    let latest: number | null = null;
-    for (const m of chatState.messages) {
-      if (m.author === "claude" && (latest === null || m.timestamp > latest)) latest = m.timestamp;
-    }
-    return latest;
-  },
-  // R5.6: no resume request, and no resume row, in the local period.
-  () => chatAnswererView.localPeriodNow,
-);
-
-/** The chat panel's Start / Turn off control (#2195): Turn off while Tandem's
- *  Claude runs, Start while it is in standby, hidden otherwise (no launcher,
- *  a failure — whose own CTA is elsewhere — or a restart in progress). */
-const tandemClaudeControl = $derived<"start" | "turn-off" | null>(
-  aiReadiness.launcherRunning
-    ? "turn-off"
-    : // Not while the licence refuses the AI (#1521): Start would be refused;
-      // and hidden beside the resume row (#2196), which carries its own remedy.
-      aiReadiness.aiNotice === null &&
-        aiReadiness.launcherStandby !== null &&
-        !aiReadiness.launcherRestarting &&
-        chatResumeState.view === null
-      ? "start"
-      : null,
-);
-
-// #2358 PR 5b: the palette's "Start Tandem's Claude" says what it takes back
-// (design §10.2; Bryan, 2026-11-24, "Yes, all Starts (Recommended)"). The
-// palette's commands are static, so the entry stays listed while Tandem's
-// Claude runs; the sentence shows only while a Start would start it. Empty
-// while ownership is off (no sentence), so the palette renders as before.
-const NO_PALETTE_DETAILS: ReadonlyMap<string, string> = new Map();
-const paletteDetails = $derived<ReadonlyMap<string, string>>(
-  ownerTakeBackText !== null && !acp.running && !aiReadiness.launcherRunning
-    ? new Map([["launcher-start", ownerTakeBackText]])
-    : NO_PALETTE_DETAILS,
-);
-
-/** The "hasn't said hello" note's action (#2197): restart a Claude that is
- *  still running, otherwise the stopped launcher's own remedy. */
-const greetingAction = $derived<GreetingAction | null>(
-  greetingNoteAction({
-    greetingLate: aiReadiness.greetingLate,
-    serverUnreachable: aiReadiness.serverUnreachable,
-    aiOff: aiReadiness.aiNotice !== null,
-    stoppedByChoice: aiReadiness.launcherStandby !== null,
-    busy: aiReadiness.launcherBusy,
-    running: aiReadiness.launcherRunning,
-    remedy: aiReadiness.launcherRemedy,
-  }),
-);
-
-function onGreetingAction(action: GreetingAction): void {
-  if (action === "relaunch") restartClaude();
-  else aiCtaHandler(AI_CTA[action].action)();
-}
-
-function onResumeRemedy(remedy: AiRemedy): void {
-  aiCtaHandler(AI_CTA[remedy].action)();
-}
-
-/** Every `AiCtaAction` → its handler, through the one dispatcher
- *  (`ctaHandler`, #1268, #1521, #2195). A binary `action === "restart" ? … : …`
- *  would send the `start` CTA to the integration wizard. */
-function aiCtaHandler(action: AiCtaAction): () => void {
-  return ctaHandler(action, {
-    connect: connectAi,
-    restart: restartClaude,
-    retry: retryClaude,
-    start: startClaude,
-    openClaudeSettings,
-    openLicenseSettings,
-  });
-}
+  cwdDriftNudge,
+  acp,
+  chatMessages: () => chatState.messages,
+  localPeriodNow: () => chatAnswererView.localPeriodNow,
+  ownerTakeBackText: () => ownerTakeBackText,
+  openSection,
+  openLicenseSettings,
+});
 
 // The "addressed AI" notice (#1018): `hooks/useAddressedAiNotice.svelte.ts`
 // listens for `tandem:addressed-ai` and says when a saved chat message or
@@ -752,10 +591,10 @@ createAddressedAiNotice({
   isSolo: () => modeState.tandemMode === "solo",
   aiReadiness,
   localPeriodNow: () => chatAnswererView.localPeriodNow,
-  chatResumePending: () => chatResumeState.pending,
+  chatResumePending: () => claudeControls.resume.pending,
   acp,
   notifications,
-  aiCtaHandler,
+  aiCtaHandler: claudeControls.aiCtaHandler,
 });
 
 // The setup wizard's lifecycle (auto-open, close, the chat panel's offer, the
@@ -764,7 +603,7 @@ createAddressedAiNotice({
 const wizardLifecycle = createWizardLifecycle({
   firstRun,
   notifications,
-  connectAi,
+  connectAi: claudeControls.connectAi,
   models: modelsStore,
   aiReadiness,
   aiOff: () => licenseStore.ui.aiOff,
@@ -955,7 +794,7 @@ const actionExecutor = mountActionExecutor({
   },
   notify: (severity, message, opts) => notifications.push(actionToast(severity, message, opts)),
   revealInDocument: (id, range) => id === yjsSync.activeTabId && revealSpot(editor, range),
-  afterLauncherAction: refreshAiReadinessAfterLauncherAction,
+  afterLauncherAction: claudeControls.refreshAiReadinessAfterLauncherAction,
   aiNotice: () => licenseStore.ui.aiNotice,
   openSettings: openSettingsModalWithAck,
   openVersionHistory: (id) => docModals.openVersionHistory(id),
@@ -1675,7 +1514,7 @@ function sendChatMessage(text: string): boolean {
   if (!sent) return false;
   railContent.setCapturedAnchor(null);
   // Before the dispatch below, whose no-agent toast reads it (#2196).
-  chatResumeState.noteSent();
+  claudeControls.resume.noteSent();
   window.dispatchEvent(new CustomEvent("tandem:addressed-ai", { detail: { via: "chat" } }));
   railContent.closeReveal();
   return true;
@@ -2164,13 +2003,13 @@ const tutorial = createTutorial(
             onInsert={insertChatMessage}
             canInsert={chatCanInsert}
             reduceMotion={settingsState.settings.reduceMotion}
-            tandemClaudeControl={tandemClaudeControl}
-            onStartClaude={startClaude}
-            onTurnOffClaude={turnOffClaude}
-            tandemClaudeResume={chatResumeState.view}
-            {onResumeRemedy}
-            tandemClaudeGreetingLate={greetingAction}
-            {onGreetingAction}
+            tandemClaudeControl={claudeControls.startStopControl}
+            onStartClaude={claudeControls.startClaude}
+            onTurnOffClaude={claudeControls.turnOffClaude}
+            tandemClaudeResume={claudeControls.resume.view}
+            onResumeRemedy={claudeControls.onResumeRemedy}
+            tandemClaudeGreetingLate={claudeControls.greetingAction}
+            onGreetingAction={claudeControls.onGreetingAction}
             claudeCodeOfferEligible={wizardLifecycle.claudeCodeOfferOk}
             onClaudeCodeOfferSetup={wizardLifecycle.openAtClaudeCodeOffer}
             onClaudeCodeOfferDismiss={wizardLifecycle.dismissClaudeCodeOffer}
@@ -2183,7 +2022,7 @@ const tutorial = createTutorial(
             ownerLineTakeBack={ownerTakeBackText}
             onOwnerLineRemedy={(remedy) =>
               remedy === "start"
-                ? startClaude()
+                ? claudeControls.startClaude()
                 : remedy === "settings"
                   ? openSection(remedySection(aiReadiness.launcherRemedy))
                   : openSection(REMEDY_SECTION[remedy])}
@@ -2256,14 +2095,14 @@ const tutorial = createTutorial(
         aiLauncherStandbyRecent={aiReadiness.launcherStandbyRecent}
         aiSessionCount={aiReadiness.sessionCount}
         aiLauncherFailure={aiReadiness.launcherFailure}
-        aiLauncherFailureDismissed={launcherFailureShown === null}
-        onDismissLauncherFailure={dismissLauncherFailure}
+        aiLauncherFailureDismissed={claudeControls.launcherFailureShown === null}
+        onDismissLauncherFailure={claudeControls.dismissLauncherFailure}
         aiChip={aiReadiness.chip}
-        onConnectAi={connectAi}
-        onRestartClaude={restartClaude}
-        onStartClaude={startClaude}
-        onRetryClaude={retryClaude}
-        onOpenClaudeSettings={openClaudeSettings}
+        onConnectAi={claudeControls.connectAi}
+        onRestartClaude={claudeControls.restartClaude}
+        onStartClaude={claudeControls.startClaude}
+        onRetryClaude={claudeControls.retryClaude}
+        onOpenClaudeSettings={claudeControls.openClaudeSettings}
         startTakeBack={ownerTakeBackText}
         onOpenLicenseSettings={openLicenseSettings}
         aiNotice={aiReadiness.aiNotice}
@@ -2364,7 +2203,7 @@ const tutorial = createTutorial(
         walkthroughVersion={wizardLifecycle.walkthroughVersion}
         onWalkthroughKept={wizardLifecycle.onWalkthroughKept}
         focusClaudeCodeOffer={wizardLifecycle.focusClaudeCodeOffer}
-        onLauncherRemedy={onResumeRemedy}
+        onLauncherRemedy={claudeControls.onResumeRemedy}
       />
     {/if}
 
@@ -2388,7 +2227,7 @@ const tutorial = createTutorial(
       {editor}
       annotations={visibleAnnotations}
       onFocusAnnotation={(id) => railContent.setActiveAnnotationId(id)}
-      actionDetails={paletteDetails} outlinePinned={consoleTheme}
+      actionDetails={claudeControls.paletteDetails} outlinePinned={consoleTheme}
     />
 
     <ToastContainer
@@ -2408,7 +2247,7 @@ const tutorial = createTutorial(
         const action = resolveActivityAction(item);
         if (!action) return;
         if (action.kind === "view-backups") return docModals.openVersionHistory(action.documentId);
-        if (action.kind === "review-setup") return connectAi();
+        if (action.kind === "review-setup") return claudeControls.connectAi();
         // The failed doc may have been closed since the error fired; triggerSave
         // would silently skip a closed doc, so tell the user to reopen instead.
         if (yjsSync.tabs.some((t) => t.id === action.documentId)) {
@@ -2457,7 +2296,7 @@ const tutorial = createTutorial(
     onReopenClosed={documentWorkspace.reopenClosedTab}
     ownerFields={yjsSync.ownerFields}
     ownershipSummary={yjsSync.ownershipSummary}
-    onStartTandemClaude={startClaude}
+    onStartTandemClaude={claudeControls.startClaude}
   />
 {/snippet}
 
@@ -2693,13 +2532,13 @@ const tutorial = createTutorial(
             onOpenFile={() => (fileOpenDialogOpen = true)}
             onRetry={() => yjsSync.reconnect()}
             onOpenSettings={() => openSection("document-sync")}
-            onConnectAi={connectAi}
-            onRestartClaude={restartClaude}
-            onStartFreshClaude={startFreshClaude}
-            onCarryOnClaude={carryOnClaude}
-            onRetryClaude={retryClaude}
+            onConnectAi={claudeControls.connectAi}
+            onRestartClaude={claudeControls.restartClaude}
+            onStartFreshClaude={claudeControls.startFreshClaude}
+            onCarryOnClaude={claudeControls.carryOnClaude}
+            onRetryClaude={claudeControls.retryClaude}
             startRefusal={aiReadiness.launcherStartRefusal}
-            onStartClaude={startClaude}
+            onStartClaude={claudeControls.startClaude}
             aiNotice={aiReadiness.aiNotice}
             onOpenLicenseSettings={openLicenseSettings}
           />

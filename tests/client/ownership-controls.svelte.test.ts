@@ -691,6 +691,7 @@ describe("wiring, from source", () => {
       "src/client/ownership/owner-view.ts",
       "src/client/ownership/ownership-api.ts",
       "src/client/hooks/useChatAnswererView.svelte.ts",
+      "src/client/hooks/useClaudeControls.svelte.ts",
     ];
     for (const f of files) {
       const src = read(f);
@@ -703,7 +704,7 @@ describe("wiring, from source", () => {
     const app = read("src/client/App.svelte");
     expect(app).toMatch(/ownerFields=\{yjsSync\.ownerFields\}/);
     expect(app).toMatch(/ownershipSummary=\{yjsSync\.ownershipSummary\}/);
-    expect(app).toMatch(/onStartTandemClaude=\{startClaude\}/);
+    expect(app).toMatch(/onStartTandemClaude=\{claudeControls\.startClaude\}/);
     expect(app).toMatch(/ownerLine=\{chatAnswererView\.ownerComposerLine\}/);
     expect(app).toMatch(/ownerLineTakeBack=\{ownerTakeBackText\}/);
     expect(app).toMatch(
@@ -818,7 +819,7 @@ describe("every Start lists what it takes back", () => {
 /**
  * The rest of the Starts (Bryan, 2026-11-24, "Yes, all Starts (Recommended)"):
  * the failed resume row's remedy and the late-greeting note's action when they
- * offer `start` (both run through App's `aiCtaHandler`), and the command
+ * offer `start` (both run through the controls' `aiCtaHandler`), and the command
  * palette's `launcher-start`. Null while ownership is off: markup unchanged.
  */
 describe("every Start lists what it takes back: the chat rows and the palette", () => {
@@ -951,9 +952,14 @@ describe("every Start lists what it takes back: the chat rows and the palette", 
     it("App gives the sentence to launcher-start only, and only while a Start would start", () => {
       const root = join(import.meta.dirname, "../..");
       const app = readFileSync(join(root, "src/client/App.svelte"), "utf8");
-      expect(app).toMatch(/actionDetails=\{paletteDetails\}/);
-      expect(app).toMatch(
-        /ownerTakeBackText !== null && !acp\.running && !aiReadiness\.launcherRunning\s*\?\s*new Map\(\[\["launcher-start", ownerTakeBackText\]\]\)\s*:\s*NO_PALETTE_DETAILS/,
+      expect(app).toMatch(/actionDetails=\{claudeControls\.paletteDetails\}/);
+      expect(app).toMatch(/\n  ownerTakeBackText: \(\) => ownerTakeBackText,\n/);
+      // The map is built with the controls (tech-debt D3.8).
+      const controls = stripAppComments(
+        readFileSync(join(root, "src/client/hooks/useClaudeControls.svelte.ts"), "utf8"),
+      );
+      expect(controls).toMatch(
+        /const takeBack = deps\.ownerTakeBackText\(\);\s*return takeBack !== null && !deps\.acp\.running && !aiReadiness\.launcherRunning\s*\?\s*new Map\(\[\["launcher-start", takeBack\]\]\)\s*:\s*NO_PALETTE_DETAILS;/,
       );
       const builtin = readFileSync(join(root, "src/client/actions/builtin.svelte.ts"), "utf8");
       expect(builtin).toMatch(

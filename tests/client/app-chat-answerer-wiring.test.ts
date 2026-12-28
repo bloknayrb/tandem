@@ -60,10 +60,17 @@ import { stripComments } from "../helpers/src-tree";
 
 const app = readAppSource();
 /** The send-time toast's handler lives here since tech-debt step D3.5; App.svelte
- *  passes it `localPeriodNow` and `chatResumeState.pending` as getters. */
+ *  passes it `localPeriodNow` and `claudeControls.resume.pending` as getters. */
 const notice = stripAppComments(
   readFileSync(
     join(process.cwd(), "src", "client", "hooks", "useAddressedAiNotice.svelte.ts"),
+    "utf-8",
+  ),
+);
+/** Tandem's Claude's controls, which build the resume row (tech-debt step D3.8). */
+const controls = stripAppComments(
+  readFileSync(
+    join(process.cwd(), "src", "client", "hooks", "useClaudeControls.svelte.ts"),
     "utf-8",
   ),
 );
@@ -214,13 +221,16 @@ describe("App wires who answers chat (R1.2, R5.5, R7, R8)", () => {
   });
 
   it("the resume row and the send-time toast read the local period", () => {
-    expect(app).toMatch(
-      /createChatResume\([\s\S]{0,600}\(\) => chatAnswererView\.localPeriodNow,\s*\)/,
+    expect(controls).toMatch(
+      /createChatResume\([\s\S]{0,600}\(\) => deps\.localPeriodNow\(\),\s*\)/,
+    );
+    expect(app).toContain(
+      "\n  localPeriodNow: () => chatAnswererView.localPeriodNow,\n  ownerTakeBackText:",
     );
     expect(notice).toMatch(/localPeriod: deps\.localPeriodNow\(\),/);
     expect(notice).toMatch(/!\(via === "comment" && deps\.localPeriodNow\(\)\)/);
     expect(noticeDeps).toContain("\n  localPeriodNow: () => chatAnswererView.localPeriodNow,\n");
-    expect(noticeDeps).toContain("\n  chatResumePending: () => chatResumeState.pending,\n");
+    expect(noticeDeps).toContain("\n  chatResumePending: () => claudeControls.resume.pending,\n");
   });
 });
 
