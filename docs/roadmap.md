@@ -8,7 +8,7 @@ is in [roadmap-history.md](roadmap-history.md).
 
 **Keeping it true.** When something ships, delete its line here: CHANGELOG already records it.
 When an issue closes, remove it in the same PR or say what replaced it. A new item takes a place in
-a release only by moving another one out, or goes under Later. Check an issue's state on GitHub
+a release only by moving another one out, when Bryan adds it, or goes under Later. Check an issue's state on GitHub
 rather than trusting a status recorded here.
 
 _Last reconciled against the tracker: 2026-12-28 (v1.4.0 is the latest release)._
@@ -27,7 +27,8 @@ moves to the next one. An item without an issue gets one when its work starts.
 
 - **The pages become the editor** ([ADR-063](decisions.md#adr-063-editing-a-pmd-on-its-laid-out-pages)):
   paragraphs and headings first, on Windows (#2865). Lists, quotes and tables follow, in 1.5 only if ready.
-  macOS gets it only after the fidelity checks pass there (#2866). Chrome (#2864) and the Linux desktop app are not in 1.5.
+  macOS gets it only after the fidelity checks pass there (#2866). Not in 1.5: Chromium on
+  Linux (#2864), and the Linux desktop app, whose WebKitGTK engine has no fidelity check yet.
 - **Tabs come back after a crash** (#2900): a file opened a few seconds before one is lost today.
 - **Text size, quickly:** a smaller/larger control beside Small, Medium and Large in the **Display** menu, with
   more sizes, a reset and shortcuts.
@@ -41,8 +42,8 @@ moves to the next one. An item without an issue gets one when its work starts.
 
 ## 1.6: cloud model keys
 
-- **OpenAI, Gemini and Anthropic keys**, with the adapter behind them. On hold until the risks are
-  decided, and hidden in the product until they work
+- **OpenAI, Gemini and Anthropic keys**, with the adapter behind them. On hold since 2026-12-24 by Bryan's
+  decision, until Bryan accepts the risks, and hidden in the product until they work
   ([ADR-039](decisions.md#adr-039-non-mcp-model-providers-local-slice-v10-cloud-slice-v11), P4).
 
 ## Later
