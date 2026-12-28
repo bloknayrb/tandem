@@ -17,7 +17,11 @@ let {
   unreadCount: number;
   /** Waiting agent permission requests; above zero they name the badge. */
   pendingPermissionCount: number;
-  /** Null when no ACP agent is active; permission requests only exist while one is. */
+  /**
+   * Null when no ACP agent is active. The count is zero then
+   * (`pendingPermissionCount` in hooks/useAcpAppBridge), so the label never
+   * names a null agent.
+   */
   agentName: string | null;
   onFocus: () => void;
 } = $props();
