@@ -89,8 +89,12 @@ function pagesOf(model: PairedBlock["model"]): readonly number[] {
  * maps are not a transaction's own (a y-sync transaction's block map).
  */
 export function touchedRanges(through: Mapping, steps: readonly Step[] | null): [number, number][] {
-  const out: [number, number][] = [];
   const maps = through.maps;
+  if (maps.length > MANY_STEPS) {
+    const span = spanOf(through, steps);
+    return span ? [span] : [];
+  }
+  const out: [number, number][] = [];
   for (let i = 0; i < maps.length; i++) {
     const later = through.slice(i + 1);
     let any = false;
@@ -106,6 +110,35 @@ export function touchedRanges(through: Mapping, steps: readonly Step[] | null): 
     out.push([later.map(from, -1), later.map(to, 1)]);
   }
   return out;
+}
+
+/**
+ * Past this many steps (a replace-all, a command over every block), one span
+ * from the first touched position to the last stands for every range, built
+ * in one pass: mapping each range through every later map is quadratic.
+ */
+const MANY_STEPS = 64;
+
+function spanOf(through: Mapping, steps: readonly Step[] | null): [number, number] | null {
+  let span: [number, number] | null = null;
+  through.maps.forEach((map, i) => {
+    if (span) span = [map.map(span[0], -1), map.map(span[1], 1)];
+    const add = (a: number, b: number) => {
+      span = span ? [Math.min(span[0], a), Math.max(span[1], b)] : [a, b];
+    };
+    let any = false;
+    map.forEach((_os, _oe, newStart, newEnd) => {
+      any = true;
+      add(newStart, newEnd);
+    });
+    const step =
+      any || !steps
+        ? undefined
+        : (steps[i] as unknown as { from?: number; to?: number; pos?: number });
+    const from = step?.from ?? step?.pos;
+    if (from !== undefined) add(from, step?.to ?? from + 1);
+  });
+  return span;
 }
 
 /** What an edit changed: the blocks to build again, and the pages their lines may move on. */

@@ -239,4 +239,17 @@ describe("incremental decorations", () => {
       [1, 2],
     ]);
   });
+
+  it("past many steps, one span covers every touched position, built in one pass", () => {
+    const e = setup();
+    const blocks = topBlocks(e.state.doc);
+    const lo = blocks[1].pos + 1;
+    const hi = blocks[6].pos + 2;
+    const tr = e.state.tr.insertText("a", lo);
+    for (let i = 0; i < 70; i++) tr.insertText("b", hi + 1 + i);
+    const [only, ...rest] = touchedRanges(tr.mapping, tr.steps);
+    expect(rest).toEqual([]);
+    expect(only[0]).toBeLessThanOrEqual(lo);
+    expect(only[1]).toBeGreaterThanOrEqual(hi + 1 + 70);
+  });
 });

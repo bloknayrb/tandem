@@ -680,17 +680,17 @@ class PageEditView {
   private attach(): void {
     // Last: a run's colour beats the mode's black reset at equal specificity.
     const colours = [...this.colours].sort(([a], [z]) => a - z).map(([, sheet]) => sheet);
-    const ours = [this.base, this.frame, this.flow, ...this.pages.values(), ...colours];
+    const sheets = [this.base, this.frame, this.flow, ...this.pages.values(), ...colours];
     const now = document.adoptedStyleSheets;
-    const at = now.length - ours.length;
+    const at = now.length - sheets.length;
     const mine = this.mine();
     if (
       at >= 0 &&
-      ours.every((s, i) => now[at + i] === s) &&
+      sheets.every((s, i) => now[at + i] === s) &&
       !now.slice(0, at).some((s) => mine.has(s))
     )
       return;
-    document.adoptedStyleSheets = [...now.filter((s) => !mine.has(s)), ...ours];
+    document.adoptedStyleSheets = [...now.filter((s) => !mine.has(s)), ...sheets];
   }
 
   private detach(): void {
