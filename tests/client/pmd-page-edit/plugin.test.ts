@@ -3,7 +3,11 @@ import { TextSelection } from "@tiptap/pm/state";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensions";
-import { PE_BLOCK } from "../../../src/client/editor/pmd-page-edit/decoration-specs";
+import {
+  PE_BREAK,
+  PE_FREE,
+  PE_MARK,
+} from "../../../src/client/editor/pmd-page-edit/decoration-specs";
 import {
   disturbersOf,
   modelRuns,
@@ -12,7 +16,9 @@ import {
   pairedBlocks,
   topBlocks,
 } from "../../../src/client/editor/pmd-page-edit/layout-decorations";
+import { DRAWN, NOT_DRAWN, PAIRED } from "../../../src/client/editor/pmd-page-edit/mode-css";
 import {
+  flowSets,
   LOADING_NOTE,
   MODE_CSS,
   type PageEditApply,
@@ -23,6 +29,20 @@ import {
 } from "../../../src/client/editor/pmd-page-edit/plugin";
 import type { Underlay } from "../../../src/client/editor/pmd-page-edit/underlay";
 import { type PmNodeLike, type RunBlock, textOfNode } from "../../../src/client/utils/pmd-runs";
+
+/**
+ * What each top-level block of the editor is drawn as, read the way the base
+ * sheet's rules read it: a paired block is one carrying no other marker.
+ */
+function drawnAs(e: Editor): string[] {
+  return [...e.view.dom.children]
+    .filter((c) => !c.classList.contains("ProseMirror-widget"))
+    .map((c) => {
+      if (c.classList.contains(PE_FREE)) return "free";
+      if (c.classList.contains(PE_FLOW)) return "flow";
+      return c.querySelector(`.${PE_BREAK}`) ? "paired" : "collapsed";
+    });
+}
 
 const editors: Editor[] = [];
 afterEach(() => {
@@ -87,25 +107,82 @@ describe("pmdPageEditPlugin", () => {
   it("is inert until a layout is applied", () => {
     const { e } = setup("<p>one two</p><p>three four</p>");
     expect(e.view.dom.classList.contains(PE_ON)).toBe(false);
-    expect(e.view.dom.querySelector(`.${PE_BLOCK}`)).toBeNull();
+    expect(e.view.dom.querySelector(`.${PE_FREE}, .${PE_FLOW}, .${PE_BREAK}`)).toBeNull();
   });
 
   it("decorates paired blocks once applied, and clears", () => {
     const { e } = setup("<p>one two</p><p>three four</p>");
     apply(e);
     expect(e.view.dom.classList.contains(PE_ON)).toBe(true);
-    expect(e.view.dom.querySelectorAll(`.${PE_BLOCK}`)).toHaveLength(2);
+    expect(drawnAs(e)).toEqual(["paired", "paired"]);
     e.view.dispatch(e.state.tr.setMeta(pmdPageEditKey, { clear: true }));
     expect(e.view.dom.classList.contains(PE_ON)).toBe(false);
-    expect(e.view.dom.querySelector(`.${PE_BLOCK}`)).toBeNull();
+    expect(e.view.dom.querySelector(`.${PE_FREE}, .${PE_FLOW}, .${PE_BREAK}`)).toBeNull();
+    expect(e.view.dom.querySelector(".pmd-pe-run")).toBeNull();
+  });
+
+  it("collapses every kind of unpaired block, so none takes the paired default", () => {
+    const { e } = setup(
+      "<p>one two</p><p>three four</p><p>hidden</p><h2>hidden head</h2><pre><code>x = 1</code></pre>" +
+        "<hr><table><tbody><tr><td>cell</td></tr></tbody></table><p></p>",
+    );
+    apply(e);
+    // The empty paragraph flows (free): the caret can go there.
+    expect(drawnAs(e)).toEqual([
+      "paired",
+      "paired",
+      "collapsed",
+      "collapsed",
+      "collapsed",
+      "collapsed",
+      "collapsed",
+      "free",
+    ]);
+    // A collapsed block carries no decoration of its own.
+    for (const k of [...e.view.dom.children].slice(2, 7))
+      expect(k.className).not.toMatch(/pmd-pe-/);
+  });
+
+  it("reaches each kind of block with the right resets", () => {
+    const root = document.createElement("div");
+    root.className = PE_ON;
+    const block = (cls: string, child?: string) => {
+      const p = document.createElement("p");
+      if (cls) p.className = cls;
+      if (child) {
+        const w = document.createElement("span");
+        w.className = child;
+        p.append(w);
+      }
+      p.append("text");
+      root.append(p);
+      return p;
+    };
+    const kinds = {
+      paired: block("", PE_BREAK),
+      flow: block(PE_FLOW),
+      free: block(PE_FREE),
+      collapsed: block(""),
+      widget: block("ProseMirror-widget"),
+    };
+    // A table's spacers would sit deeper than its top element: still paired.
+    const wrapped = document.createElement("div");
+    wrapped.append(block("", PE_BREAK));
+    root.append(wrapped);
+    const reach = (sel: string) =>
+      Object.entries({ ...kinds, wrapped })
+        .filter(([, el]) => el.matches(`.${PE_ON} > ${sel}`))
+        .map(([k]) => k);
+    expect(reach(DRAWN)).toEqual(["paired", "flow", "wrapped"]);
+    expect(reach(PAIRED)).toEqual(["paired", "wrapped"]);
+    expect(reach(NOT_DRAWN)).toEqual(["free", "collapsed", "widget"]);
   });
 
   it("an edited block flows the browser's way; the other stays paired", () => {
     const { e } = setup("<p>one two</p><p>three four</p>");
     apply(e);
     e.commands.insertContentAt(topBlocks(e.state.doc)[1].pos + 3, "x");
-    expect(e.view.dom.querySelectorAll(`.${PE_FLOW}`)).toHaveLength(1);
-    expect(e.view.dom.querySelectorAll(`.${PE_BLOCK}:not(.${PE_FLOW})`)).toHaveLength(1);
+    expect(drawnAs(e)).toEqual(["paired", "flow"]);
   });
 
   it("lets no input rule fire while applied: typed text goes in as typed", () => {
@@ -129,24 +206,147 @@ describe("pmdPageEditPlugin", () => {
     expect(f.state.doc.child(1).textContent).toBe("# three four");
   });
 
-  it("maps, rather than rebuilds, during composition", () => {
+  it("puts the caret after typed text, even when the state's selection was elsewhere", () => {
+    // Edge 6b: ArrowLeft moved the DOM caret, its selectionchange was not read
+    // yet, and the state's caret one character on was mapped past the typed text.
+    const { e } = setup("<p>one two</p><p>three four</p>");
+    apply(e);
+    const start = topBlocks(e.state.doc)[1].pos + 1;
+    e.view.dispatch(e.state.tr.setSelection(TextSelection.create(e.state.doc, start + 1))); // selection-ok: test
+    e.view.someProp("handleTextInput", (f) => f(e.view, start, start, "Q", () => e.state.tr));
+    expect(e.state.doc.child(1).textContent).toBe("Qthree four");
+    expect(e.state.selection.head).toBe(start + 1);
+    // A replacement (a spelling fix of "hr" in "Qthree") keeps the mapped caret.
+    const end = start + "Qthree four".length;
+    e.view.dispatch(e.state.tr.setSelection(TextSelection.create(e.state.doc, end))); // selection-ok: test
+    e.view.someProp("handleTextInput", (f) =>
+      f(e.view, start + 2, start + 4, "rh", () => e.state.tr),
+    );
+    expect(e.state.doc.child(1).textContent).toBe("Qtrhee four");
+    expect(e.state.selection.head).toBe(end);
+  });
+
+  it("aims a click over a line's spacer at that line, even when it targets the block before (WebKit)", () => {
+    const { e } = setup("<p>one two</p><p>three four</p>");
+    apply(e);
+    const [first, second] = topBlocks(e.state.doc);
+    const above = e.view.nodeDOM(first.pos) as HTMLElement;
+    const block = e.view.nodeDOM(second.pos) as HTMLElement;
+    const rect = (top: number, bottom: number) => () => new DOMRect(0, top, 100, bottom - top);
+    above.getBoundingClientRect = rect(0, 40);
+    block.getBoundingClientRect = rect(40, 80);
+    for (const m of block.querySelectorAll<HTMLElement>(`.${PE_MARK}`)) {
+      m.getBoundingClientRect = rect(60, 60);
+    }
+    const asked: number[] = [];
+    e.view.posAtCoords = ({ top }) => {
+      asked.push(top);
+      return { pos: second.pos + 1, inside: -1 };
+    };
+    const down = new MouseEvent("mousedown", {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      detail: 1,
+      clientX: 10,
+      clientY: 45,
+    });
+    above.dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(true);
+    expect(asked).toEqual([59]);
+    expect(e.state.selection.head).toBe(second.pos + 1);
+  });
+
+  it("leaves a click on a line's own box to the browser", () => {
+    const { e } = setup("<p>one two</p><p>three four</p>");
+    apply(e);
+    const block = e.view.nodeDOM(topBlocks(e.state.doc)[1].pos) as HTMLElement;
+    block.getBoundingClientRect = () => new DOMRect(0, 40, 100, 40);
+    for (const m of block.querySelectorAll<HTMLElement>(`.${PE_MARK}`)) {
+      m.getBoundingClientRect = () => new DOMRect(0, 60, 0, 0);
+    }
+    const down = new MouseEvent("mousedown", {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      detail: 1,
+      clientY: 59.5,
+    });
+    block.dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(false);
+  });
+
+  it("maps, rather than rebuilds, the block being composed", () => {
     const { e } = setup("<p>one two</p><p>three four</p>");
     apply(e);
     const before = pmdPageEditKey.getState(e.state)!.decos;
-    e.view.dispatch(
-      e.state.tr.insertText("x", topBlocks(e.state.doc)[1].pos + 3).setMeta("composition", 1),
-    );
+    const at = topBlocks(e.state.doc)[1].pos + 3;
+    // selection-ok: the input method's caret, in the block it composes.
+    const tr = e.state.tr.setSelection(TextSelection.create(e.state.doc, at));
+    e.view.dispatch(tr.insertText("x").setMeta("composition", 1));
     const after = pmdPageEditKey.getState(e.state)!.decos;
     expect(after.find().length).toBe(before.find().length);
     expect(e.view.dom.querySelector(`.${PE_FLOW}`)).toBeNull();
   });
 
+  it("marks a block a remote edit adds mid-composition, so it is not drawn as paired", () => {
+    const { e } = setup("<p>one two</p><p>three four</p>");
+    apply(e);
+    // selection-ok: the input method's caret, in the first block.
+    e.view.dispatch(
+      e.state.tr.setSelection(TextSelection.create(e.state.doc, topBlocks(e.state.doc)[0].pos + 2)),
+    );
+    const end = e.state.doc.content.size;
+    const added = e.state.tr.insert(
+      end,
+      e.state.schema.nodes.paragraph.create(null, e.state.schema.text("new")),
+    );
+    e.view.dispatch(added.setMeta("composition", 1));
+    expect(pmdPageEditKey.getState(e.state)?.mapped).toBe(true);
+    expect(drawnAs(e)).toEqual(["paired", "paired", "free"]);
+  });
+
+  it("never hides a composed block whose marks a replace across blocks dropped", () => {
+    const { e } = setup("<p>one two</p><p>three four</p><p>five six</p>");
+    apply(e);
+    const first = topBlocks(e.state.doc)[0].pos;
+    e.view.dispatch(e.state.tr.insertText("x", first + 2));
+    expect(drawnAs(e)[0]).toBe("flow");
+    // An input method replacing a selection from the first block into the second.
+    const from = first + 3;
+    const to = topBlocks(e.state.doc)[1].pos + 4;
+    // selection-ok: the input method's selection, across two blocks.
+    const tr = e.state.tr.setSelection(TextSelection.create(e.state.doc, from, to));
+    e.view.dispatch(tr.insertText("ク").setMeta("composition", 1));
+    expect(pmdPageEditKey.getState(e.state)?.mapped).toBe(true);
+    expect(drawnAs(e)[0]).not.toBe("collapsed");
+  });
+
+  it("never hides a composed block a remote edit rewrote", () => {
+    const { e } = setup("<p>one two</p><p>three four</p><p>five six</p>");
+    apply(e);
+    const first = topBlocks(e.state.doc)[0].pos;
+    e.view.dispatch(e.state.tr.insertText("x", first + 2));
+    // selection-ok: the input method's caret, in the first block.
+    e.view.dispatch(e.state.tr.setSelection(TextSelection.create(e.state.doc, first + 3)));
+    const json = e.state.doc.toJSON();
+    json.content[0].content[0].text += "y";
+    const next = e.state.schema.nodeFromJSON(json);
+    const tr = e.state.tr.replaceWith(0, e.state.doc.content.size, next.content);
+    // selection-ok: the caret kept in the block being composed.
+    tr.setSelection(TextSelection.create(tr.doc, first + 3));
+    e.view.dispatch(tr.setMeta(ySyncPluginKey, {}).setMeta("composition", 1));
+    expect(pmdPageEditKey.getState(e.state)?.mapped).toBe(true);
+    expect(drawnAs(e)[0]).toBe("flow");
+  });
+
   it("builds the decorations again once a composition ends", () => {
     const { e } = setup("<p>one two</p><p>three four</p>");
     apply(e);
-    e.view.dispatch(
-      e.state.tr.insertText("x", topBlocks(e.state.doc)[1].pos + 3).setMeta("composition", 1),
-    );
+    const at = topBlocks(e.state.doc)[1].pos + 3;
+    // selection-ok: the input method's caret, in the block it composes.
+    const tr = e.state.tr.setSelection(TextSelection.create(e.state.doc, at));
+    e.view.dispatch(tr.insertText("x").setMeta("composition", 1));
     expect(pmdPageEditKey.getState(e.state)?.mapped).toBe(true);
     e.view.dispatch(e.state.tr.setMeta(pmdPageEditKey, { rebuild: true } satisfies PageEditMeta));
     expect(pmdPageEditKey.getState(e.state)?.mapped).toBe(false);
@@ -301,7 +501,6 @@ describe("pmdPageEditPlugin", () => {
       pmdPageEditKey.getState(e.state)!.layout!.applied.models.get(0)!,
       "pe0",
       pos,
-      e.state.doc.child(0).nodeSize,
     )[0];
     e.view.dispatch(e.state.tr.insertText("zz", pos + 3));
     e.view.dispatch(e.state.tr.insertText("y", pos + 2));
@@ -324,6 +523,10 @@ describe("pmdPageEditPlugin", () => {
       "margin-left",
       "margin-right",
       "margin-bottom",
+      // Paired blocks only: their first line is placed by its spacer (PR 4.5).
+      "margin-top",
+      // The editor's empty-paragraph placeholder, a pseudo-element: none.
+      "content",
       "max-width",
       "box-sizing",
       "position",
@@ -352,7 +555,11 @@ describe("pmdPageEditPlugin", () => {
     for (const [, v] of bare.matchAll(/(?:^|[\s;{])(?:caret-)?color\s*:\s*([^;]+);/g))
       expect(v.trim()).toBe("#000000");
     expect(bare).toMatch(/a\[href\]:not\(\[data-tandem-link-blocked\]\)/);
-    for (const bad of ["transform", "content", "float", "translate"])
+    // Generated content only ever taken away (the editor's placeholder), never added.
+    expect(
+      [...bare.matchAll(/(?:^|[\s;{])content\s*:\s*([^;]+);/g)].map((m) => m[1].trim()),
+    ).toEqual(["none !important"]);
+    for (const bad of ["transform", "float", "translate"])
       expect(
         found.some((p) => p.includes(bad)),
         bad,
@@ -374,5 +581,26 @@ describe("pmdPageEditPlugin", () => {
     const st = pmdPageEditKey.getState(e.state)!;
     expect(st.flowing.get("pe1")).toBe(moved);
     expect(st.runs.get("pe1")?.[0].from).toBe(moved + 1);
+  });
+});
+
+describe("flowSets", () => {
+  // Review of PR 2927: a block measured before it unpaired is still flowing for
+  // its colour (it waits for its next page's drawing, rule 4); only its fonts
+  // come from its page's sheet rather than the flow sheet.
+  it("colours every unpaired block as flowing, and leaves only unmeasured ones to the flow sheet", () => {
+    const model = { runs: [{ cls: "r" }] };
+    const layout = {
+      applied: { models: new Map([1, 2, 3].map((n) => [n, model])) },
+      families: new Map([1, 2, 3].map((n) => [n, ["F"]])),
+    } as unknown as PageEditApply;
+    const flowing = new Map<string, number | null>([
+      ["pe1", 0],
+      ["pe2", 10],
+      ["pe3", 20],
+    ]);
+    const sets = flowSets(layout, flowing, new Set(["pe3"]), new Map([["pe1", {}]]));
+    expect([...sets.colour].sort()).toEqual(["pe1", "pe2"]);
+    expect(sets.unmeasured.map((f) => f.prefix)).toEqual(["pe2"]);
   });
 });

@@ -4,7 +4,7 @@
  * headings out at the engine's word starts, with decorations only (rule 2:
  * the editor stays the editor), and measures them in the window.
  *
- * State: the applied layout, each once-paired block's start mapped through
+ * State (`state.ts`): the applied layout, each once-paired block's start mapped through
  * every edit, and the decorations. A transaction with `PMD_PAGE_EDIT` meta
  * applies a layout (or clears it); any other edit re-pairs the whole document
  * and rebuilds the decorations, except during input-method composition, when
@@ -20,21 +20,16 @@
 
 import { splitBlock } from "@tiptap/pm/commands";
 import type { Node as PmNode } from "@tiptap/pm/model";
-import {
-  type EditorState,
-  Plugin,
-  PluginKey,
-  TextSelection,
-  type Transaction,
-} from "@tiptap/pm/state";
-import { Mapping } from "@tiptap/pm/transform";
+import { type EditorState, Plugin, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { PMD_EDIT_START_PT } from "../../../shared/pmd/edit-scales.js";
 import { cssRule, frameCss } from "../../../shared/pmd/page-css.js";
 import type { ModelBlock } from "../../../shared/pmd/page-model.js";
 import { redraw } from "../extensions/raw-join-guard.js";
-import { blockRemap, syncStepMap } from "./block-remap.js";
+import type { ChangeLog } from "./changed-blocks.js";
+import { clickLine } from "./click-line.js";
+import { PE_BREAK, PE_MARK } from "./decoration-specs.js";
 import {
   deletesTail,
   deletesUndrawn,
@@ -48,61 +43,23 @@ import {
   tailedBlocks,
   verticalTarget,
 } from "./keys.js";
-import {
-  type AppliedLayout,
-  disturbersOf,
-  layoutSpecs,
-  mapRuns,
-  modelRuns,
-  pairedBlocks,
-  type RunSpec,
-  toDecorationSet,
-  unsupportedStarts,
-} from "./layout-decorations.js";
+import { type AppliedLayout, disturbersOf, pairedBlocks } from "./layout-decorations.js";
 import { MODE_CSS } from "./mode-css.js";
 import type { PageTrouble, PageWindow } from "./page-images.js";
 import { type Lengths, type PassGeometry, runPass } from "./page-pass.js";
-import { baseSheetText, flowSheetText, layoutColours, PE_ON } from "./page-sheet.js";
+import { baseSheetText, flowSheetText, layoutColoursByPage, PE_ON } from "./page-sheet.js";
+import { probeScale } from "./probes.js";
+import { Spacers } from "./spacers.js";
+import {
+  applyTr,
+  EMPTY,
+  type PageEditApply,
+  type PageEditMeta,
+  type PageEditState,
+  pmdPageEditKey,
+} from "./state.js";
 import { releaseUnderlay, type Underlay, UnderlayLayer } from "./underlay.js";
-
-export interface PageEditApply {
-  applied: AppliedLayout;
-  /** By answer ordinal: each run's face's generated family. */
-  families: ReadonlyMap<number, readonly string[]>;
-  /** The page drawings under the text, loaded as pages come near; null only in tests (no pass runs). */
-  underlay: Underlay | null;
-  /** By the editor's top-level block index at dispatch, the pages it lies on; null if unknown. */
-  blockPages: ReadonlyMap<number, readonly number[]> | null;
-}
-
-/** `rebuild`: decorations mapped through a composition are built again once it ends. */
-export type PageEditMeta = { apply: PageEditApply } | { clear: true } | { rebuild: true };
-
-interface PageEditState {
-  layout: PageEditApply | null;
-  flowing: Map<string, number | null>;
-  /** The starts of the blocks unsupported at apply time, mapped through every edit. */
-  collapsed: (number | null)[];
-  /** Per collapsed block, the pages it lies on (null: unknown, so it counts as on every one). */
-  collapsedPages: (readonly number[] | null)[];
-  /** The mapped run spans of each block that stopped pairing (see `nextRuns`). */
-  runs: Map<string, RunSpec[]>;
-  decos: DecorationSet;
-  /** The decorations were mapped through a composition, not built from the layout. */
-  mapped: boolean;
-}
-
-const EMPTY: PageEditState = {
-  layout: null,
-  flowing: new Map(),
-  runs: new Map(),
-  collapsed: [],
-  collapsedPages: [],
-  decos: DecorationSet.empty,
-  mapped: false,
-};
-
-export const pmdPageEditKey = new PluginKey<PageEditState>("pmdPageEdit");
+import { foreign, ours } from "./work.js";
 
 /** After compositionend, how long before mapped decorations are built again. */
 const COMPOSITION_SETTLE_MS = 40;
@@ -126,7 +83,7 @@ function put(sheet: CSSStyleSheet, text: string): void {
   sheetTexts.set(sheet, text);
 }
 
-export { MODE_CSS, PE_ON };
+export { MODE_CSS, type PageEditApply, type PageEditMeta, PE_ON, pmdPageEditKey };
 
 export interface PageEditOptions {
   /** The root's CSS zoom, the scale lengths snap at; null once the mode has ended (no pass runs). */
@@ -152,164 +109,79 @@ export function viewWindow(view: EditorView): PageWindow | null {
   return views.get(view)?.window() ?? null;
 }
 
-function startsOf(doc: PmNode, layout: PageEditApply): Map<string, number | null> {
-  return new Map(pairedBlocks(doc, layout.applied).map((b) => [b.prefix, b.pos]));
-}
-
-function build(
-  doc: PmNode,
-  layout: PageEditApply,
-  flowing: ReadonlyMap<string, number | null>,
-  collapsed: (number | null)[],
-  runs: ReadonlyMap<string, readonly RunSpec[]>,
-  paired = pairedBlocks(doc, layout.applied),
-) {
-  return toDecorationSet(doc, layoutSpecs(doc, layout.applied, flowing, collapsed, runs, paired));
-}
-
-function mapPos(tr: Transaction, pos: number | null): number | null {
-  if (pos === null) return null;
-  const r = tr.mapping.mapResult(pos, 1);
-  return r.deleted ? null : r.pos;
-}
-
-/**
- * A flowing block's start, found by its content: its first character mapped,
- * then that character's block. Enter at the block's start puts a new empty
- * block before it, which its mapped start would land on.
- */
-function mapBlock(tr: Transaction, pos: number | null): number | null {
-  if (pos === null) return null;
-  const node = tr.before.nodeAt(pos);
-  if (node && node.content.size > 0) {
-    const r = tr.mapping.mapResult(pos + 1, 1);
-    if (!r.deleted) {
-      const $c = tr.doc.resolve(r.pos);
-      if ($c.depth >= 1) return $c.before(1);
-    }
-  }
-  return mapPos(tr, pos);
-}
-
-/**
- * The run spans of each block that was paired at apply time and no longer
- * is, carried through `tr`: taken from the model where the block last paired
- * (its text then matched the model), then mapped through every edit, so a
- * bold run stays on the bold letters while the block is typed in.
- */
-function nextRuns(
-  tr: Transaction,
-  old: PageEditState,
-  layout: PageEditApply,
-  flowing: ReadonlyMap<string, number | null>,
-  placed: ReadonlySet<string>,
-  synced: boolean,
-): Map<string, RunSpec[]> {
-  const out = new Map<string, RunSpec[]>();
-  for (const [prefix, pos] of flowing) {
-    const was = old.flowing.get(prefix) ?? null;
-    if (pos === null || was === null || placed.has(prefix)) continue;
-    let prev: readonly RunSpec[] | undefined = old.runs.get(prefix);
-    if (!prev) {
-      const model = layout.applied.models.get(Number(prefix.slice(2)));
-      const node = tr.before.nodeAt(was);
-      if (!model || !node) continue;
-      prev = modelRuns(model, prefix, was, node.nodeSize);
-    }
-    // A y-sync replace maps every position deleted: the block moved whole.
-    out.set(
-      prefix,
-      synced
-        ? mapRuns(prev, (p) => p + pos - was)
-        : mapRuns(prev, (p, assoc) => tr.mapping.map(p, assoc)),
-    );
-  }
-  return out;
-}
-
-function applyTr(tr: Transaction, old: PageEditState, composing: boolean): PageEditState {
-  const meta = tr.getMeta(pmdPageEditKey) as PageEditMeta | undefined;
-  if (meta && "clear" in meta) return EMPTY;
-  if (meta && "apply" in meta) {
-    const flowing = startsOf(tr.doc, meta.apply);
-    const collapsed = unsupportedStarts(tr.doc, meta.apply.applied);
-    const located = meta.apply.blockPages;
-    const collapsedPages = collapsed.map((at) => located?.get(tr.doc.resolve(at).index(0)) ?? null);
-    const runs = new Map<string, RunSpec[]>();
-    return {
-      layout: meta.apply,
-      flowing,
-      collapsed,
-      collapsedPages,
-      runs,
-      decos: build(tr.doc, meta.apply, flowing, collapsed, runs),
-      mapped: false,
-    };
-  }
-  if (!old.layout) return old;
-  if (meta && "rebuild" in meta && old.mapped)
-    return {
-      ...old,
-      decos: build(tr.doc, old.layout, old.flowing, old.collapsed, old.runs),
-      mapped: false,
-    };
-  if (!tr.docChanged) return old;
-  // A y-sync transaction replaces the whole document in one step: its blocks
-  // are matched by content instead, and a block that pairs is found by its
-  // digest first (a content match can guess wrong between changed blocks).
-  const synced = tr.getMeta(ySyncPluginKey) !== undefined;
-  const remap = synced ? blockRemap(tr.before, tr.doc) : null;
-  const move = (pos: number | null) =>
-    remap ? (pos === null ? null : remap(pos)) : mapPos(tr, pos);
-  const moveBlock = (pos: number | null) =>
-    remap ? (pos === null ? null : remap(pos)) : mapBlock(tr, pos);
-  const paired = pairedBlocks(tr.doc, old.layout.applied);
-  // A block that pairs is where it pairs now (Enter at its start moves it
-  // past the new empty block, which a mapped start would stay on).
-  const again = new Map(paired.map((b) => [b.prefix, b.pos]));
-  const flowing = new Map(
-    [...old.flowing].map(([p, pos]) => [p, again.get(p) ?? moveBlock(pos) ?? null]),
-  );
-  const collapsed = old.collapsed.map(move);
-  const placed = new Set(paired.map((b) => b.prefix));
-  const runs = nextRuns(tr, old, old.layout, flowing, placed, synced);
-  // Mid-composition the DOM is the input method's: rebuilding decorations
-  // there would redraw the text being composed. Any transaction then (a
-  // remote one carries no composition meta) maps instead.
-  const mapped = composing || !!tr.getMeta("composition");
-  // A y-sync replace maps every decoration deleted: it is mapped as the
-  // change of the blocks between the unchanged ones at each end instead.
-  const through = synced ? new Mapping([syncStepMap(tr.before, tr.doc)]) : tr.mapping;
-  const decos = mapped
-    ? old.decos.map(through, tr.doc)
-    : build(tr.doc, old.layout, flowing, collapsed, runs, paired);
-  return {
-    layout: old.layout,
-    flowing,
-    collapsed,
-    collapsedPages: old.collapsedPages,
-    runs,
-    decos,
-    mapped,
-  };
-}
-
 export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> {
   let current: EditorView | null = null;
+  const spacers = new Spacers();
+  // Never a sync or undo transaction (the Y.Doc has changed already; a
+  // refusal here would leave the editor out of step with it).
+  const filterTr = (tr: Transaction, state: EditorState): boolean => {
+    const st = pmdPageEditKey.getState(state);
+    if (!st?.layout || tr.getMeta(ySyncPluginKey) !== undefined) return true;
+    const refused = breaksHidden(tr, st, state.doc);
+    const loading =
+      !refused &&
+      tr.docChanged &&
+      deletesUndrawn(
+        tr,
+        st.collapsed,
+        st.collapsedPages,
+        st.layout.underlay?.images.undrawnNear() ?? new Set(),
+      );
+    if (loading) foreign(() => opts.onNote?.(LOADING_NOTE));
+    if (!refused && !loading) return true;
+    // Tiptap returns before `updateState` when its root transaction is
+    // filtered out, so a change the browser already made (an input method,
+    // autocorrect) would stay on screen, unsaved. Redraw once the dispatch
+    // is over, as raw-join-guard does.
+    const view = current;
+    if (view) queueMicrotask(() => redraw(view));
+    return false;
+  };
+  const appendTr = (
+    trs: readonly Transaction[],
+    old: EditorState,
+    state: EditorState,
+  ): Transaction | null => {
+    const st = pmdPageEditKey.getState(state);
+    // An applied layout too: it may collapse the block the caret is in.
+    if (
+      !st?.layout ||
+      !trs.some((t) => t.selectionSet || t.docChanged || t.getMeta(pmdPageEditKey) !== undefined)
+    )
+      return null;
+    // An undo is this window's own change, so its selection is guarded too.
+    const remote = trs.some((t) => {
+      const m = t.getMeta(ySyncPluginKey) as { isUndoRedoOperation?: boolean } | undefined;
+      return m !== undefined && !m.isUndoRedoOperation;
+    });
+    return (
+      guardSelection(state, st.collapsed, remote, old.selection.head) ??
+      (hasTail(st.layout.applied)
+        ? guardTail(
+            state,
+            pairedBlocks(state.doc, st.layout.applied),
+            remote,
+            trs.some((t) => t.docChanged) ? Number.POSITIVE_INFINITY : old.selection.head,
+          )
+        : null)
+    );
+  };
   return new Plugin<PageEditState>({
     key: pmdPageEditKey,
     state: {
       init: () => EMPTY,
       // The view's own composing state: a remote transaction mid-composition
       // carries no composition meta.
-      apply: (tr, old) => applyTr(tr, old, current?.composing ?? false),
+      apply: (tr, old) =>
+        ours("apply", () => applyTr(tr, old, current?.composing ?? false, spacers)),
     },
     props: {
       decorations: (s) => pmdPageEditKey.getState(s)?.decos,
       attributes: (s): Record<string, string> =>
         pmdPageEditKey.getState(s)?.layout ? { class: PE_ON } : {},
-      handleKeyDown: (view, event) => pageKeyDown(view, event),
+      handleKeyDown: (view, event) => ours("keydown", () => pageKeyDown(view, event)),
       handleDOMEvents: {
+        mousedown: (view, event) => ours("click", () => clickOnLine(view, event)),
         // ProseMirror reads the composed text after compositionend (a
         // microtask, then its own 20 ms end); the rebuild comes after both.
         compositionend: (view) => {
@@ -329,72 +201,37 @@ export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> 
       // Typed text goes in as typed; the formatting commands still work. The
       // plugin is registered ahead of the editor's own, so it answers first,
       // and hands the text to every other plugin but the input rules.
-      handleTextInput: (view, from, to, text) => {
-        if (!pmdPageEditKey.getState(view.state)?.layout || view.composing) return false;
-        const insert = () => view.state.tr.insertText(text, from, to);
-        if (
-          othersHandle(view, (p) => p.props.handleTextInput?.call(p, view, from, to, text, insert))
-        )
-          return true;
-        view.dispatch(insert().scrollIntoView());
-        return true;
-      },
-    },
-    // Never a sync or undo transaction (the Y.Doc has changed already; a
-    // refusal here would leave the editor out of step with it).
-    filterTransaction: (tr, state) => {
-      const st = pmdPageEditKey.getState(state);
-      if (!st?.layout || tr.getMeta(ySyncPluginKey) !== undefined) return true;
-      const refused = breaksHidden(tr, st, state.doc);
-      const loading =
-        !refused &&
-        tr.docChanged &&
-        deletesUndrawn(
-          tr,
-          st.collapsed,
-          st.collapsedPages,
-          st.layout.underlay?.images.undrawnNear() ?? new Set(),
-        );
-      if (loading) opts.onNote?.(LOADING_NOTE);
-      if (!refused && !loading) return true;
-      // Tiptap returns before `updateState` when its root transaction is
-      // filtered out, so a change the browser already made (an input method,
-      // autocorrect) would stay on screen, unsaved. Redraw once the dispatch
-      // is over, as raw-join-guard does.
-      const view = current;
-      if (view) queueMicrotask(() => redraw(view));
-      return false;
-    },
-    appendTransaction: (trs, old, state) => {
-      const st = pmdPageEditKey.getState(state);
-      // An applied layout too: it may collapse the block the caret is in.
-      if (
-        !st?.layout ||
-        !trs.some((t) => t.selectionSet || t.docChanged || t.getMeta(pmdPageEditKey) !== undefined)
-      )
-        return null;
-      // An undo is this window's own change, so its selection is guarded too.
-      const remote = trs.some((t) => {
-        const m = t.getMeta(ySyncPluginKey) as { isUndoRedoOperation?: boolean } | undefined;
-        return m !== undefined && !m.isUndoRedoOperation;
-      });
-      return (
-        guardSelection(state, st.collapsed, remote, old.selection.head) ??
-        (hasTail(st.layout.applied)
-          ? guardTail(
-              state,
-              pairedBlocks(state.doc, st.layout.applied),
-              remote,
-              trs.some((t) => t.docChanged) ? Number.POSITIVE_INFINITY : old.selection.head,
+      handleTextInput: (view, from, to, text) =>
+        ours("text", () => {
+          if (!pmdPageEditKey.getState(view.state)?.layout || view.composing) return false;
+          // Typed text (an insertion) leaves the caret after it, as ProseMirror's
+          // own path reads it from the DOM: mapping the state's selection is
+          // wrong when an arrow key moved the DOM caret and its selectionchange
+          // was not read yet (one character past the typed text). A
+          // replacement (autocorrect, a spelling fix) is only the part of a
+          // word that differs, so its caret is mapped, as before.
+          const insert = () => {
+            const tr = view.state.tr.insertText(text, from, to);
+            if (from !== to) return tr;
+            return tr.setSelection(TextSelection.create(tr.doc, from + text.length)); // selection-ok: the caret after typed text
+          };
+          if (
+            othersHandle(view, (p) =>
+              p.props.handleTextInput?.call(p, view, from, to, text, insert),
             )
-          : null)
-      );
+          )
+            return true;
+          foreign(() => view.dispatch(insert().scrollIntoView()));
+          return true;
+        }),
     },
+    filterTransaction: (tr, state) => ours("filter", () => filterTr(tr, state)),
+    appendTransaction: (trs, old, state) => ours("append", () => appendTr(trs, old, state)),
     view: (view) => {
       current = view;
-      const v = new PageEditView(view, opts);
+      const v = new PageEditView(view, opts, spacers);
       return {
-        update: (u) => v.update(u),
+        update: (u) => ours("view", () => v.update(u)),
         destroy: () => {
           current = null;
           v.destroy();
@@ -418,7 +255,7 @@ function othersHandle(view: EditorView, call: (p: Plugin) => boolean | void): bo
   const me = plugins.findIndex((p) => p.spec.key === pmdPageEditKey);
   for (const p of plugins.slice(me + 1)) {
     if (isInputRules(p)) continue;
-    if (call(p)) return true;
+    if (foreign(() => call(p))) return true;
   }
   return false;
 }
@@ -439,6 +276,24 @@ function flowingRuns(
       out.push({ prefix, runs: model.runs, families });
   }
   return out;
+}
+
+/**
+ * Of the blocks paired at apply time that no longer are: every one, for colour
+ * (each waits for its next page's drawing, rule 4), and the ones never measured,
+ * whose fonts only the flow sheet holds.
+ */
+export function flowSets(
+  layout: PageEditApply,
+  flowing: ReadonlyMap<string, number | null>,
+  live: ReadonlySet<string>,
+  measured: ReadonlyMap<string, unknown>,
+) {
+  const all = flowingRuns(layout, flowing, live);
+  return {
+    colour: new Set(all.map((f) => f.prefix)) as ReadonlySet<string>,
+    unmeasured: all.filter((f) => !measured.has(f.prefix)),
+  };
 }
 
 /** Whether any block of the layout has a hidden tail (most have none, so the guards skip the walk). */
@@ -480,13 +335,13 @@ function plainKey(
       if (event.shiftKey) return false;
       const tr = enterAtTail(view.state, pairedBlocks(view.state.doc, st.layout.applied));
       if (tr) {
-        view.dispatch(tr);
+        foreign(() => view.dispatch(tr));
         return true;
       }
       // The editor's own Enter, without the input rules (```, then Enter);
       // answered here either way, so no plugin is asked twice.
       if (!othersHandle(view, (p) => p.props.handleKeyDown?.call(p, view, event)))
-        splitBlock(view.state, view.dispatch);
+        foreign(() => splitBlock(view.state, view.dispatch));
       return true;
     }
     case "Backspace":
@@ -516,7 +371,7 @@ function moveTo(view: EditorView, extend: boolean, to: number | null): boolean {
   const sel = extend
     ? TextSelection.create(doc, selection.anchor, to) // selection-ok: the user's own shift-extended selection (Home/End, ArrowUp/Down)
     : TextSelection.create(doc, to); // selection-ok: a collapsed caret, the user's Home/End or ArrowUp/Down
-  view.dispatch(view.state.tr.setSelection(sel).scrollIntoView()); // selection-ok: the user's own key, as above
+  foreign(() => view.dispatch(view.state.tr.setSelection(sel).scrollIntoView())); // selection-ok: the user's own key, as above
   return true;
 }
 
@@ -540,6 +395,61 @@ function vertical(view: EditorView, st: PageEditState, dir: -1 | 1): number | nu
 }
 
 /**
+ * A plain click in the upper part of a paired block's line, over the spacer
+ * its glyphs overlap: aimed again at the line (`clickLine`), since WebKit
+ * puts it at the end of the block or line before.
+ */
+function clickOnLine(view: EditorView, event: MouseEvent): boolean {
+  if (!pmdPageEditKey.getState(view.state)?.layout) return false;
+  if (event.button !== 0 || event.detail !== 1 || event.shiftKey || event.metaKey) return false;
+  const block = clickedBlock(view, event);
+  if (!block) return false;
+  // A mark is a zero-height inline-block, so its top is its line's baseline.
+  const baselines = [...block.querySelectorAll(`.${PE_MARK}`)].map(
+    (m) => m.getBoundingClientRect().top,
+  );
+  const aim = clickLine(event.clientY, baselines);
+  const at = aim === null ? null : view.posAtCoords({ left: event.clientX, top: aim });
+  if (!at) return false;
+  event.preventDefault();
+  view.focus();
+  foreign(
+    () =>
+      view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(at.pos)))), // selection-ok: a click aimed at its line
+  );
+  return true;
+}
+
+/**
+ * The paired block a click lands in: the top-level child holding its target,
+ * or the one after it when the click is inside that one's box (WebKit can
+ * target the block above when a line's glyphs reach over its spacer).
+ */
+function clickedBlock(view: EditorView, event: MouseEvent): Element | null {
+  let block = event.target instanceof Element ? event.target : null;
+  while (block && block.parentElement !== view.dom) block = block.parentElement;
+  for (const el of [block, block?.nextElementSibling]) {
+    if (!el?.querySelector(`:scope > .${PE_BREAK}`)) continue;
+    const r = el.getBoundingClientRect();
+    if (event.clientY >= r.top && event.clientY < r.bottom) return el;
+  }
+  return null;
+}
+
+/**
+ * The node after a caret at `node`/`offset` in an element, or after the widget
+ * holding it: WebKit puts a click on a spacer's box (which the first line's
+ * glyphs overlap) inside the spacer, and the caret then draws at its top.
+ * Null for a caret in text, which is where it should be.
+ */
+function afterCaret(view: EditorView, node: Node, offset: number): Node | null {
+  const el = node.nodeType === 1 ? (node as Element) : node.parentElement;
+  const widget = el?.closest(".ProseMirror-widget");
+  if (widget && view.dom.contains(widget)) return widget.nextSibling;
+  return node.nodeType === 1 ? (node.childNodes[offset] ?? null) : null;
+}
+
+/**
  * ProseMirror writes a caret at a line's start as an offset in the block
  * element, after the line's widgets; the browser then draws it at the line
  * box's start, outside the first character's margin, not at the word. The
@@ -548,8 +458,12 @@ function vertical(view: EditorView, st: PageEditState, dir: -1 | 1): number | nu
  */
 function caretIntoText(view: EditorView): void {
   const sel = view.dom.ownerDocument.getSelection();
-  if (!sel || !sel.isCollapsed || !sel.focusNode || sel.focusNode.nodeType !== 1) return;
-  const next = sel.focusNode.childNodes[sel.focusOffset];
+  if (!sel || !sel.isCollapsed || !sel.focusNode) return;
+  let next = afterCaret(view, sel.focusNode, sel.focusOffset);
+  // Over the line's own widgets (its spacer and mark, both before its first
+  // character): a caret before them draws above the line, at the spacer's top.
+  while (next instanceof HTMLElement && next.classList.contains("ProseMirror-widget"))
+    next = next.nextSibling;
   if (!(next instanceof HTMLElement) || !view.dom.contains(next)) return;
   let text: Node | null = next;
   while (text && text.nodeType !== 3) text = text.firstChild;
@@ -563,8 +477,11 @@ class PageEditView {
   private readonly frame = new CSSStyleSheet();
   /** The fonts of the blocks that unpaired since apply (they flow, in their own runs' faces). */
   private readonly flow = new CSSStyleSheet();
-  /** Every run's colour: the file's where all its block's pages are drawn, else black (rule 4). */
-  private readonly colour = new CSSStyleSheet();
+  /**
+   * Every run's colour, one sheet per block's first page: the file's where all
+   * its block's pages are drawn, else black (rule 4).
+   */
+  private readonly colours = new Map<number, CSSStyleSheet>();
   /** The layout and drawn-set version the colour sheet was written for. */
   private colourFor: { layout: PageEditApply; drawnAt: number; flow: string } | null = null;
   private drawnAt = 0;
@@ -577,11 +494,11 @@ class PageEditView {
       this.drawnAt++;
       this.writeColours();
       const u = this.shown;
-      if (u?.images.drawn(n)) this.opts.onPageShown?.(n, u.images.instance);
+      if (u?.images.drawn(n)) foreign(() => this.opts.onPageShown?.(n, u.images.instance));
     },
     (kind, n) => {
       const u = this.shown;
-      if (u) this.opts.onPageTrouble?.(kind, n, u.images.instance);
+      if (u) foreign(() => this.opts.onPageTrouble?.(kind, n, u.images.instance));
     },
   );
   private shown: Underlay | null = null;
@@ -592,14 +509,24 @@ class PageEditView {
   /** The scale (CSS zoom × device pixel ratio) the kept lengths were read at. */
   private measuredAt: number | null = null;
   private frameAsked = 0;
+  /** The change log and generation the last pass measured up to (`state.ts`). */
+  private passed: { log: ChangeLog; gen: number } | null = null;
+  /** Each page's first line as last read (`PassScope.kept`). */
+  private readonly firstLines = new Map<number, number>();
+  /** The probe scale, kept while the CSS zoom and device pixel ratio stay. */
+  private probed: { zoom: number; dpr: number; scale: number } | null = null;
   /** The underlay of the layout last seen in the state, shown or not. */
   private held: Underlay | null = null;
 
   constructor(
     private readonly view: EditorView,
     private readonly opts: PageEditOptions,
+    private readonly spacers: Spacers,
   ) {
     this.base.replaceSync(`${baseSheetText()}\n${MODE_CSS}`);
+    // A plugin view made again (another plugin registered while the mode is
+    // on) finds the spacers ProseMirror kept, made before this view was.
+    spacers.readopt(view.dom);
     views.set(view, { window: () => (this.shown ? this.layer.scrollWindow() : null) });
     // A browser or WebView zoom changes the device pixel ratio and fires
     // resize; the text then shapes at a new scale, so every block is read
@@ -614,6 +541,8 @@ class PageEditView {
       this.frameAsked = 0;
       if (this.view.isDestroyed) return;
       this.last = null;
+      // A resize can rewrap what flows: every page is read again.
+      this.passed = null;
       this.update(this.view);
     });
   };
@@ -646,18 +575,21 @@ class PageEditView {
     // A layout whose pass threw is released already, and its clear queued.
     if (!layout || layout.applied === this.failed) return;
     const scale = snapZoom * window.devicePixelRatio;
-    if (this.measuredAt !== scale || this.measuredLayout !== layout.applied) this.known.clear();
+    if (this.measuredAt !== scale || this.measuredLayout !== layout.applied) this.forget();
     this.measuredAt = scale;
     this.measuredLayout = layout.applied;
     const geo: PassGeometry = { pageHeight: u.height, pageGap: u.gap, snapZoom };
     const paired = pairedBlocks(view.state.doc, layout.applied);
     const live = new Set(paired.map((b) => b.prefix));
-    const flows = flowingRuns(layout, st.flowing, live);
-    this.flowsNow = new Set(flows.map((f) => f.prefix));
-    for (const p of this.known.keys()) if (!live.has(p)) this.known.delete(p);
+    // Every unpaired block flows, for its colour (black until its next page is
+    // drawn, rule 4). One that was measured keeps its lengths, and its rules
+    // stay in its page's sheet (its fonts); the flow sheet holds only one never
+    // measured.
+    const flows = flowSets(layout, st.flowing, live, this.known);
+    this.flowsNow = flows.colour;
     try {
       // Inside: a run's CSS refused here clears the layout through onFail.
-      put(this.flow, flowSheetText(flows));
+      put(this.flow, flowSheetText(flows.unmeasured));
       this.showFrame(view, u);
       this.writeColours();
       this.attach();
@@ -673,7 +605,10 @@ class PageEditView {
         (sheets) => this.writeSheets(sheets),
         this.known,
         disturbersOf(view.state.doc, paired, st.collapsed),
+        (id, h) => this.spacers.set(id, h),
+        { dirty: this.dirtyPages(st), kept: this.firstLines, scale: this.scale(snapZoom) },
       );
+      this.passed = { log: st.log, gen: st.gen };
       // The check fails a step that leaves a start or baseline past the bound
       // (rule 7); the window ends the mode at such a pass. Written as
       // !(x <= bound) so a NaN read fails too.
@@ -691,13 +626,14 @@ class PageEditView {
             view.state.tr.setMeta(pmdPageEditKey, { clear: true } satisfies PageEditMeta),
           );
       });
-      this.opts.onFail(err);
+      foreign(() => this.opts.onFail(err));
     }
   }
 
   /**
-   * The colour sheet for the shown layout and its drawn pages (`colourBlocks`),
-   * written only when the layout, drawn set or flowing set changed.
+   * The colour sheets for the shown layout and its drawn pages (`colourBlocks`),
+   * one per block's first page, worked out only when the layout, drawn set or
+   * flowing set changed, and each written only when its own text did.
    */
   private writeColours(): void {
     const layout = pmdPageEditKey.getState(this.view.state)?.layout;
@@ -708,10 +644,19 @@ class PageEditView {
     if (c && c.layout === layout && c.drawnAt === this.drawnAt && c.flow === flow) return;
     const drawn = (n: number) => u.images.drawn(n);
     const { count } = u.images;
-    put(
-      this.colour,
-      layoutColours(layout.applied.models, layout.families, this.flowsNow, drawn, count),
+    const texts = layoutColoursByPage(
+      layout.applied.models,
+      layout.families,
+      this.flowsNow,
+      drawn,
+      count,
     );
+    for (const [page, sheet] of this.colours) if (!texts.has(page)) put(sheet, "");
+    for (const [page, text] of texts) {
+      let sheet = this.colours.get(page);
+      if (!sheet) this.colours.set(page, (sheet = new CSSStyleSheet()));
+      put(sheet, text);
+    }
     this.colourFor = { layout, drawnAt: this.drawnAt, flow };
     this.attach();
   }
@@ -720,6 +665,31 @@ class PageEditView {
   private releaseUnshown(now: Underlay | null): void {
     if (this.held && this.held !== now && this.held !== this.shown) releaseUnderlay(this.held);
     this.held = now;
+  }
+
+  /** The pages changed since the last pass, or null for every page. */
+  private dirtyPages(st: PageEditState): Set<number> | null {
+    const p = this.passed;
+    return p && p.log === st.log ? st.log.since(p.gen) : null;
+  }
+
+  /** `probeScale`, measured again only when the CSS zoom or device pixel ratio changes. */
+  private scale(zoom: number): number {
+    const dpr = window.devicePixelRatio;
+    const p = this.probed;
+    if (p && p.zoom === zoom && p.dpr === dpr) return p.scale;
+    const scale = probeScale();
+    this.probed = { zoom, dpr, scale };
+    return scale;
+  }
+
+  /** Every kept length dropped (a new layout or scale): each page's sheet emptied until written. */
+  private forget(): void {
+    this.passed = null;
+    this.firstLines.clear();
+    this.known.clear();
+    this.spacers.clear();
+    for (const sheet of this.pages.values()) put(sheet, "");
   }
 
   private writeSheets(sheets: Map<number, string>): void {
@@ -731,7 +701,6 @@ class PageEditView {
       }
       put(sheet, text);
     }
-    for (const [n, sheet] of this.pages) if (!sheets.has(n)) put(sheet, "");
     this.attach();
   }
 
@@ -757,34 +726,45 @@ class PageEditView {
       this.frame,
       this.flow,
       ...this.pages.values(),
-      this.colour,
+      ...this.colours.values(),
     ]);
   }
 
+  /**
+   * Our sheets at the tail of the document's, in order. Assigned only when
+   * they are not already there: any assignment restyles the whole document,
+   * which on a long one costs tens of milliseconds.
+   */
   private attach(): void {
+    // Last: a run's colour beats the mode's black reset at equal specificity.
+    const colours = [...this.colours].sort(([a], [z]) => a - z).map(([, sheet]) => sheet);
+    const sheets = [this.base, this.frame, this.flow, ...this.pages.values(), ...colours];
+    const now = document.adoptedStyleSheets;
+    const at = now.length - sheets.length;
     const mine = this.mine();
-    const others = document.adoptedStyleSheets.filter((s) => !mine.has(s));
-    document.adoptedStyleSheets = [
-      ...others,
-      this.base,
-      this.frame,
-      this.flow,
-      ...this.pages.values(),
-      // Last: a run's colour beats the mode's black reset at equal specificity.
-      this.colour,
-    ];
+    if (
+      at >= 0 &&
+      sheets.every((s, i) => now[at + i] === s) &&
+      !now.slice(0, at).some((s) => mine.has(s))
+    )
+      return;
+    document.adoptedStyleSheets = [...now.filter((s) => !mine.has(s)), ...sheets];
   }
 
   private detach(): void {
     const mine = this.mine();
     document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => !mine.has(s));
     this.pages.clear();
+    this.colours.clear();
     this.known.clear();
+    this.spacers.reset();
     this.layer.remove();
     if (this.held === this.shown) this.held = null;
     if (this.shown) releaseUnderlay(this.shown);
     this.shown = null;
     this.colourFor = null;
+    this.passed = null;
+    this.firstLines.clear();
     this.measuredAt = null;
     this.measuredLayout = null;
   }

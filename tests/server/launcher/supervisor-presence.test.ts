@@ -2540,17 +2540,22 @@ describe("3b-2a R2: startOrWake", () => {
     });
 
     it("source pin: every local-period hold in the respawn path records the kind it was given", async () => {
-      const { readFileSync } = await import("node:fs");
-      const src = readFileSync(
-        new URL("../../../src/server/launcher/supervisor.ts", import.meta.url),
-        "utf8",
+      // Every file of the supervisor, as one text (it is a directory since
+      // tech-debt D4 step 1); the respawn path is `stopAndSpawnSteps`.
+      const { supervisorCodeNoComments, supervisorFunction } = await import(
+        "../../helpers/supervisor-source.js"
       );
+      const src = supervisorCodeNoComments();
       // A hold recorded as a literal "message" would send a held work start
       // through the chat rule at the switch back (piece 36).
-      expect(src).not.toMatch(/holdForLocalPeriod\("message"\)/);
-      // The first hold, and `heldAgain`, which the three later checks share.
-      expect(src.match(/holdForLocalPeriod\(heldAs\)/g)).toHaveLength(2);
-      expect(src.match(/return heldAgain\(\);/g)).toHaveLength(3);
+      expect(src).not.toMatch(/holdForLocalPeriod\(sup, "message"\)/);
+      expect(src).not.toMatch(/holdForLocalPeriod\((?!sup, (?:heldAs|kind)\)|sup: )/);
+      // The first hold, and `heldAgain`, which the three later checks share:
+      // all in the respawn path's one function.
+      const respawnPath = supervisorFunction("stopAndSpawnSteps");
+      expect(respawnPath.match(/holdForLocalPeriod\(sup, heldAs\)/g)).toHaveLength(2);
+      expect(respawnPath.match(/return heldAgain\(\);/g)).toHaveLength(3);
+      expect(src.match(/holdForLocalPeriod\(sup, heldAs\)/g)).toHaveLength(2);
     });
 
     it("Off written to the settings file during the period (not through Turn off): the switch back's own read refuses", async () => {

@@ -1,7 +1,7 @@
 /**
  * Where each line's baseline lands vertically on an editable page (plan step
- * 4 §3): every line is placed by the length before it, a block's margin-top
- * for its first line and a block spacer's height for each later one. The
+ * 4 §3): every line is placed by the length before it, the height of the block
+ * spacer before it (line 0's `-s0` too, PR 4.5). The
  * baselines are read back (each line's zero-size mark), never assumed from a
  * line-height.
  *
@@ -23,7 +23,7 @@ export interface VLine {
   want: number;
   /** The baseline as read, from the page's top. */
   got: number;
-  /** The length placing this line now (margin-top or spacer height). */
+  /** The length placing this line now (the height of its spacer). */
   length: number;
 }
 

@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   MAX_EDIT_PAGES,
   RUN_PAGES_PER_ASK,
@@ -35,6 +35,13 @@ describe("editOffered", () => {
 
   it("offers the mode for a live, merged layout with hits, at a checked scale", () => {
     expect(editOffered(base, "msedge", 1)).toBe(true);
+    // Not in a browser that cannot read the collapsed paragraph's selector.
+    vi.stubGlobal("CSS", { supports: () => false });
+    try {
+      expect(editOffered(base, "msedge", 1)).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("offers no button for a layout applyPageLayout would refuse for good", () => {

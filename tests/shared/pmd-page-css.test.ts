@@ -38,7 +38,7 @@ const built: Record<CssKind, Declarations[]> = {
   gap: [gapCss(-1.25), gapCss(3.015625)],
   zero: [zeroCss()],
   margin: [marginCss(-0.5), marginCss(72)],
-  block: [blockCss(0), blockCss(13.5)],
+  block: [blockCss()],
   break: [breakCss(0), breakCss(14.2)],
   mark: [markCss()],
   collapsed: [collapsedCss()],
@@ -118,9 +118,21 @@ describe("page CSS (ADR-063 rule 9)", () => {
     const writes =
       /\.style\.[a-zA-Z]+\s*=(?!=)|\.style\.cssText|setAttribute\(\s*["'`]style|setProperty\(/;
     const writers = files.filter((f) => writes.test(readFileSync(f, "utf8")));
-    // The plugin's two exceptions, neither on the document's text: the
-    // measuring boxes (fixed literals on hidden throwaway elements) and the
-    // underlay layer's placement (the page drawings beneath the editor).
-    expect(writers.sort()).toEqual([join(plugin, "probes.ts"), join(plugin, "underlay.ts")]);
+    // The plugin's three exceptions: the measuring boxes (fixed literals on
+    // hidden throwaway elements), the underlay layer's placement (the page
+    // drawings beneath the editor), and the spacers' heights, each on the
+    // plugin's own widget element and only from `checkedDeclarations` over
+    // `breakCss` (a stylesheet write per keystroke costs a walk of the whole
+    // mode's DOM; PR 4.5).
+    expect(writers.sort()).toEqual([
+      join(plugin, "probes.ts"),
+      join(plugin, "spacers.ts"),
+      join(plugin, "underlay.ts"),
+    ]);
+    const spacers = readFileSync(join(plugin, "spacers.ts"), "utf8");
+    expect(spacers.match(/setProperty\(/g)).toHaveLength(1);
+    expect(spacers).toMatch(
+      /for \(const \[p, v\] of checkedDeclarations\("break", breakCss\(height\)\)\) el\.style\.setProperty\(p, v\)/,
+    );
   });
 });

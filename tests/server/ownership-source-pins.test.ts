@@ -15,6 +15,15 @@ import {
   ownershipImportsOf,
 } from "../helpers/ownership-source.js";
 import { filesMentioning, SRC_FILES, stripComments } from "../helpers/src-tree.js";
+import {
+  SUPERVISOR_ENTRY,
+  SUPERVISOR_FILES,
+  SUPERVISOR_SOURCES,
+  stateField,
+  supervisorCodeNoComments,
+  supervisorFunction,
+  supervisorShortName,
+} from "../helpers/supervisor-source.js";
 
 // The supervisor's options and public types (tech-debt plan D4 step 0).
 const SUPERVISOR_OPTIONS = "src/server/launcher/supervisor-options.ts";
@@ -568,16 +577,25 @@ describe("no server log line prints a raw session id", () => {
     // Every file of the directory, from the tree: a `console.*` added to any
     // of them is scanned without being listed.
     ...OWNERSHIP_FILES,
-    "src/server/launcher/supervisor.ts",
-    // Moved out of supervisor.ts with its two console.error calls (D4 step 0).
-    "src/server/launcher/child-streams.ts",
+    // Every file under the launcher, at any depth, from the tree: the supervisor is a
+    // directory since tech-debt D4 step 1, and a file moved out of it is scanned unlisted.
+    ...[...SRC_FILES.keys()].filter((file) => file.startsWith("src/server/launcher/")).sort(),
   ];
+  it("the launcher's files are in the scan, the supervisor's among them", () => {
+    for (const file of [...SUPERVISOR_FILES, "src/server/launcher/child-streams.ts"]) {
+      expect(FILES, file).toContain(file);
+    }
+  });
   const ID_SHAPED = /(?:^|[^A-Za-z])(?:[a-z]*[sS]essionId|clientId|ownerId|sid|id)\b/;
   const WRAPPED = /^sessionIdForLog\(/;
+  const SUPERVISOR_SPAN_FLOOR = 40;
 
   it("every id-shaped interpolation in a console call is wrapped", () => {
     const naked: string[] = [];
     let spans = 0;
+    // The supervisor's own share, with its own floor: the overall floor is met by the other
+    // files alone, so it would not notice the supervisor's files leaving the scan.
+    let supervisorSpans = 0;
     for (const file of FILES) {
       const text = SRC_FILES.get(file) as string;
       const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
@@ -590,6 +608,7 @@ describe("no server log line prints a raw session id", () => {
         const inside = inConsole || isConsole;
         if (inside && ts.isTemplateSpan(node)) {
           spans++;
+          if (SUPERVISOR_FILES.includes(file)) supervisorSpans++;
           const expr = node.expression.getText(sf);
           // A span holding a nested template is judged by the nested spans,
           // which this walk visits on its own.
@@ -608,6 +627,7 @@ describe("no server log line prints a raw session id", () => {
       visit(sf, false);
     }
     expect(spans).toBeGreaterThan(20);
+    expect(supervisorSpans).toBeGreaterThan(SUPERVISOR_SPAN_FLOOR);
     expect(naked).toEqual([]);
   });
 });
@@ -957,10 +977,13 @@ describe("Tandem's Claude's presence has one writer per field (#2358 PR 3b-1, R2
    * (`lastError = "spawn-failed"` in a new path, say) passes every behavioural
    * case that does not reach that path, and leaves presence stale there. So
    * every assignment to each field — plain, compound, `++`/`--`, destructuring
-   * or parenthesised — is found over `supervisor.ts`'s syntax tree, and must
+   * or parenthesised — is found over the syntax trees of the supervisor's files, and must
    * sit inside that field's setter. The one named exception (Ruling H) is
    * `status()`'s `cli-unusable` clear, exactly one `lastError = undefined`
-   * there.
+   * there. A field is `sup.<name>` since the split (tech-debt D4 step 1): the
+   * supervisor's state is one object every function is handed. A write through
+   * another name for that object (an alias, `sup["lastError"]`) is refused for
+   * every state field by `launcher/supervisor-module-layers.test.ts`.
    *
    * What this pin cannot see (review round 1, item 7): a write as the head of
    * a `for (x of …)` or `for (x in …)` loop; a setter that calls
@@ -979,8 +1002,15 @@ describe("Tandem's Claude's presence has one writer per field (#2358 PR 3b-1, R2
     standby: "setStandby",
   };
 
-  function writesOutsideSetters(text: string): string[] {
-    const sf = ts.createSourceFile("supervisor.ts", text, ts.ScriptTarget.Latest, true);
+  function writesOutsideSetters(
+    sources: ReadonlyMap<string, string> = SUPERVISOR_SOURCES,
+  ): string[] {
+    return [...sources].flatMap(([file, text]) => writesOutsideSettersIn(file, text));
+  }
+
+  function writesOutsideSettersIn(file: string, text: string): string[] {
+    const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+    const where = supervisorShortName(file);
     const out: string[] = [];
     const enclosingFunction = (node: ts.Node): string | undefined => {
       for (let n: ts.Node | undefined = node.parent; n; n = n.parent) {
@@ -988,31 +1018,28 @@ describe("Tandem's Claude's presence has one writer per field (#2358 PR 3b-1, R2
       }
       return undefined;
     };
-    /** Identifiers a write targets: `x`, `(x)`, `[x] = …`, `({ x } = …)`. */
-    const targets = (node: ts.Expression): ts.Identifier[] => {
+    /** State fields a write targets: `sup.x`, `(sup.x)`, `[sup.x] = …`, `({ k: sup.x } = …)`. */
+    const targets = (node: ts.Expression): ts.Expression[] => {
       if (ts.isParenthesizedExpression(node)) return targets(node.expression);
-      if (ts.isIdentifier(node)) return [node];
+      if (stateField(node) !== null) return [node];
       if (ts.isArrayLiteralExpression(node)) {
         return node.elements.flatMap((e) => (ts.isOmittedExpression(e) ? [] : targets(e)));
       }
       if (ts.isObjectLiteralExpression(node)) {
         return node.properties.flatMap((p) =>
-          ts.isShorthandPropertyAssignment(p)
-            ? [p.name]
-            : ts.isPropertyAssignment(p)
-              ? targets(p.initializer)
-              : [],
+          ts.isPropertyAssignment(p) ? targets(p.initializer) : [],
         );
       }
       return [];
     };
-    const record = (id: ts.Identifier) => {
-      const setter = SETTERS[id.text];
+    const record = (target: ts.Expression) => {
+      const field = stateField(target) as string;
+      const setter = SETTERS[field];
       if (setter === undefined) return;
-      const fn = enclosingFunction(id);
+      const fn = enclosingFunction(target);
       if (fn === setter) return;
-      const line = sf.getLineAndCharacterOfPosition(id.getStart()).line + 1;
-      out.push(`${id.text} written in ${fn ?? "(top level)"} at line ${line}`);
+      const line = sf.getLineAndCharacterOfPosition(target.getStart()).line + 1;
+      out.push(`${field} written in ${where}/${fn ?? "(top level)"} at line ${line}`);
     };
     const visit = (node: ts.Node): void => {
       if (
@@ -1036,37 +1063,51 @@ describe("Tandem's Claude's presence has one writer per field (#2358 PR 3b-1, R2
   }
 
   it("each field is assigned only inside its setter, but for status()'s one cli-unusable clear", () => {
-    const text = SRC_FILES.get("src/server/launcher/supervisor.ts") as string;
-    expect(writesOutsideSetters(text)).toEqual([
-      "lastError written in status at line " + statusClearLine(text),
+    expect(writesOutsideSetters()).toEqual([
+      `lastError written in api/status at line ${statusClearLine()}`,
     ]);
-    // Every setter exists and marks presence dirty.
+    // Every setter exists, once, and marks presence dirty.
     for (const setter of Object.values(SETTERS)) {
-      const at = text.indexOf(`function ${setter}(`);
-      expect(at, setter).toBeGreaterThan(-1);
-      const body = text.slice(at, text.indexOf("\n  }\n", at));
-      expect(body, setter).toContain("markPresenceDirty();");
+      expect(supervisorFunction(setter), setter).toContain("markPresenceDirty(sup);");
     }
   });
 
   it("the pin is not vacuous: a planted raw write outside a setter is found", () => {
-    const text = SRC_FILES.get("src/server/launcher/supervisor.ts") as string;
+    const FLAGS = "src/server/launcher/supervisor/flags.ts";
+    const text = SRC_FILES.get(FLAGS) as string;
+    const head =
+      "export function recordStartThrow(sup: SupervisorState, err: unknown, label: string): void {\n";
     const planted = text.replace(
-      "function recordStartThrow(err: unknown, label: string): void {\n",
-      'function recordStartThrow(err: unknown, label: string): void {\n    lastError = "spawn-failed";\n    [breakerTripped] = [true];\n    (launching)++;\n',
+      head,
+      `${head}  sup.lastError = "spawn-failed";\n  [sup.breakerTripped] = [true];\n  (sup.launching)++;\n  ({ timer: sup.restartTimer } = { timer: null });\n`,
     );
     expect(planted).not.toBe(text);
-    const found = writesOutsideSetters(planted).filter((w) => w.includes("recordStartThrow"));
-    expect(found.map((w) => w.split(" ")[0]).sort()).toEqual([
-      "breakerTripped",
-      "lastError",
-      "launching",
+    const found = writesOutsideSetters(new Map([[FLAGS, planted]]));
+    expect(found.map((w) => w.split(" at line ")[0]).sort()).toEqual([
+      "breakerTripped written in flags/recordStartThrow",
+      "lastError written in flags/recordStartThrow",
+      "launching written in flags/recordStartThrow",
+      "restartTimer written in flags/recordStartThrow",
     ]);
+    // And in a file the list of setters has never heard of: the scan is of every file.
+    expect(
+      writesOutsideSetters(
+        new Map([
+          [
+            "src/server/launcher/supervisor/new.ts",
+            "function f(sup: S) {\n  sup.standby = undefined;\n}\n",
+          ],
+        ]),
+      ),
+    ).toEqual(["standby written in new/f at line 2"]);
   });
 
-  function statusClearLine(text: string): number {
-    const at = text.indexOf('lastError === "cli-unusable" &&');
-    const clear = text.indexOf("lastError = undefined;", at);
+  function statusClearLine(): number {
+    const text = SRC_FILES.get("src/server/launcher/supervisor/api.ts") as string;
+    const at = text.indexOf('sup.lastError === "cli-unusable" &&');
+    expect(at).toBeGreaterThan(-1);
+    const clear = text.indexOf("sup.lastError = undefined;", at);
+    expect(clear).toBeGreaterThan(at);
     return text.slice(0, clear).split("\n").length;
   }
 
@@ -1078,11 +1119,9 @@ describe("Tandem's Claude's presence has one writer per field (#2358 PR 3b-1, R2
     // Not reachable at the exact moment through the public API (a message
     // start's queued flag outlives `launching` by a microtask), so pinned here:
     // presence's (v) reads these three fields and nothing else.
-    const text = SRC_FILES.get("src/server/launcher/supervisor.ts") as string;
-    const fn = text.slice(text.indexOf("function recomputePresence("));
-    const body = fn.slice(0, fn.indexOf("\n  }\n"));
-    expect(body).toMatch(
-      /const noError = lastError === undefined \|\| restartTimer !== null \|\| launching > 0;/,
+    const body = supervisorFunction("recomputePresence", { comments: true });
+    expect(body).toContain(
+      "const noError = sup.lastError === undefined || sup.restartTimer !== null || sup.launching > 0;",
     );
     // Nor a start pass in flight (3b-2b1a): a start-or-wake-only pass is not a
     // restart under way.
@@ -1090,24 +1129,23 @@ describe("Tandem's Claude's presence has one writer per field (#2358 PR 3b-1, R2
   });
 
   it("the pending-state pin is not vacuous: each term is declared under its name, and a planted read is found (3b-2b1b-R0, R0.1)", () => {
-    const text = SRC_FILES.get("src/server/launcher/supervisor.ts") as string;
-    // The positive anchor: a rename of any of the three in supervisor.ts fails
+    // The positive anchor: a rename of any of the three in the supervisor fails
     // here rather than leaving the negative match above passing vacuously. On
     // the comment-stripped source, so a comment quoting a declaration cannot
-    // stand in for it after a rename.
-    const code = stripComments(text);
-    expect(code).toContain("let passesQueued = 0;");
-    expect(code).toContain("let messageStartQueued = false;");
-    expect(code).toContain("function restartPending(");
+    // stand in for it after a rename. The two flags are fields of the state
+    // object (`state.ts`), declared once each.
+    const state = stripComments(SRC_FILES.get("src/server/launcher/supervisor/state.ts") as string);
+    expect(state).toContain("\n  passesQueued = 0;\n");
+    expect(state).toContain("\n  messageStartQueued = false;\n");
+    expect(supervisorCodeNoComments()).toContain("function restartPending(sup: SupervisorState)");
     // And the regex finds each term once it is read in the body.
-    const fn = text.slice(text.indexOf("function recomputePresence("));
-    const body = fn.slice(0, fn.indexOf("\n  }\n"));
-    const anchor = "const noError = lastError === undefined";
+    const body = supervisorFunction("recomputePresence", { comments: true });
+    const anchor = "const noError = sup.lastError === undefined";
     expect(body).toContain(anchor);
     for (const read of [
-      "if (messageStartQueued) return;",
-      "if (passesQueued > 0) return;",
-      "if (restartPending()) return;",
+      "if (sup.messageStartQueued) return;",
+      "if (sup.passesQueued > 0) return;",
+      "if (restartPending(sup)) return;",
     ]) {
       const planted = body.replace(anchor, `${read}\n    ${anchor}`);
       expect(planted, read).not.toBe(body);
@@ -1148,7 +1186,8 @@ describe("the supervisor's start-or-wake and requestWake are wired from ownershi
   // call regex: a `.startOrWake(` regex misses an optional call (`?.`), a
   // reference passed on without being called, bracket access and a
   // destructuring (including in a parameter), all of which name the token.
-  const SUPERVISOR = "src/server/launcher/supervisor.ts";
+  // Every file of the supervisor: its entry and its directory (tech-debt D4 step 1).
+  const SUPERVISOR = SUPERVISOR_FILES;
   // The supervisor's options and public types, moved out of supervisor.ts
   // (tech-debt plan D4 step 0). They name the entry points as members of
   // interfaces, and the test below holds them to declarations only, so
@@ -1208,7 +1247,7 @@ describe("the supervisor's start-or-wake and requestWake are wired from ownershi
     // 3b-2b4b: the run start's wake. The supervisor's writer asks the licence
     // (`requestWakeOnSpawn`, pinned in ai-surface-inventory-claims.test.ts),
     // so a caller outside it needs none of its own (Critical Rule 9).
-    expect(filesMentioning("requestWake", [SUPERVISOR, SUPERVISOR_TYPES])).toEqual([SEAM]);
+    expect(filesMentioning("requestWake", [...SUPERVISOR, SUPERVISOR_TYPES])).toEqual([SEAM]);
     expect(seam).toContain("  else claude?.requestWake?.();");
     expect(seam).toContain("  setRequestWakeSink(requestWake);");
     expect(namedOutsideOwnership("setRequestWakeSink")).toEqual([SEAM]);
@@ -1218,7 +1257,7 @@ describe("the supervisor's start-or-wake and requestWake are wired from ownershi
     expect(own.match(/\brequestWakeSink\(\)/g)).toHaveLength(1);
     // Covers `index.ts`'s `createSupervisor` options however they are built
     // (a literal, an object built first, a spread).
-    expect(filesMentioning("workWaiting", [SUPERVISOR, SUPERVISOR_OPTIONS])).toEqual([
+    expect(filesMentioning("workWaiting", [...SUPERVISOR, SUPERVISOR_OPTIONS])).toEqual([
       "src/server/acp/server-wiring.ts",
       "src/server/acp/supervisor.ts",
       "src/server/acp/wake.ts",
@@ -1227,7 +1266,7 @@ describe("the supervisor's start-or-wake and requestWake are wired from ownershi
   });
 
   it("startOrWake outside the supervisor is the agent seam's sink and the ownership module's own function: its definition and three bare calls", () => {
-    expect(filesMentioning("startOrWake", [SUPERVISOR, SUPERVISOR_TYPES])).toEqual([
+    expect(filesMentioning("startOrWake", [...SUPERVISOR, SUPERVISOR_TYPES])).toEqual([
       SEAM,
       "src/server/ownership/changes.ts",
       "src/server/ownership/start-or-wake.ts",
@@ -1642,7 +1681,7 @@ describe("claimable work (#2358 PR 3b-2b1b-claimable)", () => {
 describe("the switch-on: the agent seam wires the own-spawn seam and presence's consumer, and index.ts connects Claude to it inside the supervisor setup (#2358 PR 3b-2b4a; Bryan, 2026-11-23: build dark, switch on with 3b-2b4; ADR-060)", () => {
   const INDEX = "src/server/index.ts";
   const SEAM = "src/server/acp/agent-seam.ts";
-  const SUPERVISOR = "src/server/launcher/supervisor.ts";
+  const SUPERVISOR = SUPERVISOR_ENTRY;
   const index = stripComments(SRC_FILES.get(INDEX) as string);
   const seam = stripComments(SRC_FILES.get(SEAM) as string);
   const uses = (name: string) => seam.match(new RegExp(`\\b${name}\\b`, "g"))?.length ?? 0;
@@ -1732,7 +1771,13 @@ describe("the switch-on: the agent seam wires the own-spawn seam and presence's 
   });
 
   it("the supervisor's two seam reads are named only by the supervisor, the agent seam and one liveness check", () => {
-    expect(filesMentioning("ownSpawn")).toEqual([SEAM, SUPERVISOR_TYPES, SUPERVISOR]);
+    // `greeting-state.ts` holds the function; the entry file puts it on the returned object.
+    expect(filesMentioning("ownSpawn")).toEqual([
+      SEAM,
+      SUPERVISOR_TYPES,
+      SUPERVISOR,
+      "src/server/launcher/supervisor/greeting-state.ts",
+    ]);
     // server-wiring.ts reads it to leave Tandem's own Claude out of "another
     // AI is connected"; it routes nothing by it.
     const wiring = "src/server/acp/server-wiring.ts";
@@ -1741,6 +1786,7 @@ describe("the switch-on: the agent seam wires the own-spawn seam and presence's 
       wiring,
       SUPERVISOR_TYPES,
       SUPERVISOR,
+      "src/server/launcher/supervisor/greeting-state.ts",
     ]);
     expect(stripComments(SRC_FILES.get(wiring) as string).split("isOwnChildSession")).toHaveLength(
       2,

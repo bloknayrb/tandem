@@ -226,6 +226,17 @@ describe("pieces", () => {
     expect(p).toContainEqual({ kind: "run", from: 0, to: 4, run: 0 });
   });
 
+  it("puts line 0's spacer before the gap characters ahead of the first word", () => {
+    // After them, a block-level spacer would push them onto a line box of their
+    // own above line 0 (review of PR 2927).
+    const m = blockModel("  one", [run(0, 1, [[2, 3, 0]])]);
+    expect(m).not.toBeNull();
+    const p = pieces(m!, "k");
+    expect(p).toContainEqual({ kind: "break", at: 0, id: "k-s0" });
+    expect(p).toContainEqual({ kind: "mark", at: 2, id: "k-m0" });
+    expect(p.filter((x) => x.kind === "zero").map((x) => (x as { at: number }).at)).toEqual([0, 1]);
+  });
+
   it("gives a word split into two runs a margin on its second part, not a gap", () => {
     const text = "unbolded";
     const m = blockModel(text, [run(0, 1, [[0, 2, 0]]), run(0, 1, [[2, 6, 9_000]], 1)])!;
