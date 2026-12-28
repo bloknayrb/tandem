@@ -3,7 +3,11 @@ import { TextSelection } from "@tiptap/pm/state";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensions";
-import { PE_BREAK, PE_FREE } from "../../../src/client/editor/pmd-page-edit/decoration-specs";
+import {
+  PE_BREAK,
+  PE_FREE,
+  PE_MARK,
+} from "../../../src/client/editor/pmd-page-edit/decoration-specs";
 import {
   disturbersOf,
   modelRuns,
@@ -222,20 +226,54 @@ describe("pmdPageEditPlugin", () => {
     expect(e.state.selection.head).toBe(end);
   });
 
-  it("puts a click on a line's spacer at that line's start (WebKit sent it to the block before)", () => {
+  it("aims a click over a line's spacer at that line, even when it targets the block before (WebKit)", () => {
     const { e } = setup("<p>one two</p><p>three four</p>");
     apply(e);
-    const block = e.view.nodeDOM(topBlocks(e.state.doc)[1].pos) as HTMLElement;
-    const brk = block.querySelector<HTMLElement>(`.${PE_BREAK}`)!;
+    const [first, second] = topBlocks(e.state.doc);
+    const above = e.view.nodeDOM(first.pos) as HTMLElement;
+    const block = e.view.nodeDOM(second.pos) as HTMLElement;
+    const rect = (top: number, bottom: number) => () => new DOMRect(0, top, 100, bottom - top);
+    above.getBoundingClientRect = rect(0, 40);
+    block.getBoundingClientRect = rect(40, 80);
+    for (const m of block.querySelectorAll<HTMLElement>(`.${PE_MARK}`)) {
+      m.getBoundingClientRect = rect(60, 60);
+    }
+    const asked: number[] = [];
+    e.view.posAtCoords = ({ top }) => {
+      asked.push(top);
+      return { pos: second.pos + 1, inside: -1 };
+    };
     const down = new MouseEvent("mousedown", {
       bubbles: true,
       cancelable: true,
       button: 0,
       detail: 1,
+      clientX: 10,
+      clientY: 45,
     });
-    brk.dispatchEvent(down);
+    above.dispatchEvent(down);
     expect(down.defaultPrevented).toBe(true);
-    expect(e.state.selection.head).toBe(topBlocks(e.state.doc)[1].pos + 1);
+    expect(asked).toEqual([59]);
+    expect(e.state.selection.head).toBe(second.pos + 1);
+  });
+
+  it("leaves a click on a line's own box to the browser", () => {
+    const { e } = setup("<p>one two</p><p>three four</p>");
+    apply(e);
+    const block = e.view.nodeDOM(topBlocks(e.state.doc)[1].pos) as HTMLElement;
+    block.getBoundingClientRect = () => new DOMRect(0, 40, 100, 40);
+    for (const m of block.querySelectorAll<HTMLElement>(`.${PE_MARK}`)) {
+      m.getBoundingClientRect = () => new DOMRect(0, 60, 0, 0);
+    }
+    const down = new MouseEvent("mousedown", {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      detail: 1,
+      clientY: 59.5,
+    });
+    block.dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(false);
   });
 
   it("maps, rather than rebuilds, the block being composed", () => {

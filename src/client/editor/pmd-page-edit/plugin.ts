@@ -28,7 +28,8 @@ import { cssRule, frameCss } from "../../../shared/pmd/page-css.js";
 import type { ModelBlock } from "../../../shared/pmd/page-model.js";
 import { redraw } from "../extensions/raw-join-guard.js";
 import type { ChangeLog } from "./changed-blocks.js";
-import { PE_BREAK } from "./decoration-specs.js";
+import { clickLine } from "./click-line.js";
+import { PE_BREAK, PE_MARK } from "./decoration-specs.js";
 import {
   deletesTail,
   deletesUndrawn,
@@ -180,7 +181,7 @@ export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> 
         pmdPageEditKey.getState(s)?.layout ? { class: PE_ON } : {},
       handleKeyDown: (view, event) => ours("keydown", () => pageKeyDown(view, event)),
       handleDOMEvents: {
-        mousedown: (view, event) => ours("click", () => clickOnSpacer(view, event)),
+        mousedown: (view, event) => ours("click", () => clickOnLine(view, event)),
         // ProseMirror reads the composed text after compositionend (a
         // microtask, then its own 20 ms end); the rebuild comes after both.
         compositionend: (view) => {
@@ -394,24 +395,45 @@ function vertical(view: EditorView, st: PageEditState, dir: -1 | 1): number | nu
 }
 
 /**
- * A plain click on a spacer's box, which the first line's glyphs overlap (the
- * block's line-height is below the face's): the caret goes to that line's
- * start. WebKit, left to itself, puts it at the end of the block before (the
- * nearest editable place to an empty, non-editable widget).
+ * A plain click in the upper part of a paired block's line, over the spacer
+ * its glyphs overlap: aimed again at the line (`clickLine`), since WebKit
+ * puts it at the end of the block or line before.
  */
-function clickOnSpacer(view: EditorView, event: MouseEvent): boolean {
+function clickOnLine(view: EditorView, event: MouseEvent): boolean {
   if (!pmdPageEditKey.getState(view.state)?.layout) return false;
   if (event.button !== 0 || event.detail !== 1 || event.shiftKey || event.metaKey) return false;
-  const brk = event.target instanceof Element ? event.target.closest(`.${PE_BREAK}`) : null;
-  if (!brk || !view.dom.contains(brk)) return false;
-  const pos = view.posAtDOM(brk, 0);
+  const block = clickedBlock(view, event);
+  if (!block) return false;
+  // A mark is a zero-height inline-block, so its top is its line's baseline.
+  const baselines = [...block.querySelectorAll(`.${PE_MARK}`)].map(
+    (m) => m.getBoundingClientRect().top,
+  );
+  const aim = clickLine(event.clientY, baselines);
+  const at = aim === null ? null : view.posAtCoords({ left: event.clientX, top: aim });
+  if (!at) return false;
   event.preventDefault();
   view.focus();
   foreign(
     () =>
-      view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(pos)))), // selection-ok: a click on a line's spacer
+      view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(at.pos)))), // selection-ok: a click aimed at its line
   );
   return true;
+}
+
+/**
+ * The paired block a click lands in: the top-level child holding its target,
+ * or the one after it when the click is inside that one's box (WebKit can
+ * target the block above when a line's glyphs reach over its spacer).
+ */
+function clickedBlock(view: EditorView, event: MouseEvent): Element | null {
+  let block = event.target instanceof Element ? event.target : null;
+  while (block && block.parentElement !== view.dom) block = block.parentElement;
+  for (const el of [block, block?.nextElementSibling]) {
+    if (!el?.querySelector(`:scope > .${PE_BREAK}`)) continue;
+    const r = el.getBoundingClientRect();
+    if (event.clientY >= r.top && event.clientY < r.bottom) return el;
+  }
+  return null;
 }
 
 /**
