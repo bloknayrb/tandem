@@ -4,8 +4,8 @@ import { isStoreReadOnly } from "../annotations/store.js";
 import { docIdFromPath } from "../mcp/document-model.js";
 import { deleteSession, type SessionFileEntry } from "../session/manager.js";
 import { markSettling, touchSession } from "../session/session-patch.js";
-import { beginSettling, endSettling } from "../session/settling.js";
-import { isShuttingDown } from "../shutdown-state.js";
+import { beginSettling, endSettling, holdMark, reopenedJustNow } from "../session/settling.js";
+import { isShuttingDown, markShuttingDown } from "../shutdown-state.js";
 import { tellNotMarked } from "./not-reopened.js";
 import { getOpenDocs } from "./registry.js";
 import { saveDocumentSession } from "./session-save.js";
@@ -46,6 +46,9 @@ const TRANSIENT_RESTORE_ERRORS = new Set([
 const isCounted = (s: SessionFileEntry): boolean =>
   s.settling === "first" && !s.holdsUnsavedWork && !isStoreReadOnly();
 
+/** The mark being written, if any: a quit waits for it before it takes marks back. */
+let marking: Promise<boolean> = Promise.resolve(true);
+
 /**
  * Whether startup may open `session`'s file now. One that was open for only
  * seconds when Tandem stopped is marked before it is opened (#2900): if opening
@@ -58,14 +61,39 @@ export async function mayReopen(
   canTellUser: boolean,
 ): Promise<boolean> {
   if (!isCounted(session)) return true;
+  if (isShuttingDown()) return false;
   const { filePath } = session;
-  if (await markSettling(filePath, "retried")) {
-    beginSettling(filePath, "retried");
-    return true;
-  }
+  // Held until the open succeeds or fails, however long the parse takes.
+  holdMark(filePath, "retried");
+  marking = markSettling(filePath, "retried");
+  // A quit during the write takes the mark back itself.
+  if (await marking) return !isShuttingDown();
+  endSettling(filePath);
   if (canTellUser) tellNotMarked(filePath);
   await touchSession(filePath, windowAnchor);
   return false;
+}
+
+/** How long a quit waits for {@link forgiveReopens}. */
+const FORGIVE_MS = 1_000;
+
+/**
+ * Quit before startup is over. It saves nothing: the tabs and chat may be half
+ * restored, and a save would replace the last run's.
+ */
+export async function quitDuringStartup(): Promise<void> {
+  if (!markShuttingDown()) return;
+  await forgiveReopens();
+  process.exit(0);
+}
+
+/** No file caused a clean quit, so the ones just reopened may reopen as if this start had not been. */
+async function forgiveReopens(): Promise<void> {
+  const undo = async () => {
+    await marking;
+    for (const filePath of reopenedJustNow()) await markSettling(filePath, "first");
+  };
+  await Promise.race([undo(), new Promise((done) => setTimeout(done, FORGIVE_MS))]);
 }
 
 /**
@@ -83,6 +111,7 @@ export function noteReopened(
 ): boolean {
   const { documentId, filePath } = opened;
   if (isCounted(session)) {
+    endSettling(session.filePath);
     beginSettling(filePath, "retried", () => {
       const state = getOpenDocs().get(documentId);
       if (!state || isShuttingDown()) return;
@@ -106,13 +135,15 @@ export async function settleFailedRestore(
 ): Promise<boolean> {
   const { filePath, holdsUnsavedWork } = session;
   const code = (err as NodeJS.ErrnoException).code ?? "";
+  const mayClear = TRANSIENT_RESTORE_ERRORS.has(code);
   // The file was refused and Tandem is still running, so the attempt doesn't count (#2900).
   if (isCounted(session)) {
     endSettling(filePath);
-    // A mark that can't be undone would blame the file for stops that never happened.
-    if (!(await markSettling(filePath, "first"))) await deleteSession(filePath);
+    // A mark that can't be undone would blame the file for stops that never happened. But a
+    // file worth another try keeps its session: what holds the one may hold the other.
+    if (!(await markSettling(filePath, "first")) && !mayClear) await deleteSession(filePath);
   }
-  if (TRANSIENT_RESTORE_ERRORS.has(code)) {
+  if (mayClear) {
     console.error("[Tandem] Failed to restore %s:", filePath, err);
     // Keep the record in the next window, but ONLY for a failure that can
     // plausibly clear on its own. Without this it keeps its old `lastAccessed`

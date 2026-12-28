@@ -59,7 +59,7 @@ export async function dropWordSessions(
 export function tellNotMarked(filePath: string): void {
   tellUser(
     `not-marked:${filePath}`,
-    `Tandem couldn't write to its data folder, so ${path.basename(filePath)} wasn't reopened. ` +
+    `${path.basename(filePath)} wasn't reopened, because Tandem couldn't update what it remembers about it. ` +
       "The file on disk was not changed. Open it again to continue.",
   );
 }
@@ -90,10 +90,13 @@ export async function dropUnsettled(
     `${one ? "it wasn't" : "they weren't"} reopened. ` +
     `${one ? "The file on disk was" : "The files on disk were"} not changed. ` +
     `Open ${one ? "it" : "them"} again to retry.`;
-  console.error("[Tandem] %s", message);
   if (canTellUser) {
+    console.error("[Tandem] %s", message);
     await Promise.all(dropped.map((s) => deleteSession(s.filePath)));
     tellUser("unsettled-not-reopened", message);
+  } else {
+    // Beside another Tandem the mark may be that one's, opening the file right now.
+    console.error("[Tandem] Leaving %s closed: opening may stop Tandem.", names.join(", "));
   }
   return restore.filter((s) => !isUnsettled(s));
 }

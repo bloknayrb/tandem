@@ -29,6 +29,17 @@ export function beginSettling(filePath: string, mark: Settling, onSettled?: () =
   marks.set(filePath, { mark, until: Date.now() + SETTLE_MS, timer });
 }
 
+/** Mark every session of `filePath` until it is told otherwise: its open may take longer than `SETTLE_MS`. */
+export function holdMark(filePath: string, mark: Settling): void {
+  endSettling(filePath);
+  marks.set(filePath, { mark, until: Number.POSITIVE_INFINITY });
+}
+
+/** Files startup has reopened, or is reopening, that haven't stayed open yet. */
+export function reopenedJustNow(): string[] {
+  return [...marks].filter(([, known]) => known.mark === "retried").map(([filePath]) => filePath);
+}
+
 export function endSettling(filePath: string): void {
   clearTimeout(marks.get(filePath)?.timer);
   marks.delete(filePath);

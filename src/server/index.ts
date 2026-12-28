@@ -32,6 +32,7 @@ import { lookForCodexWork } from "./codex-wake/index.js";
 import { sweepClosed } from "./documents/closed-attribution.js";
 import { startCrashSaves } from "./documents/crash-saves.js";
 import { openFromDisk } from "./documents/open.js";
+import { quitDuringStartup } from "./documents/restore-failure.js";
 import { isKnownHocuspocusError } from "./error-filter.js";
 import { setDeliveryRoundSeam } from "./events/delivery-state.js";
 import { attachCtrlObservers, openRoundsForOwedWork } from "./events/queue.js";
@@ -318,9 +319,8 @@ process.on("exit", (code) => {
  *
  * `shutdown()`'s callers (stdin EOF, signals) are armed at MODULE scope, while
  * `restoreCtrlSession()` / `restoreOpenDocuments()` are awaited in `main()`.
- * One arriving during boot would reach `saveCtrlSession`, which persists with
- * NO restore guard, cloning a still-empty CTRL doc over the user's real chat.
- * So until the restore completes `shutdown()` exits at once, writing nothing.
+ * One arriving during boot must save nothing: `saveCtrlSession` has NO restore
+ * guard and would clone a still-empty CTRL doc over the user's real chat.
  */
 let startupComplete = false;
 
@@ -336,7 +336,7 @@ if (transportMode === "stdio") {
 
 // Graceful shutdown: save session + stop auto-save before exit
 async function shutdown(signal: string) {
-  if (!startupComplete) process.exit(0);
+  if (!startupComplete) return quitDuringStartup();
   // Latch and single-flight guard in one call: `/health` reads the same flag.
   if (!markShuttingDown()) return;
   armShutdownDeadline();

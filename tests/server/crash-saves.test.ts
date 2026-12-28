@@ -39,6 +39,11 @@ import {
 import { openFromDisk, openScratchpad } from "../../src/server/documents/open.js";
 import { activateDocument, openDocumentWhenReady } from "../../src/server/documents/registry.js";
 import { removeDoc } from "../../src/server/documents/registry-testing.js";
+import {
+  mayReopen,
+  quitDuringStartup,
+  settleFailedRestore,
+} from "../../src/server/documents/restore-failure.js";
 import { saveChangedScratchpads } from "../../src/server/documents/scratchpad-saves.js";
 import {
   closeDocumentById,
@@ -52,12 +57,17 @@ import { readModeState } from "../../src/server/mode.js";
 import { SESSION_DIR } from "../../src/server/platform.js";
 import {
   deleteSession,
+  listSessionFilePaths,
   saveSession,
   sessionKey,
   stopAutoSave,
 } from "../../src/server/session/manager.js";
 import { markSettling } from "../../src/server/session/session-patch.js";
-import { resetSettlingForTests, SETTLE_MS } from "../../src/server/session/settling.js";
+import {
+  resetSettlingForTests,
+  SETTLE_MS,
+  settlingMark,
+} from "../../src/server/session/settling.js";
 import { markShuttingDown, resetShutdownStateForTests } from "../../src/server/shutdown-state.js";
 import { clearStartupNotices, getStartupNotices } from "../../src/server/startup-notices.js";
 import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
@@ -398,6 +408,71 @@ describe("saveForCrash", () => {
         expect(openPaths()).toEqual(["a.md"]);
       }
       expect(notices()).toEqual([]);
+    });
+
+    it("is not blamed for a clean quit while startup is still reopening files", async () => {
+      await open("a.md");
+      const filePath = path.join(dir, "a.md");
+      await saveForCrash();
+      const before = await fs.readFile(ctrlFile(), "utf-8");
+      const exit = vi.spyOn(process, "exit").mockImplementation((() => {}) as never);
+      for (let i = 0; i < 2; i++) {
+        await crashAndStart();
+        expect(await settlingOf(filePath)).toBe("retried");
+        await quitDuringStartup();
+        expect(exit).toHaveBeenCalledTimes(i + 1);
+        expect(await settlingOf(filePath)).toBe("first");
+        resetShutdownStateForTests();
+      }
+      // The half-restored tabs and chat are not written over the last run's.
+      expect(await fs.readFile(ctrlFile(), "utf-8")).toBe(before);
+    });
+
+    it("is not blamed when the quit comes while it is being marked", async () => {
+      await open("a.md");
+      const filePath = path.join(dir, "a.md");
+      await saveForCrash();
+      vi.spyOn(process, "exit").mockImplementation((() => {}) as never);
+      let quit: Promise<void> | undefined;
+      const rename = fs.rename;
+      vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+        if (to === sessionFile(filePath)) quit ??= quitDuringStartup();
+        return rename(from, to);
+      });
+      await crashAndStart();
+      await quit;
+      expect(openPaths()).toEqual([]);
+      expect(await settlingOf(filePath)).toBe("first");
+    });
+
+    it("keeps its mark for as long as its open takes", async () => {
+      await open("a.md");
+      const filePath = path.join(dir, "a.md");
+      await saveForCrash();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const marks: unknown[] = [];
+      const stat = fs.stat;
+      vi.spyOn(fs, "stat").mockImplementation((async (...args: Parameters<typeof stat>) => {
+        if (args[0] === filePath) {
+          vi.advanceTimersByTime(SETTLE_MS * 2);
+          marks.push(settlingMark(filePath));
+        }
+        return stat(...args);
+      }) as typeof stat);
+      await crashAndStart();
+      expect(marks[0]).toBe("retried");
+    });
+
+    it("keeps the session of a file that was only locked, even when its mark can't be undone", async () => {
+      await open("a.md");
+      const filePath = path.join(dir, "a.md");
+      await saveForCrash();
+      const [session] = await listSessionFilePaths();
+      expect(await mayReopen(session, Date.now(), true)).toBe(true);
+      vi.spyOn(fs, "rename").mockRejectedValue(new Error("locked"));
+      const locked = Object.assign(new Error("locked"), { code: "EBUSY" });
+      await settleFailedRestore(session, locked, Date.now());
+      expect(await exists(sessionFile(filePath))).toBe(true);
     });
 
     it("gets no third try when its session is deleted just after it reopened", async () => {

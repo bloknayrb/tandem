@@ -299,6 +299,7 @@ const FAN_IN = [
   "server/file-io/pmd-adapter.ts -> server/documents/block-count.ts (value) x1",
   "server/index.ts -> server/documents/crash-saves.ts (value) x1",
   "server/index.ts -> server/documents/open.ts (value) x1",
+  "server/index.ts -> server/documents/restore-failure.ts (value) x1",
   // #2070: a parked local-model turn re-validates its captured Y.Doc against
   // the content generation the reloads bump — identity alone cannot see a
   // reload, which keeps the instance.
