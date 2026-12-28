@@ -45,6 +45,8 @@ const entries = new Map<string, Entry>();
 /** Off until startup is over: what it reopens is not something the user just opened. */
 let counting = false;
 let exiting = false;
+/** This run read the list. One that ends before that (another Tandem is running) must leave it alone. */
+let taken = false;
 /** The last write failed, so the file does not say what `entries` does. */
 let unwritten = false;
 
@@ -146,6 +148,7 @@ export function readJustOpened(): Map<string, Stage> {
  * that can't be recorded: then none may be opened, and each keeps its one try.
  */
 export function noteReopening(filePaths: string[], closed: string[]): boolean {
+  taken = true;
   for (const { timer } of entries.values()) clearTimeout(timer);
   entries.clear();
   for (const filePath of filePaths) add(filePath, "reopening", "startup");
@@ -165,6 +168,7 @@ export function noteRefused(filePath: string): void {
 /** Startup is over: the time of what it reopened starts now. */
 export function startCounting(): void {
   counting = true;
+  taken = true;
   for (const [filePath, { open }] of entries) if (open) settle(filePath);
 }
 
@@ -179,7 +183,7 @@ export function noteFatalError(): void {
  * after that, the list belongs to whichever Tandem takes the store next.
  */
 export function noteCleanExit(): void {
-  if (exiting) return;
+  if (exiting || !taken) return;
   for (const [filePath, { from }] of [...entries]) {
     if (from === "run") entries.delete(filePath);
     if (from === "startup") add(filePath, "opened", from);
@@ -195,6 +199,7 @@ export function endRunForTests(how: "crash" | "exit"): void {
   for (const { timer } of entries.values()) clearTimeout(timer);
   entries.clear();
   counting = false;
+  taken = false;
   exiting = false;
   unwritten = false;
 }

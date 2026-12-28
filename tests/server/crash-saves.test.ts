@@ -512,6 +512,13 @@ describe("saveForCrash", () => {
       expect(await justOpened()).toEqual({ [path.join(dir, "a.md")]: "opened" });
     });
 
+    it("is left alone by a Tandem that ends before it has restored anything", async () => {
+      const filePath = await openPath("a.md");
+      endRunForTests("crash");
+      noteCleanExit(); // the port was taken by the Tandem that is running
+      expect(await justOpened()).toEqual({ [filePath]: "opened" });
+    });
+
     it("is taken off the list later when that could not be written at once", async () => {
       const filePath = await openPath("a.md");
       await saveForCrash();
