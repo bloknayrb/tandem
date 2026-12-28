@@ -1,15 +1,21 @@
 <script lang="ts">
 import "../editor/toolbar/toolbar-chrome.css";
+import { untrack } from "svelte";
 import { clickOutside } from "../actions/clickOutside.svelte";
 import {
   type DisplayPrefsUpdate,
   EDITOR_MEASURE_LABEL,
   EDITOR_MEASURES,
   type EditorMeasure,
+} from "../hooks/useTandemSettings";
+import {
+  namedTextSize,
   TEXT_SIZE_LABEL,
   TEXT_SIZES,
-  type TextSize,
-} from "../hooks/useTandemSettings";
+  type TextSizeChange,
+  textSizeLabel,
+  textSizeStep,
+} from "../settings/text-size";
 import { ESCAPE_OWNER_ATTR } from "../utils/escape-owner";
 import { focusMenuEntryPoint, handleMenuArrowKeys } from "../utils/menuKeys";
 import { changeWebViewZoom, webViewZoom } from "../zoom/webview-zoom.svelte";
@@ -32,15 +38,15 @@ import { type ZoomChange, zoomLabel } from "../zoom/zoom-steps";
  * identically from the keyboard.
  */
 interface Props {
-  textSize: TextSize;
+  textPx: number;
   editorMeasure: EditorMeasure;
   onUpdate: (partial: DisplayPrefsUpdate) => void;
 }
 
-let { textSize, editorMeasure, onUpdate }: Props = $props();
+let { textPx, editorMeasure, onUpdate }: Props = $props();
 
 const triggerLabel = $derived(
-  `Display options: text ${TEXT_SIZE_LABEL[textSize]}, line width ${EDITOR_MEASURE_LABEL[editorMeasure]}`,
+  `Display options: text ${textSizeLabel(textPx)}, line width ${EDITOR_MEASURE_LABEL[editorMeasure]}`,
 );
 
 const zoom = $derived(webViewZoom());
@@ -52,6 +58,16 @@ const ZOOM_ITEMS: ReadonlyArray<{ change: ZoomChange; label: string }> = [
   { change: "reset", label: "Reset zoom to 100%" },
 ];
 
+const TEXT_ITEMS: ReadonlyArray<{ change: TextSizeChange; label: string }> = [
+  { change: "larger", label: "Larger" },
+  { change: "smaller", label: "Smaller" },
+];
+
+function stepText(change: TextSizeChange) {
+  const next = textSizeStep(textPx, change);
+  if (next) onUpdate(next);
+}
+
 let menuOpen = $state(false);
 let triggerBtn = $state<HTMLButtonElement | null>(null);
 let menuEl = $state<HTMLDivElement | null>(null);
@@ -59,7 +75,11 @@ let menuEl = $state<HTMLDivElement | null>(null);
 // The trigger is a sibling of the menu, so focus must be moved in explicitly
 // or the first arrow press never reaches the menu's handler.
 $effect(() => {
-  if (menuOpen) focusMenuEntryPoint(menuEl);
+  if (!menuOpen) return;
+  // No checked text size to start on: the steps are where this one came from.
+  const custom = untrack(() => namedTextSize(textPx)) === null;
+  if (custom) menuEl?.querySelector<HTMLElement>(".dm-text-step")?.focus();
+  else focusMenuEntryPoint(menuEl);
 });
 
 // Same guarded restore as DecorationsMenu: clickOutside fires on mousedown,
@@ -144,14 +164,28 @@ function pick(partial: DisplayPrefsUpdate) {
           </div>
           <div class="dm-div" role="separator"></div>
         {/if}
-        <div role="group" aria-label="Text size">
-          <div class="dm-head" aria-hidden="true">Text size</div>
+        <div role="group" aria-label={`Text size, now ${textPx} px`}>
+          <div class="dm-head" aria-hidden="true">
+            Text size <span data-testid="display-menu-text-px">{textPx} px</span>
+          </div>
+          {#each TEXT_ITEMS as { change, label } (change)}
+            <!-- No closeMenu, as for zoom. -->
+            <button
+              type="button"
+              class="dm-item dm-text-step"
+              role="menuitem"
+              data-testid={`display-menu-text-${change}`}
+              onclick={() => stepText(change)}
+            >
+              <span class="dm-label">{label}</span>
+            </button>
+          {/each}
           {#each TEXT_SIZES as size (size)}
             <button
               type="button"
               class="dm-item"
               role="menuitemradio"
-              aria-checked={textSize === size}
+              aria-checked={namedTextSize(textPx) === size}
               data-testid={`display-menu-text-size-${size}`}
               onclick={() => pick({ textSize: size })}
             >

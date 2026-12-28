@@ -267,12 +267,13 @@
            the user's chosen font. Body STAYS sans (PROD WINS override of
            bundle's serif body). */
         --tandem-h1-font: var(--tandem-font-serif);
-        --tandem-h1-size: calc(var(--tandem-text-lg) * 2);
+        /* --tandem-text-scale: set with the editor's text size (text-size-control.svelte.ts). */
+        --tandem-h1-size: calc(var(--tandem-text-lg) * 2 * var(--tandem-text-scale, 1));
         --tandem-h1-weight: 600;
         --tandem-h1-leading: 1.15;
         --tandem-h1-tracking: -0.02em;
         --tandem-h2-font: var(--tandem-font-serif);
-        --tandem-h2-size: calc(var(--tandem-text-lg) * 1.4);
+        --tandem-h2-size: calc(var(--tandem-text-lg) * 1.4 * var(--tandem-text-scale, 1));
         --tandem-h2-weight: 600;
         --tandem-h2-leading: 1.2;
         --tandem-h2-tracking: -0.015em;

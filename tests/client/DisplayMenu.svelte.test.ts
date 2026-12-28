@@ -25,11 +25,11 @@ afterEach(() => cleanup());
 const byTestId = (container: HTMLElement, id: string) =>
   container.querySelector<HTMLElement>(`[data-testid='${id}']`);
 
-function mount(props: Partial<{ textSize: "s" | "m" | "l"; editorMeasure: string }> = {}) {
+function mount(props: Partial<{ textPx: number; editorMeasure: string }> = {}) {
   const onUpdate = vi.fn();
   const r = render(DisplayMenu, {
     props: {
-      textSize: "m",
+      textPx: 16,
       editorMeasure: "comfortable",
       onUpdate,
       ...props,
@@ -42,10 +42,10 @@ function mount(props: Partial<{ textSize: "s" | "m" | "l"; editorMeasure: string
 
 describe("DisplayMenu — text size (#1705)", () => {
   it("Settings → quick: the trigger label and the checked item follow the prop", async () => {
-    const { container, trigger, rerender } = mount({ textSize: "m" });
+    const { container, trigger, rerender } = mount({ textPx: 16 });
     expect(trigger.getAttribute("aria-label")).toContain("Medium");
 
-    await rerender({ textSize: "s" });
+    await rerender({ textPx: 14 });
     expect(trigger.getAttribute("aria-label")).toContain("Small");
 
     await fireEvent.click(trigger);
@@ -58,7 +58,7 @@ describe("DisplayMenu — text size (#1705)", () => {
   });
 
   it("keyboard: opening focuses the checked item; Escape closes and returns focus", async () => {
-    const { container, trigger } = mount({ textSize: "l" });
+    const { container, trigger } = mount({ textPx: 18 });
     trigger.focus();
     // A native <button> turns Enter/Space into a click; happy-dom does not
     // synthesize that activation, so the click IS the Enter press here.
@@ -73,13 +73,45 @@ describe("DisplayMenu — text size (#1705)", () => {
   });
 
   it("one write: a pick emits exactly one textSize partial and closes the menu", async () => {
-    const { container, trigger, onUpdate } = mount({ textSize: "m" });
+    const { container, trigger, onUpdate } = mount({ textPx: 16 });
     await fireEvent.click(trigger);
     await fireEvent.click(byTestId(container, "display-menu-text-size-l")!);
     expect(onUpdate).toHaveBeenCalledTimes(1);
     expect(onUpdate).toHaveBeenCalledWith({ textSize: "l" });
     expect(byTestId(container, "display-menu")).toBeNull();
     expect(document.activeElement).toBe(trigger);
+  });
+});
+
+describe("DisplayMenu — text size steps", () => {
+  it("writes one step per press and stays open", async () => {
+    const { container, trigger, onUpdate, rerender } = mount({ textPx: 18 });
+    await fireEvent.click(trigger);
+    await fireEvent.click(byTestId(container, "display-menu-text-larger")!);
+    expect(onUpdate).toHaveBeenLastCalledWith({ textSizePx: 20 });
+    byTestId(container, "display-menu-text-larger")?.focus();
+    await rerender({ textPx: 20 });
+    expect(byTestId(container, "display-menu-text-px")?.textContent).toBe("20 px");
+    expect(document.activeElement).toBe(byTestId(container, "display-menu-text-larger"));
+    await fireEvent.click(byTestId(container, "display-menu-text-smaller")!);
+    expect(onUpdate).toHaveBeenLastCalledWith({ textSize: "l", textSizePx: null });
+  });
+
+  it("opens on the steps at a size with no name, and says the size", async () => {
+    const { container, trigger } = mount({ textPx: 22 });
+    expect(trigger.getAttribute("aria-label")).toContain("text 22 px");
+    await fireEvent.click(trigger);
+    expect(
+      container.querySelector("[data-testid^='display-menu-text-size-'][aria-checked='true']"),
+    ).toBeNull();
+    expect(document.activeElement).toBe(byTestId(container, "display-menu-text-larger"));
+  });
+
+  it("writes nothing at the largest size", async () => {
+    const { container, trigger, onUpdate } = mount({ textPx: 28 });
+    await fireEvent.click(trigger);
+    await fireEvent.click(byTestId(container, "display-menu-text-larger")!);
+    expect(onUpdate).not.toHaveBeenCalled();
   });
 });
 
@@ -117,7 +149,7 @@ describe("DisplayMenu — reading measure (#1706)", () => {
   });
 
   it("keyboard across groups: ArrowDown from Large reaches Narrow", async () => {
-    const { container, trigger } = mount({ textSize: "l" });
+    const { container, trigger } = mount({ textPx: 18 });
     await fireEvent.click(trigger);
     const large = byTestId(container, "display-menu-text-size-l")!;
     expect(document.activeElement).toBe(large);

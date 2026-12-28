@@ -185,12 +185,12 @@ role is not defined.
 | Token | Bundle value | Adoption sub-PR |
 |---|---|---|
 | `--tandem-h1-font` | `var(--tandem-font-serif)` | Phase 1.3 Editor; dropped from editor headings 2026-11-20 |
-| `--tandem-h1-size` | `calc(var(--tandem-text-lg) * 2)` (~34px) | Phase 1.3 |
+| `--tandem-h1-size` | `calc(var(--tandem-text-lg) * 2 * var(--tandem-text-scale, 1))` (~34px) | Phase 1.3 |
 | `--tandem-h1-weight` | `600` | Phase 1.3 |
 | `--tandem-h1-leading` | `1.15` | Phase 1.3 |
 | `--tandem-h1-tracking` | `-0.02em` | Phase 1.3 |
 | `--tandem-h2-font` | `var(--tandem-font-serif)` | Phase 1.3; dropped from editor headings 2026-11-20 |
-| `--tandem-h2-size` | `calc(var(--tandem-text-lg) * 1.4)` (~24px) | Phase 1.3 |
+| `--tandem-h2-size` | `calc(var(--tandem-text-lg) * 1.4 * var(--tandem-text-scale, 1))` (~24px) | Phase 1.3 |
 | `--tandem-h2-weight` / `-leading` / `-tracking` | (per bundle) | Phase 1.3 |
 | `--tandem-body-font` / `-size` / `-leading` | `var(--tandem-font-serif)` / 17px / 1.65 | Phase 1.3 |
 | `--tandem-ui-font` / `-size` / `-leading` | `var(--tandem-font-sans)` / 13px / 1.4 | Phase 1.1–1.10 (any chrome sub-PR) |

@@ -1,6 +1,7 @@
 <script lang="ts">
 import {
   chordFromEvent,
+  defaultTakenBy,
   effectiveChord,
   formatChord,
   REGISTRY_TO_SHORTCUT_ID,
@@ -157,6 +158,7 @@ const kbdStyle =
       {#each REMAPPABLE_SHORTCUT_IDS as id (id)}
         {@const isRecording = recordingId === id}
         {@const isOverridden = overrides.has(id)}
+        {@const takenBy = defaultTakenBy(id, overrides)}
         {@const combo = formatChord(effectiveChord(id, overrides))}
         <div
           data-testid={`shortcut-row-${id}`}
@@ -203,6 +205,14 @@ const kbdStyle =
               </button>
             {/if}
           </div>
+          {#if takenBy && !isRecording}
+            <div
+              data-testid={`shortcut-taken-${id}`}
+              style="grid-column: 1 / -1; font-size: 11px; color: var(--tandem-warning-fg-strong);"
+            >
+              You gave these keys to {REMAPPABLE_LABELS[takenBy]}. Choose Change to pick others.
+            </div>
+          {/if}
           {#if conflictError && conflictError.id === id}
             <div
               data-testid={`shortcut-conflict-${id}`}

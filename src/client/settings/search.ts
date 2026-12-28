@@ -79,7 +79,7 @@ export const SETTINGS_SEARCH: Record<SettingsSectionId, Section> = {
     preference: true,
     words: "zoom, reading",
     controls: [
-      { label: "Text size", words: "bigger text, larger text, smaller text, font size, zoom" },
+      { label: "Text size", words: "bigger text, larger text, smaller text, font size, px, zoom" },
       { label: "Editor font", words: "typeface, serif, sans, monospace" },
       { label: "Line width", words: "reading measure, line length, shorter lines, column" },
     ],

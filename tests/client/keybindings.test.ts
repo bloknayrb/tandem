@@ -100,10 +100,11 @@ describe("matchShortcut — override layer", () => {
     });
   });
 
-  it("Ctrl+Shift+, is inert (settings requires !shift; the legacy settings-modal chord was removed)", () => {
-    // settings branch requires !shift, so the shifted Comma does NOT fall to it,
-    // and there is no longer any shifted-Comma binding to claim it.
-    expect(matchShortcut(evt({ code: "Comma", ctrlKey: true, shiftKey: true }))).toBeNull();
+  it("Ctrl+Shift+, never opens Settings, not even with its own shortcut moved away", () => {
+    const pressed = evt({ code: "Comma", ctrlKey: true, shiftKey: true });
+    const chord: ShortcutChord = { ctrlOrMeta: true, alt: false, shift: false, code: "KeyJ" };
+    expect(matchShortcut(pressed)).toEqual({ id: "text-smaller" });
+    expect(matchShortcut(pressed, overridesOf([["text-smaller", chord]]))).toBeNull();
   });
 
   it("unrelated defaults are unaffected by an override", () => {

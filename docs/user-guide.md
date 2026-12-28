@@ -61,7 +61,7 @@ Select text to reveal formatting buttons: **Bold**, **Italic**, **Strikethrough*
 
 The persistent formatting bar (Settings → Editor → **Show formatting bar**, or `Ctrl+Alt+F`) carries two extra controls the selection popup deliberately leaves out: **Undo** / **Redo**, and **Horizontal Rule** — inserting a rule while text is selected makes little sense.
 
-The bar's **Display** menu (the `Aa` button) sets the text size and line width for the formatted editor without opening Settings. It changes the same settings as Settings → Editor, so the two always agree. The Markdown source view keeps its own fixed size and width.
+The bar's **Display** menu (the `Aa` button) sets the text size and line width for the formatted editor without opening Settings: **Larger** and **Smaller** move one step between 12 and 28 px, as `Ctrl+Shift+.` and `Ctrl+Shift+,` do, and Small, Medium and Large jump to 14, 16 and 18 px. It changes the same settings as Settings → Editor, so the two always agree. The Markdown source view keeps its own fixed size and width.
 
 In the desktop app the menu also zooms the whole window: **Zoom in**, **Zoom out** and **Reset zoom to 100%**. `Ctrl+=`, `Ctrl+-` and `Ctrl` with the scroll wheel do the same. Whenever the zoom isn't 100%, the status bar at the bottom left shows it, and clicking it there resets it, as does `Ctrl+0`. Tandem keeps your zoom for the next start.
 
@@ -303,8 +303,8 @@ file. Tandem opens the document's text for editing; everything else stays in the
   asking whether to keep them or reload the file, or the file is read-only, they come back by
   themselves when you open the file again. The message after closing says which.
 - **Comments in the file.** A `.pmd` can hold comments from the people who worked on it. Each one shows
-  in the margin as a private note with its writer's name, on the passage it is about (or marked "On the
-  whole document"). Claude sees one only after you select it and send it. Tandem never rewrites these
+  in the right margin as a private note with its writer's name, on the passage it is about (or marked
+  "On the whole document"). Claude sees one only after you select it and send it. Tandem never rewrites these
   comments: **Hide** only takes one out of your margin. An answer you write under one stays in Tandem
   until you save with your comments put in (Tandem asks once per file): then it goes into the file
   under that comment, where everyone who opens the file, Claude included, can read it, and the
@@ -729,8 +729,8 @@ Many sections end with a link to a related one on another page. The bottom of th
 
 ### Editor settings
 
-- **Text size** and **Editor font** — Small, Medium or Large, in Sans-serif, Serif or Monospace. They change how the formatted editor reads, not the file.
-- **Line width** — Narrow (58 characters), Comfortable (68), Wide (82), or Full (fills the editor). A fixed width keeps lines readable no matter which panels are open. The formatting bar's **Display** menu sets the text size and line width too.
+- **Text size** and **Editor font** — Small, Medium or Large, or one step at a time with **Smaller** and **Larger** (12 to 28 px), in Sans-serif, Serif or Monospace. They change how the formatted editor reads, not the file.
+- **Line width** — Narrow (58 characters), Comfortable (68), Wide (82), or Full (fills the editor). A fixed width keeps lines readable no matter which panels are open, and grows with text larger than Medium where there is room (a `.pmd` file keeps its page width). The formatting bar's **Display** menu sets the text size and line width too.
 - **Font by file type** — Overrides the editor font per format (`.md`, `.html`, `.txt`). Anything you don't set falls back to the editor font; **Reset to defaults** clears every override at once.
 - **Show formatting bar** — The bar that stays above the document. `Ctrl+Alt+F` turns it on and off.
 - **Show toolbar when I select text** — The [selection popup](#selection-popup). On by default. With it off, `Ctrl+Alt+M` (comment on selection) also stops working, and Tandem tells you so when you press it.
@@ -781,7 +781,7 @@ If your settings were saved by a newer version of Tandem, a banner at the top of
 
 ## Keyboard Shortcuts
 
-Press `?` to open the in-app shortcuts reference at any time. It shows your current bindings, though it leaves a few shortcuts out (see [Help Modal](#help-modal)); **Settings → Shortcuts** lists every remappable one. Twenty app-level shortcuts are remappable in **Settings → Shortcuts** (click-to-record); the rest — including text formatting, undo/redo, heading levels, find, tab switching and `?` itself — are fixed. The defaults are listed below.
+Press `?` to open the in-app shortcuts reference at any time. It shows your current bindings, though it leaves a few shortcuts out (see [Help Modal](#help-modal)); **Settings → Shortcuts** lists every remappable one. Twenty-two app-level shortcuts are remappable in **Settings → Shortcuts** (click-to-record); the rest — including text formatting, undo/redo, heading levels, find, tab switching and `?` itself — are fixed. The defaults are listed below.
 
 ### Editor
 
@@ -837,6 +837,7 @@ Press `?` to open the in-app shortcuts reference at any time. It shows your curr
 | `Alt+Left` / `Alt+Right` | Reorder the focused tab |
 | `Alt+Shift+Left` / `Alt+Shift+Right` | Toggle the outline panel / the Annotations + Chat panel |
 | `Ctrl+Alt+F` | Show / hide the formatting bar |
+| `Ctrl+Shift+.` / `Ctrl+Shift+,` | Larger / smaller text in the editor. Markdown source and a `.pmd` file's laid-out pages keep their own size. On a French keyboard, these take the keys of superscript and `Ctrl+/` until you change them |
 | `Ctrl+Shift+M` | Toggle Solo / Tandem mode |
 | `Ctrl+Shift+J` | Focus chat |
 | `Ctrl+,` | Settings |

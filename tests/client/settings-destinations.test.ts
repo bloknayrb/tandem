@@ -241,6 +241,7 @@ const CONTROLS: Record<keyof TandemSettings, [SettingsTabId, string] | "none"> =
   density: ["appearance", "density-compact-btn"],
   uniformTabWidth: ["appearance", "appearance-uniform-tab-width"],
   textSize: ["editor", "text-size-l-btn"],
+  textSizePx: ["editor", "text-size-larger-btn"],
   editorFont: ["editor", "editor-font-serif-btn"],
   editorMeasure: ["editor", "editor-measure-wide"],
   fontByExtension: ["editor", "font-by-extension-row-md"],

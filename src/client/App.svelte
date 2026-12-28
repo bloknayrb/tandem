@@ -98,7 +98,6 @@ import {
   createTandemSettings,
   resolveFont,
   setSettingsWriteRefusedHandler,
-  TEXT_SIZE_PX,
 } from "./hooks/useTandemSettings.svelte";
 import { initTauriFileDrop, tauriFileDrop } from "./hooks/useTauriFileDrop.svelte";
 import { createTheme } from "./hooks/useTheme.svelte";
@@ -156,6 +155,8 @@ import {
   settingsSection,
 } from "./settings/destinations";
 import { createSettingsTarget } from "./settings/target.svelte";
+import { textPx } from "./settings/text-size";
+import { createTextSizeControl } from "./settings/text-size-control.svelte";
 import AppDialogs from "./shell/AppDialogs.svelte";
 import BannerStack from "./shell/BannerStack.svelte";
 import CollaborationControls from "./shell/CollaborationControls.svelte";
@@ -977,11 +978,7 @@ createDensity(() => settingsState.settings.density);
 createHighContrast(() => settingsState.settings.highContrast);
 createAnnotationPatterns(() => settingsState.settings.annotationPatterns);
 
-$effect(() => {
-  const px = TEXT_SIZE_PX[settingsState.settings.textSize];
-  document.documentElement.style.setProperty("--tandem-editor-font-size", `${px}px`);
-  return () => document.documentElement.style.removeProperty("--tandem-editor-font-size");
-});
+createTextSizeControl(() => shortcutOverrides);
 
 // Right rail tabs are hard-coded to Annotations + Chat; selection and the
 // pending badge live in `layoutModel` (ADR-037, Unit 10b).
@@ -1739,7 +1736,7 @@ const tutorial = createTutorial(
       decorationsMuted={settingsState.settings.decorationsMuted}
       onUpdateDecorations={(partial) => settingsState.updateSettings(partial)}
       onOpenSettings={() => openSection("text-marks")}
-      textSize={settingsState.settings.textSize}
+      textPx={textPx(settingsState.settings)}
       editorMeasure={settingsState.settings.editorMeasure}
       onUpdateDisplay={(partial) => settingsState.updateSettings(partial)}
       formattingBarVisible={settingsState.settings.formattingBarVisible}
@@ -1761,7 +1758,7 @@ const tutorial = createTutorial(
         decorationsMuted={settingsState.settings.decorationsMuted}
         onUpdateDecorations={(partial) => settingsState.updateSettings(partial)}
         onOpenSettings={() => openSection("text-marks")}
-        textSize={settingsState.settings.textSize}
+        textPx={textPx(settingsState.settings)}
         editorMeasure={settingsState.settings.editorMeasure}
         onUpdateDisplay={(partial) => settingsState.updateSettings(partial)}
         sourceViewActive={documentWorkspace.inSourceView}
