@@ -1,6 +1,6 @@
 /**
  * Helpers shared by CLI stdio entry points (`mcp-stdio`, `channel`) and the
- * standalone server / monitor binaries that all speak MCP over stdout.
+ * standalone server binary, which all speak MCP over stdout.
  */
 
 import { DEFAULT_MCP_PORT } from "./constants.js";
@@ -8,8 +8,8 @@ import { DEFAULT_MCP_PORT } from "./constants.js";
 /**
  * In stdio MCP mode, stdout is the JSON-RPC wire — any stray library write
  * corrupts the protocol. Redirect `console.log/warn/info` to stderr so
- * incidental logging is safe. Callers that also run in-process tests (e.g.
- * `src/monitor/index.ts`) can gate this behind `!process.env.VITEST`.
+ * incidental logging is safe. Callers that also run in-process tests can gate
+ * this behind `!process.env.VITEST`.
  */
 export function redirectConsoleToStderr(): void {
   console.log = console.error;

@@ -17,16 +17,13 @@ import type { TandemEvent } from "./types.js";
  * Lives here rather than in `supervisor.ts`, where it started, because four
  * unrelated things now have to agree on the answer: the supervisor's stdin
  * wake, the SSE `?filter=wake` narrowing, the `/api/wake` WebSocket endpoint,
- * and the plugin monitor's stdout line. Two of those are user-visible honesty
+ * and the shared SSE consumer's "Claude is processing" indicator. Two of those are user-visible honesty
  * signals, so a drifted second copy would not fail loudly — it would quietly
  * report the wrong story.
  *
  * It sits in `src/shared/` rather than `src/server/` for the fourth: the
- * monitor and channel bundles must not cross the server layer boundary, which
- * is the same reason `src/shared/events/types.ts` exists. The monitor is the
- * one caller that applies the predicate to its OUTPUT while still consuming the
- * full stream — it needs `documentId` off every event, `document:*` included,
- * to attribute the awareness indicator.
+ * channel bundle must not cross the server layer boundary, which is the same
+ * reason `src/shared/events/types.ts` exists.
  *
  * **The delivery-state join is NOT one of them**, and it is worth saying so
  * where a maintainer will read it: the join runs on `isUnansweredAsk`, which is
@@ -77,8 +74,7 @@ export function isStartWorthy(event: TandemEvent): boolean {
  * consumer that reads only `type`'s presence (a `Monitor` watch, which hands
  * each line to the model, whose skill says "a wake tells you that, never
  * what") wakes on it as on any frame; nothing in Tandem switches on a wake
- * frame's `type`, and the plugin monitor reads `/api/events`, never this
- * socket. Never an SSE event name: the push-stream nudge is
+ * frame's `type`. Never an SSE event name: the push-stream nudge is
  * {@link OWNERSHIP_CHANGED_SSE_EVENT}.
  */
 export const OWNERSHIP_WAKE_FRAME_TYPE = "ownership";

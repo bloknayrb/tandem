@@ -11,7 +11,7 @@ const ROOT = join(import.meta.dirname, "..", "..");
  *
  * `src/server/acp/acp-flag.ts` reads the tsup compile-time global
  * `__ACP_ENABLED__`, which is defined ONLY in the `server` and `cli` tsup
- * bundles. Define-less sidecar bundles (`stdio-bridge`, `channel`, `monitor`)
+ * bundles. Define-less sidecar bundles (`stdio-bridge`, `channel`)
  * and `src/shared/` must NEVER reach `src/server/acp/acp-flag.ts` by any
  * import chain.
  */

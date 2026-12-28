@@ -1,7 +1,7 @@
 // Managed OpenCode via Agent Client Protocol (ACP, #2764, ADR-060), on since 1.2.
 // `__ACP_ENABLED__` is injected by tsup (see tsup.config.ts) from `ACP_ENABLED`
 // in src/shared/acp/contract.ts into the server + cli bundles. The define-less
-// bundles (stdio-bridge, channel, monitor) and `src/shared` never import this
+// bundles (stdio-bridge, channel) and `src/shared` never import this
 // module; `tests/server/acp-module-seam.test.ts` pins that.
 
 import { ACP_ENABLED, CODEX_AGENT_ENABLED } from "../../shared/acp/contract.js";

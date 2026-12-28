@@ -5,9 +5,8 @@
  * endpoint to the channel shim, which pushes them into Claude Code as
  * `notifications/claude/channel` messages.
  *
- * This module lives in `src/shared/` so that `src/channel/` and
- * `src/monitor/` can import wire-protocol types without crossing the
- * server layer boundary.
+ * This module lives in `src/shared/` so that `src/channel/` can import
+ * wire-protocol types without crossing the server layer boundary.
  */
 
 import { MODE_RELEASE_WAKE_ID_PREFIX } from "../constants.js";

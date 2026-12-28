@@ -72,14 +72,13 @@ describe("shared/sse-consumer.ts timeout coverage (post-#282)", () => {
     expectFetchWithTimeoutEndpoint(src, "/api/mode", "CHANNEL_MODE_FETCH_TIMEOUT_MS");
 
     // Awareness POSTs: scheduled flush (active=true) + auto-clear (idle)
-    // inside connectAndStreamOnce, plus the shutdown-drain flush
-    // (`flushFinalAwareness`).
+    // inside connectAndStreamOnce.
     expect(
       countMatches(
         src,
         /fetchWithTimeout\([\s\S]*?(?:\/api\/channel-awareness|API_CHANNEL_AWARENESS)/g,
       ),
-    ).toBe(3);
+    ).toBe(2);
     expect(countMatches(src, /CHANNEL_AWARENESS_FETCH_TIMEOUT_MS/g)).toBeGreaterThanOrEqual(3);
   });
 
@@ -96,13 +95,10 @@ describe("shared/sse-consumer.ts timeout coverage (post-#282)", () => {
     expect(src).toMatch(/reader\.cancel\(/);
   });
 
-  it("clears watchdog and awareness timers in finally (no leaked timers across reconnects)", async () => {
+  it("clears watchdog and stable-uptime timers in finally (no leaked timers across reconnects)", async () => {
     const src = await readFile(SSE_CONSUMER_PATH, "utf8");
     expect(src).toMatch(/finally\s*\{[\s\S]*?clearInterval\(watchdog\)/);
-    expect(src).toMatch(/finally\s*\{[\s\S]*?clearTimeout\(shutdownTimers\.awarenessTimer\)/);
-    expect(src).toMatch(/finally\s*\{[\s\S]*?clearTimeout\(shutdownTimers\.clearAwarenessTimer\)/);
-    // Also clears the stable-uptime timer (timer-leak fix from the monitor
-    // brought to event-bridge via the shared module).
+    // The awareness timers are tested by behaviour in tests/shared/sse-consumer/awareness.test.ts.
     expect(src).toMatch(/finally\s*\{[\s\S]*?clearTimeout\(stableTimer\)/);
   });
 });

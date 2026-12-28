@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Change the editor's text size a step at a time.** `Ctrl+Shift+.` makes the text larger and `Ctrl+Shift+,` smaller, from 12 to 28 px. **Larger** and **Smaller** are also in the **Display** menu (`Aa`), in Settings → Editor beside Small, Medium and Large, and in the command palette, and the two shortcuts can be changed in Settings → Shortcuts. Where there is room, lines widen with text larger than Medium, so each still holds about as many characters. On a French (AZERTY) keyboard these are the keys that superscript and `Ctrl+/` for Help used; `?` still opens Help, and changing the text size shortcuts gives superscript its keys back.
 - **Tandem tells you when a comment's text changed on disk.** When a file is reloaded and the text a comment, note, highlight or suggestion was on has changed or gone, a notice says how many there are and each card says so, still showing the old text. Clicking such a card no longer jumps to whatever stands in that place now, and a comment whose text only moved takes you to it. If the file changes again and the same text comes back in that place, the comment is attached to it again, unless the passage is long (over 200 characters) or a large part of the file changed with it. For a file that changed while it was closed in Tandem there is no notice, and the card may say nothing.
 
+### Removed
+
+- **`tandem monitor` is gone.** Only Tandem plugins from before 1.3 used it, and they run it from the Tandem version they were made for, so they keep working. Run from this version it says to update the plugin.
+
 ### Changed
 
 - **When a file changed on disk, Compare shows both versions side by side, and you can choose there.** The file on disk is on the left and your document on the right, with changed lines level and changed words marked. **Keep my edits** and **Reload from file** are in the same window. If the file changes again while you are looking, Tandem asks you to refresh first. For `.md` and `.txt` files.

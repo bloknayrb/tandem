@@ -5,7 +5,7 @@
  * Usage: run `tandem --help` for the full subcommand list. It is built below
  * from a single template literal, so that is the one place the list can go
  * stale — a second copy here had already drifted, omitting `start`,
- * `rotate-token`, `activate`, `license`, `mcp-stdio`, `channel`, `monitor` and
+ * `rotate-token`, `activate`, `license`, `mcp-stdio`, `channel` and
  * `--uninstall-scrub`.
  */
 
@@ -77,10 +77,6 @@ Usage:
                                     tandem server running on the host)
   tandem channel                    Run the Tandem channel shim (stdio MCP)
                                     (used by the plugin's tandem-channel entry)
-  tandem monitor                    For Tandem plugins from before 1.3: stream wake
-                                    lines to stdout for Claude Code to surface as
-                                    notifications. Newer plugins wake Claude
-                                    without it.
   tandem --version
   tandem --help
 `);
@@ -172,15 +168,14 @@ try {
     const { runChannelCli } = await import("./channel.js");
     await runChannelCli();
   } else if (args[0] === "monitor") {
-    // A plugin from before 1.3 has an experimental.monitors[] entry that runs `npx -y
-    // tandem-editor@<v> monitor`. Import the RUNTIME (../monitor/run.js),
-    // NOT ../monitor/index.js — index.js carries the standalone auto-run
-    // whose isDirectRun guard resolves TRUE inside the bundled CLI, which
-    // would fire main() a SECOND time (a doubled SSE subscription emitting
-    // every event twice). Dynamic + in-branch so the monitor runtime's
-    // module-load console→stderr redirect never fires for other commands.
-    const { main } = await import("../monitor/run.js");
-    await main();
+    // Removed in 1.5. Only a plugin from before 1.3 ran it, pinned to its own
+    // version, so this is for whoever types it. stderr only: such a plugin's
+    // host turned every stdout line into a model turn.
+    console.error(
+      "[tandem] `tandem monitor` was removed in Tandem 1.5. Update the Tandem plugin " +
+        "(`/plugin` in Claude Code): it wakes Claude without it.",
+    );
+    process.exit(1);
   } else if (args[0] === "doctor") {
     // The doctor logic is bundled into dist/cli (imported, not spawned):
     // scripts/ is NOT shipped in the npm package, so a spawn would have

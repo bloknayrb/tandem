@@ -1,5 +1,5 @@
 /**
- * Self-test for the fetch stub every monitor and channel spec stands on
+ * Self-test for the fetch stub every consumer and channel spec stands on
  * (#2631). Its dispatch used to answer with the FIRST matching registration,
  * so a later `stub.on(url, …)` for the same URL never took effect and the
  * cases that re-register mid-test (`mode-cache.test.ts`) asserted against

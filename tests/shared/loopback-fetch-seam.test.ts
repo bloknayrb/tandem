@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
  * #2422 seam: every other suite runs with `loopbackFetch` delegating to the
  * global `fetch` (tests/setup/loopback-fetch-passthrough.ts), so a request that
  * slipped back to the global `fetch` would be invisible to them. Pinned here
- * from source, for `src/cli`, `src/channel`, `src/monitor`, `src/shared` and
+ * from source, for `src/cli`, `src/channel`, `src/shared` and
  * (since the #1123 follow-up) all of `src/server`, where the local-model client
  * carries the chat prompt and so the document's text, and the start-up instance
  * checks decide whether a start goes ahead and which process it may end (#1758):
@@ -62,7 +62,7 @@ import { describe, expect, it } from "vitest";
  * actual behaviour.
  */
 const ROOT = resolve(__dirname, "../..");
-const DIRS = ["src/cli", "src/channel", "src/monitor", "src/shared", "src/server"];
+const DIRS = ["src/cli", "src/channel", "src/shared", "src/server"];
 const LOOPBACK = "src/shared/loopback-fetch.ts";
 const HTTP_ALLOWED = new Set(["src/cli/doctor.ts"]);
 

@@ -1,30 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { connectAndStream } from "../../src/monitor/index.js";
 import {
   ControllableStream,
   createFetchStub,
-  installMonitorFakeTimers,
+  installConsumerFakeTimers,
   sseFrame,
   sseResponse,
-} from "./fetch-harness.js";
+} from "../../helpers/fetch-harness.js";
+import { connectAndStream, resetConsumerHost } from "../../helpers/sse-consumer-host.js";
 
 describe("SSE handshake vs stream timeout", () => {
   let stub: ReturnType<typeof createFetchStub>;
-  let stdoutSpy: ReturnType<typeof vi.spyOn>;
 
-  beforeEach(async () => {
-    installMonitorFakeTimers();
+  beforeEach(() => {
+    installConsumerFakeTimers();
     stub = createFetchStub();
     stub.install();
     stub.on("/api/channel-awareness", () => new Response("", { status: 200 }));
-    stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-    const mod = await import("../../src/monitor/index.js");
-    mod._resetMonitorStateForTests();
+    resetConsumerHost();
   });
   afterEach(() => {
     stub.restore();
     vi.useRealTimers();
-    stdoutSpy.mockRestore();
   });
 
   it("aborts the handshake if the fetch call hasn't returned within CONNECT_FETCH_TIMEOUT_MS", async () => {

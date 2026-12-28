@@ -92,7 +92,7 @@ describe("CI runs the Node versions Tandem ships on", () => {
       run: [
         "node scripts/ci/ownership-bundle-probe.mjs --expect on",
         "node scripts/ci/stdio-smoke.mjs",
-        "node scripts/ci/monitor-smoke.mjs",
+        "node scripts/ci/channel-smoke.mjs",
         "",
       ].join("\n"),
       "timeout-minutes": 4,

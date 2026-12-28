@@ -17,7 +17,6 @@ aliases: [Architecture, System architecture, How Tandem is built]
 - [Chat Data Flow](#chat-data-flow)
 - [Channel Push (Real-Time Events)](#channel-push-real-time-events)
 - [Plugin Wake](#plugin-wake)
-- [Plugin Monitor](#plugin-monitor-plugins-from-before-13)
 - [Shared State: Y.Doc](#shared-state-ydoc)
 - [Coordinate Systems](#coordinate-systems)
 - [Toast Notification Pipeline](#toast-notification-pipeline)
@@ -541,7 +540,7 @@ All MCP-initiated Y.Map writes go through **`withMcp(doc, () => { ... })`** from
 Payload shapes are declared in `src/shared/events/types.ts` and built by the five payload
 builders in `src/server/annotations/projection.ts` — those builders take a `ChannelEligible`
 brand, so the only way to construct an annotation-bearing payload is through
-`narrowForChannel`. The table below is the wire, and it is what the shim and monitor parse.
+`narrowForChannel`. The table below is the wire, and it is what the shim parses.
 
 | Event Type | Trigger | Payload |
 |---|---|---|
@@ -574,60 +573,20 @@ Components:
 
 The shim coexists with the HTTP MCP server — Claude Code connects to both simultaneously. This is not a split of the tool surface: every Tandem tool is registered on the HTTP server, `tandem_reply` included. The shim exists to carry channel push, and it re-exposes `tandem_reply` so a reply can be sent on the same transport that delivered the event.
 
-### Permission Relay (withdrawn, #1885)
-
-The shim used to declare `claude/channel/permission`, which tells Claude Code to forward each tool-approval prompt to it as a `notifications/claude/channel/permission_request` notification. The shim posted the prompt to `POST /api/channel-permission`, and the server held it in a map that `GET /api/channel-permission` served.
-
-**There was never a return leg.** Nothing in `src/client/` displayed a prompt, a notification cannot be answered, and `POST /api/channel-permission-verdict` only deleted the pending entry. The capability had been declared ahead of an implementation that never landed (#1794 corrected the docs that described it as shipped). The stored `description` lines were readable by any local caller (#1884).
-
-As of #1885 the capability is withdrawn, the shim registers no notification handler (the MCP SDK drops an unhandled notification), and the three routes and their two `NON_LOOPBACK_ALLOWED` entries are deleted. The withdrawal also removed rationale (1) for keeping the channel canonical, which [ADR-047](decisions.md#adr-047-claude-code-push-transport-activation) §3 had already voided. Re-declaring the capability is a security change; ADR-047's 2026-10-28 update states what it would need.
-
-## Plugin Wake
-
-`hooks/tandem-wake.js` is a Claude Code hooks module ("mod"): Claude Code loads it from the installed plugin (`hooks/hooks.json`) and runs it in its own worker, with no Node, no DOM and no timers but `$.clock`. It replaced the plugin's monitor in 1.3 ([ADR-049](decisions.md#adr-049-the-self-armed-wake--ws-transport-no-arbitration-payload-free-frames), amendment of 2026-12-24).
-
-- **When it listens.** After a Tandem tool has succeeded in the session. It then holds one `GET /api/events?filter=wake` to `http://127.0.0.1:3479`, the address in the plugin's own server entry, with the session id of the process as `X-Claude-Session-Id`. That is the id the plugin's stdio bridge sends too, and it does not change at `/clear`, so ownership treats both as one session.
-- **What it does with an event.** Nothing in it is used. One second later, and not during a turn, it calls `$.prompt.submit` with one fixed sentence. A main-session `tandem_checkInbox` that succeeds clears what was waiting.
-- **Its limits.** 60 wakes an hour, five seconds apart; a wake no poll answers holds the next one for five minutes and is repeated once; it lets go at `/clear`, after an hour without Tandem, 12 hours after the user last wrote, and on a 403 (a licence refusal). They bound an accepted risk, and `tests/plugin/tandem-wake.test.ts` runs the shipped file against a fake `$` to hold them.
-- **Connection.** Claude Code ends a stream at ten minutes, so the next one opens at nine and a half and takes over at Tandem's `: connected` greeting. After a drop it reconnects with `Last-Event-ID`; a gap longer than the server's replay is treated as something new.
-- **Reloads.** Its state is kept in `$.state`, so `/reload-plugins` or a plugin update keeps the limits.
-- **What it does not run in.** A session nobody can see (`claude -p`), and a Claude Code without `$.http.stream` (before 2.1.333), where it stays idle.
-
-The plugin is installed as one zip on the GitHub Release, made by `scripts/plugin-archive.mjs` from the published npm package. Its servers start `dist/stdio-bridge/index.js` and `dist/channel/index.js` with `node`. The committed `.claude-plugin/plugin.json` keeps the `npx` form, for an install from a git tag, which has no `dist/`.
-
----
-
-## Plugin Monitor (plugins from before 1.3)
-
-> **Retired from the plugin in 1.3; the command stays for plugins already installed.** It activates on Claude Code 2.1.212 and newer, only in interactive sessions, on the first dispatch of the Tandem skill (#1354). Its history is in [ADR-028](decisions.md#adr-028-plugin-monitor-url-and-auth-resolution--userconfig-over-hardcoded-default).
-
-The plugin monitor (`src/monitor/index.ts`) is an alternative to the channel shim (#1201) for receiving real-time events from Tandem. It is installed as a Claude Code plugin rather than spawned as a stdio subprocess.
-
-### Role
-
-`main()` connects to `GET /api/events` (the same SSE endpoint used by the channel shim) and writes one **payload-free wake line** per event to stdout — the event type plus an instruction to call `tandem_checkInbox`, never the content. Claude Code routes each stdout line to the user as a plugin notification — no polling, no `--dangerously-load-development-channels` flag required.
-
-**Payload-free is a contract, not an implementation detail** ([ADR-049](decisions.md) decision 2, extended to this path in #1354). Until #1354 the line was `formatEventContent(event)`, which carries the annotation body, a verbatim document slice, chat text, selected text, the filename and `[doc: <documentId>]` — and a stdout line here becomes an *unsolicited* model turn, so that was content pushed at a model that had not asked for it. The three reasons it is now a wake, ascending: a line with no content cannot leak content (the sharp case is an imported comment, where "Send to Claude" promotes someone else's words onto this emit branch); a model that answers from the payload never calls `tandem_checkInbox`, so the item is never marked surfaced and is re-reported; and wakes are lossy under load, so answering from one means answering from a view the model cannot discover is partial (measured on the self-armed `ws` watch — `monitor-self-arm-probe.md` — and transferred here because the loss is in the stdout→notification half the two paths share, including the same host-side rate limiter; a burst has not been run on this path).
-
-The monitor still consumes the **full** stream rather than `?filter=wake`, because `flushAwareness` needs `event.documentId` to attribute the "Claude is working" indicator to a document and a wake frame carries none. The payload stays inside the monitor process. Dropping per-document awareness here is the one remaining step to making it a `?filter=wake` consumer outright.
-
-**The flagless property has a precondition.** Monitors are spawned `spawn(cmd, [], { shell: true })`, and `shell: true` on POSIX is a *non-login* `/bin/sh -c` — no profile is sourced, so the monitor inherits whatever PATH Claude Code itself started with. A terminal launch works; a GUI launch often has no Node and the monitor dies `exit 127` — now only in sessions that dispatched the Tandem skill, since #1354 replaced `when: "always"` with `on-skill-invoke`, but still every time it is armed. There is no manifest-level fix: the monitor command is one static string for every platform, and `sh -lc '…'` has no equivalent under the `cmd.exe` that `shell: true` resolves to on Windows. See `docs/spikes/plugin-delivery.md`.
-
 ### Startup
 
-`main()` warms the mode cache with a blocking `getCachedMode()` call before entering the reconnect loop. On a true cold start (no successful fetch ever), this call falls back to the documented cold-start default `TANDEM_MODE_DEFAULT` (`"tandem"`). The mode cache is otherwise **stale-preserving** (#822): once a real mode has been observed, no subsequent failure — including a later warm-up failure — ever changes it. If the Tandem server is not yet running, the startup warm-up uses the cold-start default and the reconnect loop begins immediately.
+`runEventConsumer` warms the mode cache with a blocking `getCachedMode()` call before entering the reconnect loop. On a true cold start (no successful fetch ever), this call falls back to the documented cold-start default `TANDEM_MODE_DEFAULT` (`"tandem"`). The mode cache is otherwise **stale-preserving** (#822): once a real mode has been observed, no subsequent failure — including a later warm-up failure — ever changes it. If the Tandem server is not yet running, the warm-up uses the cold-start default and the reconnect loop begins immediately.
 
 ### Event Loop
 
-`connectAndStream` opens SSE with `Last-Event-ID` for resume, decodes frames, and processes each one:
+`connectAndStreamOnce` opens SSE with `Last-Event-ID` for resume, decodes frames, and processes each one:
 
-1. JSON parse errors are logged (event ID + frame tail) and skipped without advancing `lastEventId` — bad frames are re-delivered on reconnect.
-2. Schema validation errors are logged separately and also skip `lastEventId`.
-3. Valid events become a single payload-free wake line on stdout (see Role above). `formatEventContent()` is no longer on this path.
+1. A frame that is not JSON, that fails schema validation, or that outgrows the buffer cap is logged and skipped, and `lastEventId` advances past it: re-delivering it on every reconnect would fail the same way each time.
+2. A valid event that passes the Solo gate below goes to the shim, which forwards it as one `notifications/claude/channel`.
 
 ### Mode Check: Stale-Preserving Policy
 
-**The server is authoritative for Solo suppression** (WS-A2 Phase 7): `shouldForwardExternally` in `src/server/events/queue.ts` withholds non-chat events from external subscribers unless mode reads `"tandem"`, at both delivery points (the `pushEvent` fan-out and `replaySince`). It tests for `"tandem"` rather than "not Solo" so an **indeterminate** mode (the CTRL_ROOM mode key absent after a lost or corrupt session) fails CLOSED; the same rule governs the pre-buffer `isUserPrivacyHeld` hold. Note this is strictly *stricter* than `hideFromAI` on the pull surfaces, which in indeterminate withholds only records carrying the persisted `heldInSolo` marker — the push gate forgoes only the notification, so over-withholding costs nothing and the pull path still delivers on the next `checkInbox`. The consumer-side gate described below is a **compatibility layer**, not the enforcement mechanism — it exists because the monitor and channel shim are version-pinned per release in `.claude-plugin/plugin.json` while the desktop server updates on the Tauri updater's own track, so a new consumer can run against an older, un-gated server. Against a current server the consumer gate catches nothing extra in Solo, but it is **not inert**: because its mode cache is stale-preserving, it keeps dropping events after a Solo→Tandem release until a successful `/api/mode` refresh lands (unbounded if those keep failing), and the drops are permanent because `lastEventId` advances past them. The release wake is exempted by id for exactly that reason. The stale-preserving policy below is unchanged and still accurate.
+**The server is authoritative for Solo suppression** (WS-A2 Phase 7): `shouldForwardExternally` in `src/server/events/queue.ts` withholds non-chat events from external subscribers unless mode reads `"tandem"`, at both delivery points (the `pushEvent` fan-out and `replaySince`). It tests for `"tandem"` rather than "not Solo" so an **indeterminate** mode (the CTRL_ROOM mode key absent after a lost or corrupt session) fails CLOSED; the same rule governs the pre-buffer `isUserPrivacyHeld` hold. Note this is strictly *stricter* than `hideFromAI` on the pull surfaces, which in indeterminate withholds only records carrying the persisted `heldInSolo` marker — the push gate forgoes only the notification, so over-withholding costs nothing and the pull path still delivers on the next `checkInbox`. The consumer-side gate described below is a **compatibility layer**, not the enforcement mechanism — it exists because the channel shim is version-pinned per release in `.claude-plugin/plugin.json` while the desktop server updates on the Tauri updater's own track, so a new consumer can run against an older, un-gated server. Against a current server the consumer gate catches nothing extra in Solo, but it is **not inert**: because its mode cache is stale-preserving, it keeps dropping events after a Solo→Tandem release until a successful `/api/mode` refresh lands (unbounded if those keep failing), and the drops are permanent because `lastEventId` advances past them. The release wake is exempted by id for exactly that reason. The stale-preserving policy below is unchanged and still accurate.
 
 The mode cache (`getCachedMode()` warm-up + `getModeSync()` / `refreshMode()` hot path) is **stale-preserving** (#822). The user directive is that Solo/Tandem mode must NOT change unless the user explicitly changes it, so a transient `/api/mode` failure must never flip the mode:
 
@@ -638,30 +597,23 @@ The mode cache (`getCachedMode()` warm-up + `getModeSync()` / `refreshMode()` ho
 
 **Rationale:** Flipping the mode on a hiccup — to either a "solo" or a "tandem" default — would change the user's collaboration mode without the user asking. The only legitimate mode change is the server reporting a new value (the user toggled Solo/Tandem). `cachedModeAt === 0` is the cold-start sentinel: it is the one and only state in which a failure may fall back to the hardcoded default; after the first success `cachedModeAt` is non-zero forever, so failures can never revert a known mode.
 
-**Cold-start default convergence:** both the server-side `/api/mode` handler and the monitor/channel-side `getCachedMode()` now default to the same value, `TANDEM_MODE_DEFAULT` (`"tandem"`). The server applies it via `TandemModeSchema.catch(TANDEM_MODE_DEFAULT)` for missing/malformed durable state; the consumer applies it only on a genuine cold-start fetch failure. Tests in `tests/monitor/integration.test.ts` fence the shared default; `tests/monitor/mode-cache.test.ts` covers both the cold-start default paths (non-JSON, unrecognized value, missing field, non-string) and the stale-preserving guarantee (an observed mode survives a later failure).
+**Cold-start default convergence:** both the server-side `/api/mode` handler and the channel shim's `getCachedMode()` now default to the same value, `TANDEM_MODE_DEFAULT` (`"tandem"`). The server applies it via `TandemModeSchema.catch(TANDEM_MODE_DEFAULT)` for missing/malformed durable state; the consumer applies it only on a genuine cold-start fetch failure. Tests in `tests/shared/sse-consumer/integration.test.ts` fence the shared default; `tests/shared/sse-consumer/mode-cache.test.ts` covers both the cold-start default paths (non-JSON, unrecognized value, missing field, non-string) and the stale-preserving guarantee (an observed mode survives a later failure).
 
 ### Retry Semantics
 
-Reconnect uses exponential backoff: 2s / 4s / 8s / 16s / 30s (cap). The retry counter resets **only after `STABLE_CONNECTION_MS` (60s) of continuous uptime** — resetting per event would let a connect-then-die flap re-arm the once-per-outage report on every cycle, and each stdout write is a model turn.
+Reconnect uses exponential backoff: 2s / 4s / 8s / 16s / 30s (cap). The retry counter resets **only after `STABLE_CONNECTION_MS` (60s) of continuous uptime** — resetting per event would let a connect-then-die flap re-arm the once-per-outage report on every cycle.
 
-**The consumer never exits and never stops retrying (#1804).** Neither host is respawned — the plugin monitor and the channel shim are each launched once per Claude Code session — so a process that gave up killed the push path for the rest of that session. After `CHANNEL_MAX_RETRIES` consecutive failures the consumer reports **once per outage**:
-1. POSTs `/api/channel-error` with `MONITOR_CONNECT_FAILED`.
-2. Writes one user-facing line to stdout: "Tandem monitor lost its connection and is retrying in the background — tandem_checkInbox still works and is authoritative."
-3. Keeps retrying at the 30s cap, with the per-failure stderr lines suppressed until the connection is restored.
-
-A later outage, after a recovery that survived `STABLE_CONNECTION_MS`, reports again.
+**The consumer never exits and never stops retrying (#1804).** The shim is not respawned — Claude Code launches it once per session — so a process that gave up killed the push path for the rest of that session. After `CHANNEL_MAX_RETRIES` consecutive failures the consumer reports **once per outage**, by a POST to `/api/channel-error` with `CHANNEL_CONNECT_FAILED`, and keeps retrying at the 30s cap with the per-failure stderr lines suppressed until the connection is restored. A later outage, after a recovery that survived `STABLE_CONNECTION_MS`, reports again.
 
 ### Awareness Lifecycle
 
-Each incoming event schedules a debounced (500ms) POST to `/api/channel-awareness` (`active: true, status: "processing: <type>"`), followed by an auto-clear POST 3s later (`active: false, status: "idle"`).
+Each wake-worthy event (`isWakeWorthy`; never `document:*`) schedules a debounced (500ms) POST to `/api/channel-awareness` (`active: true, status: "processing: <type>"`), followed by an auto-clear POST 3s later (`active: false, status: "idle"`).
 
-This is a **push-consumer heartbeat, not Claude's presence** — it fires on event receipt by the shim/monitor, which happens whether or not a model is attached. The server records it in `events/push-liveness.ts` for diagnostics (`/health`'s loopback-only `push` field, surfaced by `tandem doctor`) and does not write it to any document. It is the only positive evidence that the server→consumer leg of the push path works, and it is **not** evidence of delivery to a model: an inert channel shim receives every event and discards it. The `StatusBar` renders Claude's status from `ClaudeAwareness`, which only `tandem_status` and typing-presence write.
-
-On SIGINT/SIGTERM, `finalClearAwareness()` drains any in-flight awareness POSTs and then sends a final `active: false` clear for the last-known `documentId`. If no awareness was ever scheduled (no event carried a `documentId`), the shutdown POST is skipped — sending `{documentId: null}` is ambiguous and the server may reject it. `shutdownMonitor` exits 0 on a clean clear and 1 if the clear returned non-OK or threw. VITEST guards (`process.env.VITEST !== "true"`) prevent signal-listener accumulation across test files.
+This is a **push-consumer heartbeat, not Claude's presence** — it fires when the shim receives such an event, which happens whether or not a model is attached. The server records it in `events/push-liveness.ts` for diagnostics (`/health`'s loopback-only `push` field, surfaced by `tandem doctor`) and does not write it to any document. It is the only positive evidence that the server→consumer leg of the push path works, and it is **not** evidence of delivery to a model: an inert channel shim receives every event and discards it. The `StatusBar` renders Claude's status from `ClaudeAwareness`, which only `tandem_status` and typing-presence write.
 
 ### Fetch Timeouts
 
-The plugin monitor and channel shim both bound their outbound HTTP calls so a half-open Tandem server cannot wedge the push bridge silently. The shared timeout helper lives in `src/shared/fetch-with-timeout.ts`. Its callers are `src/shared/sse-consumer.ts` — which both the monitor and the channel shim delegate to — and `src/channel/run.ts`.
+The channel shim bounds its outbound HTTP calls so a half-open Tandem server cannot wedge the push bridge silently. The shared timeout helper lives in `src/shared/fetch-with-timeout.ts`. Its callers are `src/shared/sse-consumer.ts`, which the shim delegates to, and `src/channel/run.ts`.
 
 1. **`fetchWithTimeout(url, init, ms)`** — delegates through `authFetch`, applies `AbortSignal.timeout(ms)`, and composes it with any caller-provided abort signal. Used for all request-response routes.
 2. **Split handshake + inactivity watchdog** — used for the streaming `/api/events` route. A local `AbortController` bounds the handshake; once the response headers arrive the controller's timer is cleared, and a separate inactivity watchdog cancels the body stream if no bytes arrive for `SSE_INACTIVITY_TIMEOUT_MS`. See [lesson #42](./lessons-learned.md#42-abortsignal-passed-to-fetch-governs-the-response-body-too).
@@ -693,6 +645,29 @@ So: on a Claude Desktop target only the HTTP `tandem` MCP entry is written, and 
 **Existing installs keep their entry, deliberately.** This changes the default for setups run from here on; it does not reach back. A boot-time prune was written and then dropped, and the reason is worth keeping: an entry written by the old default is **byte-identical** to one written by `--with-channel-shim`, because the same code produced both. Nothing on disk distinguishes a legacy artifact from a deliberate opt-in, so a prune cannot delete the first without sometimes deleting the second — and for a hand-launched interactive session the shim plus `--dangerously-load-development-channels` is still the only channel mechanism that exists. Silently removing that from a user who is relying on it is a worse failure than leaving an inert consumer attached for the users who are not. Running `tandem setup --apply --without-channel-shim` removes the entry, and that is the honest way to get it gone. Absent that flag, every `tandem setup` and `tandem rotate-token` path preserves what is registered, on every target kind (#1760): a `targetPushSupport` of `none` is a ceiling on creation, never a licence to remove. Two other routes still delete it, and both are explicit user acts elsewhere — `tandem --uninstall-scrub` (which removes every Tandem entry) and confirming a wizard diff that lists it. What #1760 removed is the *implicit* deletion, not every deletion.
 
 The two paths that actually deliver are unaffected: launcher-spawned sessions are woken by the supervisor writing to the child's stdin (#1266), and hand-launched sessions can arm their own watch ([ADR-049](decisions.md#adr-049-the-self-armed-wake--ws-transport-no-arbitration-payload-free-frames)).
+
+### Permission Relay (withdrawn, #1885)
+
+The shim used to declare `claude/channel/permission`, which tells Claude Code to forward each tool-approval prompt to it as a `notifications/claude/channel/permission_request` notification. The shim posted the prompt to `POST /api/channel-permission`, and the server held it in a map that `GET /api/channel-permission` served.
+
+**There was never a return leg.** Nothing in `src/client/` displayed a prompt, a notification cannot be answered, and `POST /api/channel-permission-verdict` only deleted the pending entry. The capability had been declared ahead of an implementation that never landed (#1794 corrected the docs that described it as shipped). The stored `description` lines were readable by any local caller (#1884).
+
+As of #1885 the capability is withdrawn, the shim registers no notification handler (the MCP SDK drops an unhandled notification), and the three routes and their two `NON_LOOPBACK_ALLOWED` entries are deleted. The withdrawal also removed rationale (1) for keeping the channel canonical, which [ADR-047](decisions.md#adr-047-claude-code-push-transport-activation) §3 had already voided. Re-declaring the capability is a security change; ADR-047's 2026-10-28 update states what it would need.
+
+## Plugin Wake
+
+`hooks/tandem-wake.js` is a Claude Code hooks module ("mod"): Claude Code loads it from the installed plugin (`hooks/hooks.json`) and runs it in its own worker, with no Node, no DOM and no timers but `$.clock`. It replaced the plugin's monitor (`tandem monitor`, deleted in 1.5) in 1.3 ([ADR-049](decisions.md#adr-049-the-self-armed-wake--ws-transport-no-arbitration-payload-free-frames), amendment of 2026-12-24).
+
+- **When it listens.** After a Tandem tool has succeeded in the session. It then holds one `GET /api/events?filter=wake` to `http://127.0.0.1:3479`, the address in the plugin's own server entry, with the session id of the process as `X-Claude-Session-Id`. That is the id the plugin's stdio bridge sends too, and it does not change at `/clear`, so ownership treats both as one session.
+- **What it does with an event.** Nothing in it is used. One second later, and not during a turn, it calls `$.prompt.submit` with one fixed sentence. A main-session `tandem_checkInbox` that succeeds clears what was waiting.
+- **Its limits.** 60 wakes an hour, five seconds apart; a wake no poll answers holds the next one for five minutes and is repeated once; it lets go at `/clear`, after an hour without Tandem, 12 hours after the user last wrote, and on a 403 (a licence refusal). They bound an accepted risk, and `tests/plugin/tandem-wake.test.ts` runs the shipped file against a fake `$` to hold them.
+- **Connection.** Claude Code ends a stream at ten minutes, so the next one opens at nine and a half and takes over at Tandem's `: connected` greeting. After a drop it reconnects with `Last-Event-ID`; a gap longer than the server's replay is treated as something new.
+- **Reloads.** Its state is kept in `$.state`, so `/reload-plugins` or a plugin update keeps the limits.
+- **What it does not run in.** A session nobody can see (`claude -p`), and a Claude Code without `$.http.stream` (before 2.1.333), where it stays idle.
+
+The plugin is installed as one zip on the GitHub Release, made by `scripts/plugin-archive.mjs` from the published npm package. Its servers start `dist/stdio-bridge/index.js` and `dist/channel/index.js` with `node`. The committed `.claude-plugin/plugin.json` keeps the `npx` form, for an install from a git tag, which has no `dist/`.
+
+A plugin from before 1.3 runs a monitor from its own pinned npm version against whatever server is installed, so the server still accepts what that one sends: the full `/api/events` stream, `/api/channel-awareness`, and `MONITOR_CONNECT_FAILED` on `/api/channel-error`.
 
 ---
 
@@ -1244,21 +1219,13 @@ Detailed file-level listing for navigating the codebase. For architectural conte
 
 ### CLI (`src/cli/`)
 
-- `index.ts` -- CLI entrypoint for the `tandem` global command. Dispatches `setup`, `doctor`, `rotate-token`, `activate`, `license`, `mcp-stdio`, `channel`, `monitor`, `--uninstall-scrub`, `--help`, `--version`, and bare/`start`. Top-level error handler with reinstall guidance. See [docs/cli.md](cli.md) for the user-facing reference.
+- `index.ts` -- CLI entrypoint for the `tandem` global command. Dispatches `setup`, `doctor`, `rotate-token`, `activate`, `license`, `mcp-stdio`, `channel`, `--uninstall-scrub`, `--help`, `--version`, and bare/`start`. Top-level error handler with reinstall guidance. See [docs/cli.md](cli.md) for the user-facing reference.
 - `setup.ts` -- `tandem setup` command. Bare invocation prints wizard-driven guidance; `tandem setup --apply [--force] [--target=<kind>] [--with-channel-shim] [--without-channel-shim]` writes MCP config non-interactively. The config-writing helpers (`buildMcpEntries`, `detectTargets`, `applyConfig`, `applyConfigWithToken`, `installSkill`) live in `src/server/integrations/apply.ts` (#477 PR 3c-ii-a).
 - `start.ts` -- `tandem start` (default command). Spawns `node dist/server/index.js` with the user environment, forwards signals, pre-validates server entry point exists.
 - `doctor.ts` -- The `tandem doctor` check collector, bundled into `dist/cli` rather than spawned: `scripts/` is not shipped in the npm package. Shared with `GET /api/diagnostics` and the `tandem_diagnostics` MCP tool.
 - `license.ts` -- `tandem activate` and `tandem license`.
 - `rotate-token.ts`, `uninstall-scrub.ts`, `mcp-stdio.ts`, `channel.ts` -- one file per remaining subcommand.
 - `preflight.ts`, `node-version.ts`, `win-path-guard.ts`, `skill-content.ts` -- startup checks, the Windows path guard, and the bundled skill text.
-
-### Plugin Monitor (`src/monitor/`)
-
-Run as `tandem monitor` by the `experimental.monitors[]` entry of plugins from before 1.3 (#1201). The current plugin wakes Claude with `hooks/tandem-wake.js` instead.
-
-- `index.ts` -- Standalone entry with an auto-run guard. **Not** what the CLI imports: the guard resolves true inside the bundled CLI, which would fire `main()` twice and double every event.
-- `run.ts` -- The runtime the CLI's `monitor` branch imports. Subscribes to `GET /api/events` and writes payload-free wake lines to stdout for Claude Code to surface as notifications (#1354).
-- Shares the Solo-mode consumer gate in `src/shared/sse-consumer.ts`, retained as a version-skew compatibility layer — see [ADR-028](decisions.md).
 
 ### Channel Shim (`src/channel/`)
 
@@ -1387,7 +1354,7 @@ Run as `tandem monitor` by the `experimental.monitors[]` entry of plugins from b
 ### Scripts & Config
 
 - `scripts/ci/stdio-smoke.mjs` -- CI smoke test: spawns real HTTP server + stdio proxy, sends MCP initialize → tools/list, asserts ≥20 tools registered. Self-contained ESM with cleanup watchdogs.
-- `tsup.config.ts` -- Five-entry tsup build (server, CLI, channel, monitor, stdio-bridge). Server entry injects `__MCP_SDK_VERSION__` at build time. `selfContained` config for Tauri bundles (no node_modules).
+- `tsup.config.ts` -- Four-entry tsup build (server, CLI, channel, stdio-bridge). Server entry injects `__MCP_SDK_VERSION__` at build time. `selfContained` config for Tauri bundles (no node_modules).
 
 ### Claude Code Automation (`.claude/`)
 
