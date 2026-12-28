@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { REQUIRED_LEGS } from "../../scripts/pmd-fidelity/constants.js";
+import { REQUIRED_6B_LEGS, REQUIRED_LEGS } from "../../scripts/pmd-fidelity/constants.js";
 import { editOnPagesAnywhere, PMD_EDIT_ON_PAGES } from "../../src/shared/pmd/edit-on-pages.js";
 
 describe("Edit on pages flag (ADR-063 rule 7)", () => {
-  it("turns an engine on only once its fidelity leg is required", () => {
+  it("turns an engine on only once its fidelity and end-to-end legs are both required", () => {
     for (const [engine, on] of Object.entries(PMD_EDIT_ON_PAGES)) {
-      if (on) expect(REQUIRED_LEGS as readonly string[], engine).toContain(engine);
+      if (!on) continue;
+      expect(REQUIRED_LEGS as readonly string[], `${engine}: fidelity (6a)`).toContain(engine);
+      expect(REQUIRED_6B_LEGS as readonly string[], `${engine}: end-to-end (6b)`).toContain(engine);
     }
   });
 

@@ -339,10 +339,13 @@ window loads fonts that anyone who sent the file chose. **Dark until an engine's
 answers 404 and the window never asks. One engine can be lit for the page-editing E2E harness
 alone (`src/server/file-io/pmd-edit-engines.ts`): only when the server's argv carries
 `--tandem-e2e-harness`, which no shipped launcher passes, and `TANDEM_PMD_EDIT_HARNESS` names the
-engine exactly. The pages reply names the lit engines in `editOnPages`, which the editing surface
-will read in place of a build switch (until it lands, the window's runs and fonts requests still
-check the build-time flag, so the harness lights only the server's half);
-`tests/server/pmd-edit-engines.test.ts` pins the one reader. Lighting it skips rule 7's
+engine exactly. The pages reply names the lit engines in `editOnPages`, and the editing surface
+reads that in place of a build switch: once it names the window's engine, the mode asks for the
+runs and loads the file's faces, so the harness lights the window's half too (the page-editing
+end-to-end suite, `tests/pmd-edit/`, runs that way and is the only thing that sets the variable;
+`tests/scripts/pmd-edit-6b-wiring.test.ts` pins where it may be set). Only the pages session's background
+face sync (`syncFacesFor`) still reads the build-time flag. `tests/server/pmd-edit-engines.test.ts`
+pins the one reader. Lighting it skips rule 7's
 required-CI-leg gate, but only for someone who sets both the server's command line and its
 environment, that is, code already running as the user, which can do anything Tandem does. What
 bounds it once on:

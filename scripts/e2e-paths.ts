@@ -38,3 +38,12 @@ export const E2E_APP_DATA_BASENAME = "tandem-e2e-data";
  * launcher's per-run wipe clears it; the spec creates it.
  */
 export const E2E_DATA_DIR = `${E2E_APP_DATA_DIR}/sample-base`;
+
+/**
+ * The page-editing suite's own app data (`tests/pmd-edit/playwright.config.ts`),
+ * so a local run beside the ordinary suite wipes neither's. The launcher's
+ * literal allowlist holds both basenames; the wiring test holds the copies equal.
+ */
+export const PMD_EDIT_APP_DATA_DIR = "/tmp/tandem-pmd-edit-data";
+export const PMD_EDIT_APP_DATA_BASENAME = "tandem-pmd-edit-data";
+export const PMD_EDIT_DATA_DIR = `${PMD_EDIT_APP_DATA_DIR}/sample-base`;

@@ -27,6 +27,7 @@
   "include": [
     "tests/e2e/**/*.ts",
     "tests/perf/**/*.ts",
+    "tests/pmd-edit/**/*.ts",
     "scripts/screenshots/**/*.ts",
     "scripts/design-baselines/**/*.ts",
     "playwright.config.ts",

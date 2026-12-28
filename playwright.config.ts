@@ -195,6 +195,10 @@ export default defineConfig({
         // because scripts/e2e-server.mjs adds `--tandem-e2e-harness` to its
         // argv: a release build ignores the variable otherwise (#2410, V15).
         [MODELS_DEV_ORIGIN_ENV]: `http://127.0.0.1:${E2E_VITE_PORT}`,
+        // Dark whatever the shell exports: an empty name lights no engine
+        // (`pmdEditEngines`). Only tests/pmd-edit/playwright.config.ts lights
+        // one; tests/scripts/pmd-edit-6b-wiring.test.ts pins both.
+        TANDEM_PMD_EDIT_HARNESS: "",
       },
     },
   ],

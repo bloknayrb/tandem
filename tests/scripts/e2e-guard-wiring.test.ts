@@ -5,14 +5,23 @@ import { describe, expect, it } from "vitest";
 import rootConfig from "../../playwright.config";
 import baselinesConfig from "../../scripts/design-baselines/playwright.config";
 import { GUARD_PROBE_PORT } from "../../scripts/e2e-guard";
-import { E2E_APP_DATA_BASENAME, E2E_APP_DATA_DIR } from "../../scripts/e2e-paths";
+import {
+  E2E_APP_DATA_BASENAME,
+  E2E_APP_DATA_DIR,
+  PMD_EDIT_APP_DATA_BASENAME,
+  PMD_EDIT_APP_DATA_DIR,
+} from "../../scripts/e2e-paths";
 import shotConfig from "../../scripts/screenshots/playwright.config";
+import * as TEST_PORTS from "../../scripts/test-ports";
 import {
   E2E_MCP_PORT,
   E2E_VITE_PORT,
   E2E_WS_PORT,
   PERF_MCP_PORT,
   PERF_WS_PORT,
+  PMD_EDIT_MCP_PORT,
+  PMD_EDIT_VITE_PORT,
+  PMD_EDIT_WS_PORT,
 } from "../../scripts/test-ports";
 import { DEFAULT_MCP_PORT, DEFAULT_WS_PORT } from "../../src/shared/constants";
 
@@ -190,7 +199,8 @@ describe("#1492 — the E2E harness runs on its own reserved ports", () => {
     // followed the product's own docs. No harness port may ever appear in
     // that file, remedy block or otherwise.
     const doc = readFileSync(path.join(ROOT, "docs/troubleshooting.md"), "utf8");
-    for (const port of [E2E_VITE_PORT, E2E_WS_PORT, E2E_MCP_PORT, PERF_WS_PORT, PERF_MCP_PORT]) {
+    // Every export of scripts/test-ports.ts, so a new harness's ports join without a hand list.
+    for (const port of Object.values(TEST_PORTS)) {
       expect(doc).not.toContain(String(port));
     }
   });
@@ -202,7 +212,7 @@ describe("#1492 — the E2E harness runs on its own reserved ports", () => {
     // at ports the harness no longer uses (or, worse, at ports it now kills).
     const doc = readFileSync(path.join(ROOT, "CONTRIBUTING.md"), "utf8").replace(/\s+/g, " ");
     const m =
-      /currently Vite (\d+) with a backend on (\d+)\/(\d+) for E2E, and (\d+)\/(\d+) for the perf gate/.exec(
+      /currently Vite (\d+) with a backend on (\d+)\/(\d+) for E2E, (\d+)\/(\d+) for the perf gate, and Vite (\d+) with a backend on (\d+)\/(\d+) for the page-editing check/.exec(
         doc,
       );
     expect(m, "CONTRIBUTING.md no longer states the harness ports in the pinned shape").not.toBe(
@@ -214,6 +224,9 @@ describe("#1492 — the E2E harness runs on its own reserved ports", () => {
       E2E_MCP_PORT,
       PERF_WS_PORT,
       PERF_MCP_PORT,
+      PMD_EDIT_VITE_PORT,
+      PMD_EDIT_WS_PORT,
+      PMD_EDIT_MCP_PORT,
     ]);
     expect(doc).toContain(`(:${DEFAULT_WS_PORT}/:${DEFAULT_MCP_PORT})`);
   });
@@ -316,6 +329,10 @@ describe("e2e app-data basename", () => {
     const launcher = readFileSync(path.join(ROOT, "scripts/e2e-server.mjs"), "utf8");
     expect(path.basename(E2E_APP_DATA_DIR)).toBe(E2E_APP_DATA_BASENAME);
     expect(launcher).toContain(`const E2E_APP_DATA_BASENAME = "${E2E_APP_DATA_BASENAME}"`);
+    expect(path.basename(PMD_EDIT_APP_DATA_DIR)).toBe(PMD_EDIT_APP_DATA_BASENAME);
+    expect(launcher).toContain(
+      `const PMD_EDIT_APP_DATA_BASENAME = "${PMD_EDIT_APP_DATA_BASENAME}"`,
+    );
   });
 });
 

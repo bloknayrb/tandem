@@ -38,10 +38,13 @@ import path from "node:path";
 // exists to re-validate the dir independently before wiping it, and that
 // independence is what keeps a bad import from becoming a bad `rm`. Must match
 // `E2E_APP_DATA_BASENAME` there. (Same shape as tests/perf/perf-server.mjs.)
+// The second name is the page-editing suite's (`PMD_EDIT_APP_DATA_BASENAME`).
 const E2E_APP_DATA_BASENAME = "tandem-e2e-data";
+const PMD_EDIT_APP_DATA_BASENAME = "tandem-pmd-edit-data";
 const dir = process.env.TANDEM_APP_DATA_DIR;
 const resolved = dir ? path.resolve(dir) : null;
-if (!resolved || path.basename(resolved) !== E2E_APP_DATA_BASENAME) {
+const base = resolved ? path.basename(resolved) : null;
+if (!resolved || (base !== E2E_APP_DATA_BASENAME && base !== PMD_EDIT_APP_DATA_BASENAME)) {
   console.error(
     `[e2e-server] refusing to wipe unexpected TANDEM_APP_DATA_DIR: ${dir ?? "(unset)"}`,
   );
