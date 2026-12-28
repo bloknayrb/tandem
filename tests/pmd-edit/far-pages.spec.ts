@@ -26,6 +26,7 @@ import {
 import {
   closeAll,
   copySample,
+  DRAWN_P,
   enterMode,
   LEG,
   newMcp,
@@ -73,7 +74,7 @@ async function docText(page: Page): Promise<string> {
 async function clickEndOn(page: Page, n: number): Promise<void> {
   const i = await paragraphOnPage(page, n, PLAIN);
   expect(i, `no plain paragraph on page ${n}`).toBeGreaterThanOrEqual(0);
-  await page.locator("p.pmd-pe-block").nth(i).click();
+  await page.locator(DRAWN_P).nth(i).click();
   await page.keyboard.press("End");
 }
 
@@ -114,35 +115,38 @@ if (LEG === "msedge") {
       // pass meets them (decided 2026-12-28).
       await page.goto("/");
       await enterMode(page);
-      const timing = await page.evaluate(async (id) => {
-        // biome-ignore lint/suspicious/noExplicitAny: modules Vite serves to the page
-        const load = (u: string): Promise<any> => import(/* @vite-ignore */ u);
-        const pagesMod = await load("/src/client/utils/pmd-pages.ts");
-        const Y = await load("/node_modules/.vite/deps/yjs.js");
-        // biome-ignore lint/suspicious/noExplicitAny: the Tiptap editor on its element
-        const ed = (document.querySelector(".ProseMirror") as any).editor;
-        const ydoc = ed.extensionManager.extensions.find(
-          (e: { name: string }) => e.name === "collaboration",
-        ).options.document;
-        const layouts: number[] = [];
-        for (let k = 0; k < 3; k++) {
-          const a = await pagesMod.fetchPmdPages(id, Y.encodeStateVector(ydoc));
-          if (a.ok && "pages" in a && a.pages.layoutMs !== null) layouts.push(a.pages.layoutMs);
-        }
-        // One keystroke's plugin work: a one-character insert in page 1's
-        // first paragraph, dispatched and timed, then undone, twenty times.
-        const first = [...document.querySelectorAll("p.pmd-pe-block")][1];
-        const at = ed.view.posAtDOM(first, 0) + 1;
-        const keys: number[] = [];
-        for (let k = 0; k < 20; k++) {
-          const t0 = performance.now();
-          ed.view.dispatch(ed.state.tr.insertText("x", at));
-          keys.push(performance.now() - t0);
-          ed.view.dispatch(ed.state.tr.delete(at, at + 1));
-        }
-        keys.sort((a, b) => a - b);
-        return { layouts, key: keys[Math.floor(keys.length / 2)] };
-      }, documentId);
+      const timing = await page.evaluate(
+        async ([id, drawn]) => {
+          // biome-ignore lint/suspicious/noExplicitAny: modules Vite serves to the page
+          const load = (u: string): Promise<any> => import(/* @vite-ignore */ u);
+          const pagesMod = await load("/src/client/utils/pmd-pages.ts");
+          const Y = await load("/node_modules/.vite/deps/yjs.js");
+          // biome-ignore lint/suspicious/noExplicitAny: the Tiptap editor on its element
+          const ed = (document.querySelector(".ProseMirror") as any).editor;
+          const ydoc = ed.extensionManager.extensions.find(
+            (e: { name: string }) => e.name === "collaboration",
+          ).options.document;
+          const layouts: number[] = [];
+          for (let k = 0; k < 3; k++) {
+            const a = await pagesMod.fetchPmdPages(id, Y.encodeStateVector(ydoc));
+            if (a.ok && "pages" in a && a.pages.layoutMs !== null) layouts.push(a.pages.layoutMs);
+          }
+          // One keystroke's plugin work: a one-character insert in page 1's
+          // first paragraph, dispatched and timed, then undone, twenty times.
+          const first = [...document.querySelectorAll(drawn)][1];
+          const at = ed.view.posAtDOM(first, 0) + 1;
+          const keys: number[] = [];
+          for (let k = 0; k < 20; k++) {
+            const t0 = performance.now();
+            ed.view.dispatch(ed.state.tr.insertText("x", at));
+            keys.push(performance.now() - t0);
+            ed.view.dispatch(ed.state.tr.delete(at, at + 1));
+          }
+          keys.sort((a, b) => a - b);
+          return { layouts, key: keys[Math.floor(keys.length / 2)] };
+        },
+        [documentId, DRAWN_P] as const,
+      );
       test.info().annotations.push({
         type: "speed",
         description: `layouts ${timing.layouts.join(", ")} ms; keystroke median ${timing.key.toFixed(2)} ms`,
@@ -174,7 +178,7 @@ if (LEG === "msedge") {
       expect(await drawn(page, FAR)).toBe(false);
       const i = await paragraphOnPage(page, FAR, PLAIN);
       expect(i).toBeGreaterThanOrEqual(0);
-      const p = page.locator("p.pmd-pe-block").nth(i);
+      const p = page.locator(DRAWN_P).nth(i);
       await expect(p).toBeVisible();
       // Every element holding its text is black while the page is undrawn.
       const colours = await p.evaluate((el) => {
@@ -290,7 +294,7 @@ if (LEG === "msedge") {
       await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
       // At a paragraph's start: the first run's colour (the file's black).
       const i = await paragraphOnPage(page, 0, PLAIN);
-      const p = page.locator("p.pmd-pe-block").nth(i);
+      const p = page.locator(DRAWN_P).nth(i);
       await p.click();
       await page.keyboard.press("Home");
       await page.keyboard.type("Q");
@@ -364,7 +368,7 @@ if (LEG === "msedge") {
       await waitDrawn(page, [FAR - 6]);
       const i = await paragraphOnPage(page, FAR - 6, PLAIN);
       expect(i).toBeGreaterThanOrEqual(0);
-      const p = page.locator("p.pmd-pe-block").nth(i);
+      const p = page.locator(DRAWN_P).nth(i);
       const said = (await p.textContent()) ?? "";
       const text = (await mcp.callTool("tandem_getTextContent", { documentId })) as {
         data?: { text?: string };
