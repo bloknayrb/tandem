@@ -58,7 +58,7 @@ export interface FirstRunNeededState {
   readonly settled: boolean;
   /** Re-fetch — used before transitioning the wizard to visible to catch
    *  concurrent persists from another tab / `tandem setup --apply`, and by
-   *  App.svelte to re-check once the sidecar becomes reachable (boot race).
+   *  `useConnectRechecks` to re-check once the sidecar becomes reachable (boot race).
    *  Resolves `true` when the fetch settled with a real server answer, `false`
    *  on non-OK / network error / malformed JSON (or a superseded run). Callers
    *  that don't need the outcome may ignore it. */
@@ -104,7 +104,7 @@ export function createFirstRunNeeded(): FirstRunNeededState {
 
   /** After an applied full-fetch answer, schedule a re-check if one is owed.
    * Never while `needed`: the wizard opens instead, and a failed re-ask would
-   * reset `needed` under it (see App's connect re-check). An older answer that
+   * reset `needed` under it (see the connect re-check, `useConnectRechecks`). An older answer that
    * `applyList` dropped schedules nothing (twelfth review). */
   function scheduleIfOwed(seq: number): void {
     if (seq === listSeq && staleEntryCheckPending && !needed) scheduleRecheck();

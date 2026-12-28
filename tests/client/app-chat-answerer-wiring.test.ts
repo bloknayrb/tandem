@@ -1,7 +1,10 @@
 /**
  * App's wiring of who answers chat (#1123 part B, review round 1 item 6; #2433
- * M1 and M2), pinned from source: nothing mounts App in tests (Ruling
- * S-e). The store's triggers, the panel and the
+ * M1 and M2), pinned from source: no test drives these paths through a mounted
+ * App (Ruling S-e). Since tech-debt step D3.7 the derivations, the notice
+ * announcement and two of the three triggers are in
+ * `hooks/useChatAnswererView.svelte.ts`, read through the same strip; App is
+ * pinned for the call that builds it and for each place it reads a value. The store's triggers, the panel and the
  * pill are tested through their own entry points and props; this pins that
  * App calls each trigger with the store's values, so an App that never wired
  * one, or always passed `localPickup: null`, fails here.
@@ -64,6 +67,13 @@ const notice = stripAppComments(
     "utf-8",
   ),
 );
+/** Who answers chat, as the window shows it (tech-debt step D3.7). */
+const view = stripAppComments(
+  readFileSync(
+    join(process.cwd(), "src", "client", "hooks", "useChatAnswererView.svelte.ts"),
+    "utf-8",
+  ),
+);
 /** The object App.svelte hands `createAddressedAiNotice`. */
 const noticeDeps = app.slice(
   app.indexOf("createAddressedAiNotice({"),
@@ -72,13 +82,20 @@ const noticeDeps = app.slice(
 
 /** The body of the `$effect(() => { … })` that contains `marker`, from the
  *  effect's start to the END of the marker (nothing after it is seen). */
-function effectContaining(marker: string): string {
-  const at = app.indexOf(marker);
-  expect(at, `no ${marker} in App.svelte`).toBeGreaterThan(-1);
-  const start = app.lastIndexOf("$effect(() => {", at);
+function effectContaining(marker: string, source = app): string {
+  const at = source.indexOf(marker);
+  expect(at, `no ${marker}`).toBeGreaterThan(-1);
+  const start = source.lastIndexOf("$effect(() => {", at);
   expect(start, `${marker} is not inside an $effect`).toBeGreaterThan(-1);
-  return app.slice(start, at + marker.length);
+  return source.slice(start, at + marker.length);
 }
+
+/** Which file holds each R1.2 trigger's effect. */
+const TRIGGER_SOURCE: ReadonlyArray<readonly [string, string, string | null]> = [
+  ["noteCtrlSynced(doc)", view, "deps.yjsSync"],
+  ["noteHeld(held)", view, null],
+  ["observeChatForAnswerer({ doc, synced, messages })", app, "yjsSync"],
+];
 
 /** From `opener` to the first `closer` after it (exclusive). */
 function sliceFrom(text: string, opener: string, closer: string, from = 0): string {
@@ -95,13 +112,11 @@ function count(text: string, needle: string): number {
 
 describe("App wires who answers chat (R1.2, R5.5, R7, R8)", () => {
   it("each R1.2 trigger is called, and the store's reads are untracked", () => {
-    for (const call of [
-      "noteCtrlSynced(doc)",
-      "noteHeld(held)",
-      "observeChatForAnswerer({ doc, synced, messages })",
-    ]) {
-      const effect = effectContaining(call);
+    for (const [call, source] of TRIGGER_SOURCE) {
+      const effect = effectContaining(call, source);
       expect(effect, call).toMatch(/untrack\(\(\) =>\s*\w+\(/);
+      // Each trigger is called from exactly one place across the two files.
+      expect(count(app, call) + count(view, call), call).toBe(1);
     }
     expect(app).toMatch(
       /createNotifications\(\{\s*onStreamNotice: \(n\) => \{\s*noteNotifyNotice\(n\.dedupKey\);/,
@@ -115,10 +130,11 @@ describe("App wires who answers chat (R1.2, R5.5, R7, R8)", () => {
     expect(appCode).toMatch(
       /^setChatAnswererToastSink\(\{\s*push: \(n, action\) => notifications\.push\(n, action\),\s*dismiss: \(id\) => notifications\.dismiss\(id\),\s*dismissActivity: \(id\) => notifications\.dismissActivity\(id\),?\s*\}\);/m,
     );
-    expect(app).toMatch(/onNoticeRows: announceNoticeRows/);
+    expect(app).toMatch(/onNoticeRows: chatAnswererView\.announceNoticeRows,/);
     expect(app).toMatch(/onSent: \(message\) =>\s*noteChatSent\(message,/);
     // The notice announcement defers its writes and calls the store's trigger.
-    const announce = app.slice(app.indexOf("function announceNoticeRows"));
+    expect(view.indexOf("function announceNoticeRows")).toBeGreaterThan(-1);
+    const announce = view.slice(view.indexOf("function announceNoticeRows"));
     expect(announce.slice(0, 600)).toMatch(
       /queueMicrotask\(\(\) => \{[\s\S]*noteNoticeRowArrived\(\)/,
     );
@@ -149,17 +165,15 @@ describe("App wires who answers chat (R1.2, R5.5, R7, R8)", () => {
       /noteChatSent\(message, \{\s*aiOff: licenseStore\.ui\.aiOff,\s*held: aiReadiness\.launcherHeldForLocalModel,?\s*\}\)/,
     );
     // The `noteHeld` effect.
-    expect(effectContaining("noteHeld(held)")).toMatch(
-      /const held = aiReadiness\.launcherHeldForLocalModel;/,
+    expect(effectContaining("noteHeld(held)", view)).toMatch(
+      /const held = deps\.aiReadiness\.launcherHeldForLocalModel;/,
     );
     // Both `doc` effects, each from its own slice (the lines occur twice).
-    for (const marker of [
-      "noteCtrlSynced(doc)",
-      "observeChatForAnswerer({ doc, synced, messages })",
-    ]) {
-      const effect = effectContaining(marker);
-      expect(effect, marker).toMatch(/const doc = yjsSync\.bootstrapYdoc;/);
-      expect(effect, marker).toMatch(/const synced = yjsSync\.ctrlInitialSyncComplete;/);
+    for (const [marker, source, sync] of TRIGGER_SOURCE) {
+      if (sync === null) continue;
+      const effect = effectContaining(marker, source);
+      expect(effect, marker).toContain(`const doc = ${sync}.bootstrapYdoc;`);
+      expect(effect, marker).toContain(`const synced = ${sync}.ctrlInitialSyncComplete;`);
     }
     expect(effectContaining("observeChatForAnswerer({ doc, synced, messages })")).toMatch(
       /const messages = chatState\.messages;/,
@@ -167,42 +181,83 @@ describe("App wires who answers chat (R1.2, R5.5, R7, R8)", () => {
   });
 
   it("the local period's own derivation, whole", () => {
-    expect(app).toMatch(
-      /const localPeriodNow = \$derived\(\s*chatAnswerer\.known\s*\?\s*chatAnswerer\.answerer === "local"\s*:\s*aiReadiness\.launcherHeldForLocalModel,?\s*\);/,
+    expect(view).toMatch(
+      /const localPeriodNow = \$derived\(\s*chatAnswerer\.known\s*\?\s*chatAnswerer\.answerer === "local"\s*:\s*deps\.aiReadiness\.launcherHeldForLocalModel,?\s*\);/,
     );
+    expect(count(view, "const localPeriodNow =")).toBe(1);
+    expect(app).not.toContain("const localPeriodNow");
   });
 
   it("the panel and the pill get the store's values, not constants", () => {
     const mount = chatMount(app);
-    expect(mount).toMatch(/localPickup=\{localPickupInputs\}/);
-    expect(mount).toMatch(/localPeriod=\{localPeriodNow\}/);
-    expect(mount).toMatch(/noticeAnnouncement=\{chatNoticeAnnouncement\}/);
-    expect(app).toMatch(/aiLocalChat=\{localChatSetting\}/);
+    expect(mount).toMatch(/localPickup=\{chatAnswererView\.localPickupInputs\}/);
+    expect(mount).toMatch(/localPeriod=\{chatAnswererView\.localPeriodNow\}/);
+    expect(mount).toMatch(/noticeAnnouncement=\{chatAnswererView\.noticeAnnouncement\}/);
+    expect(app).toMatch(/aiLocalChat=\{chatAnswererView\.localChatSetting\}/);
     // The pickup inputs are the store's, all four, inside their own `$derived`.
-    const inputs = sliceFrom(app, "const localPickupInputs = $derived(", "\n});");
+    const inputs = sliceFrom(view, "const localPickupInputs = $derived(", "\n  });");
     expect(inputs).toMatch(
-      /^const localPickupInputs = \$derived\(\{\s*runGeneration: chatAnswerer\.runGeneration,\s*sentLocal: chatAnswerer\.sentLocal,\s*readKnownLocal: chatAnswerer\.known && chatAnswerer\.answerer === "local",\s*aiOff: licenseStore\.ui\.aiOff,?\s*\}\);$/,
+      /^const localPickupInputs = \$derived\(\{\s*runGeneration: chatAnswerer\.runGeneration,\s*sentLocal: chatAnswerer\.sentLocal,\s*readKnownLocal: chatAnswerer\.known && chatAnswerer\.answerer === "local",\s*aiOff: deps\.aiOff\(\),?\s*\}\);$/,
     );
-    expect(app).toMatch(
-      /localChatSettingFor\(chatAnswerer, aiReadiness\.launcherHeldForLocalModel\)/,
+    expect(view).toMatch(
+      /localChatSettingFor\(chatAnswerer, deps\.aiReadiness\.launcherHeldForLocalModel\)/,
     );
   });
 
   it("the line above the composer asks who answers chat (#2778)", () => {
-    expect(chatMount(app)).toMatch(/ownerLine=\{ownerComposerLine\}/);
-    const line = sliceFrom(app, "const ownerComposerLine = $derived(", "\n);");
+    expect(chatMount(app)).toMatch(/ownerLine=\{chatAnswererView\.ownerComposerLine\}/);
+    const line = sliceFrom(view, "const ownerComposerLine = $derived(", "\n  );");
     expect(line).toMatch(
-      /^const ownerComposerLine = \$derived\(\s*withLocalModel\(\s*composerLine\([^)]*\),\s*chatAnswerer,\s*localChatSetting,\s*licenseStore\.ui\.aiOff,\s*yjsSync\.activeTabId !== null,?\s*\),?\s*\);$/,
+      /^const ownerComposerLine = \$derived\(\s*withLocalModel\(\s*composerLine\(\s*deps\.activeOwnerFields\(\),\s*deps\.yjsSync\.ownershipSummary,\s*deps\.yjsSync\.chatOwners,?\s*\),\s*chatAnswerer,\s*localChatSetting,\s*deps\.aiOff\(\),\s*deps\.yjsSync\.activeTabId !== null,?\s*\),?\s*\);$/,
     );
     expect(app).toMatch(/openSection\(REMEDY_SECTION\[remedy\]\)/);
   });
 
   it("the resume row and the send-time toast read the local period", () => {
-    expect(app).toMatch(/createChatResume\([\s\S]{0,600}\(\) => localPeriodNow,\s*\)/);
+    expect(app).toMatch(
+      /createChatResume\([\s\S]{0,600}\(\) => chatAnswererView\.localPeriodNow,\s*\)/,
+    );
     expect(notice).toMatch(/localPeriod: deps\.localPeriodNow\(\),/);
     expect(notice).toMatch(/!\(via === "comment" && deps\.localPeriodNow\(\)\)/);
-    expect(noticeDeps).toContain("\n  localPeriodNow: () => localPeriodNow,\n");
+    expect(noticeDeps).toContain("\n  localPeriodNow: () => chatAnswererView.localPeriodNow,\n");
     expect(noticeDeps).toContain("\n  chatResumePending: () => chatResumeState.pending,\n");
+  });
+});
+
+describe("App builds the who-answers view once and reads it live (tech-debt D3.7)", () => {
+  it("the call, whole", () => {
+    expect(count(app, "createChatAnswererView(")).toBe(1);
+    expect(sliceFrom(app, "const chatAnswererView = createChatAnswererView({", "\n});")).toBe(
+      [
+        "const chatAnswererView = createChatAnswererView({",
+        "  yjsSync,",
+        "  aiReadiness,",
+        "  aiOff: () => licenseStore.ui.aiOff,",
+        "  activeOwnerFields: () => activeOwnerFields,",
+        "});",
+      ].join("\n"),
+    );
+    // Never destructured: a destructured getter is a dead copy.
+    expect(app).not.toMatch(/\}\s*=\s*chatAnswererView\b/);
+    // The store's own factory is the view's to call.
+    expect(app).not.toContain("createChatAnswerer(");
+    expect(count(view, "createChatAnswerer()")).toBe(1);
+  });
+
+  it("the view returns each value through a getter, under the name App reads", () => {
+    const returned = sliceFrom(view, "\n  return {", "\n  };");
+    expect(returned.replace(/\s+/g, " ").trim()).toBe(
+      [
+        "return {",
+        "get localPeriodNow() { return localPeriodNow; },",
+        "get localChatSetting() { return localChatSetting; },",
+        "get ownerComposerLine() { return ownerComposerLine; },",
+        "get localPickupInputs() { return localPickupInputs; },",
+        "get noticeAnnouncement() { return chatNoticeAnnouncement; },",
+        "announceNoticeRows,",
+        "};",
+      ].join(" "),
+    );
   });
 });
 

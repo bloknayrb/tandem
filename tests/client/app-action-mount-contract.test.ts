@@ -764,7 +764,7 @@ describe("App.svelte wires the send-time notice and the working-folder nudge", (
         "createAddressedAiNotice({",
         '  isSolo: () => modeState.tandemMode === "solo",',
         "  aiReadiness,",
-        "  localPeriodNow: () => localPeriodNow,",
+        "  localPeriodNow: () => chatAnswererView.localPeriodNow,",
         "  chatResumePending: () => chatResumeState.pending,",
         "  acp,",
         "  notifications,",
@@ -838,6 +838,9 @@ describe("App.svelte wires the setup wizard's lifecycle", () => {
     // Created once, and never destructured (a destructured getter is a dead copy).
     expect(source.match(/createWizardLifecycle\(/g)).toHaveLength(1);
     expect(source).not.toMatch(/\}\s*=\s*wizardLifecycle\b/);
+    // The same for the stale-chat clock (tech-debt D3.7); the who-answers
+    // view's guard is in app-chat-answerer-wiring.test.ts.
+    expect(source).not.toMatch(/\}\s*=\s*chatStaleClock\b/);
   });
 
   it("mounts the wizard and the chat offer from the lifecycle's own values", () => {

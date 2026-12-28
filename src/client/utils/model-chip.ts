@@ -2,7 +2,7 @@
  * The whole decision for the title bar's model chip (#1123, ADR-039 Label
  * decision L2: "Shown only while chat is set to the local model").
  *
- * The chip shows only while the chat setting (App's `localChatSetting`, the
+ * The chip shows only while the chat setting (the view's `localChatSetting`, the
  * status pill's own input) is `"local"`, the licence does not refuse AI, the
  * saved list has loaded, and the saved Default is an enabled local model; it
  * then names that model, and its hover and accessible text say chat is set to
@@ -26,7 +26,7 @@ export interface DefaultModelChipInput {
   models: readonly ChipModelEntry[];
   /** The Models store has completed a load (never cleared afterwards). */
   loaded: boolean;
-  /** App's `localChatSetting`: `null` while chat is not set to the local model. */
+  /** `useChatAnswererView`'s `localChatSetting`: `null` while chat is not set to the local model. */
   chatSetting: LocalChatSetting | null;
   /** The licence refuses AI (the status pill reads "AI off"). */
   aiOff: boolean;

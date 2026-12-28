@@ -87,19 +87,17 @@ import { createAnnotationReplies } from "./hooks/useAnnotationReplies.svelte";
 import { createAppShortcutDispatch } from "./hooks/useAppShortcutDispatch.svelte";
 import {
   createCardSendNotice,
-  createChatAnswerer,
-  localChatSettingFor,
   noteChatSent,
-  noteCtrlSynced,
-  noteHeld,
-  noteNoticeRowArrived,
   noteNotifyNotice,
   observeChatForAnswerer,
   setChatAnswererToastSink,
 } from "./hooks/useChatAnswerer.svelte";
+import { createChatAnswererView } from "./hooks/useChatAnswererView.svelte";
+import { createChatStaleClock } from "./hooks/useChatStaleClock.svelte";
 import { createChatState } from "./hooks/useChatState.svelte";
 import { createClosedTabStack } from "./hooks/useClosedTabStack.svelte";
 import { createConnectionBanner } from "./hooks/useConnectionBanner.svelte";
+import { createConnectRechecks } from "./hooks/useConnectRechecks.svelte";
 import { createCwdDriftNudge } from "./hooks/useCwdDriftNudge.svelte";
 import { createDensity } from "./hooks/useDensity.svelte";
 import { createDocumentModals } from "./hooks/useDocumentModals.svelte";
@@ -157,8 +155,8 @@ import {
   toCommentAnswerItem,
 } from "./notifications/comment-attention";
 import { reopenNotice } from "./notifications/reopen-notice";
-import { REMEDY_SECTION, withLocalModel } from "./ownership/local-model-line";
-import { chatStaleWaitMs, composerLine, takeBackNames, takeBackText } from "./ownership/owner-view";
+import { REMEDY_SECTION } from "./ownership/local-model-line";
+import { takeBackNames, takeBackText } from "./ownership/owner-view";
 import { loadPanelWidth } from "./panel-layout";
 import {
   editAnnotation as marginEditAnnotation,
@@ -543,24 +541,9 @@ if (isTauriRuntime()) {
 let settingsModalOpen = $state(false);
 
 const firstRun = createFirstRunNeeded();
-// #2358 PR 5e: stale chat drives the stall banner beside the delivery round
-// (ownership design §10.2; Bryan, 2026-11-24, "Yes, wire it (Recommended)").
-// The clock ticks only while a published message reads stale, so a dark build
-// (no facts) never arms it; `Math.max` with `Date.now()` keeps a stopped tick
-// from under-counting when the facts change.
-let chatStaleNow = $state(Date.now());
-const chatStaleClockNeeded = $derived(chatStaleWaitMs(yjsSync.chatOwners, 0) !== null);
-$effect(() => {
-  if (!chatStaleClockNeeded) return;
-  chatStaleNow = Date.now();
-  const timer = setInterval(() => {
-    chatStaleNow = Date.now();
-  }, 30_000);
-  return () => clearInterval(timer);
-});
-const chatStaleMs = $derived(
-  chatStaleWaitMs(yjsSync.chatOwners, Math.max(chatStaleNow, Date.now())),
-);
+// The stale-chat clock (#2358 PR 5e) drives the stall banner beside the
+// delivery round: `hooks/useChatStaleClock.svelte.ts`.
+const chatStaleClock = createChatStaleClock(() => yjsSync.chatOwners);
 
 // AI-readiness (#1018/#1022): keys on launcher status, not the doc-sync "Synced"
 // dot. Gate on the monotonic `firstRun.settled` (set true once, never reset) so
@@ -571,7 +554,7 @@ const aiReadiness = createAiReadiness({
   soloMode: () => modeState.tandemMode === "solo",
   aiNotice: () => licenseStore.ui.aiNotice,
   refreshLicence: () => licenseStore.refresh(),
-  chatStaleMs: () => chatStaleMs,
+  chatStaleMs: () => chatStaleClock.ms,
 });
 
 // #1282 working-folder drift: `hooks/useCwdDriftNudge.svelte.ts` owns the
@@ -603,51 +586,12 @@ function dismissLauncherFailure(): void {
     failure === null ? null : { failure, epoch: aiReadiness.launcherRunEpoch };
 }
 
-// Boot-race guard for the first-run wizard. The hook's boot fetch fires once at construction with
-// no retry; in the desktop app the WebView loads immediately while the sidecar is still spawning
-// (no `visible:false`, sidecar started on a background task), so a cold-start race can leave
-// `needed=false` permanently. Re-check once the sidecar is confirmed reachable. `yjsSync.connected`
-// is a sound readiness proxy: the connect path only builds the Hocuspocus provider AFTER a
-// successful `GET :3479/api/info`, so `connected === true` implies `first-run-needed` (registered
-// in the same route pass) is live. Latch only on a SUCCESSFUL refetch (component-scoped,
-// non-reactive) so a transient failure lets a later reconnect retry; dismissal is still respected
-// by the wizard's auto-open rule (`useWizardLifecycle`). Skip entirely once `needed === true`: this recheck exists to recover a
-// false NEGATIVE (the race), not to revalidate a value the wizard is already showing. Without this
-// guard, a transient failure on this second, redundant fetch would unconditionally reset
-// `needed=false` (fetchOnce's error path), yanking an already-auto-opened wizard out from under the
-// user mid-flow.
-let firstRunRecheckedOnConnect = false;
-$effect(() => {
-  if (yjsSync.connected && !firstRunRecheckedOnConnect && firstRun.needed !== true) {
-    void firstRun.refetch().then((ok) => {
-      if (ok) firstRunRecheckedOnConnect = true;
-    });
-  }
-});
-
-// #1123 (R1.1a): the same cold start for the model list. `main.ts` loads it once before mount with
-// no retry, and on a desktop cold start that load is likely to fail while the sidecar spawns; the
-// first-run local-model window is offered only once the list has loaded. So once the server is
-// reachable and a load has FAILED, retry it — once per connection (a later reconnect retries a
-// failed one). Keyed on `loadFailed`, never on "not loaded yet": the boot load waits for
-// `initializeStore`'s one-time reconcile, and a retry fired before that would load the
-// pre-reconcile list. Never while a load is running, and never from the effect body: `reload()`
-// writes `$state` synchronously, so it runs in a promise continuation. Its own continuation, not
-// inside the `firstRun` re-check's `.then` above, which runs only while `needed !== true`. The
-// plain (non-reactive) latch is what stops a failed retry from re-firing this effect against the
-// server in a loop.
-let modelsReloadTriedThisConnection = false;
-$effect(() => {
-  if (!yjsSync.connected) {
-    modelsReloadTriedThisConnection = false;
-    return;
-  }
-  if (modelsReloadTriedThisConnection) return;
-  if (modelsStore.loaded || !modelsStore.loadFailed || modelsStore.loading) return;
-  modelsReloadTriedThisConnection = true;
-  void Promise.resolve().then(() => {
-    if (!modelsStore.loaded && !modelsStore.loading) return modelsStore.reload();
-  });
+// Once the server is reachable: the first-run recheck and the model list's one
+// retry (`hooks/useConnectRechecks.svelte.ts`).
+createConnectRechecks({
+  connected: () => yjsSync.connected,
+  firstRun,
+  models: modelsStore,
 });
 
 /** Opens the Claude Code integration wizard (the "Connect AI" CTA). Reuses the
@@ -710,67 +654,14 @@ function turnOffClaude(): void {
   turnOffTandemClaude();
 }
 
-// --- Who answers chat (#1123 part B) -----------------------------------------
-// The editor's read of the switch (`useChatAnswerer`), and what every chat
-// and status surface derives from it.
-const chatAnswerer = createChatAnswerer();
-/** The local period, for the editor (Ruling B-16): a known read wins; the
- *  freshness-gated held flag counts only when the read is not known. */
-const localPeriodNow = $derived(
-  chatAnswerer.known ? chatAnswerer.answerer === "local" : aiReadiness.launcherHeldForLocalModel,
-);
-/** The pill's local label (Ruling B-17), or null. */
-const localChatSetting = $derived(
-  localChatSettingFor(chatAnswerer, aiReadiness.launcherHeldForLocalModel),
-);
-/** The composer's "who answers" line (#2358 PR 5b, #2778); null while ownership is off. */
-const ownerComposerLine = $derived(
-  withLocalModel(
-    composerLine(activeOwnerFields, yjsSync.ownershipSummary, yjsSync.chatOwners),
-    chatAnswerer,
-    localChatSetting,
-    licenseStore.ui.aiOff,
-    yjsSync.activeTabId !== null,
-  ),
-);
-/** The pickup row's inputs (R5.5). */
-const localPickupInputs = $derived({
-  runGeneration: chatAnswerer.runGeneration,
-  sentLocal: chatAnswerer.sentLocal,
-  readKnownLocal: chatAnswerer.known && chatAnswerer.answerer === "local",
-  aiOff: licenseStore.ui.aiOff,
-});
-/** R6.2: the latest live notice row's text, for the chat's live region. */
-let chatNoticeAnnouncement = $state("");
-let noticeAnnounceTimer: ReturnType<typeof setTimeout> | null = null;
-onDestroy(() => {
-  if (noticeAnnounceTimer !== null) clearTimeout(noticeAnnounceTimer);
-});
-/** From `useChatState`'s notice detector (inside an effect): every write is
- *  deferred. Cleared first, so a second identical notice is announced too. */
-function announceNoticeRows(rows: ChatMessage[]) {
-  const text = rows[rows.length - 1]?.text ?? "";
-  queueMicrotask(() => {
-    chatNoticeAnnouncement = "";
-    noteNoticeRowArrived();
-    if (noticeAnnounceTimer !== null) clearTimeout(noticeAnnounceTimer);
-    noticeAnnounceTimer = setTimeout(() => {
-      noticeAnnounceTimer = null;
-      chatNoticeAnnouncement = text;
-    }, 100);
-  });
-}
-// R1.2 triggers that come from reactive state. Each entry point writes no
-// `$state` in this frame (the store defers), and runs untracked so the store's
-// own state never becomes a dependency here.
-$effect(() => {
-  const doc = yjsSync.bootstrapYdoc;
-  const synced = yjsSync.ctrlInitialSyncComplete;
-  if (doc && synced) untrack(() => noteCtrlSynced(doc));
-});
-$effect(() => {
-  const held = aiReadiness.launcherHeldForLocalModel;
-  untrack(() => noteHeld(held));
+// Who answers chat (#1123 part B): `hooks/useChatAnswererView.svelte.ts` holds
+// the editor's read of the switch and what every chat and status surface
+// derives from it.
+const chatAnswererView = createChatAnswererView({
+  yjsSync,
+  aiReadiness,
+  aiOff: () => licenseStore.ui.aiOff,
+  activeOwnerFields: () => activeOwnerFields,
 });
 
 /** The chat panel's resume row (#2196): a chat sent while Tandem's Claude was
@@ -786,7 +677,7 @@ const chatResumeState = createChatResume(
     return latest;
   },
   // R5.6: no resume request, and no resume row, in the local period.
-  () => localPeriodNow,
+  () => chatAnswererView.localPeriodNow,
 );
 
 /** The chat panel's Start / Turn off control (#2195): Turn off while Tandem's
@@ -860,7 +751,7 @@ function aiCtaHandler(action: AiCtaAction): () => void {
 createAddressedAiNotice({
   isSolo: () => modeState.tandemMode === "solo",
   aiReadiness,
-  localPeriodNow: () => localPeriodNow,
+  localPeriodNow: () => chatAnswererView.localPeriodNow,
   chatResumePending: () => chatResumeState.pending,
   acp,
   notifications,
@@ -1001,7 +892,7 @@ const defaultModelLabel = $derived(
     defaultModelId: modelsStore.defaultModelId,
     models: modelsStore.models,
     loaded: modelsStore.loaded,
-    chatSetting: localChatSetting,
+    chatSetting: chatAnswererView.localChatSetting,
     aiOff: aiReadiness.aiNotice !== null,
   }),
 );
@@ -1759,7 +1650,7 @@ const chatState = createChatState({
   getOpenDocuments: () => openDocs,
   getVisible: () => chatVisible && windowAttention.active,
   onClaudeReplies: consoleSounds.withReplyNoted((replies) => chatAttention.push(replies)),
-  onNoticeRows: announceNoticeRows,
+  onNoticeRows: chatAnswererView.announceNoticeRows,
   // #1123 part B: from the send handler. Records a "Sent to your local model"
   // candidate and, in the local period, re-reads the switch (R1.2, R5.1).
   onSent: (message) =>
@@ -2285,10 +2176,10 @@ const tutorial = createTutorial(
             onClaudeCodeOfferDismiss={wizardLifecycle.dismissClaudeCodeOffer}
             visible={chatVisible}
             aiDisabled={licenseStore.ui.aiOff}
-            localPickup={localPickupInputs}
-            localPeriod={localPeriodNow}
-            noticeAnnouncement={chatNoticeAnnouncement}
-            ownerLine={ownerComposerLine}
+            localPickup={chatAnswererView.localPickupInputs}
+            localPeriod={chatAnswererView.localPeriodNow}
+            noticeAnnouncement={chatAnswererView.noticeAnnouncement}
+            ownerLine={chatAnswererView.ownerComposerLine}
             ownerLineTakeBack={ownerTakeBackText}
             onOwnerLineRemedy={(remedy) =>
               remedy === "start"
@@ -2357,7 +2248,7 @@ const tutorial = createTutorial(
         aiLauncherCwd={aiReadiness.launcherCwd}
         aiLauncherBusy={aiReadiness.launcherBusy}
         aiLauncherAttached={aiReadiness.launcherAttached}
-        aiLocalChat={localChatSetting}
+        aiLocalChat={chatAnswererView.localChatSetting}
         aiLauncherRestarting={aiReadiness.launcherRestarting}
         aiLauncherStarting={aiReadiness.launcherStarting}
         aiLauncherActionsUnchecked={aiReadiness.launcherActionsUnchecked}

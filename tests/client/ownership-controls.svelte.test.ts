@@ -37,6 +37,7 @@ import {
 import type { OpenTab } from "../../src/client/types";
 import type { OwnershipSummary, PublishedOwnerFields } from "../../src/shared/ownership-published";
 import type { ChatMessage } from "../../src/shared/types";
+import { stripAppComments } from "../helpers/app-source";
 
 function makeTab(id: string): OpenTab {
   return {
@@ -667,7 +668,7 @@ describe("the composer line", () => {
 
 /**
  * The wiring no rendered component reaches: `createYjsSync` needs live
- * providers and App mounts nothing in tests, so these are pinned from source.
+ * providers and the App mount test drives none of it, so these are pinned from source.
  */
 describe("wiring, from source", () => {
   const root = join(import.meta.dirname, "../..");
@@ -689,6 +690,7 @@ describe("wiring, from source", () => {
       "src/client/tabs/TabOwnerPopover.svelte",
       "src/client/ownership/owner-view.ts",
       "src/client/ownership/ownership-api.ts",
+      "src/client/hooks/useChatAnswererView.svelte.ts",
     ];
     for (const f of files) {
       const src = read(f);
@@ -702,13 +704,16 @@ describe("wiring, from source", () => {
     expect(app).toMatch(/ownerFields=\{yjsSync\.ownerFields\}/);
     expect(app).toMatch(/ownershipSummary=\{yjsSync\.ownershipSummary\}/);
     expect(app).toMatch(/onStartTandemClaude=\{startClaude\}/);
-    expect(app).toMatch(/ownerLine=\{ownerComposerLine\}/);
+    expect(app).toMatch(/ownerLine=\{chatAnswererView\.ownerComposerLine\}/);
     expect(app).toMatch(/ownerLineTakeBack=\{ownerTakeBackText\}/);
     expect(app).toMatch(
       /const activeOwnerFields = \$derived\(\s*yjsSync\.activeTabId === null \? undefined : yjsSync\.ownerFields\.get\(yjsSync\.activeTabId\),\s*\)/,
     );
-    expect(app).toMatch(
-      /composerLine\(activeOwnerFields, yjsSync\.ownershipSummary, yjsSync\.chatOwners\)/,
+    // The line itself is built in the who-answers view (tech-debt D3.7), from
+    // the fields App hands it.
+    expect(app).toMatch(/\n {2}activeOwnerFields: \(\) => activeOwnerFields,\n/);
+    expect(stripAppComments(read("src/client/hooks/useChatAnswererView.svelte.ts"))).toMatch(
+      /composerLine\(\s*deps\.activeOwnerFields\(\),\s*deps\.yjsSync\.ownershipSummary,\s*deps\.yjsSync\.chatOwners,?\s*\)/,
     );
   });
 });

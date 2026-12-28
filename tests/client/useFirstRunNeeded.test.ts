@@ -125,7 +125,7 @@ describe("createFirstRunNeeded", () => {
   });
 
   it("refetch() resolves true on success and false on failure", async () => {
-    // The App.svelte boot-race guard latches only on a successful refetch, so
+    // The boot-race guard (`useConnectRechecks`) latches only on a successful refetch, so
     // the resolved boolean is load-bearing.
     let shouldThrow = false;
     globalThis.fetch = (async () => {
@@ -141,7 +141,7 @@ describe("createFirstRunNeeded", () => {
     flushSync();
     // Server answers → true.
     await expect(state.refetch()).resolves.toBe(true);
-    // Network throws → false (the App latch would stay unset, allowing a retry).
+    // Network throws → false (the recheck's latch would stay unset, allowing a retry).
     shouldThrow = true;
     await expect(state.refetch()).resolves.toBe(false);
   });
@@ -394,7 +394,7 @@ describe("createFirstRunNeeded", () => {
         const start = Date.now();
         const state = createFirstRunNeeded();
         await vi.advanceTimersByTimeAsync(0);
-        // A second fetch (App's connect re-check) also answers pending.
+        // A second fetch (the connect re-check) also answers pending.
         await state.refetch();
         await vi.runAllTimersAsync();
         const total = STALE_ENTRY_RECHECK_DELAYS_MS.reduce((a, b) => a + b, 0);
