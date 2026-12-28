@@ -23,7 +23,7 @@ export interface RadioGroupHandlers<T extends string> {
  * key press so the keyboard order always matches the DOM order.
  */
 export function createRadioGroup<T extends string>(
-  getValue: () => T,
+  getValue: () => T | null,
   values: readonly T[] | (() => readonly T[]),
   setValue: (next: T) => void,
   isDisabled?: (v: T) => boolean,
@@ -47,7 +47,7 @@ export function createRadioGroup<T extends string>(
     e.preventDefault();
 
     const value = getValue();
-    const idx = enabled.indexOf(value);
+    const idx = enabled.indexOf(value as T); // -1 for none
     const last = enabled.length - 1;
     let next: number;
     if (key === "Home") next = 0;
@@ -70,8 +70,8 @@ export function createRadioGroup<T extends string>(
     const value = getValue();
     const all = getValues();
     const enabled = isDisabled ? all.filter((x) => !isDisabled(x)) : all;
-    // If the current value happens to be disabled, fall back to the first enabled value.
-    const tabStop = isDisabled?.(value) ? enabled[0] : value;
+    // With no current value, or a disabled one, the first enabled radio is the way in.
+    const tabStop = value === null || isDisabled?.(value) ? enabled[0] : value;
     return v === tabStop ? 0 : -1;
   };
 

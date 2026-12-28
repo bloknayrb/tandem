@@ -218,7 +218,7 @@ test("measure quick → Settings: picking Wide applies, persists and shows in Se
   const menu = await openMenu(page, BAR);
   await menu.locator("[data-testid='display-menu-measure-wide']").click();
 
-  await expect.poll(() => measureVar(page)).toBe("82ch");
+  await expect.poll(() => measureVar(page)).toContain("82ch");
   await expect.poll(async () => (await storedSettings(page)).editorMeasure).toBe("wide");
 
   await openSettingsModal(page);
@@ -256,7 +256,7 @@ test("a measure pick keeps the editor view, the scroll position and the document
 
   const menu = await openMenu(page, BAR);
   await menu.locator("[data-testid='display-menu-measure-wide']").click();
-  await expect.poll(() => measureVar(page)).toBe("82ch");
+  await expect.poll(() => measureVar(page)).toContain("82ch");
 
   await expectDocumentStatePreserved(page, docId);
 });
@@ -305,7 +305,7 @@ test("rails open: measure picks move neither rail handle", async ({ page }) => {
   ] as const) {
     const menu = await openMenu(page, BAR);
     await menu.locator(`[data-testid='display-menu-measure-${preset}']`).click();
-    await expect.poll(() => measureVar(page)).toBe(expected);
+    await expect.poll(() => measureVar(page)).toContain(expected);
     for (const side of ["left", "right"] as const) {
       const box = await settledBox(handle(side));
       const was = before[side];
@@ -325,7 +325,7 @@ test("rails closed: a measure pick does not open either rail", async ({ page }) 
 
   const menu = await openMenu(page, BAR);
   await menu.locator("[data-testid='display-menu-measure-wide']").click();
-  await expect.poll(() => measureVar(page)).toBe("82ch");
+  await expect.poll(() => measureVar(page)).toContain("82ch");
 
   await expect(page.locator(`[data-testid='${RAIL_HANDLE_TESTID.left}']`)).toHaveCount(0);
   await expect(page.locator(`[data-testid='${RAIL_HANDLE_TESTID.right}']`)).toHaveCount(0);
@@ -338,5 +338,59 @@ test("narrow viewport: the trigger stays reachable and a pick applies", async ({
 
   const menu = await openMenu(page, BAR);
   await menu.locator("[data-testid='display-menu-measure-wide']").click();
-  await expect.poll(() => measureVar(page)).toBe("82ch");
+  await expect.poll(() => measureVar(page)).toContain("82ch");
+});
+
+test("text size steps: the shortcuts, the menu and Settings move one size, with the caret in the document", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await boot(page);
+  const editor = page.locator(".tandem-editor");
+  const p = editor.locator("p").first();
+  await p.click();
+  const size = () => p.evaluate((el) => getComputedStyle(el).fontSize);
+  const width = () => editor.evaluate((el) => el.getBoundingClientRect().width);
+  const before = { text: await editor.innerText(), width: await width() };
+
+  // A French keyboard's Ctrl+Shift+, types ".", which is the editor's superscript.
+  const french = (code: string, key: string) =>
+    p.evaluate(
+      (el, init) =>
+        el.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            ...init,
+            ctrlKey: true,
+            shiftKey: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        ),
+      { code, key },
+    );
+  await page.keyboard.press("Control+Shift+Period");
+  await expect.poll(size).toBe("18px");
+  await french("Period", "/");
+  await expect.poll(size).toBe("20px");
+  await expect(page.getByTestId("help-modal")).toHaveCount(0);
+  await french("Comma", ".");
+  await expect.poll(size).toBe("18px");
+  await expect(editor.locator("sup")).toHaveCount(0);
+
+  await openMenu(page, BAR);
+  for (let i = 0; i < 5; i++) await page.getByTestId("display-menu-text-larger").click();
+  await expect(page.getByTestId("display-menu-text-px")).toHaveText("28 px");
+  await expect.poll(size).toBe("28px");
+  expect(await width()).toBeGreaterThan(before.width);
+  await page.keyboard.press("Escape");
+
+  await page.reload();
+  await expect.poll(size).toBe("28px");
+  await openSettingsModal(page);
+  await page.getByTestId("settings-modal-tab-editor").click();
+  await expect(page.getByTestId("text-size-larger-btn")).toHaveAttribute("aria-disabled", "true");
+  await page.getByTestId("text-size-m-btn").click();
+  await expect(page.getByTestId("text-size-px")).toHaveText("16 px");
+  await expect.poll(size).toBe("16px");
+  expect(await editor.innerText()).toBe(before.text);
 });

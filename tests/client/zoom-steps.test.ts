@@ -135,7 +135,8 @@ describe("one owner of the window's zoom (#2862)", () => {
 
   it("is started, shown and allowed", () => {
     expect(SRC_FILES.get("src/client/App.svelte")).toContain("onMount(() => startWebViewZoom(");
-    expect(SRC_FILES.get("src/client/status/StatusBar.svelte")).toContain("<ZoomStatus />");
+    expect(SRC_FILES.get("src/client/status/StatusBar.svelte")).toContain("<ViewStatus />");
+    expect(SRC_FILES.get("src/client/status/ViewStatus.svelte")).toContain("<ZoomStatus />");
     const allowed = JSON.parse(readFileSync("src-tauri/capabilities/desktop.json", "utf-8"));
     expect(allowed.permissions).toContain("core:webview:allow-set-webview-zoom");
   });

@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **See and reset the zoom.** In the desktop app the status bar shows the zoom whenever it isn't 100%, and clicking it goes back to 100%. The **Display** menu (`Aa`) has Zoom in, Zoom out and Reset, and the command palette has **Reset zoom to 100%**.
+- **Change the editor's text size a step at a time.** `Ctrl+Shift+.` makes the text larger and `Ctrl+Shift+,` smaller, from 12 to 28 px. **Larger** and **Smaller** are also in the **Display** menu (`Aa`), in Settings → Editor beside Small, Medium and Large, and in the command palette, and the two shortcuts can be changed in Settings → Shortcuts. Lines widen with text larger than Medium, so each still holds about as many characters.
 
 ### Changed
 

@@ -6,10 +6,16 @@ import {
   EDITOR_MEASURE_LABEL,
   type EditorFont,
   type EditorMeasure,
+} from "../hooks/useTandemSettings";
+import {
+  namedTextSize,
   TEXT_SIZE_LABEL,
   TEXT_SIZES,
   type TextSize,
-} from "../hooks/useTandemSettings";
+  type TextSizeChange,
+  textPx,
+  textSizeStep,
+} from "../settings/text-size";
 import { disabledControlStyle } from "../utils/colors";
 import CollapsibleSection from "./CollapsibleSection.svelte";
 import type { SettingsTabContext } from "./SettingsModal.svelte";
@@ -81,8 +87,19 @@ for (const row of FONT_FORMAT_ROWS) {
   );
 }
 
+const px = $derived(textPx(settings));
+const TEXT_STEPS: ReadonlyArray<{ change: TextSizeChange; label: string }> = [
+  { change: "smaller", label: "Smaller" },
+  { change: "larger", label: "Larger" },
+];
+
+function stepText(change: TextSizeChange): void {
+  const next = readOnly ? null : textSizeStep(px, change);
+  if (next) onUpdate(next);
+}
+
 const textSizeRg = createRadioGroup<TextSize>(
-  () => settings.textSize,
+  () => namedTextSize(px),
   TEXT_SIZES,
   (t) => onUpdate({ textSize: t }),
   () => readOnly,
@@ -104,9 +121,12 @@ const measureRg = createRadioGroup<EditorMeasure>(
 const activeHint = $derived(PRESETS.find((p) => p.value === settings.editorMeasure)?.hint ?? "");
 
 const keys = (code: string) => formatChord({ ctrlOrMeta: true, alt: false, shift: false, code });
-const commentChord = $derived(
-  formatChord(effectiveChord("comment-on-selection", buildOverrides(settings.customShortcuts))),
-);
+const overrides = $derived(buildOverrides(settings.customShortcuts));
+const commentChord = $derived(formatChord(effectiveChord("comment-on-selection", overrides)));
+const stepKeys = $derived({
+  larger: formatChord(effectiveChord("text-larger", overrides)),
+  smaller: formatChord(effectiveChord("text-smaller", overrides)),
+});
 </script>
 
 <SettingsLinks lead="On this page:" to={["toolbars", "typing", "markdown", "scrolling"]} />
@@ -126,7 +146,7 @@ const commentChord = $derived(
           <button
             data-testid={`text-size-${size}-btn`}
             role="radio"
-            aria-checked={settings.textSize === size}
+            aria-checked={namedTextSize(px) === size}
             tabindex={textSizeRg.tabIndexFor(size)}
             aria-disabled={readOnly}
             onclick={() => textSizeRg.activate(size)}
@@ -135,6 +155,21 @@ const commentChord = $derived(
             {TEXT_SIZE_LABEL[size]}
           </button>
         {/each}
+      </div>
+      <div class="text-steps" role="group" aria-label={`Text size, now ${px} px`}>
+        {#each TEXT_STEPS as { change, label } (change)}
+          <button
+            type="button"
+            class="text-step"
+            data-testid={`text-size-${change}-btn`}
+            aria-disabled={readOnly || textSizeStep(px, change) === null}
+            title={stepKeys[change]}
+            onclick={() => stepText(change)}
+          >
+            {label}
+          </button>
+        {/each}
+        <span class="settings-hint" data-testid="text-size-px">{px} px</span>
       </div>
     </div>
     <div>
@@ -380,5 +415,26 @@ const commentChord = $derived(
     display: flex;
     flex-direction: column;
     gap: var(--tandem-space-4);
+  }
+  .text-steps {
+    display: flex;
+    align-items: center;
+    gap: var(--tandem-space-2);
+    margin-top: var(--tandem-space-2);
+  }
+  .text-step {
+    min-height: 24px;
+    padding: 2px 10px;
+    border: 1px solid var(--tandem-border);
+    border-radius: var(--tandem-r-2);
+    background: var(--tandem-surface);
+    color: var(--tandem-fg);
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .text-step[aria-disabled="true"] {
+    cursor: not-allowed;
+    opacity: 0.5;
   }
 </style>
