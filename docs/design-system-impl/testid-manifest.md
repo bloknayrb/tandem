@@ -316,8 +316,8 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   mounted from the first published facts); nothing while ownership ships dark
 
 ### Banners
-- `banner-stack` — the measured wrapper around the five top-of-shell banners
-  (server-restart strip, pending-update, updater, connection, license). Its bottom
+- `banner-stack` — the measured wrapper (`shell/BannerStack.svelte`) around the top-of-shell banners
+  (server-restart strip, pending-update, updater, connection, license, and the getting-started strip). Its bottom
   edge is published as `--tandem-banner-stack-bottom` so the fixed formatting-bar
   pill clears it; the selector is the hook the geometry E2E uses to inject a probe.
 - `connection-banner`, `connection-banner-retry`

@@ -7,7 +7,12 @@ import {
   wizardCloseReason,
 } from "../../src/client/utils/model-first-run";
 import type { ApplyItemResult } from "../../src/shared/integrations/contract";
-import { readAppSource, readDialogsSource, stripAppComments } from "../helpers/app-source";
+import {
+  readAppSource,
+  readBannerStackSource,
+  readDialogsSource,
+  stripAppComments,
+} from "../helpers/app-source";
 
 /**
  * #1123, ADR-039 item 21 as amended by W1 ("Cheaper: tied to the setup
@@ -309,7 +314,8 @@ describe("App.svelte wires the first-run local-model window (#1123, R1)", () => 
   });
 
   it("the tutorial waits behind the window (R1.5)", () => {
-    expect(app).toContain(
+    // The tutorial strip is mounted by BannerStack.svelte (tech-debt step D3.10).
+    expect(readBannerStackSource()).toContain(
       "{#if tutorial.tutorialActive && !wizardLifecycle.show && !wizardLifecycle.modelPickerOpen}",
     );
   });

@@ -219,7 +219,7 @@ let {
 {#if wizardLifecycle.modelPickerOpen}
   <!-- The first-run local-model window (#1123): offered once, when the
        wizard closes after Claude was set up in it. Its own close dismisses
-       it, revealing the tutorial (App.svelte gates it on `!wizardLifecycle.modelPickerOpen`). -->
+       it, revealing the tutorial (BannerStack.svelte gates it on `!wizardLifecycle.modelPickerOpen`). -->
   <FirstRunModelPickerModal
     onComplete={wizardLifecycle.dismissModelPicker}
     onNotify={(n) => notifications.push(n)}

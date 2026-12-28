@@ -10,7 +10,6 @@ import {
   type TandemNotification,
 } from "../shared/types";
 import { generateNotificationId } from "../shared/utils";
-import { bannerStackHeight } from "./actions/bannerStackHeight.svelte.js";
 import {
   createScratchpad,
   relaunchClaudeHere,
@@ -25,20 +24,15 @@ import { effectiveBindingLabels } from "./actions/keybindings.js";
 import { scrollFade } from "./actions/scrollFade.svelte.js";
 import { buildOverrides } from "./actions/shortcut-conflicts.js";
 import AiOffNotice from "./components/AiOffNotice.svelte";
-import ConnectionBanner from "./components/ConnectionBanner.svelte";
 import EmptyState from "./components/EmptyState.svelte";
 import ExternalConflictBanner from "./components/ExternalConflictBanner.svelte";
 import KeptEditsBanner from "./components/KeptEditsBanner.svelte";
-import LicenseBanner from "./components/LicenseBanner.svelte";
-import OnboardingTutorial from "./components/OnboardingTutorial.svelte";
 import PanelSlot from "./components/PanelSlot.svelte";
-import PendingUpdateBanner from "./components/PendingUpdateBanner.svelte";
 import PmdCommentsBanner from "./components/PmdCommentsBanner.svelte";
 import PmdThumbs from "./components/PmdThumbs.svelte";
 import RailTab from "./components/RailTab.svelte";
 import RailTabs from "./components/RailTabs.svelte";
 import ReadOnlyFileBanner from "./components/ReadOnlyFileBanner.svelte";
-import UpdaterBanner from "./components/UpdaterBanner.svelte";
 import WakeStallBanner from "./components/WakeStallBanner.svelte";
 import { themedMenu } from "./context-menu/themed-menu.svelte";
 import DirectEditsBar from "./editor/direct-edits/DirectEditsBar.svelte";
@@ -118,6 +112,7 @@ import { createWindowAttention } from "./hooks/useWindowAttention.svelte";
 import { createWizardLifecycle } from "./hooks/useWizardLifecycle.svelte";
 import { reportWindowCopy } from "./hooks/window-copy-notice";
 import { createYjsSync } from "./hooks/yjsSync.svelte";
+import ChatUnreadPeek from "./layout/ChatUnreadPeek.svelte";
 import { createCommentReveal } from "./layout/comment-reveal.svelte";
 import { createEditorStageModel } from "./layout/editor-stage.svelte";
 import { createLayoutModel } from "./layout/model.svelte";
@@ -163,6 +158,7 @@ import {
 } from "./settings/destinations";
 import { createSettingsTarget } from "./settings/target.svelte";
 import AppDialogs from "./shell/AppDialogs.svelte";
+import BannerStack from "./shell/BannerStack.svelte";
 import CollaborationControls from "./shell/CollaborationControls.svelte";
 import ConsoleFooter from "./shell/ConsoleFooter.svelte";
 import ConsoleReadout from "./shell/ConsoleReadout.svelte";
@@ -1726,79 +1722,7 @@ const tutorial = createTutorial(
       Connecting...
     </div>
   {:else}
-    <!-- Top-of-shell banner stack. Wrapped so its total height can be measured
-         in ONE ResizeObserver and published as --tandem-banner-stack-bottom,
-         which index.html folds into --tandem-fmtbar-top so the fixed
-         formatting-bar pill sits below the banners instead of on top of their
-         message text. See the geometry contract in index.html for why only the
-         fmtbar re-applies that offset, and why it tracks the stack's bottom
-         edge rather than its height.
-
-         One wrapper rather than four observers because LicenseBanner self-gates
-         internally — App cannot tell from state alone whether it has a box, so
-         the wrapper's measured height is the only ground truth. Any future
-         top-of-shell banner belongs INSIDE this element; a sibling added after
-         it is invisible to the measurement and silently re-opens the overlap. -->
-    <div class="banner-stack" data-testid="banner-stack" use:bannerStackHeight>
-      {#if yjsSync.serverRestarted}
-        <div
-          style="padding: var(--tandem-space-2) var(--tandem-space-4); background: var(--tandem-warning-bg); border-bottom: 1px solid var(--tandem-warning-border); font-size: 13px; color: var(--tandem-warning-fg-strong); text-align: center;"
-        >
-          Server restarted — refreshing documents
-        </div>
-      {/if}
-
-      <!-- #1118. `visible` prop rather than an `{#if}` wrapper: the component owns
-           its own persistent live-region host, which must outlive its content to
-           announce at all. Already in #1431's target form. -->
-      <PendingUpdateBanner
-        visible={pendingUpdateBanner.showBanner}
-        onCheck={pendingUpdateBanner.check}
-        onDismiss={pendingUpdateBanner.dismiss}
-      />
-
-      <!-- #1431: `visible` props, not `{#if}` gates. Each banner now owns a live
-           region that outlives its own message; gating from out here would put
-           the region back inside the block that creates its text, which is the
-           shape that never announces. Deliberately NOT one shared region over
-           this stack: `role="status"` is implicitly atomic, so a single host
-           would make a connection drop read out the trial countdown too — and
-           would silently promote the "Server restarted" div above into a live
-           region it was never meant to be. -->
-      <UpdaterBanner
-        visible={isTauriRuntime() && updaterBanner.showBanner}
-        version={updaterBanner.availableVersion}
-        installing={updaterBanner.installing}
-        onInstall={() => { updaterBanner.install(); }}
-        onDismiss={updaterBanner.dismiss}
-      />
-
-      <ConnectionBanner
-        visible={connectionBanner.showBanner}
-        onDismiss={connectionBanner.dismiss}
-        onRetry={() => { yjsSync.reconnect(); }}
-      />
-
-      <!-- #1116: trial countdown. Self-gates (renders only during an active trial;
-           silent when the gate is dark or a license is active). -->
-      <LicenseBanner />
-
-      {#if tutorial.tutorialActive && !wizardLifecycle.show && !wizardLifecycle.modelPickerOpen}
-        <!-- #1711: the getting-started checklist. In normal flow inside the
-             measured stack, so it sits above the document rather than over it.
-             Waits behind the first-run wizard and the model picker (#1123 M2b),
-             whose scrim would bury it. useTutorial does not know about either:
-             its ticks and completion timer keep running while the strip is
-             hidden, and nothing ticks only because the scrim blocks the user. -->
-        <OnboardingTutorial
-          reviewed={tutorial.reviewed}
-          asked={tutorial.asked}
-          edited={tutorial.edited}
-          allDone={tutorial.allDone}
-          onDismiss={tutorial.dismissTutorial}
-        />
-      {/if}
-    </div>
+    <BannerStack {yjsSync} {pendingUpdateBanner} {updaterBanner} {connectionBanner} {tutorial} {wizardLifecycle} />
 
     <Toolbar
       {editor}
@@ -2038,17 +1962,12 @@ const tutorial = createTutorial(
         {#snippet peek()}
         <PeekStrip side="right" collapsed={!effectiveRightVisible} kind="annotations" annotations={visibleAnnotations} onActivate={toggleRightPanel} />
         {#if !effectiveRightVisible && chatState.unreadCount + acp.pendingPermissionCount > 0}
-          {@const peekBadge = chatState.unreadCount + acp.pendingPermissionCount}
-          <button
-            type="button"
-            class="chat-unread-peek"
-            data-acp-permission={acp.pendingPermissionCount > 0 ? "true" : undefined}
-            aria-label={acp.pendingPermissionCount > 0
-              ? `${acp.pendingPermissionCount} pending ${acp.agentName} permission request${acp.pendingPermissionCount === 1 ? "" : "s"}`
-              : `${chatState.unreadCount} unread chat message${chatState.unreadCount === 1 ? "" : "s"}`}
-            title="Focus Chat"
-            onclick={focusChat}
-          >{peekBadge > 9 ? "9+" : peekBadge}</button>
+          <ChatUnreadPeek
+            unreadCount={chatState.unreadCount}
+            pendingPermissionCount={acp.pendingPermissionCount}
+            agentName={acp.agentName}
+            onFocus={focusChat}
+          />
         {/if}
         {/snippet}
       </RailShell>
@@ -2476,34 +2395,6 @@ const tutorial = createTutorial(
 {/snippet}
 
 <style>
-  /* Preserve the measured banner height and slide-in. No clipping, display:contents,
-     or extra spacing (index.html banner clearance contract). */
-  .banner-stack {
-    flex-shrink: 0;
-  }
-
-  .chat-unread-peek {
-    position: absolute;
-    z-index: 2;
-    inset-inline-start: 50%;
-    top: 50%;
-    transform: translate(-50%, -50%);
-    min-width: 20px;
-    height: 20px;
-    padding: 0 5px;
-    border: 2px solid var(--tandem-surface-muted);
-    border-radius: var(--tandem-r-pill);
-    background: var(--tandem-accent);
-    color: var(--tandem-accent-fg);
-    font: inherit;
-    font-size: var(--tandem-text-2xs);
-    font-weight: 700;
-    cursor: pointer;
-  }
-  .chat-unread-peek:focus-visible {
-    outline: 2px solid var(--tandem-accent);
-    outline-offset: 2px;
-  }
   /* Only reachable when `editorScrollTabIndex` is 0 (a read-only document, see
      its doc comment). `:focus-visible` rather than `:focus` so a mouse click
      anywhere in the document doesn't ring the whole editor. Inset by the 2px

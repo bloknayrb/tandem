@@ -186,6 +186,7 @@ describe("wiring, from source", () => {
       "src/client/hooks/yjsSync.svelte.ts",
       "src/client/App.svelte",
       "src/client/shell/AppDialogs.svelte",
+      "src/client/shell/BannerStack.svelte",
       "src/client/panels/ChatPanel.svelte",
       "src/client/panels/chat-pickup.ts",
       "src/client/ownership/owner-view.ts",

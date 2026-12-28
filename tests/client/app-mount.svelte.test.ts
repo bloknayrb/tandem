@@ -201,6 +201,19 @@ describe("App.svelte mounts whole under happy-dom", () => {
       ]),
     );
     expect(target.querySelector(".ProseMirror")).toBeNull();
+    // The banner stack (`shell/BannerStack.svelte`): every banner's live region
+    // is mounted INSIDE the measured element even with nothing showing (#1118,
+    // #1431), and the stack sits right after the title bar, because the action
+    // that measures it reads its bottom edge.
+    const stack = target.querySelector('[data-testid="banner-stack"]');
+    expect(stack).not.toBeNull();
+    expect(testIds(stack as Element).filter((id) => id !== "banner-stack")).toEqual([
+      "pending-update-banner-live",
+      "updater-banner-live",
+      "connection-banner-live",
+      "license-banner-live",
+    ]);
+    expect(stack?.previousElementSibling?.getAttribute("data-testid")).toBe("title-bar");
     record("nothing open", target);
     expect(errors).toEqual([]);
   });

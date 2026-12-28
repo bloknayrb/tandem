@@ -53,7 +53,7 @@ export function escapeIsClaimed(target: EventTarget | null): boolean {
  * Every app-level modal (`SettingsModal`, `HelpModal`, `IntegrationWizardModal`,
  * `FileOpenDialog`, `CommandPalette`, `FirstRunModelPickerModal`) renders its `aria-modal="true"` dialog only
  * while open, on the above-titlebar tier or higher, and after `SettingsModal`
- * in `App.svelte`; `ModelEditModal` renders inside Settings' own subtree. So
+ * in `shell/AppDialogs.svelte`; `ModelEditModal` renders inside Settings' own subtree. So
  * an open `aria-modal` dialog is always the top of the stack relative to the
  * page, and relative to Settings whenever Settings is the other one open.
  *

@@ -159,7 +159,8 @@ export function createAcpAppBridge(opts?: {
       return state === "starting" || state === "ready" || state === "busy";
     },
     get pendingPermissionCount() {
-      return isEnabled ? permStore.pendingCount : 0;
+      // Zero with no agent, in the same render: the store drops its list an effect later.
+      return isEnabled && statusStore.activeAgent !== null ? permStore.pendingCount : 0;
     },
     get chatControls() {
       return chatControls;

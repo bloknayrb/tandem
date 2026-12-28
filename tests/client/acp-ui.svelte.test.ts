@@ -562,6 +562,57 @@ describe("createAcpPermissionsStore", () => {
     visibility.mockRestore();
   });
 
+  it("drops the waiting requests when the agent goes away, and starts clean when it returns", async () => {
+    let managedAgent = "opencode";
+    fetchSpy.mockImplementation(async (_url, init) => {
+      if (init?.method === "POST") {
+        managedAgent = JSON.parse(String(init.body)).agent ?? managedAgent;
+      }
+      return new Response(JSON.stringify({ ...makeStatus(), managedAgent }), { status: 200 });
+    });
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    let bridge!: ReturnType<typeof createAcpAppBridge>;
+    let settings!: ReturnType<typeof createAcpStatusStore>;
+    const dispose = $effect.root(() => {
+      bridge = createAcpAppBridge({ enabled: true });
+      settings = createAcpStatusStore({ enabled: true, pollMs: 0 });
+    });
+    const streams = () => MockEventSource.instances;
+    await waitFor(() => expect(streams()).toHaveLength(1));
+    streams()[0].emit("permissions", { pending: [makePermission()], waiting: 2 });
+    expect(bridge.pendingPermissionCount).toBe(3);
+    // An answer the server refuses leaves its reason beside the card.
+    fetchSpy.mockResolvedValueOnce(new Response("{}", { status: 404 }));
+    await bridge.chatControls?.onDecidePermission("req-gone", "cancelled");
+    expect(bridge.chatControls?.permissionError).toBe("This request was already over.");
+
+    await settings.setManagedAgent("claude");
+    await waitFor(() => expect(streams()[0].closed).toBe(true));
+    expect(bridge.agentName).toBe(null);
+    expect(bridge.pendingPermissionCount).toBe(0);
+    expect(bridge.chatControls?.pendingPermissions).toEqual([]);
+    expect(bridge.chatControls?.waitingPermissions).toBe(0);
+    expect(bridge.chatControls?.permissionAnnouncement).toBe("");
+    expect(bridge.chatControls?.permissionError).toBe(null);
+    // One that fails after the agent left has nobody to tell.
+    fetchSpy.mockResolvedValueOnce(new Response("{}", { status: 404 }));
+    await bridge.chatControls?.onDecidePermission("req-gone", "cancelled");
+    expect(bridge.chatControls?.permissionError).toBe(null);
+
+    // Back again: nothing of the old list shows before the new stream speaks,
+    // and the same request is announced afresh.
+    await settings.setManagedAgent("opencode");
+    await waitFor(() => expect(streams()).toHaveLength(2));
+    expect(bridge.pendingPermissionCount).toBe(0);
+    streams()[1].emit("permissions", { pending: [makePermission()], waiting: 0 });
+    expect(bridge.pendingPermissionCount).toBe(1);
+    expect(bridge.chatControls?.permissionAnnouncement).toMatch("OpenCode asks");
+    bridge.destroy();
+    settings.destroy();
+    dispose();
+    visibility.mockRestore();
+  });
+
   it("asks again for a stream the server refused, and leaves a dropped one to the browser", async () => {
     const store = createAcpPermissionsStore({ enabled: true, getAgent: () => "opencode" });
     await store.connect();

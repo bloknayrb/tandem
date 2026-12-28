@@ -46,6 +46,14 @@ export function readAppSource(): string {
   );
 }
 
+/** `shell/BannerStack.svelte`, comment-stripped: the top banner stack
+ * App.svelte mounts through one child since tech-debt step D3.10. */
+export function readBannerStackSource(): string {
+  return stripAppComments(
+    readFileSync(join(import.meta.dirname, "../../src/client/shell/BannerStack.svelte"), "utf8"),
+  );
+}
+
 /** `shell/AppDialogs.svelte`, comment-stripped: the dialogs App.svelte mounts
  * through one child since tech-debt step D3.9. A pin on a dialog's wiring
  * reads this; a pin on what App hands the dialogs reads `readAppSource()`. */
