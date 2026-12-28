@@ -400,10 +400,8 @@ export async function caretChecks(
   page: Page,
 ): Promise<{ gaps: number; worstGapPx: number; issues: string[] }> {
   const out = { gaps: 0, worstGapPx: 0, issues: [] as string[] };
-  const line = await page.evaluate(() => {
-    const block = document.querySelector<HTMLElement>(
-      ".pmd-pe-on > p:is(.pmd-pe-flow, :has(.pmd-pe-brk))",
-    );
+  const line = await page.evaluate((drawn) => {
+    const block = document.querySelector<HTMLElement>(drawn);
     if (!block) return null;
     const w = window as unknown as { __caretTexts: Text[] };
     w.__caretTexts = [];
@@ -429,7 +427,7 @@ export async function caretChecks(
       }
     });
     return starts.filter((s) => Math.abs(s.top - starts[0].top) < 1);
-  });
+  }, DRAWN_P);
   if (!line) return { ...out, issues: ["no paired paragraph"] };
   if (line.length < 4) return { ...out, issues: [`first line has ${line.length} words`] };
   const caret = () =>

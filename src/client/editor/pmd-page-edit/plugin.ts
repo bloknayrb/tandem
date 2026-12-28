@@ -45,7 +45,7 @@ import { type AppliedLayout, disturbersOf, pairedBlocks } from "./layout-decorat
 import { MODE_CSS } from "./mode-css.js";
 import type { PageTrouble, PageWindow } from "./page-images.js";
 import { type Lengths, type PassGeometry, runPass } from "./page-pass.js";
-import { baseSheetText, flowSheetText, layoutColours, PE_ON } from "./page-sheet.js";
+import { baseSheetText, flowSheetText, layoutColoursByPage, PE_ON } from "./page-sheet.js";
 import { probeScale } from "./probes.js";
 import { Spacers } from "./spacers.js";
 import {
@@ -391,8 +391,11 @@ class PageEditView {
   private readonly frame = new CSSStyleSheet();
   /** The fonts of the blocks that unpaired since apply (they flow, in their own runs' faces). */
   private readonly flow = new CSSStyleSheet();
-  /** Every run's colour: the file's where all its block's pages are drawn, else black (rule 4). */
-  private readonly colour = new CSSStyleSheet();
+  /**
+   * Every run's colour, one sheet per block's first page: the file's where all
+   * its block's pages are drawn, else black (rule 4).
+   */
+  private readonly colours = new Map<number, CSSStyleSheet>();
   /** The layout and drawn-set version the colour sheet was written for. */
   private colourFor: { layout: PageEditApply; drawnAt: number; flow: string } | null = null;
   private drawnAt = 0;
@@ -537,8 +540,9 @@ class PageEditView {
   }
 
   /**
-   * The colour sheet for the shown layout and its drawn pages (`colourBlocks`),
-   * written only when the layout, drawn set or flowing set changed.
+   * The colour sheets for the shown layout and its drawn pages (`colourBlocks`),
+   * one per block's first page, worked out only when the layout, drawn set or
+   * flowing set changed, and each written only when its own text did.
    */
   private writeColours(): void {
     const layout = pmdPageEditKey.getState(this.view.state)?.layout;
@@ -549,10 +553,19 @@ class PageEditView {
     if (c && c.layout === layout && c.drawnAt === this.drawnAt && c.flow === flow) return;
     const drawn = (n: number) => u.images.drawn(n);
     const { count } = u.images;
-    put(
-      this.colour,
-      layoutColours(layout.applied.models, layout.families, this.flowsNow, drawn, count),
+    const texts = layoutColoursByPage(
+      layout.applied.models,
+      layout.families,
+      this.flowsNow,
+      drawn,
+      count,
     );
+    for (const [page, sheet] of this.colours) if (!texts.has(page)) put(sheet, "");
+    for (const [page, text] of texts) {
+      let sheet = this.colours.get(page);
+      if (!sheet) this.colours.set(page, (sheet = new CSSStyleSheet()));
+      put(sheet, text);
+    }
     this.colourFor = { layout, drawnAt: this.drawnAt, flow };
     this.attach();
   }
@@ -622,7 +635,7 @@ class PageEditView {
       this.frame,
       this.flow,
       ...this.pages.values(),
-      this.colour,
+      ...this.colours.values(),
     ]);
   }
 
@@ -633,7 +646,8 @@ class PageEditView {
    */
   private attach(): void {
     // Last: a run's colour beats the mode's black reset at equal specificity.
-    const ours = [this.base, this.frame, this.flow, ...this.pages.values(), this.colour];
+    const colours = [...this.colours].sort(([a], [z]) => a - z).map(([, sheet]) => sheet);
+    const ours = [this.base, this.frame, this.flow, ...this.pages.values(), ...colours];
     const now = document.adoptedStyleSheets;
     const at = now.length - ours.length;
     const mine = this.mine();
@@ -650,6 +664,7 @@ class PageEditView {
     const mine = this.mine();
     document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => !mine.has(s));
     this.pages.clear();
+    this.colours.clear();
     this.known.clear();
     this.spacers.reset();
     this.layer.remove();

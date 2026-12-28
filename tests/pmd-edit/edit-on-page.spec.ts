@@ -259,6 +259,92 @@ if (LEG === "chromium") {
     expect(miss.worstGapPx).toBeLessThanOrEqual(1);
   });
 
+  test("at a paired block's start, below its first spacer, the caret and typing stay on the text", async ({
+    page,
+  }) => {
+    // PR 4.5's `s0`: a paired block not at its page's top starts with a spacer
+    // of some height, and nothing of the block's text comes before it. Each
+    // way of reaching the block's start must leave the caret on the first
+    // character's line (not on the spacer, whose box overlaps that line), and
+    // what it types on that line, beside the text that follows.
+    const ways = ["ArrowLeft", "click", ...(LEG === "msedge" ? ["ime"] : [])] as const;
+    for (const how of ways) {
+      await page.goto("/");
+      await enterMode(page);
+      const at = await page.evaluate((drawn) => {
+        const blocks = [...document.querySelectorAll<HTMLElement>(drawn)];
+        const i = blocks.findIndex((b) => {
+          const s0 = b.querySelector<HTMLElement>(".pmd-pe-brk");
+          return s0 && s0.getBoundingClientRect().height > 2 && (b.textContent ?? "").length > 8;
+        });
+        if (i < 0) return null;
+        const t = document.createTreeWalker(blocks[i], NodeFilter.SHOW_TEXT).nextNode() as Text;
+        const r = document.createRange();
+        r.setStart(t, 0);
+        r.setEnd(t, 1);
+        const box = r.getBoundingClientRect();
+        return { i, top: box.top, left: box.left, text: blocks[i].textContent ?? "" };
+      }, DRAWN_P);
+      expect(at, "a paired block with a first spacer above 0").not.toBeNull();
+      const block = page.locator(DRAWN_P).nth(at!.i);
+      if (how === "click") {
+        const box = (await block.boundingBox())!;
+        await page.mouse.click(Math.max(box.x + 1, at!.left - 4), at!.top + 4);
+        await page.keyboard.press("Home");
+      } else {
+        await block.click();
+        await page.keyboard.press("Home");
+        await page.keyboard.press("ArrowRight");
+        await page.keyboard.press("ArrowLeft");
+      }
+      const caretTop = await page.evaluate(() => {
+        const r = window.getSelection()?.getRangeAt(0);
+        return r ? (r.getClientRects()[0] ?? r.getBoundingClientRect()).top : null;
+      });
+      expect(caretTop, `${how}: a caret`).not.toBeNull();
+      expect(Math.abs(caretTop! - at!.top), `${how}: caret on the first line`).toBeLessThanOrEqual(
+        1,
+      );
+      if (how === "ime") {
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send("Input.imeSetComposition", {
+          text: "ク",
+          selectionStart: 1,
+          selectionEnd: 1,
+        });
+        // The composition reaches the document a task later: commit only once it shows.
+        await expect.poll(() => block.textContent()).toMatch(/^ク/);
+        await cdp.send("Input.insertText", { text: "ク" });
+      } else await page.keyboard.type("Q");
+      const typed = how === "ime" ? "ク" : "Q";
+      await expect.poll(() => block.textContent()).toBe(typed + at!.text);
+      const first = await page.evaluate(
+        ([drawn, i, ch]) => {
+          const b = [...document.querySelectorAll<HTMLElement>(drawn)][i];
+          if (!b || !(b.textContent ?? "").startsWith(ch)) return null;
+          // The typed text, and the character after it, on one line.
+          const walker = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
+          const tops: number[] = [];
+          for (let t = walker.nextNode() as Text | null; t && tops.length < ch.length + 1; ) {
+            for (let k = 0; k < t.length && tops.length < ch.length + 1; k++) {
+              const r = document.createRange();
+              r.setStart(t, k);
+              r.setEnd(t, k + 1);
+              tops.push(r.getBoundingClientRect().top);
+            }
+            t = walker.nextNode() as Text | null;
+          }
+          return tops.length > ch.length ? Math.abs(tops[0] - tops[ch.length]) : null;
+        },
+        [DRAWN_P, at!.i, typed] as const,
+      );
+      expect(first, `${how}: typed text starts the block`).not.toBeNull();
+      expect(first!, `${how}: typed text on the line it starts`).toBeLessThanOrEqual(1);
+      await page.keyboard.press("Backspace");
+      expect(await block.textContent(), `${how}: Backspace takes the typed text`).toBe(at!.text);
+    }
+  });
+
   test("typing settles and the block pairs again", async ({ page }) => {
     await page.goto("/");
     await enterMode(page);

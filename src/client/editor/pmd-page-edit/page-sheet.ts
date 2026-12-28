@@ -114,6 +114,14 @@ export function flowSheetText(
   return out.join("\n");
 }
 
+interface ColourBlock {
+  prefix: string;
+  runs: readonly ModelRun[];
+  drawn: boolean;
+  /** The block's first page: its colours go in that page's sheet. */
+  page: number;
+}
+
 /**
  * The blocks of a layout (paired, or flowing in their runs) for
  * `colourSheetText`: drawn when every page its dispatch model touches is
@@ -126,15 +134,15 @@ function colourBlocks(
   flowing: ReadonlySet<string>,
   drawn: (page: number) => boolean,
   count: number,
-): { prefix: string; runs: readonly ModelRun[]; drawn: boolean }[] {
-  const out: { prefix: string; runs: readonly ModelRun[]; drawn: boolean }[] = [];
+): ColourBlock[] {
+  const out: ColourBlock[] = [];
   for (const [ordinal, model] of models) {
     if (!model || !families.has(ordinal)) continue;
     const prefix = pairingPrefix(ordinal);
     const pages = model.lines.map((l) => l.page);
     const next = Math.max(...pages) + 1;
     if (flowing.has(prefix) && next < count) pages.push(next);
-    out.push({ prefix, runs: model.runs, drawn: pages.every(drawn) });
+    out.push({ prefix, runs: model.runs, drawn: pages.every(drawn), page: pages[0] ?? 0 });
   }
   return out;
 }
@@ -158,4 +166,23 @@ export function colourSheetText(
 /** The colour sheet for a layout and the pages drawn so far (`colourBlocks`). */
 export function layoutColours(...args: Parameters<typeof colourBlocks>): string {
   return colourSheetText(colourBlocks(...args));
+}
+
+/**
+ * The same rules split by each block's first page, one sheet's text per
+ * page: a drawing arriving, or a block starting to flow, rewrites only the
+ * sheets of the pages whose blocks it changes, not one sheet of every run
+ * (replacing a sheet restyles every element it may match).
+ */
+export function layoutColoursByPage(...args: Parameters<typeof colourBlocks>): Map<number, string> {
+  const byPage = new Map<number, ColourBlock[]>();
+  for (const b of colourBlocks(...args)) {
+    const list = byPage.get(b.page);
+    if (list) list.push(b);
+    else byPage.set(b.page, [b]);
+  }
+  const out = new Map<number, string>();
+  for (const [page, blocks] of [...byPage].sort(([a], [z]) => a - z))
+    out.set(page, colourSheetText(blocks));
+  return out;
 }
