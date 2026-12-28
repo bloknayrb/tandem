@@ -471,6 +471,8 @@ describe("pmdPageEditPlugin", () => {
       "margin-bottom",
       // Paired blocks only: their first line is placed by its spacer (PR 4.5).
       "margin-top",
+      // Spacers: a click falls through to the text (WebKit).
+      "pointer-events",
       // The editor's empty-paragraph placeholder, a pseudo-element: none.
       "content",
       "max-width",
