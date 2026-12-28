@@ -1,0 +1,133 @@
+/**
+ * The mode's answers to a page drawing it cannot have (plan 4.4 §3,
+ * "results"): which end, which re-layout, and that an end never lands in the
+ * middle of a composition.
+ */
+import { Editor } from "@tiptap/core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as Y from "yjs";
+import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensions";
+import type { PageTrouble } from "../../../src/client/editor/pmd-page-edit/page-images";
+import type { PageEditOptions } from "../../../src/client/editor/pmd-page-edit/plugin";
+import { type PageEditMeta, pmdPageEditKey } from "../../../src/client/editor/pmd-page-edit/plugin";
+
+const seen: { opts: PageEditOptions | null } = { opts: null };
+const applied = vi.fn(async () => ({ kind: "applied" }) as const);
+
+vi.mock("../../../src/client/editor/pmd-page-edit/apply-layout", async (actual) => ({
+  ...(await actual<object>()),
+  applyPageLayout: () => applied(),
+}));
+vi.mock("../../../src/client/editor/pmd-page-edit/plugin", async (actual) => {
+  const real = await actual<typeof import("../../../src/client/editor/pmd-page-edit/plugin")>();
+  return {
+    ...real,
+    pmdPageEditPlugin: (opts: PageEditOptions) => {
+      seen.opts = opts;
+      return real.pmdPageEditPlugin(opts);
+    },
+  };
+});
+
+const { startPageEdit } = await import("../../../src/client/editor/pmd-page-edit/mode");
+
+const editors: Editor[] = [];
+beforeEach(() => {
+  vi.useFakeTimers();
+  applied.mockClear();
+});
+afterEach(() => {
+  vi.useRealTimers();
+  for (const e of editors.splice(0)) e.destroy();
+});
+
+/** The mode started on an editor whose applied layout is instance `instance`. */
+async function started(instance = 7) {
+  const element = document.createElement("div");
+  document.body.appendChild(element);
+  const e = new Editor({ element, content: "<p>one</p>", extensions: buildSchemaExtensions() });
+  editors.push(e);
+  const ends: unknown[] = [];
+  startPageEdit(e, "doc", new Y.Doc(), (why) => ends.push(why));
+  await vi.advanceTimersByTimeAsync(0);
+  const images = {
+    instance,
+    count: 0,
+    image: () => null,
+    drawn: () => false,
+    undrawnNear: () => new Set(),
+    window: () => ({ want: [], keepFrom: 0, keepTo: -1 }),
+    setWindow: () => {},
+    destroy: () => {},
+    listen: () => {},
+  };
+  const meta: PageEditMeta = {
+    apply: {
+      applied: { key: "k", blocks: [], models: new Map() },
+      families: new Map(),
+      underlay: { width: 1, height: 1, gap: 0, images } as never,
+      blockPages: null,
+    },
+  };
+  e.view.dispatch(e.state.tr.setMeta(pmdPageEditKey, meta));
+  const trouble = async (kind: PageTrouble, n = 3, inst = instance) => {
+    seen.opts?.onPageTrouble?.(kind, n, inst);
+    await vi.advanceTimersByTimeAsync(0);
+  };
+  return { e, ends, trouble };
+}
+
+describe("the mode and its page drawings", () => {
+  it("a page that cannot be drawn exactly ends the mode; a conflict says not live", async () => {
+    const a = await started();
+    await a.trouble("refused");
+    expect(a.ends).toEqual([{ kind: "failed" }]);
+    const b = await started();
+    await b.trouble("conflict");
+    expect(b.ends).toEqual([{ kind: "refused", reason: "not-live" }]);
+  });
+
+  it("ignores trouble from a layout no longer shown", async () => {
+    const a = await started(7);
+    await a.trouble("refused", 3, 6);
+    expect(a.ends).toEqual([]);
+  });
+
+  it("waits out a composition before ending, until its end, a blur or 2 s", async () => {
+    const a = await started();
+    let composing = true;
+    Object.defineProperty(a.e.view, "composing", { get: () => composing, configurable: true });
+    await a.trouble("refused");
+    expect(a.ends).toEqual([]);
+    composing = false;
+    a.e.view.dom.dispatchEvent(new Event("compositionend"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(a.ends).toEqual([{ kind: "failed" }]);
+    const b = await started();
+    Object.defineProperty(b.e.view, "composing", { get: () => true, configurable: true });
+    await b.trouble("refused");
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(b.ends).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(b.ends).toEqual([{ kind: "failed" }]);
+  });
+
+  it("a stale drawing asks for one re-layout per layout, none while one is coming", async () => {
+    const a = await started();
+    const before = applied.mock.calls.length;
+    await a.trouble("stale");
+    await a.trouble("stale");
+    expect(applied.mock.calls.length).toBe(before + 1);
+    expect(a.ends).toEqual([]);
+  });
+
+  it("a page that keeps failing to load lays out again, and past the limit ends the mode", async () => {
+    const a = await started();
+    const before = applied.mock.calls.length;
+    for (let i = 0; i < 5; i++) await a.trouble("transient", 4);
+    expect(applied.mock.calls.length).toBe(before + 5);
+    expect(a.ends).toEqual([]);
+    await a.trouble("transient", 4);
+    expect(a.ends).toEqual([{ kind: "pages-unavailable" }]);
+  });
+});

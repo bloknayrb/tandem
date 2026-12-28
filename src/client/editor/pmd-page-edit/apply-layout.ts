@@ -24,14 +24,17 @@ import {
 import { fetchPmdPages, type PmdPages } from "../../utils/pmd-pages.js";
 import { loadRuns, type RunsReply } from "../../utils/pmd-runs.js";
 import { type AppliedLayout, modelsFor, pairedBlocks } from "./layout-decorations.js";
-import { type PageEditApply, type PageEditMeta, pmdPageEditKey } from "./plugin.js";
-import {
-  loadUnderlay,
-  MAX_UNDERLAY_PAGES,
-  releaseUnderlay,
-  strippedLists,
-  type Underlay,
-} from "./underlay.js";
+import { blockPages, joinWindows, PageImages, type PageWindow, pageWindow } from "./page-images.js";
+import { type PageEditApply, type PageEditMeta, pmdPageEditKey, viewWindow } from "./plugin.js";
+import { makeUnderlay, releaseUnderlay, strippedLists, type Underlay } from "./underlay.js";
+
+/**
+ * The most pages editing on the page is offered for: what the end-to-end
+ * check proves (layout and per-keystroke cost on every engine, plan 4.4 §1).
+ */
+export const MAX_EDIT_PAGES = 150;
+/** How long a dispatch waits for pages that came into view while it loaded. */
+const LATE_PAGES_MS = 1000;
 
 export type ApplyResult =
   | { kind: "applied"; pages: PmdPages; runs: RunsReply }
@@ -119,6 +122,7 @@ export async function applyPageLayout(
   const faceSet = await loadFaces(documentId, pages.key, alive);
   if (faceSet.kind !== "loaded") return faceSet;
   const runs = await loadAllRuns(documentId, pages.key, pages.pages);
+  if (runs === "too-long") return refuse("too-long");
   if (!runs || runs.key !== pages.key) return refuse("runs");
   if (!alive() || editor.isDestroyed) return refuse("stale");
   const families = familiesOf(documentId, runs);
@@ -129,16 +133,67 @@ export async function applyPageLayout(
   // Nothing to place (runs withheld past the word cap, or no face loaded):
   // applied, it would hide every block and leave nothing editable.
   if (before.length === 0) return refuse("runs");
-  const underlay = await loadUnderlay(documentId, pages, strippedLists(before, pages.pages), alive);
-  if (!underlay) return refuse("underlay");
+  const images = new PageImages(documentId, pages.key, strippedLists(before, pages.pages));
+  const located = blockPages(fetchedDoc, pages);
+  const loaded = await loadWindow(editor, images, located);
+  if (loaded) {
+    images.destroy();
+    return refuse(loaded);
+  }
+  // Nothing awaited from here to the dispatch: a block typed during the
+  // wait has refused the layout as stale.
   const reason = stillGood(editor, documentId, fetchedDoc, applied, before, faceSet.set, alive);
   if (reason) {
-    releaseUnderlay(underlay);
+    images.destroy();
     return refuse(reason);
   }
+  const underlay = makeUnderlay(pages, images);
   return (
-    dispatchLayout(editor, { applied, families, underlay }) ?? { kind: "applied", pages, runs }
+    dispatchLayout(editor, { applied, families, underlay, blockPages: located }) ?? {
+      kind: "applied",
+      pages,
+      runs,
+    }
   );
+}
+
+/**
+ * The drawings of the load window, decoded before dispatch: the caret's
+ * page and those around it, joined with the pages in view once a layout is
+ * on screen (so the page being read keeps its drawing). Pages that came into
+ * view meanwhile are waited for, at most `LATE_PAGES_MS`; one still loading
+ * then shows undrawn (rule 4) and loads after.
+ */
+async function loadWindow(
+  editor: Editor,
+  images: PageImages,
+  located: ReadonlyMap<number, readonly number[]> | null,
+): Promise<Reason | null> {
+  const count = images.count;
+  const top = editor.state.selection.$head.index(0);
+  const caretPage = located?.get(top)?.[0] ?? 0;
+  const caret = pageWindow(caretPage, caretPage, count, 0);
+  const inView = (): PageWindow | null => {
+    const w = viewWindow(editor.view);
+    return w && w.want.every((n) => n < count) ? w : null;
+  };
+  const first = inView();
+  const w = first ? joinWindows(caret, first) : caret;
+  images.setWindow(w);
+  const trouble = await images.settled(w.want);
+  if (trouble === "conflict") return "not-live";
+  if (trouble === "stale") return "stale";
+  if (trouble) return "underlay";
+  const later = inView();
+  if (later) {
+    const seen = new Set(w.want);
+    images.setWindow(joinWindows(w, later));
+    await images.settled(
+      later.want.filter((n) => !seen.has(n)),
+      LATE_PAGES_MS,
+    );
+  }
+  return null;
 }
 
 /** Dispatches the layout to the plugin; any answer but null means it was not taken (its images released). */
@@ -165,36 +220,53 @@ function dispatchLayout(
 /** Before anything is sized by the page count, which the reply carries. */
 function pageCountReason(pages: PmdPages): Reason | null {
   if (pages.pages < 1) return "no-pages";
-  return pages.pages > MAX_UNDERLAY_PAGES ? "too-long" : null;
+  return pages.pages > MAX_EDIT_PAGES ? "too-long" : null;
 }
 
 /** Most pages one runs request may cover (the route's `MAX_RUN_PAGES`; a test pins the two). */
 export const RUN_PAGES_PER_ASK = 16;
+/** Runs requests in flight at once. */
+const RUN_ASKS_AT_ONCE = 4;
 
 /**
- * Every page's runs, asked in spans the route accepts. Each block comes whole
- * in every span it has a run on, so blocks are kept once by ordinal. Null if
- * any span fails or names another key.
+ * Every page's runs, asked in spans the route accepts, at most four at once.
+ * Each block comes whole in every span it has a run on, so blocks are kept
+ * once by ordinal. Null if any span fails or names another key; "too-long"
+ * when the server withheld runs past its word cap.
  */
 async function loadAllRuns(
   documentId: string,
   key: string,
   pageCount: number,
-): Promise<RunsReply | null> {
+): Promise<RunsReply | "too-long" | null> {
   if (pageCount < 1) return null;
-  let first: RunsReply | null = null;
+  const froms: number[] = [];
+  for (let from = 0; from < pageCount; from += RUN_PAGES_PER_ASK) froms.push(from);
+  const answers: (RunsReply | null)[] = new Array(froms.length).fill(null);
+  let next = 0;
+  let failed = false;
+  const worker = async () => {
+    while (!failed && next < froms.length) {
+      const i = next++;
+      const from = froms[i];
+      const count = Math.min(RUN_PAGES_PER_ASK, pageCount - from);
+      const r = await loadRuns(documentId, key, from, count, fetch, true);
+      if (!r || r.key !== key) failed = true;
+      else answers[i] = r;
+    }
+  };
+  await Promise.all(Array.from({ length: RUN_ASKS_AT_ONCE }, worker));
+  if (failed) return null;
+  if (answers.some((r) => r?.cause === "words")) return "too-long";
+  const first = answers[0];
+  if (!first) return null;
   const blocks = new Map<number, RunsReply["blocks"][number]>();
-  for (let from = 0; from < pageCount; from += RUN_PAGES_PER_ASK) {
-    const count = Math.min(RUN_PAGES_PER_ASK, pageCount - from);
-    const r = await loadRuns(documentId, key, from, count, fetch, true);
-    if (!r || r.key !== key) return null;
+  for (const r of answers) {
     // Every span answers from one record: different (or emptied) faces mean
     // the record changed between them (a conflict now, the word cap).
-    if (first && JSON.stringify(r.faces) !== JSON.stringify(first.faces)) return null;
-    first ??= r;
+    if (!r || JSON.stringify(r.faces) !== JSON.stringify(first.faces)) return null;
     for (const b of r.blocks) if (!blocks.has(b.ordinal)) blocks.set(b.ordinal, b);
   }
-  if (!first) return null;
   return { ...first, blocks: [...blocks.values()].sort((a, b) => a.ordinal - b.ordinal) };
 }
 

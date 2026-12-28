@@ -9,7 +9,7 @@
  * Dark behind `PMD_EDIT_ON_PAGES` (rule 7): `loadRuns` refuses unless the
  * window's engine is on, and the server answers 404 until one is.
  */
-import { API_PMD_RUNS, API_PMD_RUNS_PAGE } from "../../shared/api-paths.js";
+import { API_PMD_PAGE, API_PMD_RUNS, API_PMD_RUNS_PAGE } from "../../shared/api-paths.js";
 import {
   type BlockText,
   blockText,
@@ -49,6 +49,11 @@ export interface RunsReply {
   key: string;
   faces: string[];
   blocks: RunBlock[];
+  /**
+   * Why an empty answer is empty: `words` (past the word cap: the file is
+   * too long for the mode), else another reason the server gives.
+   */
+  cause?: string;
 }
 
 /** The parts of a ProseMirror node this module reads. */
@@ -188,12 +193,31 @@ export interface StrippedPage {
 }
 
 /**
+ * One page fetch for the page-editing mode (plan 4.4 §3, "results"): the
+ * page, or why not. `stale`: the layout is gone (409, 404). `transient`: a
+ * 503, another 5xx or the network. `refused`: anything else, or a body that
+ * is not this request's page. `conflict`: the page was answered whole under a
+ * merge conflict. `aborted`: the caller's own abort.
+ */
+export type PageAnswer<T> = { ok: T } | "stale" | "transient" | "refused" | "conflict" | "aborted";
+
+function byStatus(status: number): "stale" | "transient" | "refused" {
+  if (status === 409 || status === 404) return "stale";
+  return status >= 500 ? "transient" : "refused";
+}
+
+function thrown(signal: AbortSignal | undefined): "aborted" | "transient" {
+  return signal?.aborted ? "aborted" : "transient";
+}
+
+/**
  * Page `n` of the live layout `key` without the words of the blocks
- * `without` names (ascending ordinals). Null when runs are not offered, on
- * any refusal, or when the echo is not exactly the list sent: the window then
- * draws the whole page (`/api/pmd/page`). Step 4's contract: such a page is
- * shown only while the window still draws every block it named, and is
- * dropped the moment it stops pairing one.
+ * `without` names (ascending ordinals). `refused` when runs are not offered,
+ * for an empty list, or when the echo is not exactly the list sent. The
+ * mode's contract (ADR-063 rule 4): such a page is shown only while each
+ * block it named is paired, flowing in the editor, or deleted, so no word is
+ * drawn twice; a whole page answered for a list is not exact, and ends
+ * editing on the page.
  */
 export async function loadStrippedPage(
   documentId: string,
@@ -202,15 +226,44 @@ export async function loadStrippedPage(
   without: readonly number[],
   fetchImpl: typeof fetch = fetch,
   offered = runsOffered(),
-): Promise<StrippedPage | null> {
-  if (!offered || without.length === 0) return null;
+  signal?: AbortSignal,
+): Promise<PageAnswer<StrippedPage>> {
+  if (!offered || without.length === 0) return "refused";
   const q = new URLSearchParams({ documentId, key, n: String(n), without: without.join(",") });
   try {
-    const res = await fetchImpl(`${API_BASE}${API_PMD_RUNS_PAGE}?${q}`);
-    if (!res.ok) return null;
-    return readStripped(await res.json(), without);
+    const res = await fetchImpl(`${API_BASE}${API_PMD_RUNS_PAGE}?${q}`, { signal });
+    if (!res.ok) return byStatus(res.status);
+    const body = (await res.json()) as { conflict?: unknown };
+    if (body?.conflict === true) return "conflict";
+    const page = readStripped(body, without);
+    return page ? { ok: page } : "refused";
   } catch {
-    return null;
+    return thrown(signal);
+  }
+}
+
+/**
+ * Page `n` whole (`/api/pmd/page`), as a URL `makeUrl` makes from its SVG:
+ * the mode's own fetch, for a page with no paired block. The Pages view
+ * keeps `fetchPmdPage`.
+ */
+export async function fetchModePage(
+  documentId: string,
+  key: string,
+  n: number,
+  makeUrl: (svg: string) => string,
+  fetchImpl: typeof fetch = fetch,
+  signal?: AbortSignal,
+): Promise<PageAnswer<{ url: string }>> {
+  const q = new URLSearchParams({ documentId, key, n: String(n) });
+  try {
+    const res = await fetchImpl(`${API_BASE}${API_PMD_PAGE}?${q}`, { signal });
+    if (!res.ok) return byStatus(res.status);
+    const { svg } = (await res.json()) as { svg?: unknown };
+    if (typeof svg !== "string" || !svg.startsWith("<svg ")) return "refused";
+    return { ok: { url: makeUrl(svg) } };
+  } catch {
+    return thrown(signal);
   }
 }
 

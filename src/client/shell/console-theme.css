@@ -2254,10 +2254,10 @@
 :root[data-theme="console"] .console-send-label {
   display: inline;
 }
-:root[data-theme="console"] .ProseMirror :is(h1, h2) {
+:root[data-theme="console"] .ProseMirror:where(:not(.pmd-pe-on)) :is(h1, h2) {
   color: var(--tandem-lcars-heading);
 }
-:root[data-theme="console"] .ProseMirror h3 {
+:root[data-theme="console"] .ProseMirror:where(:not(.pmd-pe-on)) h3 {
   color: var(--tandem-lcars-peach);
 }
 

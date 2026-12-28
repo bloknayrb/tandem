@@ -18,6 +18,7 @@ import {
   gapCss,
   marginCss,
   markCss,
+  runColourCss,
   runCss,
   zeroCss,
 } from "../../../shared/pmd/page-css.js";
@@ -82,5 +83,21 @@ export function flowSheetText(
       out.push(cssRule("run", runClass(b.prefix, i), runCss(r, b.families[i]), PE_ON));
     });
   }
+  return out.join("\n");
+}
+
+/**
+ * Every run's colour, adopted after the page and flow sheets (plan 4.4 §3,
+ * "black ink"): the file's colour for a block whose every page is drawn,
+ * else black with the run's alpha. Only `color` changes, so nothing moves.
+ */
+export function colourSheetText(
+  blocks: readonly { prefix: string; runs: readonly ModelRun[]; drawn: boolean }[],
+): string {
+  const out: string[] = [];
+  for (const b of blocks)
+    b.runs.forEach((r, i) => {
+      out.push(cssRule("run", runClass(b.prefix, i), runColourCss(r, b.drawn), PE_ON));
+    });
   return out.join("\n");
 }

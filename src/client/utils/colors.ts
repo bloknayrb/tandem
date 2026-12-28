@@ -23,3 +23,12 @@ export const warningStateColors = {
 export function disabledControlStyle(disabled: boolean, enabledCursor = "pointer"): string {
   return `cursor: ${disabled ? "not-allowed" : enabledCursor}; opacity: ${disabled ? 0.5 : 1};`;
 }
+
+/**
+ * A `.pmd` page's paper and its default ink, whatever the theme: the page
+ * drawing is white (the record has no paper colour) and the engine's default
+ * text colour is black. Page editing draws its text over that drawing, so
+ * these are the file's colours, not the theme's, and never a token.
+ */
+export const PMD_PAGE_PAPER = "#ffffff";
+export const PMD_PAGE_INK = "#000000";

@@ -10,6 +10,7 @@ import {
 } from "../../../src/client/editor/pmd-page-edit/decoration-specs.js";
 import {
   baseSheetText,
+  colourSheetText,
   flowSheetText,
   pageSheetText,
 } from "../../../src/client/editor/pmd-page-edit/page-sheet.js";
@@ -128,6 +129,15 @@ describe("page sheets (rule 9)", () => {
     expect(() =>
       flowSheetText([{ prefix: "pe3", runs: model.runs, families: [family] }]),
     ).toThrow();
+  });
+
+  it("keeps colour in its own sheet: the file's when drawn, black with the run's alpha when not", () => {
+    expect(sheet).not.toContain("color:");
+    const drawn = colourSheetText([{ prefix: "pe3", runs: model.runs, drawn: true }]);
+    const plain = colourSheetText([{ prefix: "pe3", runs: model.runs, drawn: false }]);
+    expect(drawn).toContain(`.pmd-pe-on .pe3-r0{color:#${model.runs[0].colour}}`);
+    expect(plain).toContain(`.pmd-pe-on .pe3-r0{color:#000000${model.runs[0].colour.slice(6)}}`);
+    expect(plain.match(/color:/g)).toHaveLength(model.runs.length);
   });
 
   it("names every class the specs use for a length", () => {

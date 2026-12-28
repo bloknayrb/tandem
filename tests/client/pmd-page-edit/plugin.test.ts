@@ -13,12 +13,15 @@ import {
   topBlocks,
 } from "../../../src/client/editor/pmd-page-edit/layout-decorations";
 import {
+  LOADING_NOTE,
   MODE_CSS,
+  type PageEditApply,
   type PageEditMeta,
   PE_ON,
   pmdPageEditKey,
   pmdPageEditPlugin,
 } from "../../../src/client/editor/pmd-page-edit/plugin";
+import type { Underlay } from "../../../src/client/editor/pmd-page-edit/underlay";
 import { type PmNodeLike, type RunBlock, textOfNode } from "../../../src/client/utils/pmd-runs";
 
 const editors: Editor[] = [];
@@ -63,7 +66,7 @@ function answer(e: Editor, i: number): RunBlock {
   };
 }
 
-function apply(e: Editor) {
+function apply(e: Editor, extra: Partial<PageEditApply> = {}) {
   const blocks = [answer(e, 0), answer(e, 1)];
   const meta: PageEditMeta = {
     apply: {
@@ -73,6 +76,8 @@ function apply(e: Editor) {
         [1, [`pmd-${"a".repeat(59)}`]],
       ]),
       underlay: null,
+      blockPages: null,
+      ...extra,
     },
   };
   e.view.dispatch(e.state.tr.setMeta(pmdPageEditKey, meta));
@@ -162,6 +167,53 @@ describe("pmdPageEditPlugin", () => {
       e.state.tr.insertText("x", hidden + 2).setMeta(ySyncPluginKey, { isChangeOrigin: true }),
     );
     expect(e.state.doc.child(2).textContent).toBe("hxidden");
+  });
+
+  it("refuses deleting a hidden block on a page still loading near the view, with a note", async () => {
+    const element = document.createElement("div");
+    document.body.appendChild(element);
+    const e = new Editor({
+      element,
+      content: "<p>one two</p><p>three four</p><p>hidden</p>",
+      extensions: buildSchemaExtensions(),
+    });
+    editors.push(e);
+    const onNote = vi.fn();
+    e.registerPlugin(pmdPageEditPlugin({ zoom: () => null, onFail: vi.fn(), onNote }), (p, ps) => [
+      p,
+      ...ps,
+    ]);
+    let undrawn = new Set([1]);
+    const images = { undrawnNear: () => undrawn, destroy: () => {}, listen: () => {} };
+    apply(e, {
+      underlay: { width: 1, height: 1, gap: 0, images } as unknown as Underlay,
+      blockPages: new Map([
+        [0, [0]],
+        [1, [0]],
+        [2, [1]],
+      ]),
+    });
+    const hidden = topBlocks(e.state.doc)[2];
+    const before = e.state.doc;
+    e.view.dispatch(e.state.tr.delete(hidden.pos, hidden.pos + hidden.node.nodeSize));
+    expect(e.state.doc.eq(before)).toBe(true);
+    expect(onNote).toHaveBeenCalledWith(LOADING_NOTE);
+    // Judged by the set as it stands at each transaction: drawn now, deletable.
+    undrawn = new Set();
+    e.view.dispatch(e.state.tr.delete(hidden.pos, hidden.pos + hidden.node.nodeSize));
+    expect(e.state.doc.childCount).toBe(2);
+  });
+
+  it("Enter at a flowing block's start leaves it flowing on its own text, not the new empty block", () => {
+    const { e } = setup("<p>one two</p><p>three four</p>");
+    apply(e);
+    const second = topBlocks(e.state.doc)[1].pos;
+    e.commands.insertContentAt(second + 3, "x");
+    e.view.dispatch(e.state.tr.split(second + 1));
+    const st = pmdPageEditKey.getState(e.state)!;
+    const at = st.flowing.get("pe1");
+    expect(at).not.toBeNull();
+    expect(e.state.doc.nodeAt(at as number)?.textContent).toBe("thxree four");
   });
 
   it("redraws after a refusal, so a change the browser made does not stay on screen", async () => {
@@ -284,6 +336,11 @@ describe("pmdPageEditPlugin", () => {
       "letter-spacing",
       "word-spacing",
       "font",
+      // Black ink and caret on the white page (plan 4.4 §3), whatever the theme.
+      "color",
+      "caret-color",
+      // ...and forced colours must not turn that ink to the system text colour.
+      "forced-color-adjust",
     ]);
     const bare = MODE_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
     const found = [...bare.matchAll(/([a-z-]+)\s*:\s*[^;{}]+;/g)].map((m) => m[1]);
@@ -291,6 +348,10 @@ describe("pmdPageEditPlugin", () => {
     for (const p of found) expect(named.has(p), p).toBe(true);
     // position only on the root, as relative (the layer under it is placed from it).
     expect([...bare.matchAll(/position\s*:\s*([a-z]+)/g)].map((m) => m[1])).toEqual(["relative"]);
+    // Only ever black: never a theme colour, which can be near-white.
+    for (const [, v] of bare.matchAll(/(?:^|[\s;{])(?:caret-)?color\s*:\s*([^;]+);/g))
+      expect(v.trim()).toBe("#000000");
+    expect(bare).toMatch(/a\[href\]:not\(\[data-tandem-link-blocked\]\)/);
     for (const bad of ["transform", "content", "float", "translate"])
       expect(
         found.some((p) => p.includes(bad)),

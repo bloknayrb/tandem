@@ -4,6 +4,7 @@ import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensi
 import {
   type AppliedLayout,
   layoutSpecs,
+  mapRuns,
   modelsFor,
   PE_FLOW,
   toDecorationSet,
@@ -98,5 +99,36 @@ describe("layoutSpecs", () => {
     models.set(1, null);
     const specs = layoutSpecs(e.state.doc, { ...applied, models }, new Map());
     expect(specs.filter((s) => s.type === "node")).toHaveLength(1);
+  });
+});
+
+describe("mapRuns", () => {
+  const run = (from: number, to: number, first = false) => ({
+    type: "inline" as const,
+    from,
+    to,
+    classes: ["pmd-pe-run", `pe0-r${from}`],
+    kind: "run" as const,
+    inclusiveEnd: true,
+    ...(first ? { inclusiveStart: true } : {}),
+  });
+  // Text typed at `at`, `len` long: positions after it move, one at it moves by assoc.
+  const typed = (at: number, len: number) => (p: number, assoc: number) =>
+    p > at || (p === at && assoc > 0) ? p + len : p;
+
+  it("text typed at a block's start joins its first run, not the forced black (plan 4.4 §3)", () => {
+    const out = mapRuns([run(1, 4, true), run(4, 8)], typed(1, 2));
+    expect(out.map((r) => [r.from, r.to])).toEqual([
+      [1, 6],
+      [6, 10],
+    ]);
+  });
+
+  it("keeps an emptied block's first run at zero length, so typing grows it again", () => {
+    const gone = (p: number) => (p > 1 ? Math.max(1, p - 7) : p);
+    const out = mapRuns([run(1, 4, true), run(4, 8)], gone);
+    expect(out.map((r) => [r.from, r.to])).toEqual([[1, 1]]);
+    const again = mapRuns(out, typed(1, 3));
+    expect(again.map((r) => [r.from, r.to])).toEqual([[1, 4]]);
   });
 });

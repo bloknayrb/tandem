@@ -35,8 +35,10 @@ import { cssRule, frameCss } from "../../../shared/pmd/page-css.js";
 import type { ModelBlock } from "../../../shared/pmd/page-model.js";
 import { redraw } from "../extensions/raw-join-guard.js";
 import { blockRemap, syncStepMap } from "./block-remap.js";
+import { pairingPrefix } from "./decoration-specs.js";
 import {
   deletesTail,
+  deletesUndrawn,
   enterAtTail,
   guardSelection,
   guardTail,
@@ -58,16 +60,20 @@ import {
   toDecorationSet,
   unsupportedStarts,
 } from "./layout-decorations.js";
+import { MODE_CSS } from "./mode-css.js";
+import type { PageTrouble, PageWindow } from "./page-images.js";
 import { type Lengths, type PassGeometry, runPass } from "./page-pass.js";
-import { baseSheetText, flowSheetText, PE_ON } from "./page-sheet.js";
+import { baseSheetText, colourSheetText, flowSheetText, PE_ON } from "./page-sheet.js";
 import { releaseUnderlay, type Underlay, UnderlayLayer } from "./underlay.js";
 
 export interface PageEditApply {
   applied: AppliedLayout;
   /** By answer ordinal: each run's face's generated family. */
   families: ReadonlyMap<number, readonly string[]>;
-  /** The page drawings under the text, decoded; null only in tests (no pass runs). */
+  /** The page drawings under the text, loaded as pages come near; null only in tests (no pass runs). */
   underlay: Underlay | null;
+  /** By the editor's top-level block index at dispatch, the pages it lies on; null if unknown. */
+  blockPages: ReadonlyMap<number, readonly number[]> | null;
 }
 
 /** `rebuild`: decorations mapped through a composition are built again once it ends. */
@@ -78,6 +84,8 @@ interface PageEditState {
   flowing: Map<string, number | null>;
   /** The starts of the blocks unsupported at apply time, mapped through every edit. */
   collapsed: (number | null)[];
+  /** Per collapsed block, the pages it lies on (null: unknown, so it counts as on every one). */
+  collapsedPages: (readonly number[] | null)[];
   /** The mapped run spans of each block that stopped pairing (see `nextRuns`). */
   runs: Map<string, RunSpec[]>;
   decos: DecorationSet;
@@ -90,6 +98,7 @@ const EMPTY: PageEditState = {
   flowing: new Map(),
   runs: new Map(),
   collapsed: [],
+  collapsedPages: [],
   decos: DecorationSet.empty,
   mapped: false,
 };
@@ -99,48 +108,28 @@ export const pmdPageEditKey = new PluginKey<PageEditState>("pmdPageEdit");
 /** After compositionend, how long before mapped decorations are built again. */
 const COMPOSITION_SETTLE_MS = 40;
 
-export { PE_ON };
-
-/**
- * The mode's resets, scoped to `PE_ON` (not decorations: they remove the
- * editor's own block margins and mark padding, which would otherwise move
- * the lines the record placed; the spike measured code padding at 3.8 pt).
- */
-export const MODE_CSS = `
-.${PE_ON} {
-  padding: 0 !important; margin-left: auto !important; margin-right: auto !important;
-  max-width: none !important; box-sizing: content-box !important;
-  position: relative; z-index: 1; background: transparent !important;
-  /* Its own formatting context: the first block's margin-top must not
-     collapse through the root and move it (every pass would add it again). */
-  display: flow-root !important;
-  box-shadow: none !important; outline: none !important;
-}
-/* A section collapsed in the Text view is shown: the page draws all of it, and
-   the chevrons that would open it are widgets, which are off here. */
-.${PE_ON} > .tandem-heading-collapsed-hidden { display: revert !important; }
-.${PE_ON} > * { border: 0 !important; box-shadow: none !important; background: none !important; }
-/* Other plugins' widgets (cursors, id tags, placeholders) are off in the mode. */
-.${PE_ON} .ProseMirror-widget:not([class*="pmd-pe-"]) { display: none !important; }
-.${PE_ON} > :not(.pmd-pe-block) { margin: 0 !important; padding: 0 !important; }
-.${PE_ON} > .pmd-pe-block {
-  margin-left: 0 !important; margin-right: 0 !important; margin-bottom: 0 !important;
-  padding: 0 !important;
-  /* The glyphs' own advances: no heading tracking from the editor or a theme
-     (the gaps carry their own letter-spacing, on their own characters). */
-  letter-spacing: 0 !important; word-spacing: normal !important;
-}
-.${PE_ON} .pmd-pe-block :is(code, strong, em, a, s, u, mark) {
-  padding: 0 !important; margin: 0 !important; border: 0 !important;
-  font: inherit; letter-spacing: inherit; background: none;
-}
-`;
+export { MODE_CSS, PE_ON };
 
 export interface PageEditOptions {
   /** The root's CSS zoom, the scale lengths snap at; null once the mode has ended (no pass runs). */
   zoom: () => number | null;
   /** A pass threw: the layout is cleared, and the caller opens the Text view. */
   onFail: (err: unknown) => void;
+  /** A short note for the person (a refused deletion on a page still loading). */
+  onNote?: (text: string) => void;
+  /** Page `n`'s drawing in layout instance `instance` cannot be had (see `PageTrouble`). */
+  onPageTrouble?: (kind: PageTrouble, n: number, instance: number) => void;
+}
+
+/** What a deletion refused on a page still loading says. */
+export const LOADING_NOTE = "This page is still loading. Try again in a moment.";
+
+/** Each view's layer, for the window a dispatch joins (the pages in view). */
+const views = new WeakMap<EditorView, { window: () => PageWindow | null }>();
+
+/** The load window for the pages in view, or null when no layout is on screen. */
+export function viewWindow(view: EditorView): PageWindow | null {
+  return views.get(view)?.window() ?? null;
 }
 
 function startsOf(doc: PmNode, layout: PageEditApply): Map<string, number | null> {
@@ -162,6 +151,24 @@ function mapPos(tr: Transaction, pos: number | null): number | null {
   if (pos === null) return null;
   const r = tr.mapping.mapResult(pos, 1);
   return r.deleted ? null : r.pos;
+}
+
+/**
+ * A flowing block's start, found by its content: its first character mapped,
+ * then that character's block. Enter at the block's start puts a new empty
+ * block before it, which its mapped start would land on.
+ */
+function mapBlock(tr: Transaction, pos: number | null): number | null {
+  if (pos === null) return null;
+  const node = tr.before.nodeAt(pos);
+  if (node && node.content.size > 0) {
+    const r = tr.mapping.mapResult(pos + 1, 1);
+    if (!r.deleted) {
+      const $c = tr.doc.resolve(r.pos);
+      if ($c.depth >= 1) return $c.before(1);
+    }
+  }
+  return mapPos(tr, pos);
 }
 
 /**
@@ -206,11 +213,14 @@ function applyTr(tr: Transaction, old: PageEditState, composing: boolean): PageE
   if (meta && "apply" in meta) {
     const flowing = startsOf(tr.doc, meta.apply);
     const collapsed = unsupportedStarts(tr.doc, meta.apply.applied);
+    const located = meta.apply.blockPages;
+    const collapsedPages = collapsed.map((at) => located?.get(tr.doc.resolve(at).index(0)) ?? null);
     const runs = new Map<string, RunSpec[]>();
     return {
       layout: meta.apply,
       flowing,
       collapsed,
+      collapsedPages,
       runs,
       decos: build(tr.doc, meta.apply, flowing, collapsed, runs),
       mapped: false,
@@ -231,12 +241,14 @@ function applyTr(tr: Transaction, old: PageEditState, composing: boolean): PageE
   const remap = synced ? blockRemap(tr.before, tr.doc) : null;
   const move = (pos: number | null) =>
     remap ? (pos === null ? null : remap(pos)) : mapPos(tr, pos);
+  const moveBlock = (pos: number | null) =>
+    remap ? (pos === null ? null : remap(pos)) : mapBlock(tr, pos);
   const paired = pairedBlocks(tr.doc, old.layout.applied);
   // A block that pairs is where it pairs now (Enter at its start moves it
   // past the new empty block, which a mapped start would stay on).
   const again = new Map(paired.map((b) => [b.prefix, b.pos]));
   const flowing = new Map(
-    [...old.flowing].map(([p, pos]) => [p, again.get(p) ?? move(pos) ?? null]),
+    [...old.flowing].map(([p, pos]) => [p, again.get(p) ?? moveBlock(pos) ?? null]),
   );
   const collapsed = old.collapsed.map(move);
   const placed = new Set(paired.map((b) => b.prefix));
@@ -251,7 +263,15 @@ function applyTr(tr: Transaction, old: PageEditState, composing: boolean): PageE
   const decos = mapped
     ? old.decos.map(through, tr.doc)
     : build(tr.doc, old.layout, flowing, collapsed, runs, paired);
-  return { layout: old.layout, flowing, collapsed, runs, decos, mapped };
+  return {
+    layout: old.layout,
+    flowing,
+    collapsed,
+    collapsedPages: old.collapsedPages,
+    runs,
+    decos,
+    mapped,
+  };
 }
 
 export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> {
@@ -317,7 +337,17 @@ export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> 
               ? tailedBlocks(state.doc, pairedBlocks(state.doc, st.layout.applied))
               : [],
           ));
-      if (!refused) return true;
+      const loading =
+        !refused &&
+        tr.docChanged &&
+        deletesUndrawn(
+          tr,
+          st.collapsed,
+          st.collapsedPages,
+          st.layout.underlay?.images.undrawnNear() ?? new Set(),
+        );
+      if (loading) opts.onNote?.(LOADING_NOTE);
+      if (!refused && !loading) return true;
       // Tiptap returns before `updateState` when its root transaction is
       // filtered out, so a change the browser already made (an input method,
       // autocorrect) would stay on screen, unsaved. Redraw once the dispatch
@@ -524,9 +554,23 @@ class PageEditView {
   private readonly frame = new CSSStyleSheet();
   /** The fonts of the blocks that unpaired since apply (they flow, in their own runs' faces). */
   private readonly flow = new CSSStyleSheet();
+  /** Every run's colour: the file's where all its block's pages are drawn, else black (rule 4). */
+  private readonly colour = new CSSStyleSheet();
+  /** The layout and drawn-set version the colour sheet was written for. */
+  private colourFor: { layout: PageEditApply; drawnAt: number } | null = null;
+  private drawnAt = 0;
   /** The layout the kept lengths belong to: a prefix names an ordinal of one layout only. */
   private measuredLayout: AppliedLayout | null = null;
-  private readonly layer = new UnderlayLayer();
+  private readonly layer = new UnderlayLayer(
+    () => {
+      this.drawnAt++;
+      this.writeColours();
+    },
+    (kind, n) => {
+      const u = this.shown;
+      if (u) this.opts.onPageTrouble?.(kind, n, u.images.instance);
+    },
+  );
   private shown: Underlay | null = null;
   private readonly pages = new Map<number, CSSStyleSheet>();
   private last: DecorationSet | null = null;
@@ -543,6 +587,7 @@ class PageEditView {
     private readonly opts: PageEditOptions,
   ) {
     this.base.replaceSync(`${baseSheetText()}\n${MODE_CSS}`);
+    views.set(view, { window: () => (this.shown ? this.layer.scrollWindow() : null) });
     // A browser or WebView zoom changes the device pixel ratio and fires
     // resize; the text then shapes at a new scale, so every block is read
     // again (rule 7: lengths read at one scale say nothing about another).
@@ -599,6 +644,7 @@ class PageEditView {
       // Inside: a run's CSS refused here clears the layout through onFail.
       this.flow.replaceSync(flowSheetText(flowingRuns(layout, st.flowing, live)));
       this.showFrame(view, u);
+      this.writeColours();
       this.attach();
       const res = runPass(
         view,
@@ -634,6 +680,30 @@ class PageEditView {
     }
   }
 
+  /**
+   * The colour sheet for the shown layout and its drawn pages: a block of the
+   * layout (paired, or flowing in its runs) keeps the file's colours only
+   * while every page its dispatch model touches is drawn. Written only when
+   * the layout or the drawn set changed, in the same task as the image.
+   */
+  private writeColours(): void {
+    const st = pmdPageEditKey.getState(this.view.state);
+    const layout = st?.layout;
+    const u = this.shown;
+    if (!layout || !u || layout.underlay !== u) return;
+    const c = this.colourFor;
+    if (c && c.layout === layout && c.drawnAt === this.drawnAt) return;
+    const blocks: { prefix: string; runs: ModelBlock["runs"]; drawn: boolean }[] = [];
+    for (const [ordinal, model] of layout.applied.models) {
+      if (!model || !layout.families.has(ordinal)) continue;
+      const drawn = model.lines.every((l) => u.images.drawn(l.page));
+      blocks.push({ prefix: pairingPrefix(ordinal), runs: model.runs, drawn });
+    }
+    this.colour.replaceSync(colourSheetText(blocks));
+    this.colourFor = { layout, drawnAt: this.drawnAt };
+    this.attach();
+  }
+
   /** A layout replaced before its drawings were ever shown still holds their blob URLs. */
   private releaseUnshown(now: Underlay | null): void {
     if (this.held && this.held !== now && this.held !== this.shown) releaseUnderlay(this.held);
@@ -658,7 +728,7 @@ class PageEditView {
     if (this.shown !== u) {
       if (this.shown) releaseUnderlay(this.shown);
       this.shown = u;
-      const all = u.pages.length * (u.height + u.gap);
+      const all = u.images.count * (u.height + u.gap);
       // Also under the paged editor's own sizing rule, which an unscoped
       // rule loses to (two classes against one).
       const decls = frameCss(u.width, all);
@@ -670,7 +740,13 @@ class PageEditView {
   }
 
   private mine(): Set<CSSStyleSheet> {
-    return new Set<CSSStyleSheet>([this.base, this.frame, this.flow, ...this.pages.values()]);
+    return new Set<CSSStyleSheet>([
+      this.base,
+      this.frame,
+      this.flow,
+      ...this.pages.values(),
+      this.colour,
+    ]);
   }
 
   private attach(): void {
@@ -682,6 +758,8 @@ class PageEditView {
       this.frame,
       this.flow,
       ...this.pages.values(),
+      // Last: a run's colour beats the mode's black reset at equal specificity.
+      this.colour,
     ];
   }
 
@@ -694,11 +772,13 @@ class PageEditView {
     if (this.held === this.shown) this.held = null;
     if (this.shown) releaseUnderlay(this.shown);
     this.shown = null;
+    this.colourFor = null;
     this.measuredAt = null;
     this.measuredLayout = null;
   }
 
   destroy(): void {
+    views.delete(this.view);
     window.removeEventListener("resize", this.onResize);
     if (this.frameAsked) cancelAnimationFrame(this.frameAsked);
     this.releaseUnshown(null);

@@ -92,19 +92,21 @@
  * that dark's light link colour reaches only 3.53:1 on; body text is what
  * `tests/e2e/editor-contrast.spec.ts` holds to 4.5:1 on every fill, so a link
  * under any of them drops back to it and keeps its underline. */
-.tandem-editor a[href]:not([data-tandem-link-blocked]) .tandem-highlight,
-.tandem-editor a[href]:not([data-tandem-link-blocked]) .tandem-find-match,
-.tandem-editor a[href]:not([data-tandem-link-blocked]) .tandem-find-active {
+.tandem-editor:where(:not(.pmd-pe-on)) a[href]:not([data-tandem-link-blocked]) .tandem-highlight,
+.tandem-editor:where(:not(.pmd-pe-on)) a[href]:not([data-tandem-link-blocked]) .tandem-find-match,
+.tandem-editor:where(:not(.pmd-pe-on)) a[href]:not([data-tandem-link-blocked]) .tandem-find-active {
   color: var(--tandem-fg);
 }
 /* Under forced colors `--tandem-accent-fg-strong` maps to `HighlightText` — the
  * text colour for a selection FILL, not for text on Canvas. `LinkText` is the
  * keyword that exists for this (mirrors `.tandem-markdown a`). */
 @media (forced-colors: active) {
-  .tandem-editor a[href]:not([data-tandem-link-blocked]),
-  .tandem-editor a[href]:not([data-tandem-link-blocked]) .tandem-highlight,
-  .tandem-editor a[href]:not([data-tandem-link-blocked]) .tandem-find-match,
-  .tandem-editor a[href]:not([data-tandem-link-blocked]) .tandem-find-active {
+  .tandem-editor:where(:not(.pmd-pe-on)) a[href]:not([data-tandem-link-blocked]),
+  .tandem-editor:where(:not(.pmd-pe-on)) a[href]:not([data-tandem-link-blocked]) .tandem-highlight,
+  .tandem-editor:where(:not(.pmd-pe-on)) a[href]:not([data-tandem-link-blocked]) .tandem-find-match,
+  .tandem-editor:where(:not(.pmd-pe-on))
+    a[href]:not([data-tandem-link-blocked])
+    .tandem-find-active {
     color: LinkText;
   }
 }
@@ -157,7 +159,7 @@
   grid-column: 2;
   min-width: 0;
 }
-.tandem-editor li[data-checked="true"] {
+.tandem-editor:where(:not(.pmd-pe-on)) li[data-checked="true"] {
   color: var(--tandem-fg-muted);
   text-decoration: line-through;
 }
@@ -168,12 +170,12 @@
    default to read as metadata; fully hidden when the Appearance "Show raw
    markdown" toggle is off (`.hide-raw-md` on the .editor-scroll wrapper). The
    source always remains in the Y.Doc, so hiding never affects the saved file. */
-.tandem-editor .tandem-raw-md {
+.tandem-editor:where(:not(.pmd-pe-on)) .tandem-raw-md {
   color: var(--tandem-fg-subtle);
   font-family: var(--tandem-font-mono);
   font-size: 0.92em;
 }
-.tandem-editor [data-markdown-raw] {
+.tandem-editor:where(:not(.pmd-pe-on)) [data-markdown-raw] {
   color: var(--tandem-fg-subtle);
   font-family: var(--tandem-font-mono);
   font-size: 0.92em;
@@ -209,7 +211,7 @@
 }
 /* Nothing below it, so the caret is at its end: it looks like an empty line, with the
    last fence's three dashes moved out of view. Text can't be typed where it is hidden. */
-.tandem-editor .tandem-frontmatter-caret[data-markdown-frontmatter] {
+.tandem-editor:where(:not(.pmd-pe-on)) .tandem-frontmatter-caret[data-markdown-frontmatter] {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -277,8 +279,11 @@
   border-left: 2px solid var(--tandem-border-strong);
   margin: 1em 0;
   padding: 2px 0 2px 1em;
-  color: var(--tandem-fg-muted);
   font-style: italic;
+}
+/* Theme ink, off the white pages of the page-editing mode (its ink is black). */
+.tandem-editor:where(:not(.pmd-pe-on)) blockquote {
+  color: var(--tandem-fg-muted);
 }
 .tandem-editor code {
   font-family: var(--tandem-font-mono);
@@ -315,7 +320,7 @@
 .ProseMirror p.is-empty {
   position: relative;
 }
-.ProseMirror p.is-empty::before {
+.ProseMirror:where(:not(.pmd-pe-on)) p.is-empty::before {
   content: attr(data-placeholder);
   color: var(--tandem-fg-subtle);
   pointer-events: none;
@@ -546,10 +551,10 @@
     background 0.2s;
   border-radius: 2px;
 }
-.ProseMirror [data-tandem-author="user"] {
+.ProseMirror:where(:not(.pmd-pe-on)) [data-tandem-author="user"] {
   color: color-mix(in srgb, var(--tandem-author-user) 58%, var(--tandem-fg));
 }
-.ProseMirror [data-tandem-author="claude"] {
+.ProseMirror:where(:not(.pmd-pe-on)) [data-tandem-author="claude"] {
   color: color-mix(in srgb, var(--tandem-author-claude) 64%, var(--tandem-fg));
 }
 
@@ -845,7 +850,7 @@ body.tandem-reduce-motion .tandem-editor .tandem-heading-chevron {
 .tandem-editor .pmd-anchor * {
   color: transparent;
 }
-.tandem-editor .pmd-source {
+.tandem-editor:where(:not(.pmd-pe-on)) .pmd-source {
   color: var(--tandem-fg-subtle);
   font-family: var(--tandem-font-mono);
   font-size: 0.92em;
@@ -870,7 +875,7 @@ body.tandem-reduce-motion .tandem-editor .tandem-heading-chevron {
 }
 
 /* Marker lines: the directive's name stays as a small label. */
-.tandem-editor .pmd-marker:not(.pmd-reveal) {
+.tandem-editor:where(:not(.pmd-pe-on)) .pmd-marker:not(.pmd-reveal) {
   font-family: var(--tandem-font-sans);
   font-size: 0.72em;
   font-weight: 600;
@@ -879,7 +884,7 @@ body.tandem-reduce-motion .tandem-editor .tandem-heading-chevron {
   color: var(--tandem-fg-subtle);
   line-height: 1.6;
 }
-.tandem-editor .pmd-marker.pmd-reveal {
+.tandem-editor:where(:not(.pmd-pe-on)) .pmd-marker.pmd-reveal {
   font-family: var(--tandem-font-mono);
   font-size: 0.92em;
   color: var(--tandem-fg-subtle);
@@ -918,7 +923,7 @@ body.tandem-reduce-motion .tandem-editor .tandem-heading-chevron {
   padding-top: var(--tandem-space-2);
   border-top-right-radius: var(--tandem-r-2);
 }
-.tandem-editor .pmd-open.pmd-box-note:not(.pmd-reveal) {
+.tandem-editor:where(:not(.pmd-pe-on)) .pmd-open.pmd-box-note:not(.pmd-reveal) {
   color: var(--tandem-accent-fg-strong);
 }
 .tandem-editor .pmd-open.pmd-box-other {
@@ -942,13 +947,13 @@ body.tandem-reduce-motion .tandem-editor .tandem-heading-chevron {
 .tandem-editor .pmd-in.pmd-box-figure {
   text-align: center;
 }
-.tandem-editor .pmd-in.pmd-box-figure + .pmd-in.pmd-box-figure {
+.tandem-editor:where(:not(.pmd-pe-on)) .pmd-in.pmd-box-figure + .pmd-in.pmd-box-figure {
   color: var(--tandem-fg-muted);
   font-size: 0.92em;
 }
 
 /* Page break: on the paper view, the sheet ends and a new one starts. */
-.tandem-editor .pmd-page-break:not(.pmd-reveal) {
+.tandem-editor:where(:not(.pmd-pe-on)) .pmd-page-break:not(.pmd-reveal) {
   text-align: center;
   font-size: 0.68em;
   color: var(--tandem-fg-subtle);
@@ -981,8 +986,8 @@ body.tandem-reduce-motion .tandem-editor .tandem-heading-chevron {
 .tandem-editor .pmd-unknown {
   text-decoration: underline dotted var(--tandem-fg-faint);
 }
-.tandem-editor .pmd-page-ref,
-.tandem-editor .pmd-token {
+.tandem-editor:where(:not(.pmd-pe-on)) .pmd-page-ref,
+.tandem-editor:where(:not(.pmd-pe-on)) .pmd-token {
   color: var(--tandem-fg-subtle);
   border-bottom: 1px dotted var(--tandem-fg-faint);
   cursor: default;
@@ -1008,7 +1013,7 @@ body.tandem-reduce-motion .tandem-editor .tandem-heading-chevron {
 .tandem-editor :is(h1, h2, h3, h4, h5, h6):hover .pmd-id-tag {
   opacity: 1;
 }
-.tandem-editor .pmd-image {
+.tandem-editor:where(:not(.pmd-pe-on)) .pmd-image {
   display: inline-block;
   min-width: 8em;
   padding: var(--tandem-space-3) var(--tandem-space-4);
@@ -1030,7 +1035,7 @@ body.tandem-reduce-motion .tandem-editor .tandem-heading-chevron {
   height: auto;
   vertical-align: bottom;
 }
-.tandem-editor .pmd-field-field {
+.tandem-editor:where(:not(.pmd-pe-on)) .pmd-field-field {
   display: inline-block;
   min-width: 12em;
   border-bottom: 1px solid var(--tandem-border-strong);
@@ -1076,7 +1081,7 @@ body.tandem-reduce-motion .tandem-editor .pmd-id-tag {
     inset 0 8px 8px -8px rgba(0, 0, 0, 0.18),
     inset 0 -8px 8px -8px rgba(0, 0, 0, 0.18);
 }
-.tandem-editor .pmd-field-field:not(:empty) {
+.tandem-editor:where(:not(.pmd-pe-on)) .pmd-field-field:not(:empty) {
   color: var(--tandem-fg);
 }
 
@@ -1093,7 +1098,7 @@ body.tandem-reduce-motion .tandem-editor .pmd-id-tag {
   white-space: normal;
   cursor: text;
 }
-.tandem-editor .pmd-table caption {
+.tandem-editor:where(:not(.pmd-pe-on)) .pmd-table caption {
   padding: var(--tandem-space-2) 0;
   color: var(--tandem-fg-muted);
   font-size: 0.92em;
@@ -1201,7 +1206,7 @@ body.tandem-reduce-motion .tandem-editor .pmd-id-tag {
   display: block;
   padding: var(--tandem-space-2) var(--tandem-space-3);
 }
-.tandem-editor .math-empty::before {
+.tandem-editor:where(:not(.pmd-pe-on)) .math-empty::before {
   content: "Empty formula";
   color: var(--tandem-fg-subtle);
   float: left;
@@ -1214,7 +1219,7 @@ body.tandem-reduce-motion .tandem-editor .pmd-id-tag {
   user-select: none;
   cursor: default;
 }
-.tandem-editor .math-problem {
+.tandem-editor:where(:not(.pmd-pe-on)) .math-problem {
   color: var(--tandem-error-fg-strong);
   font-family: var(--tandem-font-sans);
   font-size: 0.85em;
