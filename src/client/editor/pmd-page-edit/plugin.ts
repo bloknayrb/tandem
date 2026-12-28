@@ -4,7 +4,7 @@
  * headings out at the engine's word starts, with decorations only (rule 2:
  * the editor stays the editor), and measures them in the window.
  *
- * State: the applied layout, each once-paired block's start mapped through
+ * State (`state.ts`): the applied layout, each once-paired block's start mapped through
  * every edit, and the decorations. A transaction with `PMD_PAGE_EDIT` meta
  * applies a layout (or clears it); any other edit re-pairs the whole document
  * and rebuilds the decorations, except during input-method composition, when
@@ -20,21 +20,13 @@
 
 import { splitBlock } from "@tiptap/pm/commands";
 import type { Node as PmNode } from "@tiptap/pm/model";
-import {
-  type EditorState,
-  Plugin,
-  PluginKey,
-  TextSelection,
-  type Transaction,
-} from "@tiptap/pm/state";
-import { Mapping } from "@tiptap/pm/transform";
+import { type EditorState, Plugin, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { PMD_EDIT_START_PT } from "../../../shared/pmd/edit-scales.js";
 import { cssRule, frameCss } from "../../../shared/pmd/page-css.js";
 import type { ModelBlock } from "../../../shared/pmd/page-model.js";
 import { redraw } from "../extensions/raw-join-guard.js";
-import { blockRemap, syncStepMap } from "./block-remap.js";
 import {
   deletesTail,
   deletesUndrawn,
@@ -48,61 +40,21 @@ import {
   tailedBlocks,
   verticalTarget,
 } from "./keys.js";
-import {
-  type AppliedLayout,
-  disturbersOf,
-  layoutSpecs,
-  mapRuns,
-  modelRuns,
-  pairedBlocks,
-  type RunSpec,
-  toDecorationSet,
-  unsupportedStarts,
-} from "./layout-decorations.js";
+import { type AppliedLayout, disturbersOf, pairedBlocks } from "./layout-decorations.js";
 import { MODE_CSS } from "./mode-css.js";
 import type { PageTrouble, PageWindow } from "./page-images.js";
 import { type Lengths, type PassGeometry, runPass } from "./page-pass.js";
 import { baseSheetText, flowSheetText, layoutColours, PE_ON } from "./page-sheet.js";
+import { Spacers } from "./spacers.js";
+import {
+  applyTr,
+  EMPTY,
+  type PageEditApply,
+  type PageEditMeta,
+  type PageEditState,
+  pmdPageEditKey,
+} from "./state.js";
 import { releaseUnderlay, type Underlay, UnderlayLayer } from "./underlay.js";
-
-export interface PageEditApply {
-  applied: AppliedLayout;
-  /** By answer ordinal: each run's face's generated family. */
-  families: ReadonlyMap<number, readonly string[]>;
-  /** The page drawings under the text, loaded as pages come near; null only in tests (no pass runs). */
-  underlay: Underlay | null;
-  /** By the editor's top-level block index at dispatch, the pages it lies on; null if unknown. */
-  blockPages: ReadonlyMap<number, readonly number[]> | null;
-}
-
-/** `rebuild`: decorations mapped through a composition are built again once it ends. */
-export type PageEditMeta = { apply: PageEditApply } | { clear: true } | { rebuild: true };
-
-interface PageEditState {
-  layout: PageEditApply | null;
-  flowing: Map<string, number | null>;
-  /** The starts of the blocks unsupported at apply time, mapped through every edit. */
-  collapsed: (number | null)[];
-  /** Per collapsed block, the pages it lies on (null: unknown, so it counts as on every one). */
-  collapsedPages: (readonly number[] | null)[];
-  /** The mapped run spans of each block that stopped pairing (see `nextRuns`). */
-  runs: Map<string, RunSpec[]>;
-  decos: DecorationSet;
-  /** The decorations were mapped through a composition, not built from the layout. */
-  mapped: boolean;
-}
-
-const EMPTY: PageEditState = {
-  layout: null,
-  flowing: new Map(),
-  runs: new Map(),
-  collapsed: [],
-  collapsedPages: [],
-  decos: DecorationSet.empty,
-  mapped: false,
-};
-
-export const pmdPageEditKey = new PluginKey<PageEditState>("pmdPageEdit");
 
 /** After compositionend, how long before mapped decorations are built again. */
 const COMPOSITION_SETTLE_MS = 40;
@@ -126,7 +78,7 @@ function put(sheet: CSSStyleSheet, text: string): void {
   sheetTexts.set(sheet, text);
 }
 
-export { MODE_CSS, PE_ON };
+export { MODE_CSS, type PageEditApply, type PageEditMeta, PE_ON, pmdPageEditKey };
 
 export interface PageEditOptions {
   /** The root's CSS zoom, the scale lengths snap at; null once the mode has ended (no pass runs). */
@@ -152,157 +104,16 @@ export function viewWindow(view: EditorView): PageWindow | null {
   return views.get(view)?.window() ?? null;
 }
 
-function startsOf(doc: PmNode, layout: PageEditApply): Map<string, number | null> {
-  return new Map(pairedBlocks(doc, layout.applied).map((b) => [b.prefix, b.pos]));
-}
-
-function build(
-  doc: PmNode,
-  layout: PageEditApply,
-  flowing: ReadonlyMap<string, number | null>,
-  collapsed: (number | null)[],
-  runs: ReadonlyMap<string, readonly RunSpec[]>,
-  paired = pairedBlocks(doc, layout.applied),
-) {
-  return toDecorationSet(doc, layoutSpecs(doc, layout.applied, flowing, collapsed, runs, paired));
-}
-
-function mapPos(tr: Transaction, pos: number | null): number | null {
-  if (pos === null) return null;
-  const r = tr.mapping.mapResult(pos, 1);
-  return r.deleted ? null : r.pos;
-}
-
-/**
- * A flowing block's start, found by its content: its first character mapped,
- * then that character's block. Enter at the block's start puts a new empty
- * block before it, which its mapped start would land on.
- */
-function mapBlock(tr: Transaction, pos: number | null): number | null {
-  if (pos === null) return null;
-  const node = tr.before.nodeAt(pos);
-  if (node && node.content.size > 0) {
-    const r = tr.mapping.mapResult(pos + 1, 1);
-    if (!r.deleted) {
-      const $c = tr.doc.resolve(r.pos);
-      if ($c.depth >= 1) return $c.before(1);
-    }
-  }
-  return mapPos(tr, pos);
-}
-
-/**
- * The run spans of each block that was paired at apply time and no longer
- * is, carried through `tr`: taken from the model where the block last paired
- * (its text then matched the model), then mapped through every edit, so a
- * bold run stays on the bold letters while the block is typed in.
- */
-function nextRuns(
-  tr: Transaction,
-  old: PageEditState,
-  layout: PageEditApply,
-  flowing: ReadonlyMap<string, number | null>,
-  placed: ReadonlySet<string>,
-  synced: boolean,
-): Map<string, RunSpec[]> {
-  const out = new Map<string, RunSpec[]>();
-  for (const [prefix, pos] of flowing) {
-    const was = old.flowing.get(prefix) ?? null;
-    if (pos === null || was === null || placed.has(prefix)) continue;
-    let prev: readonly RunSpec[] | undefined = old.runs.get(prefix);
-    if (!prev) {
-      const model = layout.applied.models.get(Number(prefix.slice(2)));
-      const node = tr.before.nodeAt(was);
-      if (!model || !node) continue;
-      prev = modelRuns(model, prefix, was, node.nodeSize);
-    }
-    // A y-sync replace maps every position deleted: the block moved whole.
-    out.set(
-      prefix,
-      synced
-        ? mapRuns(prev, (p) => p + pos - was)
-        : mapRuns(prev, (p, assoc) => tr.mapping.map(p, assoc)),
-    );
-  }
-  return out;
-}
-
-function applyTr(tr: Transaction, old: PageEditState, composing: boolean): PageEditState {
-  const meta = tr.getMeta(pmdPageEditKey) as PageEditMeta | undefined;
-  if (meta && "clear" in meta) return EMPTY;
-  if (meta && "apply" in meta) {
-    const flowing = startsOf(tr.doc, meta.apply);
-    const collapsed = unsupportedStarts(tr.doc, meta.apply.applied);
-    const located = meta.apply.blockPages;
-    const collapsedPages = collapsed.map((at) => located?.get(tr.doc.resolve(at).index(0)) ?? null);
-    const runs = new Map<string, RunSpec[]>();
-    return {
-      layout: meta.apply,
-      flowing,
-      collapsed,
-      collapsedPages,
-      runs,
-      decos: build(tr.doc, meta.apply, flowing, collapsed, runs),
-      mapped: false,
-    };
-  }
-  if (!old.layout) return old;
-  if (meta && "rebuild" in meta && old.mapped)
-    return {
-      ...old,
-      decos: build(tr.doc, old.layout, old.flowing, old.collapsed, old.runs),
-      mapped: false,
-    };
-  if (!tr.docChanged) return old;
-  // A y-sync transaction replaces the whole document in one step: its blocks
-  // are matched by content instead, and a block that pairs is found by its
-  // digest first (a content match can guess wrong between changed blocks).
-  const synced = tr.getMeta(ySyncPluginKey) !== undefined;
-  const remap = synced ? blockRemap(tr.before, tr.doc) : null;
-  const move = (pos: number | null) =>
-    remap ? (pos === null ? null : remap(pos)) : mapPos(tr, pos);
-  const moveBlock = (pos: number | null) =>
-    remap ? (pos === null ? null : remap(pos)) : mapBlock(tr, pos);
-  const paired = pairedBlocks(tr.doc, old.layout.applied);
-  // A block that pairs is where it pairs now (Enter at its start moves it
-  // past the new empty block, which a mapped start would stay on).
-  const again = new Map(paired.map((b) => [b.prefix, b.pos]));
-  const flowing = new Map(
-    [...old.flowing].map(([p, pos]) => [p, again.get(p) ?? moveBlock(pos) ?? null]),
-  );
-  const collapsed = old.collapsed.map(move);
-  const placed = new Set(paired.map((b) => b.prefix));
-  const runs = nextRuns(tr, old, old.layout, flowing, placed, synced);
-  // Mid-composition the DOM is the input method's: rebuilding decorations
-  // there would redraw the text being composed. Any transaction then (a
-  // remote one carries no composition meta) maps instead.
-  const mapped = composing || !!tr.getMeta("composition");
-  // A y-sync replace maps every decoration deleted: it is mapped as the
-  // change of the blocks between the unchanged ones at each end instead.
-  const through = synced ? new Mapping([syncStepMap(tr.before, tr.doc)]) : tr.mapping;
-  const decos = mapped
-    ? old.decos.map(through, tr.doc)
-    : build(tr.doc, old.layout, flowing, collapsed, runs, paired);
-  return {
-    layout: old.layout,
-    flowing,
-    collapsed,
-    collapsedPages: old.collapsedPages,
-    runs,
-    decos,
-    mapped,
-  };
-}
-
 export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> {
   let current: EditorView | null = null;
+  const spacers = new Spacers();
   return new Plugin<PageEditState>({
     key: pmdPageEditKey,
     state: {
       init: () => EMPTY,
       // The view's own composing state: a remote transaction mid-composition
       // carries no composition meta.
-      apply: (tr, old) => applyTr(tr, old, current?.composing ?? false),
+      apply: (tr, old) => applyTr(tr, old, current?.composing ?? false, spacers),
     },
     props: {
       decorations: (s) => pmdPageEditKey.getState(s)?.decos,
@@ -392,7 +203,7 @@ export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> 
     },
     view: (view) => {
       current = view;
-      const v = new PageEditView(view, opts);
+      const v = new PageEditView(view, opts, spacers);
       return {
         update: (u) => v.update(u),
         destroy: () => {
@@ -549,7 +360,11 @@ function vertical(view: EditorView, st: PageEditState, dir: -1 | 1): number | nu
 function caretIntoText(view: EditorView): void {
   const sel = view.dom.ownerDocument.getSelection();
   if (!sel || !sel.isCollapsed || !sel.focusNode || sel.focusNode.nodeType !== 1) return;
-  const next = sel.focusNode.childNodes[sel.focusOffset];
+  let next: Node | null = sel.focusNode.childNodes[sel.focusOffset] ?? null;
+  // Over the line's own widgets (its spacer and mark, both before its first
+  // character): a caret before them draws above the line, at the spacer's top.
+  while (next instanceof HTMLElement && next.classList.contains("ProseMirror-widget"))
+    next = next.nextSibling;
   if (!(next instanceof HTMLElement) || !view.dom.contains(next)) return;
   let text: Node | null = next;
   while (text && text.nodeType !== 3) text = text.firstChild;
@@ -598,6 +413,7 @@ class PageEditView {
   constructor(
     private readonly view: EditorView,
     private readonly opts: PageEditOptions,
+    private readonly spacers: Spacers,
   ) {
     this.base.replaceSync(`${baseSheetText()}\n${MODE_CSS}`);
     views.set(view, { window: () => (this.shown ? this.layer.scrollWindow() : null) });
@@ -646,15 +462,16 @@ class PageEditView {
     // A layout whose pass threw is released already, and its clear queued.
     if (!layout || layout.applied === this.failed) return;
     const scale = snapZoom * window.devicePixelRatio;
-    if (this.measuredAt !== scale || this.measuredLayout !== layout.applied) this.known.clear();
+    if (this.measuredAt !== scale || this.measuredLayout !== layout.applied) this.forget();
     this.measuredAt = scale;
     this.measuredLayout = layout.applied;
     const geo: PassGeometry = { pageHeight: u.height, pageGap: u.gap, snapZoom };
     const paired = pairedBlocks(view.state.doc, layout.applied);
     const live = new Set(paired.map((b) => b.prefix));
-    const flows = flowingRuns(layout, st.flowing, live);
+    // A block that unpaired keeps its lengths, and its rules stay in its page's
+    // sheet (its fonts); the flow sheet holds only one never measured.
+    const flows = flowingRuns(layout, st.flowing, new Set([...live, ...this.known.keys()]));
     this.flowsNow = new Set(flows.map((f) => f.prefix));
-    for (const p of this.known.keys()) if (!live.has(p)) this.known.delete(p);
     try {
       // Inside: a run's CSS refused here clears the layout through onFail.
       put(this.flow, flowSheetText(flows));
@@ -673,6 +490,7 @@ class PageEditView {
         (sheets) => this.writeSheets(sheets),
         this.known,
         disturbersOf(view.state.doc, paired, st.collapsed),
+        (id, h) => this.spacers.set(id, h),
       );
       // The check fails a step that leaves a start or baseline past the bound
       // (rule 7); the window ends the mode at such a pass. Written as
@@ -722,6 +540,13 @@ class PageEditView {
     this.held = now;
   }
 
+  /** Every kept length dropped (a new layout or scale): each page's sheet emptied until written. */
+  private forget(): void {
+    this.known.clear();
+    this.spacers.clear();
+    for (const sheet of this.pages.values()) put(sheet, "");
+  }
+
   private writeSheets(sheets: Map<number, string>): void {
     for (const [n, text] of sheets) {
       let sheet = this.pages.get(n);
@@ -731,7 +556,6 @@ class PageEditView {
       }
       put(sheet, text);
     }
-    for (const [n, sheet] of this.pages) if (!sheets.has(n)) put(sheet, "");
     this.attach();
   }
 
@@ -780,6 +604,7 @@ class PageEditView {
     document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => !mine.has(s));
     this.pages.clear();
     this.known.clear();
+    this.spacers.reset();
     this.layer.remove();
     if (this.held === this.shown) this.held = null;
     if (this.shown) releaseUnderlay(this.shown);

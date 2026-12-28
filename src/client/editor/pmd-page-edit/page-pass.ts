@@ -53,7 +53,10 @@ export interface PassGeometry {
 export interface Lengths extends BlockLengths {
   gaps: Map<string, number>;
   margins: Map<string, number>;
+  /** Spacer id → its height (written on the spacer's element, not in a sheet). */
   breaks: Map<string, number>;
+  /** The page of the block's first line: the sheet its rules are in. */
+  page: number;
 }
 
 export interface PassResult {
@@ -63,7 +66,7 @@ export interface PassResult {
   worstStart: number;
   /** Worst baseline miss after the pass, CSS px. */
   worstBaseline: number;
-  /** Every block's lengths, by prefix, for the next pass. */
+  /** Every block's lengths, by prefix, for the next pass (the known ones not in it too). */
   lengths: Map<string, Lengths>;
 }
 
@@ -78,10 +81,13 @@ interface LineRef {
 }
 
 /**
- * A block found in `known` keeps its x lengths (its text is the one they were
- * measured for: the plugin drops a block's entry when it unpairs) and only
- * its vertical lengths are measured again, so a keystroke elsewhere costs two
- * reads of the line marks, not a whole read-back.
+ * A block found in `known` keeps its x lengths (a block pairs only with its
+ * model's digest, so its text is the one they were measured for, even after
+ * it flowed for a while) and only its vertical lengths are measured again.
+ * Every known block's rules stay in its page's sheet while it flows (its run
+ * classes keep its fonts; its gap and margin classes then match nothing), so
+ * the keystroke that unpairs a block writes no sheet. Vertical lengths are
+ * spacer heights, handed to `spacer` (`spacers.ts`), never a sheet.
  */
 export function runPass(
   view: EditorView,
@@ -91,20 +97,23 @@ export function runPass(
   known: ReadonlyMap<string, Lengths> = new Map(),
   /** The blocks in browser flow, whose pushes the bound does not judge. */
   disturbers: readonly Disturber[] = [],
+  spacer: (id: string, height: number) => void = () => {},
 ): PassResult {
   const lengths = blocks.map((b) => known.get(b.prefix) ?? initialLengths(b));
   const fresh = blocks.map((b) => !known.has(b.prefix));
-  let dirty = true;
-  const pageOf = (b: PassBlock) => b.model.lines[0].page;
+  const all = new Map(known);
+  blocks.forEach((b, i) => all.set(b.prefix, lengths[i]));
+  for (const [i, l] of lengths.entries())
+    if (fresh[i]) for (const [id, v] of l.breaks) spacer(id, v);
+  // Only the sheets of pages holding a block measured from scratch are built
+  // and written; the others' text cannot have changed.
+  const changed = new Set(lengths.filter((_, i) => fresh[i]).map((l) => l.page));
+  let dirty = changed.size > 0;
   const flush = () => {
-    const byPage = new Map<number, BlockLengths[]>();
-    blocks.forEach((b, i) => {
-      const list = byPage.get(pageOf(b)) ?? [];
-      list.push(lengths[i]);
-      byPage.set(pageOf(b), list);
-    });
+    const byPage = new Map<number, BlockLengths[]>([...changed].map((p) => [p, []]));
+    for (const l of all.values()) byPage.get(l.page)?.push(l);
     const sheets = new Map([...byPage].map(([p, ls]) => [p, pageSheetText(ls)]));
-    write(sheets);
+    if (sheets.size > 0) write(sheets);
     dirty = false;
     return sheets;
   };
@@ -146,10 +155,14 @@ export function runPass(
     });
   };
   const setV = (values: number[]) =>
-    refs.forEach((r, i) => setVLength(lengths[r.block], blocks[r.block], r.line, values[i]));
+    refs.forEach((r, i) => {
+      const id = `${blocks[r.block].prefix}-s${r.line}`;
+      lengths[r.block].breaks.set(id, values[i]);
+      spacer(id, values[i]);
+    });
 
   // 1 and 2: first read, then line x and vertical lengths.
-  flush();
+  if (dirty) flush();
   blocks.forEach((b, bi) =>
     b.model.lines.forEach((l, li) => {
       if (!fresh[bi]) return;
@@ -158,10 +171,8 @@ export function runPass(
       lengths[bi].margins.set(id, snap64((lengths[bi].margins.get(id) ?? 0) + miss, geo.snapZoom));
     }),
   );
-  for (let i = 0; i < 2; i++) {
-    setV(verticalPass(vLines(), geo.snapZoom));
-    flush();
-  }
+  if (changed.size > 0) flush();
+  for (let i = 0; i < 2; i++) setV(verticalPass(vLines(), geo.snapZoom));
 
   // 3: the gaps.
   const flat = blocks.flatMap((b, bi) =>
@@ -209,7 +220,7 @@ export function runPass(
     geo.snapZoom,
     CORRECTIONS,
   );
-  const sheets = flush();
+  const sheets = dirty ? flush() : new Map<number, string>();
   // Each line's first word, read once more after the last write: the gap
   // read-back scores only the words after it.
   let firstWorst = 0;
@@ -219,7 +230,7 @@ export function runPass(
   }
   return {
     sheets,
-    lengths: new Map(blocks.map((b, i) => [b.prefix, lengths[i]])),
+    lengths: all,
     worstStart: result.worst.reduce((w, x) => Math.max(w, x), firstWorst),
     worstBaseline: (() => {
       const lines = vLines();
@@ -235,7 +246,7 @@ function initialLengths(b: PassBlock): Lengths {
   const breaks = new Map<string, number>();
   b.model.lines.forEach((l, li) => {
     margins.set(`${b.prefix}-l${li}`, l.words[0].x);
-    if (li > 0) breaks.set(`${b.prefix}-s${li}`, 0);
+    breaks.set(`${b.prefix}-s${li}`, 0);
     l.words.slice(1).forEach((w, k) => {
       const id = `${b.prefix}-g${li}-${k}`;
       if (w.from > l.words[k].to) gaps.set(id, 0);
@@ -246,21 +257,16 @@ function initialLengths(b: PassBlock): Lengths {
     prefix: b.prefix,
     runs: b.model.runs,
     families: b.families,
-    top: 0,
     gaps,
     margins,
     breaks,
+    page: b.model.lines[0].page,
   };
 }
 
-/** A line's vertical length: the block's margin-top for its first line, else its spacer. */
+/** A line's vertical length: its spacer's height. */
 function vLength(len: Lengths, b: PassBlock, line: number): number {
-  return line === 0 ? len.top : (len.breaks.get(`${b.prefix}-s${line}`) ?? 0);
-}
-
-function setVLength(len: Lengths, b: PassBlock, line: number, v: number): void {
-  if (line === 0) len.top = v;
-  else len.breaks.set(`${b.prefix}-s${line}`, v);
+  return len.breaks.get(`${b.prefix}-s${line}`) ?? 0;
 }
 
 /**

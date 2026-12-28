@@ -282,7 +282,11 @@ export type Piece =
    * a word split in two runs.
    */
   | { kind: "margin"; at: number; to: number; id: string }
-  /** The block spacer before a line other than the first: its height is `id`. */
+  /**
+   * The block spacer before a line, the first line's included: its height
+   * (`id`) places the line's baseline, so every vertical length is a spacer's
+   * height, set on the spacer's own element without touching a stylesheet.
+   */
   | { kind: "break"; at: number; id: string }
   /** The zero-size baseline mark at a line's start, read back for its baseline. */
   | { kind: "mark"; at: number; id: string };
@@ -300,7 +304,7 @@ export function pieces(block: ModelBlock, prefix: string): Piece[] {
   block.lines.forEach((line, li) => {
     const first = line.words[0];
     const next = block.lines[li + 1]?.words[0];
-    if (li > 0) out.push({ kind: "break", at: first.from, id: `${prefix}-s${li}` });
+    out.push({ kind: "break", at: first.from, id: `${prefix}-s${li}` });
     out.push({ kind: "mark", at: first.from, id: `${prefix}-m${li}` });
     out.push({
       kind: "margin",

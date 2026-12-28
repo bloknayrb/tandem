@@ -118,9 +118,21 @@ describe("page CSS (ADR-063 rule 9)", () => {
     const writes =
       /\.style\.[a-zA-Z]+\s*=(?!=)|\.style\.cssText|setAttribute\(\s*["'`]style|setProperty\(/;
     const writers = files.filter((f) => writes.test(readFileSync(f, "utf8")));
-    // The plugin's two exceptions, neither on the document's text: the
-    // measuring boxes (fixed literals on hidden throwaway elements) and the
-    // underlay layer's placement (the page drawings beneath the editor).
-    expect(writers.sort()).toEqual([join(plugin, "probes.ts"), join(plugin, "underlay.ts")]);
+    // The plugin's three exceptions: the measuring boxes (fixed literals on
+    // hidden throwaway elements), the underlay layer's placement (the page
+    // drawings beneath the editor), and the spacers' heights, each on the
+    // plugin's own widget element and only from `checkedDeclarations` over
+    // `breakCss` (a stylesheet write per keystroke costs a walk of the whole
+    // mode's DOM; PR 4.5).
+    expect(writers.sort()).toEqual([
+      join(plugin, "probes.ts"),
+      join(plugin, "spacers.ts"),
+      join(plugin, "underlay.ts"),
+    ]);
+    const spacers = readFileSync(join(plugin, "spacers.ts"), "utf8");
+    expect(spacers.match(/setProperty\(/g)).toHaveLength(1);
+    expect(spacers).toMatch(
+      /for \(const \[p, v\] of checkedDeclarations\("break", breakCss\(height\)\)\) el\.style\.setProperty\(p, v\)/,
+    );
   });
 });

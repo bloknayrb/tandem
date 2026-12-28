@@ -115,10 +115,8 @@ describe("page sheets (rule 9)", () => {
       prefix: "pe3",
       runs: model.runs,
       families: [family, family],
-      top: 4,
       gaps: new Map([["pe3-g0-0", 1.5]]),
       margins: new Map([["pe3-l0", 72]]),
-      breaks: new Map([["pe3-s1", 16]]),
     },
   ]);
 
@@ -156,9 +154,10 @@ describe("page sheets (rule 9)", () => {
     expect(layoutColours(models, families, flowing, page0, 1)).toContain(colour);
   });
 
-  it("names every class the specs use for a length", () => {
-    for (const cls of ["pe3-b", "pe3-r0", "pe3-r1", "pe3-g0-0", "pe3-l0", "pe3-s1"])
+  it("names every class the specs use for a length but a spacer's (set on its element)", () => {
+    for (const cls of ["pe3-b", "pe3-r0", "pe3-r1", "pe3-g0-0", "pe3-l0"])
       expect(sheet).toContain(`.${cls}{`);
+    expect(sheet).not.toMatch(/-s\d+\{|[;{]height:|margin-top/);
   });
 
   it("writes only allowed properties, and none forbidden", () => {
@@ -174,10 +173,8 @@ describe("page sheets (rule 9)", () => {
     const b = {
       prefix: "pe3",
       runs: model.runs,
-      top: 0,
       gaps: new Map(),
       margins: new Map(),
-      breaks: new Map(),
     };
     expect(() => pageSheetText([{ ...b, families: ["Arial", "Arial"] }])).toThrow();
     expect(() => pageSheetText([{ ...b, families: [] }])).toThrow();

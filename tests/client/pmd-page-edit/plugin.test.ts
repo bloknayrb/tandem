@@ -324,6 +324,10 @@ describe("pmdPageEditPlugin", () => {
       "margin-left",
       "margin-right",
       "margin-bottom",
+      // Paired blocks only: their first line is placed by its spacer (PR 4.5).
+      "margin-top",
+      // The editor's empty-paragraph placeholder, a pseudo-element: none.
+      "content",
       "max-width",
       "box-sizing",
       "position",
@@ -352,7 +356,11 @@ describe("pmdPageEditPlugin", () => {
     for (const [, v] of bare.matchAll(/(?:^|[\s;{])(?:caret-)?color\s*:\s*([^;]+);/g))
       expect(v.trim()).toBe("#000000");
     expect(bare).toMatch(/a\[href\]:not\(\[data-tandem-link-blocked\]\)/);
-    for (const bad of ["transform", "content", "float", "translate"])
+    // Generated content only ever taken away (the editor's placeholder), never added.
+    expect(
+      [...bare.matchAll(/(?:^|[\s;{])content\s*:\s*([^;]+);/g)].map((m) => m[1].trim()),
+    ).toEqual(["none !important"]);
+    for (const bad of ["transform", "float", "translate"])
       expect(
         found.some((p) => p.includes(bad)),
         bad,

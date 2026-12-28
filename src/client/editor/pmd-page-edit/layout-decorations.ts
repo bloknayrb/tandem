@@ -22,6 +22,7 @@ import {
   PE_COLLAPSED,
   pairingPrefix,
 } from "./decoration-specs.js";
+import type { Spacers } from "./spacers.js";
 
 /** Added to a once-paired block that now flows the browser's way. */
 export const PE_FLOW = "pmd-pe-flow";
@@ -235,8 +236,16 @@ function flowSpecs(runs: readonly RunSpec[], pos: number, nodeSize: number): Dec
   return out;
 }
 
-/** The specs as ProseMirror decorations; a widget is an `aria-hidden` element with its classes. */
-export function toDecorationSet(doc: PmNode, specs: readonly DecorationSpec[]): DecorationSet {
+/**
+ * The specs as ProseMirror decorations; a widget is an `aria-hidden` element
+ * with its classes, and a spacer's element is handed to `spacers`, which
+ * gives it its height (`spacers.ts`).
+ */
+export function toDecorationSet(
+  doc: PmNode,
+  specs: readonly DecorationSpec[],
+  spacers?: Spacers,
+): DecorationSet {
   const decos = specs.map((s) => {
     switch (s.type) {
       case "node":
@@ -255,6 +264,7 @@ export function toDecorationSet(doc: PmNode, specs: readonly DecorationSpec[]): 
             const el = document.createElement(s.element);
             el.className = s.classes.join(" ");
             el.setAttribute("aria-hidden", "true");
+            if (s.kind === "break" && s.key) spacers?.adopt(s.key, el);
             return el;
           },
           { side: s.side, key: s.key },

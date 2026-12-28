@@ -29,6 +29,8 @@ export const MODE_CSS = `
 .${PE_ON} > * { border: 0 !important; box-shadow: none !important; background: none !important; }
 /* Other plugins' widgets (cursors, id tags, placeholders) are off in the mode. */
 .${PE_ON} .ProseMirror-widget:not([class*="pmd-pe-"]) { display: none !important; }
+/* The editor's placeholder is a pseudo-element, not a widget: off too. */
+.${PE_ON} > .is-empty::before { content: none !important; }
 .${PE_ON} > :not(.pmd-pe-block) { margin: 0 !important; padding: 0 !important; }
 .${PE_ON} > .pmd-pe-block {
   margin-left: 0 !important; margin-right: 0 !important; margin-bottom: 0 !important;
@@ -37,6 +39,9 @@ export const MODE_CSS = `
      (the gaps carry their own letter-spacing, on their own characters). */
   letter-spacing: 0 !important; word-spacing: normal !important;
 }
+/* A paired block's first line is placed by its spacer, which cannot go below
+   zero: the editor's own top margin (a heading's 1.8em) would push it down. */
+.${PE_ON} > .pmd-pe-block:not(.pmd-pe-flow) { margin-top: 0 !important; }
 /* Black ink and caret on the white pages, whatever the theme (text with no run
    class: typed at a block's start, after Enter); the colour sheet, adopted
    later, gives each run its own. Links set their colour on the <a> itself. */

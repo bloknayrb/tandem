@@ -12,7 +12,6 @@
  */
 import {
   blockCss,
-  breakCss,
   collapsedCss,
   cssRule,
   gapCss,
@@ -47,14 +46,10 @@ export interface BlockLengths {
   runs: readonly ModelRun[];
   /** Per run, its face's generated family (`PMD_FACE_FAMILY`). */
   families: readonly string[];
-  /** The block's margin-top. */
-  top: number;
   /** Gap id → letter-spacing on the gap's first character. */
   gaps: ReadonlyMap<string, number>;
   /** Margin id → margin-inline-start (a line's x, or a split word's gap). */
   margins: ReadonlyMap<string, number>;
-  /** Break id → the spacer's height. */
-  breaks: ReadonlyMap<string, number>;
 }
 
 /** The class on the editor's root in the mode (`plugin.ts` sets it), scoping every rule. */
@@ -65,13 +60,12 @@ export function pageSheetText(blocks: readonly BlockLengths[]): string {
   const out: string[] = [];
   for (const b of blocks) {
     if (b.families.length !== b.runs.length) throw new RangeError("a family per run");
-    out.push(cssRule("block", blockClass(b.prefix), blockCss(b.top), PE_ON));
+    out.push(cssRule("block", blockClass(b.prefix), blockCss(), PE_ON));
     b.runs.forEach((r, i) => {
       out.push(cssRule("run", runClass(b.prefix, i), runCss(r, b.families[i]), PE_ON));
     });
     for (const [id, v] of b.gaps) out.push(cssRule("gap", id, gapCss(v), PE_ON));
     for (const [id, v] of b.margins) out.push(cssRule("margin", id, marginCss(v), PE_ON));
-    for (const [id, v] of b.breaks) out.push(cssRule("break", id, breakCss(v), PE_ON));
   }
   return out.join("\n");
 }
