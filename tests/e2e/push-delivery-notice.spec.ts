@@ -67,14 +67,15 @@ test("a chat send with an attached agent but no push consumer explains the delay
   // connected" until that string was past-tensed to "no AI was connected" (the
   // tray persists `warning`s, so present tense outlives its moment); the
   // assertion went vacuously true and would have stayed green while the wrong
-  // notice fired. Keep it in sync with `App.svelte`'s `no-agent` message, or
+  // notice fired. Keep it in sync with the `no-agent` message in
+  // `status/addressed-ai-notice.ts`, or
   // re-key both onto a testid.
   await expect(toast).not.toContainText("no AI was connected");
 });
 
 test("the same send stays silent when a push consumer IS attached", async ({ page }) => {
   // The negative control for the user-visible behaviour. Verified by mutation
-  // that it pins the FAST PATH in `App.svelte` (`chip === null && pushDelivery
+  // that it pins the FAST PATH in `useAddressedAiNotice` (`chip === null && pushDelivery
   // === "attached"` returns before the decision function is reached), not
   // `addressedAiNotice`'s rule 3 — forcing rule 3 to fire unconditionally
   // leaves this green. Rule 3 itself is pinned by

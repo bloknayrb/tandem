@@ -522,7 +522,7 @@ describe("createAiReadiness", () => {
     await settle();
     expectDemoted(h);
 
-    // The seam to the send path: `App.svelte` routes on this return value, and
+    // The seam to the send path: `useAddressedAiNotice` routes on this return value, and
     // `false` is what selects the "saved while no AI was connected" notice over
     // the delivery-delay one. That routing is the user-visible payoff of the
     // whole demotion, and it is the only assertion here that reaches it.

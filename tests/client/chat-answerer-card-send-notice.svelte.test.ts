@@ -24,7 +24,7 @@ asTandemOwnWindow();
 const W = "Saved. Chat is set to your local model, so this comment waits for Claude.";
 const NOW = new Date("2026-11-18T12:00:00Z").getTime();
 // The id and dedupKey: Ruling SN-4, the composer's shape `${idPrefix}-${viaKey}`
-// with idPrefix `ai-local-comment` and viaKey `comment` (App's addressed-ai
+// with idPrefix `ai-local-comment` and viaKey `comment` (the addressed-ai
 // handler); severity info, type launcher, no CTA (R3.1, "The toast").
 const W_TOAST: TandemNotification = {
   id: `ai-local-comment-comment-${NOW}`,

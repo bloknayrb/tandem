@@ -1007,7 +1007,7 @@ function submitAsComment() {
     // Until #1385 this dispatch sat OUTSIDE the guard, so a create that
     // returned undefined still told the user their comment was saved and would
     // reach Claude. That broke a contract documented on the CONSUMER side —
-    // App.svelte's #1018 block states both dispatchers fire "AFTER persisting"
+    // useAddressedAiNotice's header states both dispatchers fire "AFTER persisting"
     // — so the defect was invisible from either file alone.
     //
     // Gated on `id` alone, not `id && rect`: a missing rect costs the fly

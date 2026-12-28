@@ -6,18 +6,28 @@
  *      `[key: string]: any` union arm accepts a mount that forgets ChatPanel's
  *      required props. The Start / Turn off control would then never render,
  *      and nothing would say so.
- *   2. The no-agent send toast is built inside App, which no test mounts. Its
+ *   2. The no-agent send toast is built in `hooks/useAddressedAiNotice.svelte.ts`
+ *      (unit-tested in `addressed-ai-notice-effect.svelte.test.ts`). Its
  *      action must go through `ctaHandler` (App's `aiCtaHandler`): a binary
  *      `action === "restart" ? … : …` sends the `start` CTA to the integration
  *      wizard (#1268's bug class).
  */
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { chatMount as chatMountIn, readAppSource } from "../helpers/app-source";
+import { chatMount as chatMountIn, readAppSource, stripAppComments } from "../helpers/app-source";
 
 // Comment-stripped (#2433 M2), so a commented-out copy of a mount or a call
 // cannot satisfy a pin; the strip's limits are in `app-source.ts`.
 const APP = readAppSource();
+/** The send-time toast's handler (tech-debt step D3.5), comment-stripped too. */
+const NOTICE = stripAppComments(
+  readFileSync(
+    join(process.cwd(), "src", "client", "hooks", "useAddressedAiNotice.svelte.ts"),
+    "utf-8",
+  ),
+);
 
 function chatMount(): string {
   return chatMountIn(APP);
@@ -32,8 +42,10 @@ describe("App launcher wiring (#2195)", () => {
   });
 
   it("the no-agent toast routes through ctaHandler, never a binary ternary", () => {
-    expect(APP).toMatch(/onClick: aiCtaHandler\(AI_CTA\[cta\]\.action\)/);
+    expect(NOTICE).toMatch(/onClick: deps\.aiCtaHandler\(AI_CTA\[cta\]\.action\)/);
+    expect(APP).toMatch(/createAddressedAiNotice\(\{[^}]*\n  aiCtaHandler,\n\}\);/);
     expect(APP).not.toMatch(/\.action === "restart" \?/);
+    expect(NOTICE).not.toMatch(/\.action === "restart" \?/);
   });
 
   it("the chat panel's Start is hidden while the licence refuses the AI (#1521)", () => {
@@ -78,7 +90,8 @@ describe("App resume-row wiring (#2196)", () => {
   });
 
   it("the no-agent toast stands aside for a chat that is starting Claude, and only for chat", () => {
-    expect(APP).toMatch(/startingForMessage: viaKey === "chat" && chatResumeState\.pending,/);
+    expect(NOTICE).toMatch(/startingForMessage: viaKey === "chat" && deps\.chatResumePending\(\),/);
+    expect(APP).toMatch(/\n  chatResumePending: \(\) => chatResumeState\.pending,\n/);
   });
 
   it("the chat panel's Start hides beside the resume row, which carries its own remedy", () => {

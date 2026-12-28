@@ -4,7 +4,7 @@ import type { AiChip } from "./ai-cta";
 /**
  * Which notice (if any) a `tandem:addressed-ai` event should raise.
  *
- * Extracted rather than inlined in `App.svelte`, for the same reason
+ * Extracted rather than inlined in its handler, for the same reason
  * `status-ai-view.ts` was: the ordering between these branches is load-bearing
  * and easy to get subtly wrong, and a pure function can be unit-tested without
  * mounting the whole app. The precedent is not decoration — the CTA this
@@ -243,9 +243,9 @@ function todaysNotice(input: {
   return input.pushDelivery === "none" ? { kind: "no-push" } : null;
 }
 
-/** What App pushes for a notice: the toast, and the CTA chip it offers, if any. */
+/** What the handler pushes for a notice: the toast, and the CTA chip it offers, if any. */
 export interface AddressedAiToast {
-  /** Id and dedup prefix; App appends the `via` key (and a timestamp for the id). */
+  /** Id and dedup prefix; the handler appends the `via` key (and a timestamp for the id). */
   idPrefix: string;
   severity: "info" | "warning";
   message: string;
@@ -256,7 +256,7 @@ export interface AddressedAiToast {
 /**
  * The toast for each notice kind. An exhaustive `switch` with a `never`
  * default, so a new kind is a compile error here rather than falling through to
- * the `no-push` toast in App (#1521).
+ * the `no-push` toast in the handler (#1521).
  * `recipient` is who a comment goes to, as a sentence names it (`recipientInProse`).
  */
 export function noticeAction(

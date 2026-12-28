@@ -71,7 +71,7 @@ describe("drift pill placement", () => {
   });
 
   it("renders nothing when the caller passes no pill", () => {
-    // The stale-CTA gate now lives in `cwdDriftPill` and is composed by App, so
+    // The stale-CTA gate now lives in `cwdDriftPill` and is composed by `useCwdDriftNudge`, so
     // that suppression is pinned in `status-ai-view.test.ts`. What StatusBar owes
     // is only that it renders exactly what it is handed.
     const { queryByTestId } = mount({ cwdDriftView: null });

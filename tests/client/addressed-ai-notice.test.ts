@@ -270,7 +270,7 @@ describe("addressedAiNotice — licence refusal", () => {
 });
 
 /**
- * `noticeAction` is the pure, exhaustive toast table App pushes from (#1521).
+ * `noticeAction` is the pure, exhaustive toast table the handler pushes from (#1521).
  * Each kind yields its own descriptor; `ai-off` must not fall into `no-push`.
  */
 describe("noticeAction", () => {

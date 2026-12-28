@@ -21,7 +21,7 @@ import { createAcpStatusStore } from "./useAcpStatus.svelte";
 /**
  * Single App-level coordinator combining ACP status polling + permission SSE
  * stream into the compact props `App.svelte` hands `ChatPanel` and
- * `addressedAiNotice` (ADR-060).
+ * `createAddressedAiNotice` (ADR-060).
  *
  * Dark-flag invariant: when `ACP_ENABLED` is false, both inner stores stay
  * completely inert (0 fetches, 0 EventSources, `chatControls = null`).
