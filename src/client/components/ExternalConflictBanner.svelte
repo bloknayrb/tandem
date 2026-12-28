@@ -99,7 +99,7 @@ const announcement = $derived([message, error].filter(Boolean).join(" "));
       class="tandem-banner__cta"
       data-testid="external-conflict-keep-btn"
       onclick={() => question.resolve("keep")}
-      disabled={pending !== null}
+      disabled={question.busy}
     >
       {pending === "keep" ? "Keeping…" : "Keep my edits"}
     </button>
@@ -108,7 +108,7 @@ const announcement = $derived([message, error].filter(Boolean).join(" "));
       class="tandem-banner__cta"
       data-testid="external-conflict-reload-btn"
       onclick={() => question.resolve("reload")}
-      disabled={pending !== null}
+      disabled={question.busy}
     >
       {pending === "reload" ? "Reloading…" : "Reload from file"}
     </button>
@@ -118,7 +118,7 @@ const announcement = $derived([message, error].filter(Boolean).join(" "));
         class="tandem-banner__cta"
         data-testid="external-conflict-compare-btn"
         onclick={() => onCompare(documentId)}
-        disabled={pending !== null}
+        disabled={question.busy}
       >
         Compare
       </button>
@@ -129,7 +129,7 @@ const announcement = $derived([message, error].filter(Boolean).join(" "));
         class="tandem-banner__cta"
         data-testid="external-conflict-reload-anyway-btn"
         onclick={() => question.resolve("reload", true)}
-        disabled={pending !== null}
+        disabled={question.busy}
       >
         {pending === "reload-anyway"
           ? "Reloading…"

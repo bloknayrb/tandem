@@ -232,13 +232,63 @@ describe("CompareModal: choosing here", () => {
   });
 
   it("a tab object replaced for a metadata change keeps the request under way", async () => {
-    const t = await open(() => new Promise<Response>(() => {}));
+    let answer: (r: Response) => void = () => {};
+    const t = await open(() => new Promise<Response>((r) => (answer = r)));
     await fireEvent.click(q(t.container, "compare-keep") as HTMLElement);
     await settle();
     await t.rerender({ ...t.props, tab: { ...t.tab, readOnly: false } });
     await settle();
     expect(q(t.container, "compare-keep")?.textContent).toContain("Keeping");
     expect(t.onClose).not.toHaveBeenCalled();
+    answer(json({ success: true }));
+    await settle();
+  });
+
+  it("a comparison that failed allows no choice", async () => {
+    const t = await open(undefined, () => new Response("{}", { status: 500 }));
+    await fireEvent.click(q(t.container, "compare-reload") as HTMLElement);
+    await settle();
+    expect(t.sent).toEqual([]);
+    expect(q(t.container, "compare-choice-message")?.textContent).toContain("from the banner");
+  });
+
+  it("a choice under way blocks another after closing and opening again", async () => {
+    let answer: (r: Response) => void = () => {};
+    const t = await open(() => new Promise<Response>((r) => (answer = r)));
+    await fireEvent.click(q(t.container, "compare-reload") as HTMLElement);
+    await t.rerender({ ...t.props, documentId: null as unknown as string });
+    await settle();
+    await t.rerender(t.props);
+    await settle();
+    await fireEvent.click(q(t.container, "compare-keep") as HTMLElement);
+    await settle();
+    expect(t.sent).toHaveLength(1);
+    answer(json({ success: true }));
+    await settle();
+    await fireEvent.click(q(t.container, "compare-keep") as HTMLElement);
+    await settle();
+    expect(t.sent).toHaveLength(2);
+  });
+
+  it("stays open when the document is replaced by one not filled yet", async () => {
+    const t = await open();
+    await t.rerender({ ...t.props, tab: { ...t.tab, ydoc: new Y.Doc() } });
+    await settle();
+    expect(t.onClose).not.toHaveBeenCalled();
+  });
+
+  it("gives focus to the editor when a choice took the banner's button away", async () => {
+    const button = document.body.appendChild(document.createElement("button"));
+    const editor = document.body.appendChild(document.createElement("div"));
+    editor.className = "tiptap";
+    editor.tabIndex = -1;
+    button.focus();
+    const t = await open();
+    button.remove();
+    await t.rerender({ ...t.props, documentId: null as unknown as string });
+    await settle();
+    expect(document.activeElement).toBe(editor);
+    editor.remove();
   });
 
   it("with no question pending it only shows, and stays open", async () => {

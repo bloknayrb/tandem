@@ -107,6 +107,7 @@ const lines = (n: number) => (n === 1 ? "line" : "lines");
   }
 
   .cell {
+    position: relative; /* keeps the hidden "Changed:" inside the scroll box */
     padding: 0 var(--tandem-space-2);
     vertical-align: top;
     font-family: var(--tandem-font-mono, monospace);

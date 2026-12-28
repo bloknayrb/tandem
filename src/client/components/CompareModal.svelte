@@ -1,5 +1,5 @@
 <script lang="ts">
-import { untrack } from "svelte";
+import { tick, untrack } from "svelte";
 import { createExternalConflict } from "../hooks/useExternalConflict.svelte";
 import { createViewportWidth } from "../hooks/useViewportWidth.svelte";
 import type { OpenTab } from "../types";
@@ -51,6 +51,8 @@ let seq = 0;
 let shownFor = $state<number | undefined>(undefined);
 /** Plain, not state: this opening has seen a pending question, so its going away closes the window. */
 let sawQuestion = false;
+/** Plain: the Y.Doc that question was seen in. A replaced one arrives empty, which answers nothing. */
+let seenIn: OpenTab["ydoc"] | undefined;
 /** Bumped by Refresh: the file on disk may have changed again since opening. */
 let refreshes = $state(0);
 /** True only for a click whose press also began on the backdrop, not a text-selection drag out of the dialog. */
@@ -82,6 +84,10 @@ $effect(() => {
 
 $effect(() => {
   if (documentId === null) return;
+  if (ydoc !== seenIn) {
+    seenIn = ydoc;
+    sawQuestion = false;
+  }
   if (question.conflict !== null) sawQuestion = true;
   else if (sawQuestion) {
     sawQuestion = false;
@@ -96,19 +102,22 @@ $effect(() => {
  * loads the newest, so a late report costs a trip to Version history.
  */
 const stale = $derived(question.conflict !== null && question.conflict.detectedAt !== shownFor);
-const cannotChoose = $derived(stale || result === null || question.pending !== null);
+/** A choice belongs to a comparison the user has seen, so none while there isn't one. */
+const cannotChoose = $derived(stale || !result?.ok || question.busy);
 
 const message = $derived(
   question.conflict === null || !tab
     ? ""
     : stale
       ? "The file changed on disk again. Refresh to see it before you choose."
-      : conflictMessage(question.conflict, {
-          fileName,
-          format: tab.format,
-          source: tab.source,
-          readOnly: tab.readOnly,
-        }),
+      : result?.ok === false
+        ? "Refresh to compare again, or close this window and choose from the banner."
+        : conflictMessage(question.conflict, {
+            fileName,
+            format: tab.format,
+            source: tab.source,
+            readOnly: tab.readOnly,
+          }),
 );
 const announcement = $derived([message, question.error].filter(Boolean).join(" "));
 
@@ -131,6 +140,11 @@ $effect(() => {
   return () => {
     document.removeEventListener("focusin", onFocusIn);
     if (prevFocus instanceof HTMLElement && document.contains(prevFocus)) prevFocus.focus();
+    // A choice takes the banner away, and the Compare button that had focus with it.
+    void tick().then(() => {
+      if (document.activeElement !== document.body) return;
+      document.querySelector<HTMLElement>(".tiptap")?.focus({ preventScroll: true });
+    });
   };
 });
 
@@ -162,6 +176,7 @@ $effect(() => {
       role="dialog"
       aria-modal="true"
       aria-labelledby="compare-title"
+      aria-describedby={question.conflict ? "compare-consequence" : undefined}
       tabindex="-1"
       bind:this={dialogEl}
       class="compare-modal"
@@ -203,7 +218,11 @@ $effect(() => {
       <LiveRegion srOnly message={announcement} data-testid="compare-choice-live" />
       {#if question.conflict}
         <footer class="modal-footer">
-          <p class="consequence" aria-hidden="true" data-testid="compare-choice-message">{message}</p>
+          <p
+            id="compare-consequence"
+            class="consequence"
+            aria-hidden="true"
+            data-testid="compare-choice-message">{message}</p>
           {#if question.error}
             <p class="consequence consequence--error" aria-hidden="true">{question.error}</p>
           {/if}

@@ -1,9 +1,17 @@
+import { SvelteSet } from "svelte/reactivity";
 import type * as Y from "yjs";
 import { API_EXTERNAL_CONFLICT_RESOLVE } from "../../shared/api-paths";
 import { Y_MAP_DOCUMENT_META, Y_MAP_EXTERNAL_CONFLICT } from "../../shared/constants";
 import type { ExternalConflictState } from "../../shared/types";
 import { isBackupFailedResponse } from "../utils/backups";
 import { API_BASE } from "../utils/fileUpload";
+
+/**
+ * The questions a choice is on its way for, across the banner and the window:
+ * closing the window does not call its request back, and a second choice for the
+ * same question could land after it (a Keep, then the first one's Reload).
+ */
+const inFlight = new SvelteSet<string>();
 
 /** Post the choice. Null when the server took it, which includes doing nothing for a stale one. */
 async function postChoice(
@@ -99,8 +107,12 @@ export function createExternalConflict(
     };
   });
 
+  const questionKey = () => `${getDocumentId()}:${conflict?.detectedAt}`;
+
   async function resolve(choice: "keep" | "reload", discardUnsavedEdits = false) {
-    if (pending) return;
+    const key = questionKey();
+    if (inFlight.has(key)) return;
+    inFlight.add(key);
     // Pin the document AND the conflict episode this request belongs to. The
     // document pin (`forDoc`) guards cross-document leakage — App.svelte remounts
     // the banner per tab, so today the document can't change mid-flight, but the
@@ -125,6 +137,7 @@ export function createExternalConflict(
       detectedAt: forConflict,
       ...(discardUnsavedEdits ? { discardUnsavedEdits: true } : {}),
     });
+    inFlight.delete(key);
     if (forDoc !== getDocumentId() || forConflict !== conflict?.detectedAt) return;
     pending = null;
     // On success the server clears the meta flag — the observer clears `conflict`.
@@ -142,6 +155,10 @@ export function createExternalConflict(
     },
     get pending() {
       return pending;
+    },
+    /** A choice for this question is on its way, from here or from the other view of it. */
+    get busy() {
+      return inFlight.has(questionKey());
     },
     get error() {
       return error;

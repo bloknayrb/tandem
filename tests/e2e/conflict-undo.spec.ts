@@ -132,6 +132,7 @@ test("Reload from inside Compare closes it, answers the question and keeps the e
   await expect(modal).toBeHidden({ timeout: 10_000 });
   await expect(page.getByTestId("external-conflict-banner")).toBeHidden();
   await expect(page.locator(".tiptap")).toContainText("The external version.");
+  await expect(page.locator(".tiptap")).toBeFocused();
   const history = await openVersionHistory(page);
   await expect(history.getByTestId("version-history-row").first()).toContainText(
     "Your unsaved edits",
