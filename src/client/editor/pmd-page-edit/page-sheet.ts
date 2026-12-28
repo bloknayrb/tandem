@@ -18,11 +18,19 @@ import {
   gapCss,
   marginCss,
   markCss,
+  runColourCss,
   runCss,
   zeroCss,
 } from "../../../shared/pmd/page-css.js";
-import type { ModelRun } from "../../../shared/pmd/page-model.js";
-import { blockClass, PE_COLLAPSED, PE_MARK, PE_ZERO, runClass } from "./decoration-specs.js";
+import type { ModelBlock, ModelRun } from "../../../shared/pmd/page-model.js";
+import {
+  blockClass,
+  PE_COLLAPSED,
+  PE_MARK,
+  PE_ZERO,
+  pairingPrefix,
+  runClass,
+} from "./decoration-specs.js";
 
 /** The rules every page shares: a gap's other characters and the baseline mark. */
 export function baseSheetText(): string {
@@ -83,4 +91,50 @@ export function flowSheetText(
     });
   }
   return out.join("\n");
+}
+
+/**
+ * The blocks of a layout (paired, or flowing in their runs) for
+ * `colourSheetText`: drawn when every page its dispatch model touches is
+ * drawn, and for a block flowing now (`flowing`: unpaired since, so it may
+ * have grown), the page after them.
+ */
+function colourBlocks(
+  models: ReadonlyMap<number, ModelBlock | null>,
+  families: ReadonlyMap<number, unknown>,
+  flowing: ReadonlySet<string>,
+  drawn: (page: number) => boolean,
+  count: number,
+): { prefix: string; runs: readonly ModelRun[]; drawn: boolean }[] {
+  const out: { prefix: string; runs: readonly ModelRun[]; drawn: boolean }[] = [];
+  for (const [ordinal, model] of models) {
+    if (!model || !families.has(ordinal)) continue;
+    const prefix = pairingPrefix(ordinal);
+    const pages = model.lines.map((l) => l.page);
+    const next = Math.max(...pages) + 1;
+    if (flowing.has(prefix) && next < count) pages.push(next);
+    out.push({ prefix, runs: model.runs, drawn: pages.every(drawn) });
+  }
+  return out;
+}
+
+/**
+ * Every run's colour, adopted after the page and flow sheets (plan 4.4 §3,
+ * "black ink"): the file's colour for a block whose every page is drawn,
+ * else black with the run's alpha. Only `color` changes, so nothing moves.
+ */
+export function colourSheetText(
+  blocks: readonly { prefix: string; runs: readonly ModelRun[]; drawn: boolean }[],
+): string {
+  const out: string[] = [];
+  for (const b of blocks)
+    b.runs.forEach((r, i) => {
+      out.push(cssRule("run", runClass(b.prefix, i), runColourCss(r, b.drawn), PE_ON));
+    });
+  return out.join("\n");
+}
+
+/** The colour sheet for a layout and the pages drawn so far (`colourBlocks`). */
+export function layoutColours(...args: Parameters<typeof colourBlocks>): string {
+  return colourSheetText(colourBlocks(...args));
 }

@@ -27,8 +27,10 @@ import {
  * Runs come only from the document's current live layout, with the file
  * unchanged since its merge: a key that is not that layout answers 409, as
  * `/api/pmd/page` does for a key no longer held. `blocks` is empty when runs
- * could not be given for that layout (hits off, a reshaped merge, a conflict
- * now, a record the reader refuses, or past the word cap). Never the disk
+ * could not be given for that layout, and `cause` then says why: `hits`
+ * (hits off or a reshaped merge), `conflict` (a conflict now), `words` (past
+ * the word cap, MAX_RUN_WORDS) or `refused` (a record the reader or the
+ * matcher refuses). Never the disk
  * layout, whose text is not the editor's (rule 1).
  *
  * Dark behind `PMD_EDIT_ON_PAGES` (rule 7): 404 until an engine is on. GET
@@ -95,8 +97,12 @@ export function makePmdRunsHandler(
     try {
       const l = await liveLayout(entry, key);
       if (!l) return stale(res);
-      if (!l.runs || !l.laidOut.hits || underConflict(entry.id)) {
-        res.json({ key, faces: [], blocks: [] });
+      if (!l.runs || !l.laidOut.hits) {
+        res.json({ key, faces: [], blocks: [], cause: "hits" });
+        return;
+      }
+      if (underConflict(entry.id)) {
+        res.json({ key, faces: [], blocks: [], cause: "conflict" });
         return;
       }
       const { token } = l.runs;
@@ -105,7 +111,7 @@ export function makePmdRunsHandler(
       // answer only if it is still the document's live one, unchanged on disk.
       if ((await liveLayout(entry, key)) !== l) return stale(res);
       if (underConflict(entry.id)) {
-        res.json({ key, faces: [], blocks: [] });
+        res.json({ key, faces: [], blocks: [], cause: "conflict" });
         return;
       }
       res.json({ key, ...runs });

@@ -13,6 +13,7 @@ import { describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
 import {
+  fetchModePage,
   loadRuns,
   loadStrippedPage,
   pairRuns,
@@ -168,85 +169,81 @@ describe("loadRuns", () => {
 
 describe("loadStrippedPage", () => {
   const reply = (status: number, body: unknown) =>
-    vi.fn(async () => ({ ok: status === 200, json: async () => body }));
+    vi.fn(async () => ({ ok: status === 200, status, json: async () => body }));
   const page = (without: unknown, removed: unknown = [3]) => ({
     svg: "<svg x/>",
     hits: {},
     without,
     removed,
   });
+  const ask = (f: unknown, without: number[] = [3], n = 0) =>
+    loadStrippedPage("d", "k", n, without, f as typeof fetch, true);
 
   it("never asks while the window's engine is off, or for an empty list", async () => {
     const f = vi.fn();
-    expect(await loadStrippedPage("d", "k", 0, [3], f as unknown as typeof fetch)).toBeNull();
-    expect(await loadStrippedPage("d", "k", 0, [], f as unknown as typeof fetch, true)).toBeNull();
+    expect(await loadStrippedPage("d", "k", 0, [3], f as unknown as typeof fetch)).toBe("refused");
+    expect(await ask(f, [])).toBe("refused");
     expect(f).not.toHaveBeenCalled();
   });
 
   it("takes the page only when the echo is the list it sent", async () => {
     const good = reply(200, page([3, 7]));
-    expect(
-      await loadStrippedPage("d", "k", 1, [3, 7], good as unknown as typeof fetch, true),
-    ).toEqual({
-      svg: "<svg x/>",
-      hits: {},
-      removed: [3],
+    expect(await ask(good, [3, 7], 1)).toEqual({
+      ok: { svg: "<svg x/>", hits: {}, removed: [3] },
     });
     expect(String((good.mock.calls[0] as unknown[])[0])).toContain("without=3%2C7");
     for (const echo of [[3], [3, 8], "3,7", undefined])
-      expect(
-        await loadStrippedPage(
-          "d",
-          "k",
-          1,
-          [3, 7],
-          reply(200, page(echo)) as unknown as typeof fetch,
-          true,
-        ),
-      ).toBeNull();
+      expect(await ask(reply(200, page(echo)), [3, 7], 1)).toBe("refused");
     for (const removed of [[9], "3", [3, "7"], [7, 3], [3, 3]])
-      expect(
-        await loadStrippedPage(
-          "d",
-          "k",
-          1,
-          [3, 7],
-          reply(200, page([3, 7], removed)) as unknown as typeof fetch,
-          true,
-        ),
-      ).toBeNull();
-    const whole = reply(200, page([3, 7], null));
-    expect(
-      (await loadStrippedPage("d", "k", 1, [3, 7], whole as unknown as typeof fetch, true))
-        ?.removed,
-    ).toBeNull();
+      expect(await ask(reply(200, page([3, 7], removed)), [3, 7], 1)).toBe("refused");
+    const whole = await ask(reply(200, page([3, 7], null)), [3, 7], 1);
+    expect(typeof whole === "object" && whole.ok.removed).toBeNull();
   });
 
-  it("answers null on a refusal, a non-SVG body or a network failure", async () => {
-    for (const s of [400, 404, 409])
-      expect(
-        await loadStrippedPage(
-          "d",
-          "k",
-          0,
-          [3],
-          reply(s, page([3])) as unknown as typeof fetch,
-          true,
-        ),
-      ).toBeNull();
-    const badHits = reply(200, { ...page([3]), hits: "x" });
-    expect(
-      await loadStrippedPage("d", "k", 0, [3], badHits as unknown as typeof fetch, true),
-    ).toBeNull();
-    const notSvg = reply(200, { ...page([3]), svg: "<script/>" });
-    expect(
-      await loadStrippedPage("d", "k", 0, [3], notSvg as unknown as typeof fetch, true),
-    ).toBeNull();
+  it("names why a page did not come: stale, transient, refused, conflict, aborted", async () => {
+    for (const [s, want] of [
+      [409, "stale"],
+      [404, "stale"],
+      [503, "transient"],
+      [500, "transient"],
+      [400, "refused"],
+      [403, "refused"],
+      [413, "refused"],
+      [422, "refused"],
+    ] as const)
+      expect(await ask(reply(s, page([3]))), String(s)).toBe(want);
+    expect(await ask(reply(200, { ...page([3], null), conflict: true }))).toBe("conflict");
+    expect(await ask(reply(200, { ...page([3]), hits: "x" }))).toBe("refused");
+    expect(await ask(reply(200, { ...page([3]), svg: "<script/>" }))).toBe("refused");
     const down = vi.fn(async () => {
       throw new Error("down");
     });
-    expect(
-      await loadStrippedPage("d", "k", 0, [3], down as unknown as typeof fetch, true),
-    ).toBeNull();
+    expect(await ask(down)).toBe("transient");
+    const ctrl = new AbortController();
+    ctrl.abort();
+    expect(await loadStrippedPage("d", "k", 0, [3], down as typeof fetch, true, ctrl.signal)).toBe(
+      "aborted",
+    );
+  });
+});
+
+describe("fetchModePage", () => {
+  const reply = (status: number, body: unknown) =>
+    vi.fn(async () => ({ ok: status === 200, status, json: async () => body }));
+
+  it("makes the URL with the caller's maker, and names why not", async () => {
+    const made: string[] = [];
+    const make = (svg: string) => {
+      made.push(svg);
+      return `blob:${made.length}`;
+    };
+    const get = (f: unknown) => fetchModePage("d", "k", 2, make, f as typeof fetch);
+    expect(await get(reply(200, { svg: "<svg y/>" }))).toEqual({ ok: { url: "blob:1" } });
+    expect(made).toEqual(["<svg y/>"]);
+    expect(await get(reply(200, { svg: "<p/>" }))).toBe("refused");
+    expect(await get(reply(409, {}))).toBe("stale");
+    expect(await get(reply(503, {}))).toBe("transient");
+    expect(await get(reply(400, {}))).toBe("refused");
+    expect(made).toHaveLength(1);
   });
 });

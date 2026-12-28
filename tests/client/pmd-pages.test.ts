@@ -26,6 +26,7 @@ const base = {
   hits: false,
   kinds: [],
   editOnPages: [],
+  layoutMs: 40,
 };
 
 describe("readPages", () => {

@@ -29,13 +29,21 @@ export interface VLine {
 
 /** Each line's new length, for lines in page order (each page's lines by baseline). */
 export function verticalPass(lines: readonly VLine[], snapZoom: number): number[] {
+  // How far this pass's earlier changes move a line: every length placed
+  // before it in flow moves it by that length's change. A line placed from
+  // the line before cancels that shift (both move alike); a page's first
+  // line, placed from the page's top, must count it, or each pass would
+  // settle one page more than the last and a long document never settles.
+  let shift = 0;
   return lines.map((l, i) => {
     // The first line on a page from the page's top: a miss carried from the
     // page before (a length held at zero there) is absorbed by this one.
     const prev = lines[i - 1]?.page === l.page ? lines[i - 1] : undefined;
-    const miss = prev ? l.want - prev.want - (l.got - prev.got) : l.want - l.got;
+    const miss = prev ? l.want - prev.want - (l.got - prev.got) : l.want - (l.got + shift);
     if (!Number.isFinite(miss)) return l.length;
-    return Math.max(0, snap64(l.length + miss, snapZoom));
+    const next = Math.max(0, snap64(l.length + miss, snapZoom));
+    shift += next - l.length;
+    return next;
   });
 }
 

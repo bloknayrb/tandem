@@ -38,6 +38,8 @@ export interface PmdPages {
   ranges?: { starts: (number[] | null)[]; ends: (number[] | null)[] };
   /** The engines the server offers editing on pages to (ADR-063 rule 7); empty while dark. */
   editOnPages: PmdPagesEngine[];
+  /** How long the layout took, in ms (ADR-063 rule 7: editing is offered under 1 s); null if not sent. */
+  layoutMs: number | null;
 }
 
 /** One page's click targets: `[baseline, firstX, lastX, path index]` in 1/1000 pt. */
@@ -81,8 +83,14 @@ export function readPages(data: unknown): PmdPages | null {
     labels,
     problems: Array.isArray(d.problems) ? d.problems.filter(isProblem) : [],
     replacedImages: Number.isInteger(d.replacedImages) ? (d.replacedImages as number) : 0,
+    layoutMs: readLayoutMs(d.layoutMs),
     ...readLive(d),
   };
+}
+
+/** How long the layout took, ms; null when missing or not a duration. */
+function readLayoutMs(v: unknown): number | null {
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
 }
 
 function readLive(

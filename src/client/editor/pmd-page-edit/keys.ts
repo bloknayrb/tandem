@@ -292,6 +292,28 @@ export function keepsHidden(
   return tailed.every((t) => goneWhole(tr, t.pos, t.node.nodeSize) || tailKept(tr, t));
 }
 
+/**
+ * Whether a local transaction deletes, even whole, a collapsed block with a
+ * line on a page in `undrawn` (in view or in the load window, its drawing not
+ * shown): the reader cannot see what would go (plan 4.4 §3). `pages[i]` is
+ * collapsed block i's pages; null fails closed while any such page exists.
+ */
+export function deletesUndrawn(
+  tr: Transaction,
+  collapsed: readonly (number | null)[],
+  pages: readonly (readonly number[] | null)[],
+  undrawn: ReadonlySet<number>,
+): boolean {
+  if (undrawn.size === 0) return false;
+  return collapsed.some((at, i) => {
+    if (at === null) return false;
+    const node = tr.before.nodeAt(at);
+    if (!node || !goneWhole(tr, at, node.nodeSize)) return false;
+    const on = pages[i];
+    return !on || on.some((p) => undrawn.has(p));
+  });
+}
+
 /** Whether a paired heading's hidden `{#id}` still ends that heading after `tr`. */
 function tailKept(tr: Transaction, t: TailedBlock): boolean {
   // Unchanged where it starts (an empty block after it joined into it, which

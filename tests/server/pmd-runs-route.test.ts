@@ -167,6 +167,17 @@ describe("GET /api/pmd/runs", () => {
     const res = await ask({ documentId: "d1", key });
     expect(res._status).toBe(200);
     expect((res._json as Answer).blocks).toEqual([]);
+    expect((res._json as { cause?: string }).cause).toBe("conflict");
+  });
+
+  it("names no cause when runs are given, and none for a range past the end", async () => {
+    const doc = open("d1", "article.pmd");
+    const key = await liveKey("d1", doc);
+    expect(
+      ((await ask({ documentId: "d1", key }))._json as { cause?: string }).cause,
+    ).toBeUndefined();
+    const past = await ask({ documentId: "d1", key, from: "900" });
+    expect((past._json as { cause?: string }).cause).toBeUndefined();
   });
 
   it("answers 409 once the file changed since the merge", async () => {

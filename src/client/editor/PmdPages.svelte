@@ -23,15 +23,15 @@ import {
 } from "../utils/pmd-pages-mode.svelte.js";
 import { attachPmdPages, type PmdPagesSession } from "../utils/pmd-pages-session.svelte.js";
 import { exportPmdPdf } from "../utils/pmd-pdf.js";
-import { offeredTo } from "./pmd-page-edit/apply-layout.js";
+import { MAX_EDIT_PAGES, offeredTo } from "./pmd-page-edit/apply-layout.js";
 import {
   cssZoom,
   type EditEnd,
   editOffered,
+  layoutTimeOffered,
   pageCountOffered,
   startPageEdit,
 } from "./pmd-page-edit/mode.js";
-import { MAX_UNDERLAY_PAGES } from "./pmd-page-edit/underlay.js";
 
 /**
  * The Pages view of an open `.pmd` (pmd-render page-layout plan): the file
@@ -144,7 +144,10 @@ $effect(() => {
   return () => a.session.need(a.viewer, null);
 });
 
-const TOO_LONG_NOTE = `Editing on the page is available for documents of up to ${MAX_UNDERLAY_PAGES} pages for now.`;
+const TOO_LONG_NOTE = `Editing on the page is available for documents of up to ${MAX_EDIT_PAGES} pages.`;
+const SLOW_NOTE = "This file takes too long to lay out for editing on the page.";
+/** How long a passing note (a deletion refused on a page still loading) stays. */
+const PASSING_NOTE_MS = 3000;
 
 function endNote(why: EditEnd): string {
   if (why.kind === "display")
@@ -154,6 +157,9 @@ function endNote(why: EditEnd): string {
   if (why.kind === "refused" && why.reason === "not-offered")
     return "Editing on the page isn't available for this document now.";
   if (why.kind === "refused" && why.reason === "too-long") return TOO_LONG_NOTE;
+  if (why.kind === "refused" && why.reason === "too-many-words")
+    return "This document has too many words for editing on the page.";
+  if (why.kind === "pages-unavailable") return "Pages aren't available right now.";
   return "This page couldn't be drawn exactly for editing, so it's back in the Text view.";
 }
 
@@ -197,17 +203,27 @@ $effect(() => {
   keptFor = s;
 });
 const known = $derived(pages ?? keptPages);
-const canEdit = $derived(editOffered(known, engine, scale));
+// Rule 7's layout time is judged when the mode is entered (the button, and
+// the start below the first time it runs); a slower layout while editing
+// does not end it. $state, so leaving the mode judges the time again; the
+// start effect's own write changes nothing it reads (canEdit stays true).
+let timeJudgedFor = $state<string | null>(null);
+$effect(() => {
+  if (mode !== "edit") timeJudgedFor = null;
+});
+const canEdit = $derived(editOffered(known, engine, scale, timeJudgedFor !== documentId));
 let editNote = $state("");
 $effect(() => {
   if (mode === "edit" && !canEdit && known) {
     editNote = !offeredTo(known, engine)
       ? "Editing on the page isn't available for this document now."
-      : known.pages > MAX_UNDERLAY_PAGES
+      : known.pages > MAX_EDIT_PAGES
         ? TOO_LONG_NOTE
-        : pageCountOffered(known)
-          ? "Editing on the page isn't available at this zoom."
-          : "Editing on the page isn't available for this document now.";
+        : !pageCountOffered(known)
+          ? "Editing on the page isn't available for this document now."
+          : timeJudgedFor !== documentId && !layoutTimeOffered(known)
+            ? SLOW_NOTE
+            : "Editing on the page isn't available at this zoom.";
     setMode("text");
   } else if (mode === "edit" && !known && refusal && refusal !== "unavailable") {
     // A document reopened in the mode whose first answer is refused: no
@@ -228,14 +244,31 @@ $effect(() => {
   // The end is reported a microtask later: by then this effect may belong to
   // another document, so it answers only for its own, and only while it runs.
   const id = documentId;
+  timeJudgedFor = id;
   let alive = true;
-  const stop = startPageEdit(editor, id, ydoc, (why) => {
-    if (!alive) return;
-    editNote = endNote(why);
-    setPmdPagesMode(id, "text");
-  });
+  let passing: ReturnType<typeof setTimeout> | null = null;
+  const stop = startPageEdit(
+    editor,
+    id,
+    ydoc,
+    (why) => {
+      if (!alive) return;
+      editNote = endNote(why);
+      setPmdPagesMode(id, "text");
+    },
+    // Called a microtask after the refused transaction, never inside it.
+    (text) => {
+      if (!alive) return;
+      editNote = text;
+      if (passing) clearTimeout(passing);
+      passing = setTimeout(() => {
+        if (alive && editNote === text) editNote = "";
+      }, PASSING_NOTE_MS);
+    },
+  );
   return () => {
     alive = false;
+    if (passing) clearTimeout(passing);
     stop();
   };
 });

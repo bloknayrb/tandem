@@ -86,7 +86,6 @@ export function runCss(run: ModelRun, family: string): Declarations {
   return [
     ["font-family", `"${family}"`],
     ["font-size", px((run.size * 96) / 72)],
-    ["color", `#${run.colour}`],
     ["font-feature-settings", features.length ? features.join(", ") : "normal"],
     // The engine kerns and ligates as the file says; the editor's own
     // `font-variant-ligatures: none` (tiptap-base.css) must not win here.
@@ -100,6 +99,17 @@ export function runCss(run: ModelRun, family: string): Declarations {
     ["font-style", "normal"],
     ["font-synthesis", "none"],
   ];
+}
+
+/**
+ * A run's colour alone, in its own sheet (it changes with the page drawings,
+ * the lengths do not). `drawn` false writes black with the run's own alpha:
+ * the page under it is plain white until its drawing shows (rule 4), and the
+ * theme's ink can be near-white. Never the theme's colour.
+ */
+export function runColourCss(run: ModelRun, drawn: boolean): Declarations {
+  if (!COLOUR.test(run.colour)) throw new RangeError("bad colour");
+  return [["color", drawn ? `#${run.colour}` : `#000000${run.colour.slice(6)}`]];
 }
 
 export function gapCss(letterSpacing: number): Declarations {

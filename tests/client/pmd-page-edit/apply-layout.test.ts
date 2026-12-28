@@ -1,6 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { RUN_PAGES_PER_ASK } from "../../../src/client/editor/pmd-page-edit/apply-layout";
+import {
+  MAX_EDIT_PAGES,
+  RUN_PAGES_PER_ASK,
+} from "../../../src/client/editor/pmd-page-edit/apply-layout";
 import { editOffered } from "../../../src/client/editor/pmd-page-edit/mode";
 import type { PmdPages } from "../../../src/client/utils/pmd-pages";
 
@@ -27,6 +30,7 @@ describe("editOffered", () => {
     hits: true,
     kinds: [],
     editOnPages: ["msedge"],
+    layoutMs: 40,
   };
 
   it("offers the mode for a live, merged layout with hits, at a checked scale", () => {
@@ -38,5 +42,15 @@ describe("editOffered", () => {
     expect(editOffered({ ...base, unmerged: true }, "msedge", 1)).toBe(false);
     expect(editOffered({ ...base, hits: false }, "msedge", 1)).toBe(false);
     expect(editOffered({ ...base, editOnPages: [] }, "msedge", 1)).toBe(false);
+  });
+
+  it("judges rule 7's layout time at entry only, and the page ceiling always", () => {
+    expect(editOffered({ ...base, layoutMs: 999 }, "msedge", 1)).toBe(true);
+    expect(editOffered({ ...base, layoutMs: 1000 }, "msedge", 1)).toBe(false);
+    expect(editOffered({ ...base, layoutMs: null }, "msedge", 1)).toBe(false);
+    // Once the mode runs, a slower layout does not end it.
+    expect(editOffered({ ...base, layoutMs: 5000 }, "msedge", 1, false)).toBe(true);
+    expect(editOffered({ ...base, pages: MAX_EDIT_PAGES }, "msedge", 1, false)).toBe(true);
+    expect(editOffered({ ...base, pages: MAX_EDIT_PAGES + 1 }, "msedge", 1, false)).toBe(false);
   });
 });

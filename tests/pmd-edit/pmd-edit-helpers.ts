@@ -66,7 +66,16 @@ export async function enterMode(page: Page): Promise<void> {
   await edit.waitFor({ timeout: 30_000 });
   await expect(edit).toBeEnabled({ timeout: 30_000 });
   await edit.click();
-  await page.locator(".pmd-pe-on").waitFor({ timeout: 30_000 });
+  try {
+    await page.locator(".pmd-pe-on").waitFor({ timeout: 30_000 });
+  } catch (err) {
+    // Say why the mode did not come on: the view's note names the refusal.
+    const note = await page
+      .getByTestId("pmd-edit-note")
+      .textContent({ timeout: 1000 })
+      .catch(() => null);
+    throw new Error(`the mode did not come on${note ? `: ${note.trim()}` : ""}`, { cause: err });
+  }
   await settle(page);
 }
 
@@ -117,6 +126,10 @@ export interface Placement {
   worstBaseline: number;
   /** Every page box's size against the page's, and each page SVG's viewBox: the worst miss, CSS px. */
   worstBox: number;
+  /** The pages whose drawing is shown. */
+  drawn: number[];
+  /** Lines judged on a page whose drawing is not shown. */
+  undrawnLines: number;
   issues: string[];
 }
 
@@ -128,219 +141,245 @@ export interface Placement {
  * page's size, so the drawing maps 1:1 onto it. Word starts are read with a
  * Range on the text; baselines from each line's zero-size mark.
  */
-export async function placement(page: Page, documentId: string): Promise<Placement> {
-  return page.evaluate(async (docId) => {
-    const out = {
-      on: !!document.querySelector(".pmd-pe-on"),
-      blocks: 0,
-      words: 0,
-      worstStart: 0,
-      worstStartAt: "",
-      startMisses: 0,
-      worstLine: "",
-      worstBaseline: 0,
-      worstBox: 0,
-      issues: [] as string[],
-    };
-    if (!out.on) {
-      const note = document.querySelector("[data-testid=pmd-edit-note]")?.textContent?.trim();
-      out.issues.push(`the mode is off${note ? `: ${note}` : ""}`);
-      return out;
-    }
-    // biome-ignore lint/suspicious/noExplicitAny: modules Vite serves to the page
-    const load = (u: string): Promise<any> => import(/* @vite-ignore */ u);
-    const plugin = await load("/src/client/editor/pmd-page-edit/plugin.ts");
-    const decos = await load("/src/client/editor/pmd-page-edit/layout-decorations.ts");
-    const runsMod = await load("/src/client/utils/pmd-runs.ts");
-    const pagesMod = await load("/src/client/utils/pmd-pages.ts");
-    const dom = document.querySelector(".ProseMirror") as unknown as {
-      // biome-ignore lint/suspicious/noExplicitAny: the Tiptap editor on its own element
-      editor?: any;
-    } | null;
-    const ed = dom?.editor;
-    const st = ed && plugin.pmdPageEditKey.getState(ed.state);
-    if (!st?.layout) {
-      out.issues.push("no layout applied");
-      return out;
-    }
-    const key: string = st.layout.applied.key;
-    const saved = await pagesMod.fetchPmdPages(docId);
-    if (!saved.ok || !("pages" in saved)) {
-      out.issues.push("no pages answer");
-      return out;
-    }
-    const pageW: number = saved.pages.width;
-    const pageH: number = saved.pages.height;
-    const imgs = [...document.querySelectorAll<HTMLImageElement>(".pmd-pe-under img")];
-    // Each box: the page's size in pt at 96/72 px per pt, times the window's
-    // CSS-px-to-rect scale (a 960 px box, as the plugin's own probe reads it).
-    const probe = document.createElement("div");
-    probe.style.cssText = "position:absolute;left:0;top:0;width:960px;height:1px;visibility:hidden";
-    document.body.append(probe);
-    const scale = probe.getBoundingClientRect().width / 960;
-    probe.remove();
-    for (const [n, img] of imgs.entries()) {
-      const r = img.getBoundingClientRect();
-      out.worstBox = Math.max(
-        out.worstBox,
-        Math.abs(r.width - pageW * (96 / 72) * scale),
-        Math.abs(r.height - pageH * (96 / 72) * scale),
-      );
-      const svg = await (await fetch(img.src)).text();
-      const vb = /viewBox="([^"]+)"/.exec(svg)?.[1]?.split(/[ ,]+/).map(Number);
-      if (!vb || Math.abs(vb[2] - pageW) > 1e-3 || Math.abs(vb[3] - pageH) > 1e-3)
-        out.issues.push(`page ${n}: viewBox ${vb?.join(" ")} is not ${pageW} ${pageH}`);
-    }
-    // The runs, in the route's spans.
-    type Line = { page: number; baseline: number; words: number[][] };
-    const blocks = new Map<number, { ordinal: number; runs: Line[] }>();
-    // Sized from the pages answer, not the drawings shown.
-    const pageCount: number = saved.pages.pages;
-    if (imgs.length !== pageCount)
-      out.issues.push(`${imgs.length} page drawings for ${pageCount} pages`);
-    for (let from = 0; from < pageCount; from += 16) {
-      const r = await runsMod.loadRuns(
-        docId,
-        key,
-        from,
-        Math.min(16, pageCount - from),
-        fetch,
-        true,
-      );
-      if (!r) {
-        out.issues.push(`runs for pages ${from}+ refused`);
+export async function placement(
+  page: Page,
+  documentId: string,
+  pages?: number[],
+): Promise<Placement> {
+  return page.evaluate(
+    async ([docId, only]) => {
+      const out = {
+        on: !!document.querySelector(".pmd-pe-on"),
+        blocks: 0,
+        words: 0,
+        worstStart: 0,
+        worstStartAt: "",
+        startMisses: 0,
+        worstLine: "",
+        worstBaseline: 0,
+        worstBox: 0,
+        drawn: [] as number[],
+        undrawnLines: 0,
+        issues: [] as string[],
+      };
+      if (!out.on) {
+        const note = document.querySelector("[data-testid=pmd-edit-note]")?.textContent?.trim();
+        out.issues.push(`the mode is off${note ? `: ${note}` : ""}`);
         return out;
       }
-      // The route sends a block whole in every span it has a run on; checked
-      // rather than assumed, as the plugin keeps the first copy.
-      for (const b of r.blocks) {
-        const had = blocks.get(b.ordinal);
-        if (!had) blocks.set(b.ordinal, b);
-        else if (JSON.stringify(had) !== JSON.stringify(b))
-          out.issues.push(`block ${b.ordinal}: spans disagree on its runs`);
+      // biome-ignore lint/suspicious/noExplicitAny: modules Vite serves to the page
+      const load = (u: string): Promise<any> => import(/* @vite-ignore */ u);
+      const plugin = await load("/src/client/editor/pmd-page-edit/plugin.ts");
+      const decos = await load("/src/client/editor/pmd-page-edit/layout-decorations.ts");
+      const runsMod = await load("/src/client/utils/pmd-runs.ts");
+      const pagesMod = await load("/src/client/utils/pmd-pages.ts");
+      const dom = document.querySelector(".ProseMirror") as unknown as {
+        // biome-ignore lint/suspicious/noExplicitAny: the Tiptap editor on its own element
+        editor?: any;
+      } | null;
+      const ed = dom?.editor;
+      const st = ed && plugin.pmdPageEditKey.getState(ed.state);
+      if (!st?.layout) {
+        out.issues.push("no layout applied");
+        return out;
       }
-    }
-    const ptOf = (px: number, img: HTMLImageElement) =>
-      (px * pageW) / img.getBoundingClientRect().width;
-    for (const pb of decos.pairedBlocks(ed.state.doc, st.layout.applied)) {
-      const rb = blocks.get(pb.ordinal);
-      const el = ed.view.nodeDOM(pb.pos) as HTMLElement | null;
-      if (!rb || !el) {
-        out.issues.push(`block ${pb.ordinal}: no record or no element`);
-        continue;
+      const key: string = st.layout.applied.key;
+      const saved = await pagesMod.fetchPmdPages(docId);
+      if (!saved.ok || !("pages" in saved)) {
+        out.issues.push("no pages answer");
+        return out;
       }
-      out.blocks++;
-      // The block's text as the DOM holds it: widgets and ProseMirror's own
-      // separator and trailing break left out, any other <br> or <img> (an
-      // inline leaf) one character.
-      const at: [Text, number][] = [];
-      let len = 0;
-      const walk = (node: Node) => {
-        if (
-          node instanceof HTMLElement &&
-          (node.classList.contains("ProseMirror-widget") ||
-            node.classList.contains("ProseMirror-separator") ||
-            node.classList.contains("ProseMirror-trailingBreak"))
-        )
-          return;
-        if (node.nodeType === Node.TEXT_NODE) {
-          at.push([node as Text, len]);
-          len += (node as Text).length;
-        } else if (node.nodeName === "BR" || node.nodeName === "IMG") len += 1;
-        for (const c of node.childNodes) walk(c);
-      };
-      walk(el);
-      const want = runsMod.textOfNode(ed.state.doc.nodeAt(pb.pos))?.text.length;
-      if (want !== len) {
-        out.issues.push(`block ${pb.ordinal}: DOM text ${len} chars, model ${want}`);
-        continue;
+      const pageW: number = saved.pages.width;
+      const pageH: number = saved.pages.height;
+      // One box per page (the layer's own page boxes, `data-pmd-page`); a page's
+      // drawing, once loaded, fills its box exactly.
+      const boxes = [...document.querySelectorAll<HTMLElement>(".pmd-pe-under > [data-pmd-page]")];
+      // Each box: the page's size in pt at 96/72 px per pt, times the window's
+      // CSS-px-to-rect scale (a 960 px box, as the plugin's own probe reads it).
+      const probe = document.createElement("div");
+      probe.style.cssText =
+        "position:absolute;left:0;top:0;width:960px;height:1px;visibility:hidden";
+      document.body.append(probe);
+      const scale = probe.getBoundingClientRect().width / 960;
+      probe.remove();
+      for (const box of boxes) {
+        const n = Number(box.dataset.pmdPage);
+        const r = box.getBoundingClientRect();
+        out.worstBox = Math.max(
+          out.worstBox,
+          Math.abs(r.width - pageW * (96 / 72) * scale),
+          Math.abs(r.height - pageH * (96 / 72) * scale),
+        );
+        const img = box.querySelector("img");
+        if (!img) continue;
+        out.drawn.push(n);
+        const ir = img.getBoundingClientRect();
+        out.worstBox = Math.max(
+          out.worstBox,
+          Math.abs(ir.width - r.width),
+          Math.abs(ir.height - r.height),
+        );
+        if (img.dataset.pmdInstance !== String(st.layout.underlay?.images.instance))
+          out.issues.push(`page ${n}: drawing of instance ${img.dataset.pmdInstance}`);
+        const svg = await (await fetch(img.src)).text();
+        const vb = /viewBox="([^"]+)"/.exec(svg)?.[1]?.split(/[ ,]+/).map(Number);
+        if (!vb || Math.abs(vb[2] - pageW) > 1e-3 || Math.abs(vb[3] - pageH) > 1e-3)
+          out.issues.push(`page ${n}: viewBox ${vb?.join(" ")} is not ${pageW} ${pageH}`);
       }
-      const pointAt = (offset: number, end: boolean): [Text, number] | null => {
-        for (let i = at.length - 1; i >= 0; i--) {
-          const [t, s] = at[i];
-          if (end ? offset > s && offset <= s + t.length : offset >= s && offset < s + t.length)
-            return [t, offset - s];
+      // The runs, in the route's spans.
+      type Line = { page: number; baseline: number; words: number[][] };
+      const blocks = new Map<number, { ordinal: number; runs: Line[] }>();
+      // Sized from the pages answer, not the drawings shown.
+      const pageCount: number = saved.pages.pages;
+      if (boxes.length !== pageCount)
+        out.issues.push(`${boxes.length} page boxes for ${pageCount} pages`);
+      for (let from = 0; from < pageCount; from += 16) {
+        const r = await runsMod.loadRuns(
+          docId,
+          key,
+          from,
+          Math.min(16, pageCount - from),
+          fetch,
+          true,
+        );
+        if (!r) {
+          out.issues.push(`runs for pages ${from}+ refused`);
+          return out;
         }
-        return null;
-      };
-      // The box of characters `from` to `to`. A word is measured whole, never
-      // by its first character: WebKit snaps the rect of part of a text box
-      // to whole pixels (up to 0.75 pt here), and in this DOM each word is a
-      // text box of its own between gap spans.
-      const rangeAt = (from: number, to = from + 1): DOMRect | null => {
-        const a = pointAt(from, false);
-        const b = pointAt(to, true);
-        if (!a || !b) return null;
-        const r = document.createRange();
-        r.setStart(a[0], a[1]);
-        r.setEnd(b[0], b[1]);
-        return r.getClientRects()[0] ?? null;
-      };
-      const textAt = (offset: number): Element | null => {
-        for (let i = at.length - 1; i >= 0; i--) {
-          const [t, s] = at[i];
-          if (offset >= s && offset < s + t.length) return t.parentElement;
+        // The route sends a block whole in every span it has a run on; checked
+        // rather than assumed, as the plugin keeps the first copy.
+        for (const b of r.blocks) {
+          const had = blocks.get(b.ordinal);
+          if (!had) blocks.set(b.ordinal, b);
+          else if (JSON.stringify(had) !== JSON.stringify(b))
+            out.issues.push(`block ${b.ordinal}: spans disagree on its runs`);
         }
-        return null;
-      };
-      // The record's runs as lines (by page and baseline, as the model groups
-      // them), in the order of their first word: one mark each, in that order.
-      const lines = new Map<string, { page: number; baseline: number; words: number[][] }>();
-      for (const run of rb.runs) {
-        const k = `${run.page}:${run.baseline}`;
-        const l = lines.get(k) ?? { page: run.page, baseline: run.baseline, words: [] };
-        l.words.push(...run.words);
-        lines.set(k, l);
       }
-      const ordered = [...lines.values()].sort(
-        (a, b) => Math.min(...a.words.map((w) => w[0])) - Math.min(...b.words.map((w) => w[0])),
-      );
-      const marks = [...el.querySelectorAll<HTMLElement>(".pmd-pe-mark")];
-      if (marks.length !== ordered.length)
-        out.issues.push(`block ${pb.ordinal}: ${marks.length} marks, ${ordered.length} lines`);
-      ordered.forEach((line, li) => {
-        const img = imgs[line.page];
-        if (!img) {
-          out.issues.push(`block ${pb.ordinal}: no drawing of page ${line.page}`);
-          return;
+      const ptOf = (px: number, box: HTMLElement) =>
+        (px * pageW) / box.getBoundingClientRect().width;
+      for (const pb of decos.pairedBlocks(ed.state.doc, st.layout.applied)) {
+        const rb = blocks.get(pb.ordinal);
+        const el = ed.view.nodeDOM(pb.pos) as HTMLElement | null;
+        if (!rb || !el) {
+          out.issues.push(`block ${pb.ordinal}: no record or no element`);
+          continue;
         }
-        const box = img.getBoundingClientRect();
-        const mark = marks[li];
-        if (mark) {
-          const y = ptOf(mark.getBoundingClientRect().top - box.top, img);
-          out.worstBaseline = Math.max(out.worstBaseline, Math.abs(y - line.baseline / 1000));
+        out.blocks++;
+        // The block's text as the DOM holds it: widgets and ProseMirror's own
+        // separator and trailing break left out, any other <br> or <img> (an
+        // inline leaf) one character.
+        const at: [Text, number][] = [];
+        let len = 0;
+        const walk = (node: Node) => {
+          if (
+            node instanceof HTMLElement &&
+            (node.classList.contains("ProseMirror-widget") ||
+              node.classList.contains("ProseMirror-separator") ||
+              node.classList.contains("ProseMirror-trailingBreak"))
+          )
+            return;
+          if (node.nodeType === Node.TEXT_NODE) {
+            at.push([node as Text, len]);
+            len += (node as Text).length;
+          } else if (node.nodeName === "BR" || node.nodeName === "IMG") len += 1;
+          for (const c of node.childNodes) walk(c);
+        };
+        walk(el);
+        const want = runsMod.textOfNode(ed.state.doc.nodeAt(pb.pos))?.text.length;
+        if (want !== len) {
+          out.issues.push(`block ${pb.ordinal}: DOM text ${len} chars, model ${want}`);
+          continue;
         }
-        line.words.forEach((w, wi) => {
-          const r = rangeAt(w[0], w[0] + Math.max(1, w[1]));
-          if (!r) {
-            out.issues.push(`block ${pb.ordinal}: word at ${w[0]} has no box`);
+        const pointAt = (offset: number, end: boolean): [Text, number] | null => {
+          for (let i = at.length - 1; i >= 0; i--) {
+            const [t, s] = at[i];
+            if (end ? offset > s && offset <= s + t.length : offset >= s && offset < s + t.length)
+              return [t, offset - s];
+          }
+          return null;
+        };
+        // The box of characters `from` to `to`. A word is measured whole, never
+        // by its first character: WebKit snaps the rect of part of a text box
+        // to whole pixels (up to 0.75 pt here), and in this DOM each word is a
+        // text box of its own between gap spans.
+        const rangeAt = (from: number, to = from + 1): DOMRect | null => {
+          const a = pointAt(from, false);
+          const b = pointAt(to, true);
+          if (!a || !b) return null;
+          const r = document.createRange();
+          r.setStart(a[0], a[1]);
+          r.setEnd(b[0], b[1]);
+          return r.getClientRects()[0] ?? null;
+        };
+        const textAt = (offset: number): Element | null => {
+          for (let i = at.length - 1; i >= 0; i--) {
+            const [t, s] = at[i];
+            if (offset >= s && offset < s + t.length) return t.parentElement;
+          }
+          return null;
+        };
+        // The record's runs as lines (by page and baseline, as the model groups
+        // them), in the order of their first word: one mark each, in that order.
+        const lines = new Map<string, { page: number; baseline: number; words: number[][] }>();
+        for (const run of rb.runs) {
+          const k = `${run.page}:${run.baseline}`;
+          const l = lines.get(k) ?? { page: run.page, baseline: run.baseline, words: [] };
+          l.words.push(...run.words);
+          lines.set(k, l);
+        }
+        const ordered = [...lines.values()].sort(
+          (a, b) => Math.min(...a.words.map((w) => w[0])) - Math.min(...b.words.map((w) => w[0])),
+        );
+        const marks = [...el.querySelectorAll<HTMLElement>(".pmd-pe-mark")];
+        if (marks.length !== ordered.length)
+          out.issues.push(`block ${pb.ordinal}: ${marks.length} marks, ${ordered.length} lines`);
+        ordered.forEach((line, li) => {
+          const img = boxes[line.page];
+          if (!img || Number(img.dataset.pmdPage) !== line.page) {
+            out.issues.push(`block ${pb.ordinal}: no box for page ${line.page}`);
             return;
           }
-          out.words++;
-          const x = ptOf(r.left - box.left, img);
-          const miss = Math.abs(x - w[2] / 1000);
-          if (miss > 0.1) out.startMisses++;
-          if (miss > out.worstStart) {
-            out.worstStart = miss;
-            const word = (el.textContent ?? "").slice(w[0], w[0] + w[1]);
-            out.worstStartAt = `block ${pb.ordinal} (${el.tagName.toLowerCase()}) line ${li} word ${wi} ${JSON.stringify(word)}: at ${x.toFixed(3)} pt, record ${(w[2] / 1000).toFixed(3)} pt`;
-            out.worstLine = line.words
-              .map((v) => {
-                const vr = rangeAt(v[0], v[0] + Math.max(1, v[1]));
-                const vx = vr ? ptOf(vr.left - box.left, img).toFixed(2) : "?";
-                const gr = rangeAt(v[0] - 1);
-                const gw = gr ? ptOf(gr.width, img).toFixed(2) : "?";
-                const gn = textAt(v[0] - 1);
-                const ls = gn ? getComputedStyle(gn).letterSpacing : "?";
-                return `${vx}/${(v[2] / 1000).toFixed(2)} gap ${gw} ls ${ls}`;
-              })
-              .join(" | ");
+          if (only && !only.includes(line.page)) return;
+          if (!img.querySelector("img")) out.undrawnLines++;
+          const box = img.getBoundingClientRect();
+          const mark = marks[li];
+          if (mark) {
+            const y = ptOf(mark.getBoundingClientRect().top - box.top, img);
+            out.worstBaseline = Math.max(out.worstBaseline, Math.abs(y - line.baseline / 1000));
           }
+          line.words.forEach((w, wi) => {
+            const r = rangeAt(w[0], w[0] + Math.max(1, w[1]));
+            if (!r) {
+              out.issues.push(`block ${pb.ordinal}: word at ${w[0]} has no box`);
+              return;
+            }
+            out.words++;
+            const x = ptOf(r.left - box.left, img);
+            const miss = Math.abs(x - w[2] / 1000);
+            if (miss > 0.1) out.startMisses++;
+            if (miss > out.worstStart) {
+              out.worstStart = miss;
+              const word = (el.textContent ?? "").slice(w[0], w[0] + w[1]);
+              out.worstStartAt = `block ${pb.ordinal} (${el.tagName.toLowerCase()}) line ${li} word ${wi} ${JSON.stringify(word)}: at ${x.toFixed(3)} pt, record ${(w[2] / 1000).toFixed(3)} pt`;
+              out.worstLine = line.words
+                .map((v) => {
+                  const vr = rangeAt(v[0], v[0] + Math.max(1, v[1]));
+                  const vx = vr ? ptOf(vr.left - box.left, img).toFixed(2) : "?";
+                  const gr = rangeAt(v[0] - 1);
+                  const gw = gr ? ptOf(gr.width, img).toFixed(2) : "?";
+                  const gn = textAt(v[0] - 1);
+                  const ls = gn ? getComputedStyle(gn).letterSpacing : "?";
+                  return `${vx}/${(v[2] / 1000).toFixed(2)} gap ${gw} ls ${ls}`;
+                })
+                .join(" | ");
+            }
+          });
         });
-      });
-    }
-    return out;
-  }, documentId);
+      }
+      return out;
+    },
+    [documentId, pages ?? null] as const,
+  );
 }
 
 /**

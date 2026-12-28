@@ -3,6 +3,7 @@ import { EditorState, TextSelection } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
 import {
   deletesTail,
+  deletesUndrawn,
   enterAtTail,
   guardSelection,
   guardTail,
@@ -166,6 +167,21 @@ describe("what the reader cannot see", () => {
     // A selection across it, typed over, keeps neither end of it: deleted whole.
     expect(keepsHidden(st.tr.insertText("x", 3, 13), collapsed, [])).toBe(true);
     expect(keepsHidden(st.tr.delete(5, 10), collapsed, [])).toBe(true);
+  });
+
+  it("refuses deleting a collapsed block on a page still loading, near the view (plan 4.4 §3)", () => {
+    const whole = st.tr.delete(5, 10);
+    // On page 3: refused while page 3 is in the window undrawn, allowed otherwise.
+    expect(deletesUndrawn(whole, collapsed, [[3]], new Set([3]))).toBe(true);
+    expect(deletesUndrawn(whole, collapsed, [[3]], new Set([4]))).toBe(false);
+    expect(deletesUndrawn(whole, collapsed, [[3]], new Set())).toBe(false);
+    // Unknown pages fail closed while any near page is undrawn.
+    expect(deletesUndrawn(whole, collapsed, [null], new Set([9]))).toBe(true);
+    expect(deletesUndrawn(whole, collapsed, [null], new Set())).toBe(false);
+    // An edit that leaves it alone is not this check's.
+    expect(deletesUndrawn(st.tr.insertText("x", 3), collapsed, [null], new Set([3]))).toBe(false);
+    // A selection across it, typed over, deletes it whole: refused too.
+    expect(deletesUndrawn(st.tr.insertText("x", 3, 13), collapsed, [[3]], new Set([3]))).toBe(true);
   });
 
   const tailed: ModelBlock = {

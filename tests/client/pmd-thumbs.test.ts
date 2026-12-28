@@ -34,6 +34,7 @@ const pages = (over: Partial<PmdPages>): PmdPages => ({
   kinds: ["heading", "paragraph", "paragraph"],
   ranges: { starts: [[0], [1], null], ends: [[1], [2], null] },
   editOnPages: [],
+  layoutMs: 40,
   ...over,
 });
 

@@ -26,7 +26,8 @@ export type DecorationSpec =
   | { type: "node"; from: number; to: number; classes: string[]; kind: CssKind }
   /**
    * An inline decoration; `inclusiveEnd` keeps a run's style on text typed at
-   * its end. `lang` (a run's, checked by `blockModel`) is its one attribute
+   * its end, and `inclusiveStart` (a block's first run) on text typed at its
+   * start, so that text takes the run's face and colour, not the mode's black. `lang` (a run's, checked by `blockModel`) is its one attribute
    * besides the class: a language is not CSS (ADR-063 rule 9).
    */
   | {
@@ -36,6 +37,7 @@ export type DecorationSpec =
       classes: string[];
       kind: CssKind;
       inclusiveEnd: boolean;
+      inclusiveStart?: boolean;
       lang?: string;
     }
   /** A widget, drawn as an `aria-hidden` element with these classes. */
@@ -110,6 +112,7 @@ function specOf(p: Piece, prefix: string, base: number): DecorationSpec {
         classes: [PE_RUN, runClass(prefix, p.run)],
         kind: "run",
         inclusiveEnd: true,
+        ...(p.from === 0 ? { inclusiveStart: true } : {}),
       };
     case "gap":
       return one(p.at, [p.id], "gap");

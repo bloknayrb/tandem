@@ -14,6 +14,7 @@ import {
   gapCss,
   marginCss,
   markCss,
+  runColourCss,
   runCss,
   zeroCss,
 } from "../../src/shared/pmd/page-css.js";
@@ -28,7 +29,12 @@ const run = {
 };
 
 const built: Record<CssKind, Declarations[]> = {
-  run: [runCss(run, family), runCss({ ...run, features: [], colour: "11223344" }, family)],
+  run: [
+    runCss(run, family),
+    runCss({ ...run, features: [], colour: "11223344" }, family),
+    runColourCss(run, true),
+    runColourCss({ ...run, colour: "11223344" }, false),
+  ],
   gap: [gapCss(-1.25), gapCss(3.015625)],
   zero: [zeroCss()],
   margin: [marginCss(-0.5), marginCss(72)],
@@ -71,6 +77,11 @@ describe("page CSS (ADR-063 rule 9)", () => {
       ]),
     );
     expect(() => runCss(run, "Arial")).toThrow();
+    // The colour lives in its own sheet: black, with the run's alpha, on a page not drawn.
+    expect(runCss(run, family).map(([p]) => p)).not.toContain("color");
+    expect(runColourCss(run, true)).toEqual([["color", "#112233"]]);
+    expect(runColourCss({ ...run, colour: "aabbcc80" }, false)).toEqual([["color", "#00000080"]]);
+    expect(() => runColourCss({ ...run, colour: "red" }, true)).toThrow();
     expect(() => runCss({ ...run, colour: "red" }, family)).toThrow();
     expect(() => runCss({ ...run, features: [["li;a", 1]] }, family)).toThrow();
     expect(() => runCss({ ...run, features: [["liga", 70_000]] }, family)).toThrow();

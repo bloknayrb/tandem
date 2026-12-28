@@ -1,39 +1,48 @@
 /**
- * The page drawings under the editable text (plan step 4 §1, §4): each page
- * as the server draws it without the words of the blocks the window draws
- * itself, placed at its absolute y, n·(H+G), behind the editor.
+ * The page drawings under the editable text (plan step 4 §1, §4; plan 4.4
+ * §3): a white box per page at its absolute y, n·(H+G), behind the editor,
+ * each holding its page's drawing once it has loaded. Loading or releasing a
+ * drawing moves nothing: the boxes are sized from the pages answer.
  *
  * A page is always asked with every block paired on it at apply time, so a
  * block that later stops pairing (an edit) flows visibly in the browser and
  * never brings its old glyphs back. A page the server will not strip for
- * exactly that list refuses the whole layout: a word drawn by both would
+ * exactly that list ends editing on the page: a word drawn by both would
  * show twice, and one drawn by neither would vanish.
  *
- * Every image is `decode()`d before the layout is dispatched, so the
- * decorations and the drawing change in the same task (plan item 2).
+ * Which drawings are loaded follows the view (`page-images.ts`): the layer
+ * watches the scroll and tells its instance the pages near it.
  */
+
 import type { EditorView } from "@tiptap/pm/view";
-import { fetchPmdPage, type PmdPages } from "../../utils/pmd-pages.js";
-import { loadStrippedPage } from "../../utils/pmd-runs.js";
+import { PMD_PAGE_PAPER } from "../../utils/colors.js";
+import {
+  joinWindows,
+  type PageImages,
+  type PageTrouble,
+  type PageWindow,
+  pageWindow,
+} from "./page-images.js";
 
 const PX = 96 / 72;
 /** The gap between pages, in CSS px; the pass places page n at n·(H+G). */
 export const PAGE_GAP_PX = 24;
-/**
- * The most pages fetched at apply time. Above it the layout is refused for
- * now: reading pages as they come into view (plan §4, "unread pages") is
- * owed before this lifts.
- */
-export const MAX_UNDERLAY_PAGES = 60;
-const CONCURRENCY = 4;
 
 export interface Underlay {
   /** Page width and height, and the gap between pages, in CSS px. */
   width: number;
   height: number;
   gap: number;
-  /** One decoded image per page, in page order, and the URL it holds. */
-  pages: { img: HTMLImageElement; url: string }[];
+  /** This layout instance's drawings. */
+  images: PageImages;
+}
+
+/** The underlay of one layout: its geometry from the pages answer (points), its drawings lazy. */
+export function makeUnderlay(
+  pages: { width: number; height: number },
+  images: PageImages,
+): Underlay {
+  return { width: pages.width * PX, height: pages.height * PX, gap: PAGE_GAP_PX, images };
 }
 
 /**
@@ -54,102 +63,41 @@ export function strippedLists(
   return lists.map((s) => [...s].sort((a, z) => a - z));
 }
 
-/** Whether the server removed exactly the blocks asked for, no more and no fewer. */
-export function removedExactly(
-  removed: readonly number[] | null,
-  asked: readonly number[],
-): boolean {
-  return (
-    removed !== null && removed.length === asked.length && removed.every((o, i) => o === asked[i])
-  );
+export function releaseUnderlay(u: Underlay): void {
+  u.images.destroy();
 }
 
-export interface UnderlayDeps {
-  stripped: typeof loadStrippedPage;
-  whole: typeof fetchPmdPage;
-  decode: (url: string) => Promise<HTMLImageElement>;
-  makeUrl: (svg: string) => string;
-  revoke: (url: string) => void;
-}
-
-const DEFAULT_DEPS: UnderlayDeps = {
-  stripped: loadStrippedPage,
-  whole: fetchPmdPage,
-  decode: async (url) => {
-    const img = new Image();
-    img.decoding = "sync";
-    img.alt = "";
-    img.src = url;
-    await img.decode();
-    return img;
-  },
-  makeUrl: (svg) => URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" })),
-  revoke: (url) => URL.revokeObjectURL(url),
-};
-
-/**
- * Every page's drawing, decoded, or null when any page cannot be had exactly
- * (the caller refuses the layout). The caller releases the result.
- */
-export async function loadUnderlay(
-  documentId: string,
-  pages: PmdPages,
-  lists: readonly (readonly number[])[],
-  alive: () => boolean,
-  deps: UnderlayDeps = DEFAULT_DEPS,
-): Promise<Underlay | null> {
-  if (pages.pages > MAX_UNDERLAY_PAGES || lists.length !== pages.pages) return null;
-  const out: ({ img: HTMLImageElement; url: string } | null)[] = new Array(pages.pages).fill(null);
-  let failed = false;
-  const one = async (n: number): Promise<void> => {
-    const asked = lists[n];
-    let url: string | null = null;
-    if (asked.length === 0) {
-      const page = await deps.whole(documentId, pages.key, n);
-      if (page && page !== "stale") url = page.url;
-    } else {
-      const page = await deps.stripped(documentId, pages.key, n, asked, fetch, true);
-      if (page && removedExactly(page.removed, asked)) url = deps.makeUrl(page.svg);
-    }
-    if (url === null || failed || !alive()) {
-      failed = true;
-      if (url !== null) deps.revoke(url);
-      return;
-    }
-    try {
-      out[n] = { img: await deps.decode(url), url };
-    } catch {
-      failed = true;
-      deps.revoke(url);
-    }
-  };
-  let next = 0;
-  const worker = async () => {
-    while (!failed && next < pages.pages) await one(next++);
-  };
-  await Promise.all(Array.from({ length: CONCURRENCY }, worker));
-  const done = out.every((p) => p !== null);
-  if (failed || !done || !alive()) {
-    for (const p of out) if (p) deps.revoke(p.url);
-    return null;
+/** The nearest scrolling ancestor of `el`, or null (the document scrolls). */
+function scrollerOf(el: Element): HTMLElement | null {
+  for (let up = el.parentElement; up; up = up.parentElement) {
+    const y = getComputedStyle(up).overflowY;
+    if (y === "auto" || y === "scroll") return up;
   }
-  return {
-    width: pages.width * PX,
-    height: pages.height * PX,
-    gap: PAGE_GAP_PX,
-    pages: out as { img: HTMLImageElement; url: string }[],
-  };
-}
-
-export function releaseUnderlay(u: Underlay, revoke: (url: string) => void = DEFAULT_DEPS.revoke) {
-  for (const p of u.pages) revoke(p.url);
+  return null;
 }
 
 /** The layer element: a sibling before the editor, never inside it (ProseMirror owns that). */
 export class UnderlayLayer {
   private el: HTMLDivElement | null = null;
+  private boxes: HTMLDivElement[] = [];
   private shown: Underlay | null = null;
   private watch: ResizeObserver | null = null;
+  private scroller: HTMLElement | null = null;
+  private anchorWas = "";
+  private lastTop = 0;
+  private dir: -1 | 0 | 1 = 0;
+  private asked = 0;
+  /** The window set at dispatch (the caret's, joined with the view's): kept until the reader scrolls. */
+  private dispatched: PageWindow | null = null;
+
+  /**
+   * `onChanged`: a drawing was shown or released (the colour sheet follows
+   * it); `onTrouble`: a page's drawing cannot be had.
+   */
+  constructor(
+    private readonly onChanged: (n: number) => void = () => {},
+    private readonly onTrouble: (kind: PageTrouble, n: number) => void = () => {},
+  ) {}
 
   show(view: EditorView, u: Underlay): void {
     const parent = view.dom.parentElement;
@@ -159,16 +107,42 @@ export class UnderlayLayer {
       const el = document.createElement("div");
       el.className = "pmd-pe-under";
       el.setAttribute("aria-hidden", "true");
-      el.style.cssText = `position:absolute;pointer-events:none;z-index:0;width:${u.width}px`;
-      u.pages.forEach((p, n) => {
-        p.img.style.cssText =
+      const all = u.images.count * (u.height + u.gap);
+      // forced-color-adjust: a forced palette must not turn the black ink
+      // white over these white pages, nor hide the pages themselves.
+      el.style.cssText =
+        `position:absolute;pointer-events:none;z-index:0;width:${u.width}px;` +
+        `height:${all}px;forced-color-adjust:none`;
+      for (let n = 0; n < u.images.count; n++) {
+        const box = document.createElement("div");
+        box.dataset.pmdPage = String(n);
+        box.style.cssText =
           `position:absolute;left:0;top:${n * (u.height + u.gap)}px;` +
-          `width:${u.width}px;height:${u.height}px;user-select:none`;
-        el.append(p.img);
-      });
+          `width:${u.width}px;height:${u.height}px;background:${PMD_PAGE_PAPER};` +
+          "forced-color-adjust:none;overflow:hidden";
+        el.append(box);
+        this.boxes.push(box);
+      }
       parent.insertBefore(el, view.dom);
       this.el = el;
       this.shown = u;
+      this.dispatched = u.images.window();
+      for (let n = 0; n < u.images.count; n++) this.put(n);
+      u.images.listen({
+        changed: (n) => {
+          this.put(n);
+          this.onChanged(n);
+        },
+        trouble: (kind, n) => this.onTrouble(kind, n),
+      });
+      this.scroller = scrollerOf(el);
+      if (this.scroller) {
+        // Images arriving above the view must never scroll it.
+        this.anchorWas = this.scroller.style.overflowAnchor;
+        this.scroller.style.overflowAnchor = "none";
+        this.lastTop = this.scroller.scrollTop;
+      }
+      document.addEventListener("scroll", this.onScroll, { capture: true, passive: true });
       if (typeof ResizeObserver !== "undefined") {
         this.watch = new ResizeObserver(() => this.place(view));
         this.watch.observe(view.dom);
@@ -179,6 +153,56 @@ export class UnderlayLayer {
       }
     }
     this.place(view);
+  }
+
+  /** Page `n`'s box holds its drawing when it has one, and nothing else. */
+  private put(n: number): void {
+    const box = this.boxes[n];
+    const img = this.shown?.images.image(n) ?? null;
+    if (!box) return;
+    if (img && img.parentElement !== box) {
+      img.style.cssText = "display:block;width:100%;height:100%;user-select:none";
+      box.replaceChildren(img);
+    } else if (!img && box.firstChild) box.replaceChildren();
+  }
+
+  private readonly onScroll = (e: Event): void => {
+    // Only the editor's own scroller (another panel scrolling is not reading).
+    if (e.target !== (this.scroller ?? document)) return;
+    this.dispatched = null;
+    this.refresh();
+  };
+
+  /** Tells the instance the pages near the view, after a frame. */
+  private refresh(): void {
+    if (this.asked || !this.shown) return;
+    this.asked = requestAnimationFrame(() => {
+      this.asked = 0;
+      const u = this.shown;
+      if (!u) return;
+      const top = this.scroller ? this.scroller.scrollTop : window.scrollY;
+      if (top !== this.lastTop) this.dir = top > this.lastTop ? 1 : -1;
+      this.lastTop = top;
+      const w = this.scrollWindow();
+      if (w) u.images.setWindow(this.dispatched ? joinWindows(this.dispatched, w) : w);
+    });
+  }
+
+  /** The load window for the pages in view now, or null when the layer is not laid out. */
+  scrollWindow(): PageWindow | null {
+    const u = this.shown;
+    const el = this.el;
+    if (!u || !el || u.images.count === 0) return null;
+    const rect = el.getBoundingClientRect();
+    const all = u.images.count * (u.height + u.gap);
+    if (!(rect.height > 0) || !(all > 0)) return null;
+    const pitch = (rect.height / all) * (u.height + u.gap);
+    const clip = this.scroller?.getBoundingClientRect();
+    const viewTop = clip ? Math.max(clip.top, 0) : 0;
+    const viewBottom = clip ? Math.min(clip.bottom, window.innerHeight) : window.innerHeight;
+    const first = Math.floor((viewTop - rect.top) / pitch);
+    const last = Math.floor((viewBottom - rect.top) / pitch);
+    return pageWindow(first, last, u.images.count, this.dir);
   }
 
   /** Puts the layer where the editor's box is (same containing block: they are siblings). */
@@ -194,13 +218,24 @@ export class UnderlayLayer {
     if (!(scale > 0)) return;
     this.el.style.left = `${view.dom.offsetLeft + (want.left - got.left) / scale}px`;
     this.el.style.top = `${view.dom.offsetTop + (want.top - got.top) / scale}px`;
+    // A zoom or a resize changes which pages are in view.
+    this.refresh();
   }
 
   remove(): void {
     this.watch?.disconnect();
     this.watch = null;
+    document.removeEventListener("scroll", this.onScroll, { capture: true });
+    if (this.asked) cancelAnimationFrame(this.asked);
+    this.asked = 0;
+    if (this.scroller) this.scroller.style.overflowAnchor = this.anchorWas;
+    this.scroller = null;
+    this.shown?.images.listen(null);
     this.el?.remove();
     this.el = null;
+    this.boxes = [];
     this.shown = null;
+    this.dispatched = null;
+    this.dir = 0;
   }
 }

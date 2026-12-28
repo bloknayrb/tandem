@@ -12,10 +12,10 @@ import type * as Y from "yjs";
 import type { PmdPagesEngine } from "../../../shared/pmd/edit-on-pages.js";
 import { editScaleChecked } from "../../../shared/pmd/edit-scales.js";
 import type { PmdPages } from "../../utils/pmd-pages.js";
-import { type ApplyResult, applyPageLayout, offeredTo } from "./apply-layout.js";
+import { type ApplyResult, applyPageLayout, MAX_EDIT_PAGES, offeredTo } from "./apply-layout.js";
+import type { PageTrouble } from "./page-images.js";
 import { pmdPageEditKey, pmdPageEditPlugin } from "./plugin.js";
 import { WholePixelAdvances } from "./probes.js";
-import { MAX_UNDERLAY_PAGES } from "./underlay.js";
 
 /** Quiet time after an edit before the page is laid out again. */
 export const RELAYOUT_AFTER_MS = 1500;
@@ -33,12 +33,26 @@ const TRANSIENT: ReadonlySet<Extract<ApplyResult, { kind: "refused" }>["reason"]
   "faces",
   "runs",
   "underlay",
+  "pages-busy",
 ]);
 
-/** Whether the mode may be offered for this answer's page count (the underlay's cap). */
+/** Whether the mode may be offered for this answer's page count (`MAX_EDIT_PAGES`). */
 export function pageCountOffered(pages: PmdPages): boolean {
-  return pages.pages > 0 && pages.pages <= MAX_UNDERLAY_PAGES;
+  return pages.pages > 0 && pages.pages <= MAX_EDIT_PAGES;
 }
+
+/** ADR-063 rule 7: editing on the page is offered for a layout that took under 1 s. */
+export const MAX_LAYOUT_MS = 1000;
+
+/** Whether the last layout was fast enough to offer the mode (unknown is not). */
+export function layoutTimeOffered(pages: PmdPages): boolean {
+  return pages.layoutMs !== null && pages.layoutMs < MAX_LAYOUT_MS;
+}
+
+/** How long an end waits for an input method's composition to finish. */
+const COMPOSITION_WAIT_MS = 2000;
+/** After compositionend, longer than the plugin's own settle (40 ms), before an end. */
+const COMPOSITION_FLUSH_MS = 60;
 
 /** The root's CSS zoom, the scale the pass snaps lengths to (1/64 px of it). */
 export function cssZoom(): number {
@@ -51,6 +65,11 @@ export function editOffered(
   pages: PmdPages | null,
   engine: PmdPagesEngine | null,
   scale: number,
+  /**
+   * Whether the layout time counts: at entry only. Once the mode runs, a
+   * slower re-layout does not end it (rule 7 judges the file, not one edit).
+   */
+  judgeTime = true,
 ): boolean {
   return (
     !!pages &&
@@ -62,6 +81,7 @@ export function editOffered(
     !pages.unmerged &&
     !!pages.hits &&
     pageCountOffered(pages) &&
+    (!judgeTime || layoutTimeOffered(pages)) &&
     editScaleChecked(engine, scale)
   );
 }
@@ -69,6 +89,8 @@ export function editOffered(
 export type EditEnd =
   | { kind: "refused"; reason: Extract<ApplyResult, { kind: "refused" }>["reason"] }
   | { kind: "failed" }
+  /** Page drawings kept failing to load (the server was busy or unreachable). */
+  | { kind: "pages-unavailable" }
   /** The window draws whole-pixel advances (ADR-063 rule 6), so no zoom would help. */
   | { kind: "display" };
 
@@ -81,6 +103,7 @@ export function startPageEdit(
   documentId: string,
   ydoc: Y.Doc,
   onEnd: (why: EditEnd) => void,
+  onNote: (text: string) => void = () => {},
 ): () => void {
   let live = true;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -89,19 +112,94 @@ export function startPageEdit(
   let staleRuns = 0;
   let busyRuns = 0;
   let lastStale = false;
+  /** Per page, its drawing's failed loads in a row, across layouts. */
+  const pageFails = new Map<number, number>();
+  /** Stale drawings per page, across layouts: a page shown starts it again. */
+  const pageStale = new Map<number, number>();
+  /** The layout instance whose stale drawing already asked for a re-layout. */
+  let relaidFor = 0;
+  let waiting: (() => void) | null = null;
   const end = (why: EditEnd | null) => {
     if (!live) return;
     live = false;
+    waiting?.();
     if (timer) clearTimeout(timer);
     editor.off("update", onEdit);
     if (!editor.isDestroyed) editor.unregisterPlugin(pmdPageEditKey);
     // Never inside the dispatch that failed: the caller writes UI state.
     if (why) queueMicrotask(() => onEnd(why));
   };
+  /**
+   * An end decided outside the user's typing (a page's drawing refused):
+   * never in the middle of a composition, which would lose the composed
+   * text; it waits for its end, a blur, or 2 s.
+   */
+  const endSoon = (why: EditEnd) => {
+    if (!live || waiting) return;
+    if (!editor.view.composing) return end(why);
+    const dom = editor.view.dom;
+    const go = () => {
+      waiting?.();
+      end(why);
+    };
+    // ProseMirror reads the composed text a microtask and its own timeout
+    // after compositionend: ending before that would drop it.
+    let settle: ReturnType<typeof setTimeout> | null = null;
+    const ended = () => {
+      if (settle === null) settle = setTimeout(go, COMPOSITION_FLUSH_MS);
+    };
+    const t = setTimeout(go, COMPOSITION_WAIT_MS);
+    dom.addEventListener("compositionend", ended);
+    dom.addEventListener("blur", go);
+    waiting = () => {
+      waiting = null;
+      clearTimeout(t);
+      if (settle !== null) clearTimeout(settle);
+      dom.removeEventListener("compositionend", ended);
+      dom.removeEventListener("blur", go);
+    };
+  };
+  /** A page's drawing could not be had (plan 4.4 §3, "results"). */
+  const onPageTrouble = (kind: PageTrouble, n: number, instance: number) => {
+    const shown = pmdPageEditKey.getState(editor.state)?.layout?.underlay?.images.instance;
+    if (!live || shown !== instance) return;
+    if (kind === "conflict") return endSoon({ kind: "refused", reason: "not-live" });
+    // Rule 4's picture case: laying the same text out again gives the same page.
+    if (kind === "refused") return endSoon({ kind: "failed" });
+    if (kind === "transient") {
+      const k = (pageFails.get(n) ?? 0) + 1;
+      pageFails.set(n, k);
+      if (k > MAX_STALE) return endSoon({ kind: "pages-unavailable" });
+      // After the quiet time, like any other re-layout: never mid-typing.
+      return onUpdate();
+    }
+    onStalePage(n, instance);
+  };
+  /**
+   * A layout already coming (the person typed) brings the next drawings;
+   * otherwise (a save, a disk change) one re-layout per layout, and a page
+   * stale in layout after layout ends the mode.
+   */
+  function onStalePage(n: number, instance: number): void {
+    if (timer || running || relaidFor === instance) return;
+    const k = (pageStale.get(n) ?? 0) + 1;
+    pageStale.set(n, k);
+    if (k > MAX_STALE) return endSoon({ kind: "refused", reason: "stale" });
+    relaidFor = instance;
+    apply();
+  }
   // Prepended, so its keys come before the editor's own keymaps.
   editor.registerPlugin(
     pmdPageEditPlugin({
       zoom: () => (live ? cssZoom() : null),
+      onPageTrouble,
+      // Failed loads count in a row: a page shown starts its count again.
+      onPageShown: (n) => {
+        pageFails.delete(n);
+        pageStale.delete(n);
+      },
+      // Never inside the filtering dispatch: the caller writes UI state.
+      onNote: (text) => queueMicrotask(() => live && onNote(text)),
       // Never inside the view update that failed: unregistering the plugin
       // there rebuilds every plugin view mid-dispatch, and y-sync's rebuilt
       // view re-renders from the Y.Doc before it has the keystroke.
@@ -113,19 +211,21 @@ export function startPageEdit(
     (plugin, plugins) => [plugin, ...plugins],
   );
   const apply = (): void => {
+    // Behind a running layout: the quiet time of a person typing is kept.
     if (running) {
       again = true;
       return;
     }
+    // Starting now, no quiet-time layout is pending.
+    if (timer) clearTimeout(timer);
+    timer = null;
     running = applyPageLayout(editor, documentId, ydoc, () => live)
       .then((res) => {
         // A race (another face sync, an edit or a new layout during the fetch,
         // the server still behind, one failed request) is asked again after
         // the quiet time, keeping any layout already on screen; only the
         // server no longer offering it, or too many in a row, ends the mode.
-        if (res.kind === "refused" && live && TRANSIENT.has(res.reason) && ++staleRuns <= MAX_STALE)
-          onUpdate();
-        else if (res.kind === "refused" && live) end({ kind: "refused", reason: res.reason });
+        if (res.kind === "refused" && live) onRefused(res.reason);
         else if (res.kind === "busy" && live && ++busyRuns <= MAX_BUSY) onUpdate();
         else if (res.kind === "busy" && live) end({ kind: "refused", reason: "stale" });
         if (res.kind !== "busy") busyRuns = 0;
@@ -137,13 +237,23 @@ export function startPageEdit(
         running = null;
         if (again && live) {
           again = false;
-          apply();
+          // A quiet-time layout pending (the person is typing) is the next one.
+          if (!timer) apply();
         }
       });
   };
+  function onRefused(reason: Extract<ApplyResult, { kind: "refused" }>["reason"]): void {
+    if (TRANSIENT.has(reason) && ++staleRuns <= MAX_STALE) onUpdate();
+    // A server too busy to send drawings is not a page that can't be drawn.
+    else if (reason === "pages-busy") end({ kind: "pages-unavailable" });
+    else end({ kind: "refused", reason });
+  }
   function onUpdate(): void {
     if (timer) clearTimeout(timer);
-    timer = setTimeout(apply, RELAYOUT_AFTER_MS);
+    timer = setTimeout(() => {
+      timer = null;
+      apply();
+    }, RELAYOUT_AFTER_MS);
   }
   // The user's own edit: a run it overtook ("stale") says nothing about the
   // page, so it does not count towards giving up. Any other refusal (faces,

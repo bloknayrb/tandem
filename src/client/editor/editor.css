@@ -92,19 +92,21 @@
  * that dark's light link colour reaches only 3.53:1 on; body text is what
  * `tests/e2e/editor-contrast.spec.ts` holds to 4.5:1 on every fill, so a link
  * under any of them drops back to it and keeps its underline. */
-.tandem-editor a[href]:not([data-tandem-link-blocked]) .tandem-highlight,
-.tandem-editor a[href]:not([data-tandem-link-blocked]) .tandem-find-match,
-.tandem-editor a[href]:not([data-tandem-link-blocked]) .tandem-find-active {
+.tandem-editor:where(:not(.pmd-pe-on)) a[href]:not([data-tandem-link-blocked]) .tandem-highlight,
+.tandem-editor:where(:not(.pmd-pe-on)) a[href]:not([data-tandem-link-blocked]) .tandem-find-match,
+.tandem-editor:where(:not(.pmd-pe-on)) a[href]:not([data-tandem-link-blocked]) .tandem-find-active {
   color: var(--tandem-fg);
 }
 /* Under forced colors `--tandem-accent-fg-strong` maps to `HighlightText` — the
  * text colour for a selection FILL, not for text on Canvas. `LinkText` is the
  * keyword that exists for this (mirrors `.tandem-markdown a`). */
 @media (forced-colors: active) {
-  .tandem-editor a[href]:not([data-tandem-link-blocked]),
-  .tandem-editor a[href]:not([data-tandem-link-blocked]) .tandem-highlight,
-  .tandem-editor a[href]:not([data-tandem-link-blocked]) .tandem-find-match,
-  .tandem-editor a[href]:not([data-tandem-link-blocked]) .tandem-find-active {
+  .tandem-editor:where(:not(.pmd-pe-on)) a[href]:not([data-tandem-link-blocked]),
+  .tandem-editor:where(:not(.pmd-pe-on)) a[href]:not([data-tandem-link-blocked]) .tandem-highlight,
+  .tandem-editor:where(:not(.pmd-pe-on)) a[href]:not([data-tandem-link-blocked]) .tandem-find-match,
+  .tandem-editor:where(:not(.pmd-pe-on))
+    a[href]:not([data-tandem-link-blocked])
+    .tandem-find-active {
     color: LinkText;
   }
 }
@@ -158,8 +160,11 @@
   min-width: 0;
 }
 .tandem-editor li[data-checked="true"] {
-  color: var(--tandem-fg-muted);
   text-decoration: line-through;
+}
+/* Its theme ink only, off the white pages of the page-editing mode. */
+.tandem-editor:where(:not(.pmd-pe-on)) li[data-checked="true"] {
+  color: var(--tandem-fg-muted);
 }
 
 /* Raw markdown passthrough (#981): footnote/reference refs + defs and inline
@@ -169,14 +174,20 @@
    markdown" toggle is off (`.hide-raw-md` on the .editor-scroll wrapper). The
    source always remains in the Y.Doc, so hiding never affects the saved file. */
 .tandem-editor .tandem-raw-md {
-  color: var(--tandem-fg-subtle);
   font-family: var(--tandem-font-mono);
   font-size: 0.92em;
 }
-.tandem-editor [data-markdown-raw] {
+/* Its theme ink only, off the white pages of the page-editing mode. */
+.tandem-editor:where(:not(.pmd-pe-on)) .tandem-raw-md {
   color: var(--tandem-fg-subtle);
+}
+.tandem-editor [data-markdown-raw] {
   font-family: var(--tandem-font-mono);
   font-size: 0.92em;
+}
+/* Its theme ink only, off the white pages of the page-editing mode. */
+.tandem-editor:where(:not(.pmd-pe-on)) [data-markdown-raw] {
+  color: var(--tandem-fg-subtle);
 }
 .hide-raw-md .tandem-editor .tandem-raw-md {
   display: none;
@@ -217,9 +228,12 @@
   margin-left: -3ch;
   background: none;
   color: transparent;
-  caret-color: var(--tandem-fg);
   font-family: var(--tandem-font-mono);
   visibility: visible;
+}
+/* Its theme caret only, off the white pages of the page-editing mode. */
+.tandem-editor:where(:not(.pmd-pe-on)) .tandem-frontmatter-caret[data-markdown-frontmatter] {
+  caret-color: var(--tandem-fg);
 }
 /* Inline/embedded images (issue #153): markdown `![alt](url)`, data-URI images.
    Constrain to the content width so large embedded images don't overflow. */
@@ -277,8 +291,11 @@
   border-left: 2px solid var(--tandem-border-strong);
   margin: 1em 0;
   padding: 2px 0 2px 1em;
-  color: var(--tandem-fg-muted);
   font-style: italic;
+}
+/* Theme ink, off the white pages of the page-editing mode (its ink is black). */
+.tandem-editor:where(:not(.pmd-pe-on)) blockquote {
+  color: var(--tandem-fg-muted);
 }
 .tandem-editor code {
   font-family: var(--tandem-font-mono);
@@ -317,12 +334,15 @@
 }
 .ProseMirror p.is-empty::before {
   content: attr(data-placeholder);
-  color: var(--tandem-fg-subtle);
   pointer-events: none;
   position: absolute;
   left: 0;
   top: 0;
   white-space: nowrap;
+}
+/* Its theme ink only, off the white pages of the page-editing mode. */
+.ProseMirror:where(:not(.pmd-pe-on)) p.is-empty::before {
+  color: var(--tandem-fg-subtle);
 }
 
 /* Find / Replace decorations */
@@ -546,10 +566,10 @@
     background 0.2s;
   border-radius: 2px;
 }
-.ProseMirror [data-tandem-author="user"] {
+.ProseMirror:where(:not(.pmd-pe-on)) [data-tandem-author="user"] {
   color: color-mix(in srgb, var(--tandem-author-user) 58%, var(--tandem-fg));
 }
-.ProseMirror [data-tandem-author="claude"] {
+.ProseMirror:where(:not(.pmd-pe-on)) [data-tandem-author="claude"] {
   color: color-mix(in srgb, var(--tandem-author-claude) 64%, var(--tandem-fg));
 }
 
@@ -846,9 +866,12 @@ body.tandem-reduce-motion .tandem-editor .tandem-heading-chevron {
   color: transparent;
 }
 .tandem-editor .pmd-source {
-  color: var(--tandem-fg-subtle);
   font-family: var(--tandem-font-mono);
   font-size: 0.92em;
+}
+/* Its theme ink only, off the white pages of the page-editing mode. */
+.tandem-editor:where(:not(.pmd-pe-on)) .pmd-source {
+  color: var(--tandem-fg-subtle);
 }
 .tandem-editor .pmd-content,
 .tandem-editor .pmd-content .tandem-raw-md,
@@ -876,12 +899,18 @@ body.tandem-reduce-motion .tandem-editor .tandem-heading-chevron {
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--tandem-fg-subtle);
   line-height: 1.6;
+}
+/* Its theme ink only, off the white pages of the page-editing mode. */
+.tandem-editor:where(:not(.pmd-pe-on)) .pmd-marker:not(.pmd-reveal) {
+  color: var(--tandem-fg-subtle);
 }
 .tandem-editor .pmd-marker.pmd-reveal {
   font-family: var(--tandem-font-mono);
   font-size: 0.92em;
+}
+/* Its theme ink only, off the white pages of the page-editing mode. */
+.tandem-editor:where(:not(.pmd-pe-on)) .pmd-marker.pmd-reveal {
   color: var(--tandem-fg-subtle);
 }
 .tandem-editor .pmd-close:not(.pmd-reveal) {
@@ -918,7 +947,7 @@ body.tandem-reduce-motion .tandem-editor .tandem-heading-chevron {
   padding-top: var(--tandem-space-2);
   border-top-right-radius: var(--tandem-r-2);
 }
-.tandem-editor .pmd-open.pmd-box-note:not(.pmd-reveal) {
+.tandem-editor:where(:not(.pmd-pe-on)) .pmd-open.pmd-box-note:not(.pmd-reveal) {
   color: var(--tandem-accent-fg-strong);
 }
 .tandem-editor .pmd-open.pmd-box-other {
@@ -943,18 +972,24 @@ body.tandem-reduce-motion .tandem-editor .tandem-heading-chevron {
   text-align: center;
 }
 .tandem-editor .pmd-in.pmd-box-figure + .pmd-in.pmd-box-figure {
-  color: var(--tandem-fg-muted);
   font-size: 0.92em;
+}
+/* Its theme ink only, off the white pages of the page-editing mode. */
+.tandem-editor:where(:not(.pmd-pe-on)) .pmd-in.pmd-box-figure + .pmd-in.pmd-box-figure {
+  color: var(--tandem-fg-muted);
 }
 
 /* Page break: on the paper view, the sheet ends and a new one starts. */
 .tandem-editor .pmd-page-break:not(.pmd-reveal) {
   text-align: center;
   font-size: 0.68em;
-  color: var(--tandem-fg-subtle);
   border-top: 1px dashed var(--tandem-border-strong);
   padding-top: var(--tandem-space-1);
   margin: var(--tandem-space-5) 0;
+}
+/* Its theme ink only, off the white pages of the page-editing mode. */
+.tandem-editor:where(:not(.pmd-pe-on)) .pmd-page-break:not(.pmd-reveal) {
+  color: var(--tandem-fg-subtle);
 }
 .tandem-paged .tandem-editor .pmd-page-break:not(.pmd-reveal) {
   border-top: 0;
@@ -983,9 +1018,13 @@ body.tandem-reduce-motion .tandem-editor .tandem-heading-chevron {
 }
 .tandem-editor .pmd-page-ref,
 .tandem-editor .pmd-token {
-  color: var(--tandem-fg-subtle);
   border-bottom: 1px dotted var(--tandem-fg-faint);
   cursor: default;
+}
+/* Its theme ink only, off the white pages of the page-editing mode. */
+.tandem-editor:where(:not(.pmd-pe-on)) .pmd-page-ref,
+.tandem-editor:where(:not(.pmd-pe-on)) .pmd-token {
+  color: var(--tandem-fg-subtle);
 }
 .tandem-editor .pmd-token {
   font-size: 0.85em;
@@ -1014,8 +1053,11 @@ body.tandem-reduce-motion .tandem-editor .tandem-heading-chevron {
   padding: var(--tandem-space-3) var(--tandem-space-4);
   border-radius: var(--tandem-r-2);
   background: var(--tandem-surface-sunk);
-  color: var(--tandem-fg-muted);
   font-size: 0.9em;
+}
+/* Its theme ink only, off the white pages of the page-editing mode. */
+.tandem-editor:where(:not(.pmd-pe-on)) .pmd-image {
+  color: var(--tandem-fg-muted);
 }
 .tandem-editor .pmd-image-pending {
   opacity: 0.6;
@@ -1034,8 +1076,11 @@ body.tandem-reduce-motion .tandem-editor .tandem-heading-chevron {
   display: inline-block;
   min-width: 12em;
   border-bottom: 1px solid var(--tandem-border-strong);
-  color: var(--tandem-accent-fg-strong);
   padding: 0 4px;
+}
+/* Its theme ink only, off the white pages of the page-editing mode. */
+.tandem-editor:where(:not(.pmd-pe-on)) .pmd-field-field {
+  color: var(--tandem-accent-fg-strong);
 }
 .tandem-editor .pmd-field-check,
 .tandem-editor .pmd-field-choice {
@@ -1076,7 +1121,7 @@ body.tandem-reduce-motion .tandem-editor .pmd-id-tag {
     inset 0 8px 8px -8px rgba(0, 0, 0, 0.18),
     inset 0 -8px 8px -8px rgba(0, 0, 0, 0.18);
 }
-.tandem-editor .pmd-field-field:not(:empty) {
+.tandem-editor:where(:not(.pmd-pe-on)) .pmd-field-field:not(:empty) {
   color: var(--tandem-fg);
 }
 
@@ -1095,9 +1140,12 @@ body.tandem-reduce-motion .tandem-editor .pmd-id-tag {
 }
 .tandem-editor .pmd-table caption {
   padding: var(--tandem-space-2) 0;
-  color: var(--tandem-fg-muted);
   font-size: 0.92em;
   text-align: start;
+}
+/* Its theme ink only, off the white pages of the page-editing mode. */
+.tandem-editor:where(:not(.pmd-pe-on)) .pmd-table caption {
+  color: var(--tandem-fg-muted);
 }
 .tandem-editor .pmd-table-drawn .pmd-anchor {
   font-size: 0.5em;
@@ -1203,10 +1251,13 @@ body.tandem-reduce-motion .tandem-editor .pmd-id-tag {
 }
 .tandem-editor .math-empty::before {
   content: "Empty formula";
-  color: var(--tandem-fg-subtle);
   float: left;
   height: 0;
   pointer-events: none;
+}
+/* Its theme ink only, off the white pages of the page-editing mode. */
+.tandem-editor:where(:not(.pmd-pe-on)) .math-empty::before {
+  color: var(--tandem-fg-subtle);
 }
 .tandem-editor .math-preview {
   padding: var(--tandem-space-2) var(--tandem-space-3);
@@ -1215,8 +1266,11 @@ body.tandem-reduce-motion .tandem-editor .pmd-id-tag {
   cursor: default;
 }
 .tandem-editor .math-problem {
-  color: var(--tandem-error-fg-strong);
   font-family: var(--tandem-font-sans);
   font-size: 0.85em;
   white-space: normal;
+}
+/* Its theme ink only, off the white pages of the page-editing mode. */
+.tandem-editor:where(:not(.pmd-pe-on)) .math-problem {
+  color: var(--tandem-error-fg-strong);
 }

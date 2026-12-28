@@ -172,6 +172,16 @@ describe("GET /api/pmd/runs/page", () => {
     const res = await ask({ documentId: "d1", key, without: on.join(",") });
     expect(res._status).toBe(200);
     expect((res._json as Page).removed).toBeNull();
+    // Marked, so the window can tell it from a page that cannot be stripped safely.
+    expect((res._json as { conflict?: boolean }).conflict).toBe(true);
+  });
+
+  it("does not mark a page drawn as asked as a conflict", async () => {
+    const doc = open("d1", "article.pmd");
+    const key = await liveKey("d1", doc);
+    const on = await ordinalsOn("d1", key, 0);
+    const res = await ask({ documentId: "d1", key, without: on.join(",") });
+    expect((res._json as { conflict?: boolean }).conflict).toBeUndefined();
   });
 
   it("answers 409 once the file changed since the merge", async () => {
