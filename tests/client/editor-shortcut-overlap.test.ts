@@ -31,7 +31,8 @@ import { SRC_FILES } from "../helpers/src-tree.js";
 
 /** Chords both sides claim on purpose, each with why one press is still right. */
 const BOTH_ON_PURPOSE: Record<string, string> = {
-  "Ctrl+Enter": "App.svelte's accept returns when the editor already handled the key (#1777)",
+  "Ctrl+Enter":
+    "the app shortcut table's accept returns when the editor already handled the key (#1777)",
   "Ctrl+KeyA": "the app's Select all runs the editor's own command",
 };
 

@@ -10,7 +10,7 @@ import { STATIC_SHORTCUT_ROWS } from "../actions/static-shortcuts.js";
 import { expandSectionsAround } from "../editor/extensions/heading-collapse.js";
 import { trapTab } from "../utils/focus-trap.js";
 import { rankByScore, scoreFields, toSegments } from "../utils/fuzzy-match.js";
-import { walkHeadings } from "../utils/headings.js";
+import { isSameHeading, walkHeadings } from "../utils/headings.js";
 
 // ---------------------------------------------------------------------------
 // Prop types
@@ -378,9 +378,9 @@ function runResult(result: PaletteResult) {
     const pos = result.pos;
     try {
       // A heading inside a collapsed section is not drawn: open what hides it.
-      // Only while `pos` still opens a heading: a stale one could sit inside an
-      // unrelated collapsed section, and opening that is saved.
-      if (ed.state.doc.nodeAt(pos)?.type.name === "heading") expandSectionsAround(ed.view, pos);
+      // Only while the picked heading is still there: a stale `pos` could sit
+      // inside an unrelated collapsed section, and opening that is saved.
+      if (isSameHeading(ed.state.doc, result)) expandSectionsAround(ed.view, pos);
       // pos may be stale if a concurrent edit removed or shifted the heading.
       const resolvedPos = ed.state.doc.resolve(pos + 1);
       const selection = TextSelection.near(resolvedPos);

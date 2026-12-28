@@ -365,7 +365,7 @@ describe("matchShortcut — AltGr must not fire app shortcuts (#1777 item 2)", (
   });
   // Accepted collision, pinned so it is a decision rather than an accident:
   // AltGr+F types `[` on hu/cs/sk/hr/sl/bs/sr-Latin and still matches here.
-  // The pure matcher cannot see AltGr; App.svelte's dispatch entry skips when
+  // The pure matcher cannot see AltGr; the dispatch entry (useAppShortcutDispatch) skips when
   // `getModifierState("AltGraph")` reports it.
   it("hu/cs AltGr+F (`[`) still matches toggle-formatting-bar at the matcher level", () => {
     expect(matchShortcut(evt({ code: "KeyF", key: "[", ctrlKey: true, altKey: true }))).toEqual({

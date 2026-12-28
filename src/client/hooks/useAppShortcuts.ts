@@ -3,9 +3,9 @@
  *
  * Extracted from `App.svelte` to make the cross-platform / layout-independent
  * matching logic testable in isolation. The dispatch table (the actual side
- * effects — editor focus, modal state, findState branches) stays in
- * `App.svelte` so the helper itself is pure and the run logic still owns the
- * reactive state.
+ * effects — editor focus, modal state, findState branches) is
+ * `useAppShortcutDispatch.svelte.ts`, which reaches `App.svelte`'s reactive
+ * state through getters and callbacks, so this helper stays pure.
  *
  * Layout-independence guarantees:
  *  - Letter shortcuts match on `e.code` ("KeyA"…), not `e.key`, so Dvorak /
@@ -179,7 +179,7 @@ export function matchShortcut(
   // (Alt+KeyM), toggle-authorship (Alt+KeyA) and toggle-formatting-bar
   // (Alt+KeyF). AltGr+T/M/A/F therefore remain live collisions on those
   // layouts at the matcher level. The matcher is pure and cannot tell AltGr
-  // apart; toggle-formatting-bar's DISPATCH entry in App.svelte does, via
+  // apart; toggle-formatting-bar's DISPATCH entry (useAppShortcutDispatch) does, via
   // `getModifierState("AltGraph")`, because AltGr+F types `[` on
   // hu/cs/sk/hr/sl/bs/sr-Latin and the WYSIWYG editor is contenteditable.
   if (mod) {

@@ -288,6 +288,75 @@ describe("App.svelte mounts whole under happy-dom", () => {
     expect(errors).toEqual([]);
   });
 
+  /**
+   * Real keys on the mounted window: what each app-level shortcut is WIRED to.
+   * The shortcut table's own test (`app-shortcut-dispatch.svelte.test.ts`) runs
+   * against stand-ins, so it cannot see `App.svelte` handing "toggle the left
+   * rail" the right rail's function, or bumping the wrong counter.
+   */
+  it("real keys reach the state they are wired to", async () => {
+    const target = await mountApp();
+    await vi.waitFor(() => expect(testIds(target)).toContain("empty-state-open-file"));
+    const key = async (init: KeyboardEventInit) => {
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }),
+      );
+      flushSync();
+      await new Promise((r) => setTimeout(r, 20));
+      flushSync();
+    };
+    const ids = () => testIds(document.body);
+    const shell = (side: "left" | "right") =>
+      document.querySelector(`.rail-shell-${side}`) as HTMLElement;
+
+    // Help: on, then off.
+    await key({ key: "?" });
+    expect(ids()).toContain("help-modal");
+    await key({ key: "?" });
+    expect(ids()).not.toContain("help-modal");
+
+    // Each rail's key moves that rail and not the other. Relative to how the
+    // rails start, which an earlier test's saved layout can change.
+    const collapsed = (side: "left" | "right") => shell(side).classList.contains("collapsed");
+    const start = { left: collapsed("left"), right: collapsed("right") };
+    const leftKey = { code: "ArrowLeft", key: "ArrowLeft", altKey: true, shiftKey: true };
+    const rightKey = { code: "ArrowRight", key: "ArrowRight", altKey: true, shiftKey: true };
+    await key(leftKey);
+    expect({ left: collapsed("left"), right: collapsed("right") }).toEqual({
+      left: !start.left,
+      right: start.right,
+    });
+    await key(rightKey);
+    expect({ left: collapsed("left"), right: collapsed("right") }).toEqual({
+      left: !start.left,
+      right: !start.right,
+    });
+
+    // Find with the left rail open goes to the outline's search, not the bar.
+    if (collapsed("left")) await key(leftKey);
+    await key({ code: "KeyF", key: "f", ctrlKey: true });
+    expect(ids()).not.toContain("find-replace-bar");
+    expect(document.activeElement?.closest(".rail-shell-left")).not.toBeNull();
+    // With the rail closed it opens the bar.
+    await key(leftKey);
+    expect(collapsed("left")).toBe(true);
+    await key({ code: "KeyF", key: "f", ctrlKey: true });
+    expect(ids()).toContain("find-replace-bar");
+
+    // The new-tab menu, the palette, Settings.
+    const openFile = () => document.querySelector('[data-testid="open-file-btn"]');
+    expect(openFile()?.getAttribute("aria-expanded")).toBe("false");
+    await key({ code: "KeyT", key: "t", ctrlKey: true });
+    expect(openFile()?.getAttribute("aria-expanded")).toBe("true");
+    await key({ code: "KeyP", key: "P", ctrlKey: true, shiftKey: true });
+    expect(ids()).toContain("command-palette");
+    await key({ code: "KeyP", key: "P", ctrlKey: true, shiftKey: true });
+    expect(ids()).not.toContain("command-palette");
+    await key({ code: "Comma", key: ",", ctrlKey: true });
+    expect(ids()).toContain("settings-modal");
+    expect(errors).toEqual([]);
+  });
+
   it("fetches only from this computer or its own origin, never a real server", async () => {
     await mountApp();
     await vi.waitFor(() => expect(net.fetched.length).toBeGreaterThan(0));

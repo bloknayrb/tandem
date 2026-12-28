@@ -84,7 +84,7 @@ import {
 } from "./hooks/useAnnotationOrder.js";
 import { createAnnotationPatterns } from "./hooks/useAnnotationPatterns.svelte";
 import { createAnnotationReplies } from "./hooks/useAnnotationReplies.svelte";
-import { matchShortcut, type ShortcutContext, type ShortcutId } from "./hooks/useAppShortcuts.js";
+import { createAppShortcutDispatch } from "./hooks/useAppShortcutDispatch.svelte";
 import {
   createCardSendNotice,
   createChatAnswerer,
@@ -121,11 +121,6 @@ import { createNotifications } from "./hooks/useNotifications.svelte";
 import { createPendingUpdateBanner } from "./hooks/usePendingUpdateBanner.svelte";
 import { createScratchpadPersistence } from "./hooks/useScratchpadPersistence.svelte";
 import { createTabCycleKeyboard } from "./hooks/useTabCycleKeyboard.svelte";
-import {
-  pickTabByDigit,
-  shouldIgnoreSaveAsShortcut,
-  shouldIgnoreShortcut,
-} from "./hooks/useTabKeyboardShortcuts.js";
 import { createTabOrder } from "./hooks/useTabOrder.svelte";
 import { createTandemModeBroadcast } from "./hooks/useTandemModeBroadcast.svelte";
 import {
@@ -224,7 +219,6 @@ import {
 import DocumentTabs from "./tabs/DocumentTabs.svelte";
 import { NOTIFICATION_ACTIVATED_EVENT } from "./tauri/notifications-invoke";
 import { isTauriRuntime } from "./tauri/runtime";
-import { isRenamable } from "./types.js";
 import { openFileForRuntime } from "./utils/browse-file";
 import { confirmDialog } from "./utils/confirm";
 import { createLaunchLatch } from "./utils/launch-latch.svelte";
@@ -1849,338 +1843,63 @@ const editorStage = createEditorStageModel({
   rightRailWidthPx: rightPanelWidth,
 });
 
-/**
- * App-level keydown handler. The pure shortcut-matching logic lives in
- * `matchShortcut` (see `hooks/useAppShortcuts.ts`) so it's testable in
- * isolation against Dvorak / macOS Option-letter / IME edge cases. This
- * dispatch table holds the side-effecting branches (editor commands,
- * modal state, findState, notification toasts) so the helper stays pure.
- *
- * Each handler is responsible for its own `preventDefault()` policy —
- * some shortcuts intentionally let the event through when focus is in a
- * form field (e.g. Ctrl+W / Ctrl+O via `shouldIgnoreShortcut`), and some
- * always claim the event (e.g. Ctrl+F to suppress the browser's native
- * find-in-page) regardless of input focus.
- */
-type ShortcutHandler = (e: KeyboardEvent, ctx: ShortcutContext | undefined) => void;
-const dispatch: Partial<Record<ShortcutId, ShortcutHandler>> = {
-  "toggle-help": (e) => {
-    // INPUT/TEXTAREA/contenteditable guard: "?" and Ctrl+/ both fall through
-    // in form fields so the keystroke remains usable as input.
-    const el = e.target as HTMLElement | null;
-    if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) {
-      return;
-    }
-    // #1123 (RW-2): Help does not open over the first-run local-model window.
-    if (modelPickerOpen) return;
-    e.preventDefault();
-    showHelp = untrack(() => !showHelp);
+// The app-level keyboard shortcuts: the table of what each one does and the
+// window `keydown` listener live in `hooks/useAppShortcutDispatch.svelte.ts`.
+// Called HERE because it creates the effect that adds the listener, and effects
+// run in creation order.
+createAppShortcutDispatch({
+  editor: () => editor,
+  yjsSync,
+  modeState,
+  railContent,
+  workspace: () => documentWorkspace,
+  review: () => review,
+  settings: () => settingsState.settings,
+  visibleAnnotations: () => visibleAnnotations,
+  shortcutOverrides: () => shortcutOverrides,
+  pmdRailId: () => pmdRailId,
+  leftRailVisible: () => effectiveLeftVisible,
+  notify: (n) => notifications.push(n),
+  open: {
+    help: () => showHelp,
+    slashMenu: () => slashCommandMenuOpen,
+    findBar: () => findBarOpen,
+    palette: () => paletteOpen,
+    settings: () => settingsModalOpen,
+    wizard: () => shouldShowWizard,
+    fileDialog: () => fileOpenDialogOpen,
+    modelPicker: () => modelPickerOpen,
+    docModal: () => docModals.anyOpen,
   },
-  "select-all": (e) => {
-    // Skip when focus is in a real form field or anywhere inside ProseMirror —
-    // the editor's own select-all should win in both cases.
-    const active = document.activeElement;
-    if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) return;
-    if (active?.closest?.(".ProseMirror")) return;
-    e.preventDefault();
-    editor?.commands.selectAll(); // selection-ok: user command
-  },
-  save: (e) => {
-    e.preventDefault();
-    // In source view, SourceView owns Ctrl+S (it commits the edit) and
-    // stopPropagations, so this handler normally never runs while the source
-    // editor holds focus.
-    //
-    // `sourceCommandsForEvent` is scoped to the EVENT TARGET, so it resolves
-    // nothing the moment focus sits anywhere else — the chat composer, the
-    // rail, a toolbar button. A bare `if (inSourceView) return;` used to follow,
-    // which made Ctrl+S a permanent dead key there: `preventDefault()` above had
-    // already suppressed the browser's own Save dialog, and nothing saved and
-    // nothing said why, on every press for as long as source view stayed open.
-    //
-    // The fallthrough is the one `save-as` below has always used, and it is NOT
-    // the stale-Y.Doc write the removed guard was defending against (#1021
-    // review must-fix): `saveExactTarget` routes a source-view tab through its
-    // registered commands, which commit the draft before anything persists, and
-    // reports `no-source-commands` when none is registered. The funnel is the
-    // guarantor of that invariant now — this early return was not.
-    const sourceCommands = documentWorkspace.sourceCommandsForEvent(e);
-    if (sourceCommands) {
-      void sourceCommands.save("save");
-      return;
-    }
-    void documentWorkspace.saveDocumentTarget(yjsSync.activeTabId, "save");
-  },
-  "save-as": (e) => {
-    // Don't hijack Ctrl+Shift+S while typing in a chat / annotation input.
-    const sourceCommands = documentWorkspace.sourceCommandsForEvent(e);
-    if (sourceCommands) {
-      e.preventDefault();
-      void sourceCommands.save("save-as");
-      return;
-    }
-    if (shouldIgnoreSaveAsShortcut(e)) return;
-    e.preventDefault();
-    void documentWorkspace.saveDocumentTarget(yjsSync.activeTabId, "save-as");
-  },
-  "focus-chat": (e) => {
-    if (shouldIgnoreShortcut(e)) return;
-    e.preventDefault();
-    focusChat();
-  },
-  "toggle-source-view": (e) => {
-    const sourceCommands = documentWorkspace.sourceCommandsForEvent(e);
-    if (sourceCommands) {
-      e.preventDefault();
-      void sourceCommands.exit();
-      return;
-    }
-    if (shouldIgnoreShortcut(e)) return;
-    e.preventDefault();
-    void documentWorkspace.requestToggleSourceView();
-  },
-  settings: (e) => {
-    e.preventDefault();
-    openSettingsModalWithAck();
-  },
-  "toggle-palette": (e) => {
-    e.preventDefault();
-    togglePalette();
-  },
-  "new-scratchpad": (e) => {
-    // Slightly looser than `shouldIgnoreShortcut`: only the tagName check, no
-    // isComposing fallthrough — preserves the legacy behavior.
-    const el = e.target as HTMLElement | null;
-    if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA")) return;
-    e.preventDefault();
-    void createScratchpad({ announceBusy: true });
-  },
-  "close-tab": (e) => {
-    if (shouldIgnoreShortcut(e)) return;
-    e.preventDefault();
-    const id = yjsSync.activeTabId;
-    if (id) void documentWorkspace.closeTabAndRecord(id);
-  },
-  "open-file": (e) => {
-    if (shouldIgnoreShortcut(e)) return;
-    e.preventDefault();
-    void requestOpenFile();
-  },
-  "pick-tab": (e, ctx) => {
-    if (shouldIgnoreShortcut(e)) return;
-    const digit = ctx?.tabIndex;
-    if (digit === undefined) return;
-    const nextId = pickTabByDigit(yjsSync.tabs, digit);
-    if (nextId) {
-      e.preventDefault();
-      yjsSync.setActiveTabId(nextId);
-    }
-  },
-  "toggle-mode": (e) => {
-    if (shouldIgnoreShortcut(e)) return;
-    e.preventDefault();
-    modeState.setTandemMode(modeState.tandemMode === "solo" ? "tandem" : "solo");
-  },
-  "reopen-closed-tab": (e) => {
-    if (shouldIgnoreShortcut(e)) return;
-    e.preventDefault();
-    void documentWorkspace.reopenClosedTab();
-  },
-  "new-tab-menu": (e) => {
-    // shouldIgnoreShortcut suppresses only INPUT/TEXTAREA + IME — not
-    // contenteditable — so Ctrl+T still fires with the cursor in the editor,
-    // the dominant "open a new tab while working" case. DocumentTabs owns the
-    // menu state; toggle it via the trigger counter.
-    if (shouldIgnoreShortcut(e)) return;
-    e.preventDefault();
-    newTabMenuTrigger += 1;
-  },
-  find: (e, ctx) => {
-    // Intentionally NOT gated on shouldIgnoreShortcut — Ctrl+F should always
-    // claim find behavior to prevent the browser's native find-in-page from firing.
-    e.preventDefault();
-    if (ctx?.shift) {
-      findBarForceScope = "tabs";
+  intents: {
+    toggleHelp: () => {
+      showHelp = untrack(() => !showHelp);
+    },
+    openFindBar: (scope) => {
+      findBarForceScope = scope;
       findBarOpen = true;
-      return;
-    }
-    if (pmdRailId) pmdView.showPmdForFind(pmdRailId, effectiveLeftVisible);
-    if (effectiveLeftVisible) outlineFocusTrigger += 1;
-    else {
-      findBarForceScope = "doc";
-      findBarOpen = true;
-    }
+    },
+    focusOutline: () => {
+      outlineFocusTrigger += 1;
+    },
+    focusCommentComposer: () => {
+      commentFocusTrigger += 1;
+    },
+    openNewTabMenu: () => {
+      newTabMenuTrigger += 1;
+    },
+    startRenameTab: () => {
+      renameTabTrigger += 1;
+    },
+    focusChat,
+    openSettings: openSettingsModalWithAck,
+    togglePalette,
+    requestOpenFile,
+    setAuthorshipVisible,
+    toggleFormattingBar,
+    toggleLeftPanel,
+    toggleRightPanel,
   },
-  "find-nav": (e, ctx) => {
-    if (shouldIgnoreShortcut(e)) return;
-    e.preventDefault();
-    const ed = editor;
-    const findState = ed ? getFindState(ed.state) : undefined;
-    if (ed && shouldDispatchFindNav(findState)) {
-      if (ctx?.shift) ed.commands.findPrev();
-      else ed.commands.findNext();
-    } else {
-      findBarForceScope = "doc";
-      findBarOpen = true;
-    }
-  },
-  "annotation-accept-or-dismiss": (e, ctx) => {
-    // The editor claims Mod-Enter (HardBreak; exitCode in a code block; the .txt
-    // split in PlaintextBreaks) and preventDefault()s it. Without this, one
-    // keystroke inserts a break AND accepts the annotation (#1777 item 1).
-    // Deliberately per-branch, not blanket: a top-level guard would also kill
-    // Select all whenever the caret is in the editor.
-    // `editor-shortcut-overlap.test.ts` lists every chord both sides claim.
-    if (e.defaultPrevented) return;
-    if (shouldIgnoreShortcut(e)) return;
-    e.preventDefault();
-    const cur = railContent.activeOrFirstPending();
-    if (cur && cur.author !== "user") {
-      if (ctx?.shift) review.handleDismiss(cur.id);
-      else review.handleAccept(cur.id);
-    }
-  },
-  "comment-on-selection": (e) => {
-    // Intentionally NOT gated on shouldIgnoreShortcut: contenteditable focus
-    // is the common case (user has selected text in the editor).
-    e.preventDefault();
-    const hasSelection = !!editor && editor.state.selection.from !== editor.state.selection.to;
-    // Deliberately NOT gated on `isReadOnly`. This shortcut opens the COMMENT composer, and a
-    // read-only document is the one you comment on: the changelog, an upload, and since #1798 every
-    // `.html`, which opens read-only precisely so it can be read and annotated (decision 2). The
-    // refusal here used to be a "Document is read-only" toast — a local named `reviewOnly`,
-    // blocking the review action. #1824 item I: settingsModalOpen joins the set — the palette-open
-    // guard above means a stacked palette can no longer be the reason this reads true, but Settings
-    // itself is its own popup context. cr-2: same broadening as the palette guard — Help, the
-    // first-run wizard and the file-open dialog are each their own exclusive/focus- trapping
-    // surface too.
-    const popupSuppressed =
-      slashCommandMenuOpen ||
-      findBarOpen ||
-      paletteOpen ||
-      settingsModalOpen ||
-      showHelp ||
-      shouldShowWizard ||
-      fileOpenDialogOpen;
-    if (popupSuppressed) {
-      // Palette/find UI is the active context; user understands why.
-      return;
-    }
-    // #1123 (RW-2): nor behind the first-run local-model window's scrim. Its
-    // own line, so the exact pin on the set above stays as it is.
-    if (modelPickerOpen) return;
-    // Nor behind a document's window (Version history, Compare, Export).
-    if (docModals.anyOpen) return;
-    if (!hasSelection) {
-      notifications.push({
-        id: `comment-shortcut-no-selection-${Date.now()}`,
-        type: "general-error",
-        severity: "info",
-        message: "Select text to comment",
-        dedupKey: "comment-shortcut-no-selection",
-        timestamp: Date.now(),
-      });
-      return;
-    }
-    if (!settingsState.settings.selectionToolbar) {
-      notifications.push({
-        id: `comment-shortcut-toolbar-off-${Date.now()}`,
-        type: "general-error",
-        severity: "info",
-        message: "Commenting by keyboard needs Settings → Editor → Show toolbar when I select text",
-        dedupKey: "comment-shortcut-toolbar-off",
-        timestamp: Date.now(),
-      });
-      return;
-    }
-    commentFocusTrigger += 1;
-  },
-  "toggle-authorship": (e) => {
-    // Works even when focus is in a form input (global UI preference).
-    e.preventDefault();
-    setAuthorshipVisible(!settingsState.settings.showAuthorship);
-  },
-  "toggle-formatting-bar": (e) => {
-    // Deliberately stricter than `toggle-authorship`, which fires everywhere:
-    // AltGr arrives as Ctrl+Alt on Windows (and some Linux setups), and AltGr+F
-    // types `[` on hu/cs/sk/hr/sl/bs/sr-Latin. `shouldIgnoreShortcut` keeps
-    // INPUT/TEXTAREA typing intact; the AltGraph check is what protects the
-    // contenteditable editor, which that guard does not cover. `!metaKey`
-    // because Firefox/macOS may flag Option as AltGraph, which would make ⌘⌥F
-    // dead. Not verified on every OS/browser — affected users can remap in
-    // Settings → Shortcuts.
-    if (!e.metaKey && e.getModifierState?.("AltGraph")) return;
-    if (shouldIgnoreShortcut(e)) return;
-    e.preventDefault();
-    toggleFormattingBar();
-  },
-  "toggle-left-panel": (e) => {
-    if (shouldIgnoreShortcut(e)) return;
-    e.preventDefault();
-    toggleLeftPanel();
-  },
-  "toggle-right-panel": (e) => {
-    if (shouldIgnoreShortcut(e)) return;
-    e.preventDefault();
-    toggleRightPanel();
-  },
-  "annotation-next": (e) => {
-    if (shouldIgnoreShortcut(e)) return;
-    e.preventDefault();
-    const sorted = sortAnnotationsByPosition(visibleAnnotations);
-    const nextId = nextAnnotationId(sorted, railContent.activeAnnotationId);
-    if (nextId) {
-      railContent.setActiveAnnotationId(nextId);
-      const ann = sorted.find((a) => a.id === nextId);
-      if (ann) review.scrollToAnnotation(ann);
-    }
-  },
-  "annotation-prev": (e) => {
-    if (shouldIgnoreShortcut(e)) return;
-    e.preventDefault();
-    const sorted = sortAnnotationsByPosition(visibleAnnotations);
-    const prevId = prevAnnotationId(sorted, railContent.activeAnnotationId);
-    if (prevId) {
-      railContent.setActiveAnnotationId(prevId);
-      const ann = sorted.find((a) => a.id === prevId);
-      if (ann) review.scrollToAnnotation(ann);
-    }
-  },
-  "select-block": (e) => {
-    if (shouldIgnoreShortcut(e)) return;
-    e.preventDefault();
-    if (editor) editor.chain().focus().selectParentNode().run(); // selection-ok: user command
-  },
-};
-
-$effect(() => {
-  function handler(e: KeyboardEvent) {
-    // F2 = rename the active tab (#1017). A bare function key can't be a
-    // remappable chord (isBindableChord requires a modifier), so it's handled
-    // here as a FIXED shortcut, outside matchShortcut. shouldIgnoreShortcut
-    // suppresses INPUT/TEXTAREA + IME (not contenteditable), so F2 still fires
-    // with the caret in the editor — the dominant "rename while working" case —
-    // but not while typing in a field (incl. the rename input itself).
-    if (e.key === "F2" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
-      if (shouldIgnoreShortcut(e)) return;
-      const tab = yjsSync.tabs.find((t) => t.id === yjsSync.activeTabId);
-      if (tab && isRenamable(tab)) {
-        e.preventDefault();
-        renameTabTrigger += 1;
-      }
-      return;
-    }
-    // Read overrides at call time (not as an effect dep) so the listener is
-    // registered exactly once and never churns / captures a stale map.
-    const match = matchShortcut(
-      e,
-      untrack(() => shortcutOverrides),
-    );
-    if (!match) return;
-    dispatch[match.id]?.(e, match.context);
-  }
-  window.addEventListener("keydown", handler);
-  return () => window.removeEventListener("keydown", handler);
 });
 
 // Escape deselects the active annotation — empty selection is a valid resting state. The deselect
