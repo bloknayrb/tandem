@@ -134,7 +134,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/index.ts": {
-      "lines": 1215,
+      "lines": 1212,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/integrations/api-routes.ts": {
@@ -167,10 +167,6 @@
     },
     "src/server/mcp/annotations.ts": {
       "lines": 1434,
-      "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
-    },
-    "src/server/mcp/awareness.ts": {
-      "lines": 4223,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/mcp/document-model.ts": {

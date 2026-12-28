@@ -54,19 +54,19 @@ import {
   unsubscribe,
 } from "../../src/server/events/queue.js";
 import type { TandemEvent } from "../../src/server/events/types.js";
-import { wireLocalPeriod } from "../../src/server/local-period-wiring.js";
-import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
+import { ownershipChatSide } from "../../src/server/inbox/chat-settle.js";
 import {
   LOCAL_PERIOD_STATUS_LINE,
   owedAtSwitchSentence,
-  ownershipChatSide,
-  registerAwarenessTools,
-  resetInbox,
-} from "../../src/server/mcp/awareness.js";
+} from "../../src/server/inbox/response-text.js";
+import { resetInbox } from "../../src/server/inbox/state.js";
+import { wireLocalPeriod } from "../../src/server/local-period-wiring.js";
+import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
 import { populateYDoc, registerDocumentTools } from "../../src/server/mcp/document.js";
 import { extractText } from "../../src/server/mcp/document-model.js";
 import { closeDocumentById, getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { snapshotUserChat } from "../../src/server/mcp/greeting-reply.js";
+import { registerAwarenessTools } from "../../src/server/mcp/inbox-tools.js";
 import {
   checkInboxLocalPeriodShape,
   checkInboxOutputShape,

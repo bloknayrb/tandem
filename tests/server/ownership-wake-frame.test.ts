@@ -36,13 +36,13 @@ import {
   setOwnershipFrameDelayForTests,
   WAKE_CLOSE_LICENSE_REQUIRED,
 } from "../../src/server/events/wake-socket.js";
+import { ownershipChatSide } from "../../src/server/inbox/chat-settle.js";
 import {
-  documentWaiting,
   handOverDocumentInbox,
-  ownershipChatSide,
   resetInbox,
   setWaitingWrittenSinceForTests,
-} from "../../src/server/mcp/awareness.js";
+} from "../../src/server/inbox/state.js";
+import { documentWaiting } from "../../src/server/inbox/waiting.js";
 import { populateYDoc } from "../../src/server/mcp/document.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { deliveryRegistry } from "../../src/server/mcp/inbox-cursor.js";

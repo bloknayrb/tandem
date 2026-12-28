@@ -51,8 +51,9 @@ import { promoteNotesToComments } from "../../src/client/panels/annotation-actio
 import { addUserReply, createAnnotationLifecycle } from "../../src/server/annotations/lifecycle.js";
 import { addDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
 import { loadMarkdown } from "../../src/server/file-io/markdown.js";
+import { resetInbox } from "../../src/server/inbox/state.js";
 import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
-import { registerAwarenessTools, resetInbox } from "../../src/server/mcp/awareness.js";
+import { registerAwarenessTools } from "../../src/server/mcp/inbox-tools.js";
 import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
 import type { Annotation } from "../../src/shared/types.js";
 import { setCtrlMode } from "../helpers/ctrl-mode.js";
@@ -170,7 +171,7 @@ describe("Unit 8g G1 — a promoted note reaches Claude on the PULL surface", ()
     // **No `notesExcluded` assertion here, deliberately.** That counter exists
     // only on `tandem_getAnnotations` (the `notesExcluded` count in
     // `mcp/annotations.ts`);
-    // `awareness.ts` has none, so the checkInbox half asserts the sibling's
+    // The inbox has none, so the checkInbox half asserts the sibling's
     // ABSENCE. Review caught the first draft asserting a field the surface does
     // not return, which would have read as a passing cross-surface claim.
     expect(ids).not.toContain(noteIds[0]);

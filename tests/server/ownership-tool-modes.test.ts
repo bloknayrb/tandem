@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
-import { registerAwarenessTools } from "../../src/server/mcp/awareness.js";
 import { registerDiagnosticsTools } from "../../src/server/mcp/diagnostics.js";
 import { registerDocumentTools } from "../../src/server/mcp/document.js";
+import { registerAwarenessTools } from "../../src/server/mcp/inbox-tools.js";
 import { registerNavigationTools } from "../../src/server/mcp/navigation.js";
 import { registerRestoreBackupTool } from "../../src/server/mcp/restore-backup.js";
 import type { ToolHost } from "../../src/server/mcp/tool-host.js";

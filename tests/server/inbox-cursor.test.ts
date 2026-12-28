@@ -25,7 +25,7 @@ import { isStoreReadOnly } from "../../src/server/annotations/store.js";
 import { appendClaudeChatMessage } from "../../src/server/chat/writes.js";
 import { addDoc, removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
 import { resetForTesting as resetEventQueue } from "../../src/server/events/queue.js";
-import { registerAwarenessTools, resetInbox } from "../../src/server/mcp/awareness.js";
+import { resetInbox } from "../../src/server/inbox/state.js";
 import { populateYDoc } from "../../src/server/mcp/document.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { getDocumentStore, YDocStore } from "../../src/server/mcp/document-store.js";
@@ -42,6 +42,7 @@ import {
   type ScopeView,
   seenBy,
 } from "../../src/server/mcp/inbox-cursor.js";
+import { registerAwarenessTools } from "../../src/server/mcp/inbox-tools.js";
 import { checkInboxOutputShape } from "../../src/server/mcp/output-schemas.js";
 import { noteTransportRegistered, setTransportView } from "../../src/server/sessions/ownership.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
@@ -57,6 +58,7 @@ import {
 import { withInternal } from "../../src/shared/origins.js";
 import type { ChatMessage } from "../../src/shared/types.js";
 import { setCtrlMode } from "../helpers/ctrl-mode.js";
+import { countInInbox, inboxSources } from "../helpers/inbox-source.js";
 import { parseResult, setupMcpServer } from "../helpers/mcp-harness.js";
 import {
   ownershipTestDispatch,
@@ -1223,9 +1225,30 @@ describe("retireWhere: a whole document scope in one pass (the ownership handove
   });
 });
 
+/**
+ * The members of ownership's door (`inboxOwnership`) each inbox file names.
+ * `types.ts` names `begin` in a type position only (`PollScope`); the claim
+ * itself (`begin(`) and the reply gate are called from the tool file alone.
+ */
+const INBOX_OWNERSHIP_MEMBERS = {
+  "src/server/inbox/chat.ts": ["chatRule"],
+  "src/server/inbox/types.ts": ["begin"],
+  "src/server/inbox/waiting.ts": ["threadHandledFilter"],
+  "src/server/mcp/inbox-tools.ts": [
+    "begin",
+    "greetingTransportBound",
+    "replyGate",
+    "responseField",
+  ],
+};
+
 describe("no per-client state", () => {
   it("the cursor module and the inbox handler never import transport or session identity", () => {
-    for (const file of ["src/server/mcp/inbox-cursor.ts", "src/server/mcp/awareness.ts"]) {
+    // "The inbox handler" is every file the split of `mcp/awareness.ts` made
+    // (tech-debt D1 step 2), read from disk so a new one joins this scan.
+    const inbox = inboxSources();
+    expect([...inbox.keys()]).toContain("src/server/mcp/inbox-tools.ts");
+    for (const file of ["src/server/mcp/inbox-cursor.ts", ...inbox.keys()]) {
       const source = readFileSync(file, "utf8");
       expect(source, file).not.toMatch(/from "[^"]*transport-registry/);
       if (file.endsWith("inbox-cursor.ts")) {
@@ -1233,7 +1256,7 @@ describe("no per-client state", () => {
         expect(source, file).not.toMatch(/getCurrentSessionId|Mcp-Session-Id"/);
       }
     }
-    // Since #2358, awareness.ts reads no request context at all: tandem_reply
+    // Since #2358, the inbox reads no request context at all: tandem_reply
     // takes its session id from the caller `withErrorBoundary` passes it.
     //
     // Amended by #2358's scope PR (ownership design §6.8 as its brief amends
@@ -1246,11 +1269,13 @@ describe("no per-client state", () => {
     // per-client state.
     //
     // The transport-registry check above is TEXTUAL and DIRECT only: it holds
-    // for these two files' own imports, but awareness.ts now imports
+    // for these two files' own imports, but the inbox now imports
     // `sessions/ownership.ts`, which imports two names from
     // `mcp/transport-registry.ts`, so it no longer holds transitively.
-    const awareness = readFileSync("src/server/mcp/awareness.ts", "utf8");
-    expect(awareness).not.toMatch(/from "[^"]*sessions\/context/);
+    for (const [file, source] of inbox) {
+      expect(source, file).not.toMatch(/from "[^"]*sessions\/context/);
+    }
+    const awareness = readFileSync("src/server/mcp/inbox-tools.ts", "utf8");
     const start = awareness.indexOf('"tandem_checkInbox",');
     const end = awareness.indexOf('"tandem_reply",');
     // Both markers present, in order: a missing one would slice "" and pass.
@@ -1271,21 +1296,51 @@ describe("no per-client state", () => {
     // The names from the ownership module, value or type: the one door, and
     // since #2358 PR 5a-3's review the shared log rate-limiter (`logLimited`,
     // for `oldestDocumentWaiting`'s failure line), which names no caller.
-    const fromOwnership = [
-      ...awareness.matchAll(/import (?:type )?\{([^}]*)\} from "\.\.\/sessions\/ownership\.js";/g),
-    ];
-    expect(fromOwnership.map((m) => m[1]?.replace(/\s+/g, " ").trim())).toEqual([
-      "inboxOwnership, logLimited",
-    ]);
-    expect(awareness).not.toMatch(/\bownerId\b/);
-    expect(awareness).not.toMatch(/ownership-flag|ownershipEnabled|owned-op/);
-    // Nothing else reaches the ownership module from awareness.ts (no
-    // namespace import, no re-export, no dynamic import).
-    expect(awareness.match(/sessions\/ownership\.js/g)).toHaveLength(1);
+    // Since the split, per file and exact: which inbox files import from the
+    // ownership module, and which names. A file missing here imports nothing
+    // from it; `types.ts` takes the door as a type only (for `PollScope`).
+    const fromOwnership: Record<string, string[]> = {};
+    for (const [file, source] of inbox) {
+      const found = [
+        ...source.matchAll(/import (type )?\{([^}]*)\} from "\.\.\/sessions\/ownership\.js";/g),
+      ].map((m) => `${m[1] ?? ""}${m[2]?.replace(/\s+/g, " ").trim()}`);
+      if (found.length > 0) fromOwnership[file] = found;
+      expect(source, file).not.toMatch(/\bownerId\b/);
+      expect(source, file).not.toMatch(/ownership-flag|ownershipEnabled|owned-op/);
+      // One mention per importing file and none elsewhere: no namespace
+      // import, no re-export, no dynamic import.
+      expect(source.match(/sessions\/ownership\.js/g) ?? [], file).toHaveLength(
+        found.length > 0 ? 1 : 0,
+      );
+    }
+    expect(fromOwnership).toEqual({
+      "src/server/inbox/chat.ts": ["inboxOwnership"],
+      "src/server/inbox/types.ts": ["type inboxOwnership"],
+      "src/server/inbox/waiting.ts": ["inboxOwnership, logLimited"],
+      "src/server/mcp/inbox-tools.ts": ["inboxOwnership"],
+    });
+    // Which member of the door each file calls. Without this the split would
+    // turn "only the inbox handler reaches the claim" into a four-file
+    // permission.
+    const members = (file: string) =>
+      [
+        ...new Set(
+          [
+            ...(inbox.get(file) ?? "")
+              .replace(/\/\/.*$|^\s*\*.*$/gm, "")
+              .matchAll(/inboxOwnership\.(\w+)/g),
+          ].map((m) => m[1]),
+        ),
+      ].sort();
+    expect(Object.fromEntries(Object.keys(fromOwnership).map((f) => [f, members(f)]))).toEqual(
+      INBOX_OWNERSHIP_MEMBERS,
+    );
+    // In `types.ts` the one mention is `typeof inboxOwnership.begin`, never a call.
+    expect(inbox.get("src/server/inbox/types.ts")).not.toMatch(/inboxOwnership\.\w+\(/);
     // The exclusion texts come from the refusal copy (review round 1: the
     // inbox texts carry the refusals' take guard), whose module imports only
     // types from the ownership module (#2423 review, R1.4: it names the
-    // change-notice cap from its own constant). awareness.ts takes those three
+    // change-notice cap from its own constant). The inbox tools take those three
     // builders and the change notices' loss sentence (the change-notice PR)
     // from it, and nothing else.
     const fromCopy = [
@@ -1295,6 +1350,7 @@ describe("no per-client state", () => {
       "inboxExcludedAllNote, inboxExcludedNamedNote, inboxExcludedSomeNote, inboxLostNote,",
     ]);
     expect(awareness.match(/sessions\/ownership-/g)).toHaveLength(1);
+    expect(countInInbox(/sessions\/ownership-/), "the refusal copy, all inbox files").toBe(1);
     const cursorModule = readFileSync("src/server/mcp/inbox-cursor.ts", "utf8");
     expect(cursorModule).not.toMatch(/sessions\/ownership|owned-op|ownership-flag/);
     // R1.4: the refusal copy's one import from the ownership module is types only.

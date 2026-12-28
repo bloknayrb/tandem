@@ -15,7 +15,7 @@ import {
 import { appendClaudeChatMessage } from "./chat/writes.js";
 import { discardSuspendedRound, suspendDeliveryRound } from "./events/delivery-state.js";
 import { clearBufferedSelections, emitAnswererReturnWake } from "./events/queue.js";
-import { unansweredUserChatKeys } from "./mcp/awareness.js";
+import { unansweredUserChatKeys } from "./inbox/chat.js";
 import { getOpenDocs } from "./mcp/document-service.js";
 import {
   bootLocalPeriod,

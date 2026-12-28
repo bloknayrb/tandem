@@ -37,11 +37,8 @@ import {
   detachObservers,
   resetForTesting as resetEventsForTesting,
 } from "../../src/server/events/queue.js";
-import {
-  oldestDocumentWaiting,
-  resetInbox,
-  setWaitingWrittenSinceForTests,
-} from "../../src/server/mcp/awareness.js";
+import { resetInbox, setWaitingWrittenSinceForTests } from "../../src/server/inbox/state.js";
+import { oldestDocumentWaiting } from "../../src/server/inbox/waiting.js";
 import { populateYDoc } from "../../src/server/mcp/document.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { CHAT_SCOPE, deliveryRegistry } from "../../src/server/mcp/inbox-cursor.js";
@@ -316,7 +313,7 @@ describe("a check-in's acknowledgement republishes the documents it acknowledged
     });
     // T's check-in: it holds nothing, so `noteRecordPoll` asks nothing; the
     // commit then acknowledges the item, as `teeLegacyCommit` does (register
-    // and acknowledge; the ledger key is `awareness.ts`'s `ledgerKey`,
+    // and acknowledge; the ledger key is `inbox/state.ts`'s `ledgerKey`,
     // `<documentId>:<annotationId>`, for a user comment).
     noteRecordPoll(T);
     deliveryRegistry.markAcked(deliveryRegistry.assign("a", "wt-k", "wt-k:wt-k-c1", 0));

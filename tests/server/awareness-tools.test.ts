@@ -12,23 +12,25 @@ import {
   unsubscribe,
   wasEmittedViaChannel,
 } from "../../src/server/events/queue.js";
-import { collectAnnotations } from "../../src/server/mcp/annotations.js";
 import {
   collectInboxUserReplies,
+  isUserActive,
+  type ProcessUnsurfacedInboxAnnotationsParameters,
+  processInboxAnnotations,
+} from "../../src/server/inbox/annotations.js";
+import { resetInbox } from "../../src/server/inbox/state.js";
+import {
   type InboxBucket,
   type InboxItem,
   type InboxLedger,
   type InboxPollContext,
-  isUserActive,
-  type ProcessUnsurfacedInboxAnnotationsParameters,
-  processInboxAnnotations,
   type ReplyLedger,
-  registerAwarenessTools,
-  resetInbox,
   safeSlice,
-} from "../../src/server/mcp/awareness.js";
+} from "../../src/server/inbox/types.js";
+import { collectAnnotations } from "../../src/server/mcp/annotations.js";
 import { extractText, populateYDoc } from "../../src/server/mcp/document.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
+import { registerAwarenessTools } from "../../src/server/mcp/inbox-tools.js";
 import { checkInboxOutputShape } from "../../src/server/mcp/output-schemas.js";
 import type { ModeState } from "../../src/server/mode.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";

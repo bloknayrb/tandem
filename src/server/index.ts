@@ -43,6 +43,9 @@ import { shutdownMarkdownParser } from "./file-io/md-parse.js";
 import { shutdownPmdPages } from "./file-io/pmd-pages.js";
 import { reapOrphanedTemps } from "./file-io/reaper.js";
 import { unwatchAll } from "./file-watcher.js";
+import { ownershipChatSide } from "./inbox/chat-settle.js";
+import { handOverDocumentInbox } from "./inbox/state.js";
+import { documentWaiting, oldestDocumentWaiting } from "./inbox/waiting.js";
 import { isWalkthroughPending } from "./integrations/walkthrough.js";
 import { armFirstRunGreeting, isGreetingOwed, markGreeted } from "./launcher/greeting.js";
 import { resolveInitialLauncherReason } from "./launcher/initial-reason.js";
@@ -54,12 +57,6 @@ import {
 } from "./local-model/collaborator.js";
 import { formatLogLine } from "./log-filter.js";
 import { installLogRedaction } from "./log-redact.js";
-import {
-  documentWaiting,
-  handOverDocumentInbox,
-  oldestDocumentWaiting,
-  ownershipChatSide,
-} from "./mcp/awareness.js";
 import {
   restoreCtrlSession,
   restoreOpenDocuments,

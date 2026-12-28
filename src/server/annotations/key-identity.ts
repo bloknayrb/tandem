@@ -69,7 +69,7 @@ interface Alias {
 /**
  * Keys whose well-formed record carries a different stored id. A malformed
  * record (no range, say) is not touched: the read paths skip it, and
- * `awareness.ts`'s notice rule deliberately keeps reading its raw `value.id`.
+ * `inbox/state.ts`'s notice rule deliberately keeps reading its raw `value.id`.
  */
 function findAliases(map: Y.Map<unknown>, keys: Iterable<string>): Alias[] {
   const out: Alias[] = [];

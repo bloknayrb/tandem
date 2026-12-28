@@ -41,13 +41,11 @@ import {
   unsubscribe,
 } from "../../src/server/events/queue.js";
 import type { TandemEvent } from "../../src/server/events/types.js";
-import {
-  ownershipChatSide,
-  registerAwarenessTools,
-  resetInbox,
-} from "../../src/server/mcp/awareness.js";
+import { ownershipChatSide } from "../../src/server/inbox/chat-settle.js";
+import { resetInbox } from "../../src/server/inbox/state.js";
 import { settledChatIds } from "../../src/server/mcp/chat-handled.js";
 import { deliveryRegistry } from "../../src/server/mcp/inbox-cursor.js";
+import { registerAwarenessTools } from "../../src/server/mcp/inbox-tools.js";
 import {
   checkInboxOutputShape,
   checkInboxOwnershipShape,

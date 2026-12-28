@@ -86,13 +86,13 @@ import {
   enforceLoopbackMutation,
   registerApiRoutes,
 } from "./api-routes.js";
-import { registerAwarenessTools } from "./awareness.js";
 import { mcpBody } from "./body-parsers.js";
 import { registerChannelRoutes } from "./channel-routes.js";
 import { mountClient } from "./client-static.js";
 import { type DiagnosticsToolDeps, registerDiagnosticsTools } from "./diagnostics.js";
 import { registerDocumentTools } from "./document.js";
 import { getGenerationId } from "./document-service.js";
+import { registerAwarenessTools } from "./inbox-tools.js";
 import { registerNavigationTools } from "./navigation.js";
 import { clearAllClaudePresence } from "./presence-expiry.js";
 import { findChangelogPath, findLicensePath, findRepoFile } from "./repo-files.js";

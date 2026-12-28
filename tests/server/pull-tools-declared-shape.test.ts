@@ -71,10 +71,11 @@ import {
   detachObservers,
   resetForTesting as resetEventQueue,
 } from "../../src/server/events/queue.js";
+import { resetInbox } from "../../src/server/inbox/state.js";
 import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
-import { registerAwarenessTools, resetInbox } from "../../src/server/mcp/awareness.js";
 import { extractText } from "../../src/server/mcp/document.js";
 import { closeDocumentById, getOpenDocs } from "../../src/server/mcp/document-service.js";
+import { registerAwarenessTools } from "../../src/server/mcp/inbox-tools.js";
 import { ownershipOn } from "../../src/server/mcp/owned-op.js";
 import { handleModeRelease } from "../../src/server/mcp/routes/mode-release.js";
 import { __resetLocalPeriodForTests } from "../../src/server/models/local-period.js";
@@ -92,6 +93,7 @@ import { withBrowser, withInternal, withMcp } from "../../src/shared/origins.js"
 import { sanitizeAnnotation } from "../../src/shared/sanitize.js";
 import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
 import { setCtrlMode } from "../helpers/ctrl-mode.js";
+import { countInInbox } from "../helpers/inbox-source.js";
 import { setupMcpServer } from "../helpers/mcp-harness.js";
 import {
   ownershipTestDispatch,
@@ -1184,10 +1186,13 @@ describe("source pin: every document push site pushes what admit returned", () =
     // later edit that goes back to `if (!ctx.admit(..)) continue; push(item)`
     // fails here rather than the next time a stray key appears.
     const source = fsSync.readFileSync(
-      path.join(import.meta.dirname, "..", "..", "src", "server", "mcp", "awareness.ts"),
+      path.join(import.meta.dirname, "..", "..", "src", "server", "inbox", "annotations.ts"),
       "utf8",
     );
     expect(source.match(/ctx\.admit\(/g) ?? [], "admit call sites").toHaveLength(3);
+    // The inbox is several files since the split of `mcp/awareness.ts`: a
+    // fourth, unpinned site in another of them must fail here too.
+    expect(countInInbox(/ctx\.admit\(/), "admit call sites, all inbox files").toBe(3);
     const pinned =
       source.match(
         /const sent = ctx\.admit\("(?:userActions|userResponses|userReplies)", item\);[^\n]*\n\s*if \(!sent\) continue;\n\s*\w+\.push\(sent\);/g,

@@ -14,7 +14,7 @@ import type { Annotation } from "../../shared/types";
  * names who performed THIS resolution, and `sanitizeAnnotation` carries the
  * stored value through — so a plain `{ ...ann, status: "pending" }` revert
  * leaves `resolvedBy: "claude"` on a record the USER then re-resolves, and
- * `awareness.ts`'s `userResponses` bucket excludes `resolvedBy === "claude"`,
+ * the inbox's `userResponses` bucket (`inbox/annotations.ts`) excludes `resolvedBy === "claude"`,
  * so the user's own accept is reported to nobody, forever.
  *
  * Reachable, not theoretical: a user Accept concurrent with a Claude

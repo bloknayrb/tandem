@@ -114,8 +114,10 @@ describe("licence module seam (#1521)", () => {
         "src/server/launcher/supervisor-types.ts",
         "src/server/launcher/supervisor.ts",
         "src/server/local-model/collaborator.ts",
-        "src/server/mcp/awareness.ts",
         "src/server/mcp/channel-routes.ts",
+        // The inbox tools (`tandem_reply`), `mcp/awareness.ts` until the
+        // tech-debt plan's D1 step 2 split it.
+        "src/server/mcp/inbox-tools.ts",
         "src/server/mcp/server.ts",
       ],
       "gate-flag": ["src/cli/license.ts", "src/server/index.ts"],

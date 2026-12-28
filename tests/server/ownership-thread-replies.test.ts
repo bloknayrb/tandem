@@ -51,20 +51,17 @@ import {
   unsubscribe,
 } from "../../src/server/events/queue.js";
 import type { TandemEvent } from "../../src/server/events/types.js";
+import { handOverDocumentInbox, resetInbox } from "../../src/server/inbox/state.js";
 import {
   dispatch as localDispatch,
   replyToAnnotationDescription,
   TOOLS,
 } from "../../src/server/local-model/tools.js";
 import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
-import {
-  handOverDocumentInbox,
-  registerAwarenessTools,
-  resetInbox,
-} from "../../src/server/mcp/awareness.js";
 import { populateYDoc, registerDocumentTools } from "../../src/server/mcp/document.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { deliveryRegistry, documentItemKey } from "../../src/server/mcp/inbox-cursor.js";
+import { registerAwarenessTools } from "../../src/server/mcp/inbox-tools.js";
 import { checkInboxOutputShape } from "../../src/server/mcp/output-schemas.js";
 import {
   decodeSessionToScratchDoc,

@@ -18,8 +18,9 @@ import {
   detachObservers,
   resetForTesting,
 } from "../../src/server/events/queue.js";
+import { resetInbox } from "../../src/server/inbox/state.js";
 import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
-import { registerAwarenessTools, resetInbox } from "../../src/server/mcp/awareness.js";
+import { registerAwarenessTools } from "../../src/server/mcp/inbox-tools.js";
 import { getDocument, getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
 import { CTRL_ROOM, Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
 import { MODE_RELEASE_ORIGIN, transactForTest, withMcp } from "../../src/shared/origins.js";

@@ -193,13 +193,21 @@ describe("every content-writing tool asks for room first", () => {
   });
 
   it("and no tool writes content from another file", () => {
-    const callers = readdirSync("src/server/mcp", { recursive: true, encoding: "utf-8" })
-      .filter((f) => f.endsWith(".ts"))
-      .filter((f) => {
-        const source = strip(readFileSync(`src/server/mcp/${f}`, "utf-8"));
-        return WRITERS.test(source.replace(/function \w+\(/g, ""));
-      });
+    // The inbox's code is tool code too: it left `mcp/` when `awareness.ts`
+    // was split, so its directory is scanned beside it.
+    const callers = ["src/server/mcp", "src/server/inbox"].flatMap((dir) =>
+      readdirSync(dir, { recursive: true, encoding: "utf-8" })
+        .filter((f) => f.endsWith(".ts"))
+        .filter((f) => {
+          const source = strip(readFileSync(`${dir}/${f}`, "utf-8"));
+          return WRITERS.test(source.replace(/function \w+\(/g, ""));
+        })
+        .map((f) => `${dir}/${f}`),
+    );
     // `content-room.ts` builds into a scratch document.
-    expect(callers.sort()).toEqual(["content-room.ts", "document.ts"]);
+    expect(callers.sort()).toEqual([
+      "src/server/mcp/content-room.ts",
+      "src/server/mcp/document.ts",
+    ]);
   });
 });

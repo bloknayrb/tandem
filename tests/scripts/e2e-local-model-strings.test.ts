@@ -6,8 +6,8 @@ import {
   FIRST_LOCAL_MODEL_TOAST_TEXT,
   USE_IT_FOR_CHAT_LABEL,
 } from "../../src/client/hooks/useChatAnswerer.svelte.js";
+import { LOCAL_PERIOD_STATUS_LINE } from "../../src/server/inbox/response-text.js";
 import { RUN_FAILURE_TEXT } from "../../src/server/local-model/collaborator.js";
-import { LOCAL_PERIOD_STATUS_LINE } from "../../src/server/mcp/awareness.js";
 import { ANSWERER_LOCAL_NOTICE } from "../../src/server/models/chat-answerer.js";
 import * as copies from "../e2e/local-model-strings.js";
 
