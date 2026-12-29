@@ -231,7 +231,7 @@ function toCardModel(a: Annotation): CardModel {
     hasSuggestion: a.suggestedText !== undefined,
     replyCount: getVisibleReplies(a, repliesById.get(a.id)).length,
     // As the card decides it.
-    textGone: isTextGone(a) && !isAcceptBlocked(a, isTargetLost(a.id)),
+    textGone: isTextGone(a) && !(canAccept(a) && isAcceptBlocked(a, isTargetLost(a.id))),
     hasActions: canAccept(a) || canDismiss(a) || canRemove(a),
   };
 }

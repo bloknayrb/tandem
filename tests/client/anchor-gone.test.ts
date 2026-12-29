@@ -119,7 +119,7 @@ describe("in the editor", () => {
   });
 
   it("a click follows text that only moved, to the nearest copy", () => {
-    editor.commands.setContent("<p>world, oh world</p><h2>and world</h2>");
+    editor.commands.setContent("<p>world, oh world</p><h2>and world</h2><p>otherworldly</p>");
     const { api, unmount } = mount([]);
     const shown = () => {
       const { from, to } = reveal.mock.lastCall?.[1] as { from: number; to: number };
@@ -129,6 +129,9 @@ describe("in the editor", () => {
     api.scrollToAnnotation(comment({ textSnapshot: "world", range: range(8, 13) }));
     expect(shown()).toEqual([11, "world"]);
     api.scrollToAnnotation(comment({ textSnapshot: "world", range: range(21, 26) }));
+    expect(shown()).toEqual([22, "world"]);
+    // Not the inside of another word.
+    api.scrollToAnnotation(comment({ textSnapshot: "world", range: range(35, 40) }));
     expect(shown()).toEqual([22, "world"]);
     // A cut-off snapshot is only the beginning of it.
     const cut = { textSnapshot: "wor", textSnapshotTruncated: true };
@@ -168,11 +171,13 @@ describe("the card", () => {
     unmount();
   });
 
-  it("leaves it to Accept's own reason when that is shown", () => {
-    const { view, unmount } = card(comment({ ...DETACHED, suggestedText: "howdy" }), {
-      targetLost: true,
-    });
+  it("leaves it to Accept's own reason, where there is an Accept", () => {
+    const lost = comment({ ...DETACHED, suggestedText: "howdy" });
+    const { view, unmount } = card(lost, { targetLost: true });
     expect(view.queryByTestId("anchor-gone-a1")).toBeNull();
     unmount();
+    const without = card(lost, { targetLost: true, onAccept: undefined });
+    expect(without.view.getByTestId("anchor-gone-a1")).toBeTruthy();
+    without.unmount();
   });
 });

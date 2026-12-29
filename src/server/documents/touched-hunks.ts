@@ -1,3 +1,4 @@
+import { cutsWord } from "../../shared/cuts-word.js";
 import { type DocumentRange, toFlatOffset } from "../../shared/positions/types.js";
 import { isSnapshotTruncated } from "../../shared/snapshot.js";
 import type { Annotation } from "../../shared/types.js";
@@ -35,12 +36,6 @@ export function touchedHunks(range: DocumentRange, hunks: readonly Hunk[]): [Hun
 
 /** A change longer than this no longer says where in it the text belongs. */
 const MAX_RETURN_SPAN = 2000;
-
-const WORD = /[\p{L}\p{N}_]/u;
-
-/** Is `[from, to)` cut out of the middle of a word at either end? */
-const cutsWord = (text: string, from: number, to: number): boolean =>
-  [from, to].some((at) => WORD.test(text.charAt(at - 1)) && WORD.test(text.charAt(at)));
 
 /**
  * What THIS reload changed at a detached record's point, or `null` when nothing:

@@ -394,7 +394,7 @@ Separately from the file itself, Tandem saves each open document's editing state
 
 ### When a File Changes on Disk
 
-If another program changes a file you have open — a git checkout, a sync service, another editor — Tandem notices. If you have no unsaved edits in that document, it simply reloads the new version from disk, and your annotations stay attached to their text where that text still exists. When the new version changed or removed the text an annotation was on, a notice says how many there are, and each of those cards says that its text has changed or been removed. The card keeps the old text. Clicking it leaves the document where it is, because there is no longer a place to go to. If the file changes again and the same text comes back in that place, the card is attached to it again.
+If another program changes a file you have open — a git checkout, a sync service, another editor — Tandem notices. If you have no unsaved edits in that document, it simply reloads the new version from disk, and your annotations stay attached to their text where that text still exists. When the new version changed or removed the text an annotation was on, a notice says how many there are, and each of those cards says that its text has changed or been removed. The card keeps the old text. Clicking it leaves the document where it is, because there is no longer a place to go to. If the file changes again and the same text comes back in that place, the card is attached to it again, unless the passage is long (over 200 characters) or most of the file changed with it.
 
 If you *do* have unsaved edits, Tandem won't choose for you. A banner at the top of the document says the file changed on disk while you have unsaved edits, and offers:
 

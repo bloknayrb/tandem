@@ -513,6 +513,11 @@ describe("applyRemap — text that comes back", () => {
       PLAN.replace("Intro one", "Something else").replace("The budget is ten", "No money"),
     ],
     ["everything deleted", PLAN, ""],
+    [
+      "text without spaces",
+      PLAN.replace("The", "预算The").replace("ten.", "ten是十。"),
+      PLAN.replace("The budget is ten", "No"),
+    ],
     ["a copy left standing elsewhere", TWICE, TWICE.replace("The budget is ten", "No money")],
   ])("is attached again: %s", (_label, start, away) => {
     const doc = makeMarkdownDoc(start);

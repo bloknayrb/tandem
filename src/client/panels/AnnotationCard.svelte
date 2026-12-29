@@ -398,7 +398,7 @@ function onCardMouseDown(event: MouseEvent) {
   {/if}
 
   <!-- Not beside Accept's own reason, which says the same. -->
-  {#if isTextGone(annotation) && !isAcceptBlocked(annotation, targetLost)}
+  {#if isTextGone(annotation) && (!onAccept || isEditing || !isAcceptBlocked(annotation, targetLost))}
     <div class="tandem-annotation-gone" data-testid="anchor-gone-{annotation.id}">
       {goneText(annotation)}
     </div>

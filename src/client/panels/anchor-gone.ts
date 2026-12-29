@@ -1,4 +1,5 @@
 import type { Node as PmNode } from "@tiptap/pm/model";
+import { cutsWord } from "../../shared/cuts-word";
 import { isDetached } from "../../shared/detached";
 import { type PmRangeResult, toFlatOffset } from "../../shared/positions/index";
 import {
@@ -20,12 +21,13 @@ export const goneText = (ann: Pick<Annotation, "type" | "suggestedText">): strin
  */
 export const isTextGone = (ann: Annotation): boolean => ann.status === "pending" && isDetached(ann);
 
-/** Where the record's text stands now: of several places the nearest to its stored one. */
+/** Where the record's text stands now, as whole words: of several places the nearest. */
 function findText(ann: Annotation, flat: string): { from: number; to: number } | null {
   const text = snapshotSearchPrefix(ann);
   const distance = (at: number) => Math.abs(at - ann.range.from);
   let from = -1;
   for (let at = flat.indexOf(text); at !== -1; at = flat.indexOf(text, at + 1)) {
+    if (cutsWord(flat, at, at + (isSnapshotTruncated(ann) ? 0 : text.length))) continue;
     // They come in order, so the first that is further away ends the search.
     if (from !== -1 && distance(at) >= distance(from)) break;
     from = at;
