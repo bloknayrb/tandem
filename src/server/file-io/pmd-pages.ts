@@ -127,8 +127,8 @@ export function engineModule(): Promise<{ module: WasmModule; sha256: string }> 
 }
 
 type Pending = {
-  /** The worker's first whole file, so running out of memory on it is that file's doing. */
-  firstFile: boolean;
+  /** The worker has been given one whole file, so running out of memory is that file's doing. */
+  onlyFile: boolean;
   resolve: (reply: PagesReply) => void;
   reject: (err: Error) => void;
   timer: NodeJS.Timeout;
@@ -136,8 +136,8 @@ type Pending = {
 
 let worker: Worker | null = null;
 let heapWatch: HeapWatch | null = null;
-/** Whether `worker` has been given a whole file: later jobs share its heap with what that left. */
-let hasHadFile = false;
+/** How many whole files `worker` has been given: they share its heap with what each left. */
+let filesGiven = 0;
 let ready: Promise<Worker> | null = null;
 let nextId = 1;
 const pending = new Map<number, Pending>();
@@ -166,7 +166,7 @@ function start(): Promise<Worker> {
     const { w, watch } = newPagesWorker(HEAP_LIMIT_MB);
     worker = w;
     heapWatch = watch;
-    hasHadFile = false;
+    filesGiven = 0;
     w.on("message", (reply: PagesReply) => {
       const p = pending.get(reply.id);
       if (!p) return;
@@ -177,10 +177,10 @@ function start(): Promise<Worker> {
     });
     const crashed = (err: unknown) => {
       if (worker !== w) return;
-      // Any later job can run out on what earlier ones left in the heap. That is
-      // `crashed`: the window asks again, and a new worker settles it.
+      // After a second file, a job can run out on what another one left in the
+      // heap. That is `crashed`: the window asks again, and a new worker settles it.
       const [job] = pending.values(); // `send` posts one at a time.
-      stopWorker(job?.firstFile ? deathOf(err) : new PmdPagesError("crashed"));
+      stopWorker(job?.onlyFile ? deathOf(err) : new PmdPagesError("crashed"));
     };
     w.on("error", crashed);
     w.on("messageerror", crashed);
@@ -224,9 +224,8 @@ function post(w: Worker, body: Body, limitMs: number): Promise<PagesReply> {
       // A runaway layout holds the worker: end it, and every kept file with it.
       if (worker === w) stopWorker(new PmdPagesError("time"));
     }, limitMs);
-    const wholeFile = body.kind === "layout" || body.kind === "live";
-    pending.set(id, { firstFile: wholeFile && !hasHadFile, resolve, reject, timer });
-    hasHadFile ||= wholeFile;
+    if (body.kind === "layout" || body.kind === "live") filesGiven++;
+    pending.set(id, { onlyFile: filesGiven === 1, resolve, reject, timer });
     heapWatch?.start();
     w.postMessage({ ...body, id });
   });

@@ -16,7 +16,9 @@
  *    included, and V8 collects later the higher its limit is: at about halfway
  *    from the live data to the limit. A watchdog at the old limit refused files
  *    that had opened before the limit was raised (measured: 250,000 one-letter
- *    paragraphs at 2,048 MB).
+ *    paragraphs at 2,048 MB). Halfway from `heapLimitMb` to `hardLimitMb` is
+ *    `refuseAtMb`, so garbage alone does not reach it (measured: 950 MB live
+ *    against 1,024 peaks at 1,528, refused at 1,536).
  *  - **What is left.** More than `HEAP_HEADROOM_MB` of live growth between two
  *    answered polls: a poll waits for a long built-in call (`JSON.parse`) and
  *    for a stalled main thread. Node older than 22.16 has no

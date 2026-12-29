@@ -136,6 +136,30 @@ it.runIf(canWatch)(
   60_000,
 );
 
+/** Takes something from `node:worker_threads` other than types and `parentPort`. */
+function canImportWorker(text: string): boolean {
+  const code = text.replace(/^\s*(?:\/?\*|\/\/).*$/gm, "");
+  const harmless =
+    /import\s+(?:type\s+[^;]*?|\{\s*parentPort\s*\}\s*)from\s*["'](?:node:)?worker_threads["']/g;
+  return /["'](?:node:)?worker_threads["']/.test(code.replace(harmless, ""));
+}
+
+it("the import check sees a worker under another name", () => {
+  for (const line of [
+    'import { Worker as W } from "node:worker_threads";',
+    'import { parentPort, Worker } from "worker_threads";',
+    'import * as wt from "node:worker_threads";',
+    'const { Worker } = await import("node:worker_threads");',
+  ])
+    expect(canImportWorker(line), line).toBe(true);
+  for (const line of [
+    'import type { Worker } from "node:worker_threads";',
+    'import { parentPort } from "node:worker_threads";',
+    '// uses "node:worker_threads"',
+  ])
+    expect(canImportWorker(line), line).toBe(false);
+});
+
 it("every worker thread is started with a watched heap", () => {
   const EXEMPT = new Map([
     // Regex search over a document's flat text: a small heap by construction
@@ -143,10 +167,15 @@ it("every worker thread is started with a watched heap", () => {
     // the file's author does not choose.
     ["src/server/mcp/search-worker.ts", 1],
   ]);
+  const allowed = new Map([...EXEMPT, ["src/server/file-io/bounded-worker.ts", 1]]);
   const found = new Map<string, number>();
+  const importers = new Set<string>();
   for (const [file, text] of SRC_FILES) {
-    const starts = text.match(/new (?:\w+\.)?Worker\(/g)?.length ?? 0;
+    const starts = text.match(/new\s+(?:\w+\.)?Worker\s*\(/g)?.length ?? 0;
     if (starts > 0) found.set(file, starts);
+    if (canImportWorker(text)) importers.add(file);
   }
-  expect(found).toEqual(new Map([...EXEMPT, ["src/server/file-io/bounded-worker.ts", 1]]));
+  expect(found).toEqual(allowed);
+  // Under another name `new` would not show it, so the import is counted too.
+  expect(importers).toEqual(new Set(allowed.keys()));
 });

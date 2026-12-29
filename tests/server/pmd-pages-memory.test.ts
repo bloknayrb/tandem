@@ -83,7 +83,23 @@ it("a layout that ran out after another file's is asked again, in a new worker",
   await again;
 });
 
+it("a page draw that ran out in a worker holding only that file is the file's own failure", async () => {
+  const laid = layOut("k", "x");
+  const w = await posted("layout");
+  w.answer({ laidOut: {} });
+  await laid;
+  const job = expect(drawPage("k", 0)).rejects.toMatchObject({ failure: "too-large" });
+  (await posted("page")).outOfMemory();
+  await job;
+});
+
 it("a page draw that ran out may have been another file's heap, so it can be asked again", async () => {
+  for (const [i, key] of ["other", "k"].entries()) {
+    const laid = layOut(key, "x");
+    await vi.waitFor(() => expect(last?.posted).toHaveLength(i + 2)); // `init` is the first.
+    last?.answer({ laidOut: {} });
+    await laid;
+  }
   const job = expect(drawPage("k", 0)).rejects.toMatchObject({ failure: "crashed" });
   (await posted("page")).outOfMemory();
   await job;
