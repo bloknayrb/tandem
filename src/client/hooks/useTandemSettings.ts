@@ -977,7 +977,7 @@ export function loadSettings(): TandemSettings {
         delete next.defaultMode;
         parsed = next;
       }
-      if ([20, 21].includes(parsed.schemaVersion as number)) {
+      if ([20, 21, 22].includes(parsed.schemaVersion as number)) {
         // v20→v21 (#2168) to v22→v23: pure bumps, in one step for the complexity ceiling.
         parsed = { ...parsed, schemaVersion: 23 };
       }

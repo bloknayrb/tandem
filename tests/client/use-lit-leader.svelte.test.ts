@@ -6,11 +6,8 @@ import {
   type LitLeader,
   TEXT_HOVER_DELAY_MS,
 } from "../../src/client/hooks/useLitLeader.svelte.js";
-import type { Annotation } from "../../src/shared/types.js";
 
-const ann = (id: string, status = "pending") => ({ id, status }) as unknown as Annotation;
-
-let cards = $state<Annotation[]>([]);
+let cards = $state<string[]>([]);
 let active = $state<string | null>(null);
 let under: string | null = null;
 let lit: LitLeader;
@@ -23,12 +20,12 @@ const over = (init: object = {}) =>
 
 beforeEach(() => {
   vi.useFakeTimers();
-  cards = [ann("a"), ann("b"), ann("c")];
+  cards = ["a", "b", "c"];
   active = null;
   under = null;
   stop = $effect.root(() => {
     lit = createLitLeader({
-      getAnnotations: () => cards,
+      hasCard: (id) => cards.includes(id),
       getActiveId: () => active,
       idAt: () => under,
     });
@@ -66,7 +63,7 @@ describe("the lit leader line", () => {
     active = "a";
     flushSync();
     lit.hoverCard("b");
-    cards = [ann("a"), ann("b", "accepted")];
+    cards = ["a"];
     expect(lit.id).toBe("a");
     lit.hoverCard("a highlight");
     expect(lit.id).toBe("a");

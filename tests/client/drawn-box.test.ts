@@ -150,13 +150,16 @@ describe("firstRowSpan", () => {
         return new DOMRect(left, top, width, 20);
       }) as unknown as DOMRectList;
     };
-    const start = dom.querySelector("[data-start]")?.firstChild;
+    // `data-from`: a place among an element's children, as `domAtPos` can answer.
+    const parent = dom.querySelector("[data-from]");
+    const start = parent ?? dom.querySelector("[data-start]")?.firstChild;
+    const offset = Number(parent?.getAttribute("data-from") ?? 0);
     const end = dom.querySelector("[data-end]")?.firstChild;
     if (!start || !end) throw new Error("no start or end");
     const view = {
       dom: dom as HTMLElement,
       domAtPos: (pos: number) =>
-        pos === 0 ? { node: start, offset: 0 } : { node: end, offset: end.textContent!.length },
+        pos === 0 ? { node: start, offset } : { node: end, offset: end.textContent!.length },
     };
     return firstRowSpan(view, 0, 1, ROW);
   }
@@ -174,6 +177,22 @@ describe("firstRowSpan", () => {
         <span class="ProseMirror-widget" data-rects="0 100 900">Name</span>
         <b data-end data-rects="80 100 10">c</b></p>`),
     ).toEqual({ left: 50, right: 90 });
+  });
+
+  it("leaves out a name flag at its very start", () => {
+    expect(
+      span(
+        `<p data-from="0"><span class="ProseMirror-widget" data-rects="0 100 900">Na<i>me</i></span><b data-end data-rects="80 100 10">c</b></p>`,
+      ),
+    ).toEqual({ left: 80, right: 90 });
+  });
+
+  it("begins after an element whose end it starts at", () => {
+    expect(
+      span(
+        `<p><b data-from="1" data-rects="0 100 50">a</b><b data-end data-rects="80 100 10">c</b></p>`,
+      ),
+    ).toEqual({ left: 80, right: 90 });
   });
 
   it("is null when none of it is drawn as text", () => {

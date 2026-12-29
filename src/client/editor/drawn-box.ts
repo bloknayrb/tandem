@@ -95,18 +95,30 @@ function walkBack(root: Element, start: DomPoint, seen: Map<Element, DrawnBox>):
   return found;
 }
 
-/** The text of a range from `first` on, less what ProseMirror draws for itself. */
-function* textIn(root: Node, range: Range, first: Node): Generator<Text> {
+const isWidget = (node: Node): boolean =>
+  node instanceof Element && node.classList.contains("ProseMirror-widget");
+
+function lastWithin(node: Node): Node {
+  let last = node;
+  while (last.lastChild) last = last.lastChild;
+  return last;
+}
+
+/** The text of a range, less what ProseMirror draws for itself. */
+function* textIn(root: Node, range: Range): Generator<Text> {
   const walker = document.createTreeWalker(
     root,
     NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
-    (node) =>
-      node instanceof Element && node.classList.contains("ProseMirror-widget")
-        ? NodeFilter.FILTER_REJECT
-        : NodeFilter.FILTER_ACCEPT,
+    (node) => (isWidget(node) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
   );
-  walker.currentNode = first;
-  let node: Node | null = first;
+  const { startContainer, startOffset } = range;
+  const first =
+    startContainer instanceof Text ? startContainer : startContainer.childNodes[startOffset];
+  // The filter is not asked about the node a walk starts from. So past a name
+  // flag, or the end of an element, begin with the node after it.
+  const begins = first !== undefined && !isWidget(first);
+  walker.currentNode = begins ? first : lastWithin(first ?? startContainer);
+  let node = begins ? first : walker.nextNode();
   while (node && range.intersectsNode(node)) {
     if (node instanceof Text) yield node;
     node = walker.nextNode();
@@ -134,11 +146,10 @@ export function firstRowSpan(
   const end = view.domAtPos(to);
   range.setStart(start.node, start.offset);
   range.setEnd(end.node, end.offset);
-  const first = start.node.childNodes[start.offset] ?? start.node;
   let left = Number.POSITIVE_INFINITY;
   let right = Number.NEGATIVE_INFINITY;
   let onRow: Text | undefined;
-  for (const node of textIn(view.dom, range, first)) {
+  for (const node of textIn(view.dom, range)) {
     text.setStart(node, node === start.node ? start.offset : 0);
     text.setEnd(node, node === end.node ? end.offset : node.length);
     const rects = drawnRects(text);

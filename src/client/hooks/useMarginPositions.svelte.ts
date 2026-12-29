@@ -16,11 +16,13 @@ export interface MarginPositions {
   readonly rowYById: ReadonlyMap<string, number>;
   /** Where the words are, for each line that runs on to them. */
   readonly reachById: ReadonlyMap<string, LeaderReach>;
-  /** The pending annotation whose text is at a point of the window: the shortest,
+  /** The pending annotation that a mark in the text belongs to: the shortest,
    *  where several overlap. A click ranks by type instead (`handleEditorClick`),
    *  because it can also land on a highlight, which has no card here. */
-  idAt: (x: number, y: number) => string | null;
+  idAt: (mark: Element) => string | null;
 }
+
+type PmRange = { from: number; to: number };
 
 /** How far in from each edge of the text column the words on the first row are. */
 export interface LeaderReach {
@@ -102,8 +104,8 @@ function isTall({ top, bottom }: Pick<DrawnBox, "top" | "bottom">): boolean {
  */
 export function _computeNextPositionsForTesting(
   annotations: readonly Annotation[],
-  resolveRange: (ann: Annotation) => { from: number; to: number } | null,
-  boxOf: (range: { from: number; to: number }) => Pick<DrawnBox, "top" | "bottom">,
+  resolveRange: (ann: Annotation) => PmRange | null,
+  boxOf: (range: PmRange) => Pick<DrawnBox, "top" | "bottom">,
   getLayerTop: () => number,
 ): ComputeResult {
   const positions = new Map<string, number>();
@@ -181,7 +183,7 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
   let reachById = $state<Map<string, LeaderReach>>(new Map());
   /** Where the last pass found each pending annotation, good for as long as the
    *  document is the same object. */
-  let found: { doc: PmNode; ranges: Map<string, { from: number; to: number }> } | null = null;
+  let found: { doc: PmNode; ranges: Map<string, PmRange> } | null = null;
 
   function clear(): void {
     found = null;
@@ -209,8 +211,9 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
     const pmDoc = editor.state.doc;
     const lookup = pmAnchorLookup(ydoc, pmDoc);
     const seen = new Map<Element, DrawnBox>();
-    const ranges = new Map<string, { from: number; to: number }>();
+    const ranges = new Map<string, PmRange>();
     found = { doc: pmDoc, ranges };
+    const boxes = new Map<PmRange, DrawnBox>();
     const { positions, rowYs, attempted, thrown } = _computeNextPositionsForTesting(
       annotations,
       (ann) => {
@@ -218,7 +221,11 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
         if (range && ann.status === "pending") ranges.set(ann.id, range);
         return range;
       },
-      ({ from, to }) => drawnBox(editor.view, from, to, seen),
+      (range) => {
+        const box = drawnBox(editor.view, range.from, range.to, seen);
+        boxes.set(range, box);
+        return box;
+      },
       () => layer.getBoundingClientRect().top,
     );
 
@@ -232,15 +239,16 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
     // moves the bottom of its row.
     if (!mapsEqual(byId, positions, isNear)) byId = positions;
     if (!mapsEqual(rowYById, rowYs, isNear)) rowYById = rowYs;
-    measureReach();
+    measureReach(boxes);
   }
 
-  function measureReach(): void {
-    const next = readReach();
+  /** `boxes`: what a pass that has just run measured, in the same layout. */
+  function measureReach(boxes: ReadonlyMap<PmRange, DrawnBox> = new Map()): void {
+    const next = readReach(boxes);
     if (!mapsEqual(reachById, next, isSameReach)) reachById = next;
   }
 
-  function readReach(): Map<string, LeaderReach> {
+  function readReach(boxes: ReadonlyMap<PmRange, DrawnBox>): Map<string, LeaderReach> {
     const reaches = new Map<string, LeaderReach>();
     const wanted = opts.getReachIds();
     const editor = opts.getEditor();
@@ -250,10 +258,11 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
     const column = track.getBoundingClientRect();
     const seen = new Map<Element, DrawnBox>();
     const scratch = [document.createRange(), document.createRange()] as const;
-    for (const [id, { from, to }] of found.ranges) {
+    for (const [id, range] of found.ranges) {
       if (wanted !== "all" && wanted !== id) continue;
+      const { from, to } = range;
       try {
-        const row = drawnBox(editor.view, from, to, seen);
+        const row = boxes.get(range) ?? drawnBox(editor.view, from, to, seen);
         const span = isTall(row) ? null : firstRowSpan(editor.view, from, to, row, scratch);
         if (!span) continue;
         reaches.set(id, {
@@ -267,21 +276,24 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
     return reaches;
   }
 
-  function idAt(x: number, y: number): string | null {
+  function idAt(mark: Element): string | null {
     const editor = opts.getEditor();
     if (!editor || found?.doc !== editor.state.doc) return null;
-    const pos = editor.view.posAtCoords({ left: x, top: y })?.pos;
-    if (pos === undefined) return null;
+    if (!editor.view.dom.contains(mark)) return null;
+    // Not the id on the mark: of several that overlap, it names one. ProseMirror
+    // splits a mark wherever another starts or ends, so its start speaks for all
+    // of it. A point of the window can't tell the end of one from the start of the next.
+    const pos = editor.view.posAtDOM(mark, 0);
     let best: { id: string; length: number } | null = null;
     for (const [id, { from, to }] of found.ranges) {
-      if (pos < from || pos > to || (best && best.length <= to - from)) continue;
+      if (pos < from || pos >= to || (best && best.length <= to - from)) continue;
       best = { id, length: to - from };
     }
     return best?.id ?? null;
   }
 
   const scheduler = createScheduler(recompute);
-  const reachScheduler = createScheduler(measureReach);
+  const reachScheduler = createScheduler(() => measureReach());
 
   // Wire/teardown listeners when editor or layer becomes available (or disabled flips).
   $effect(() => {

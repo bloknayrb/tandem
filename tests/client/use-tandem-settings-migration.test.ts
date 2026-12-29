@@ -1094,6 +1094,14 @@ describe("loadSettings — migration chain", () => {
     expect(loadSettings().hideMarginWithRightPanel).toBe(false);
   });
 
+  it("v22→v23: marginLineReach defaults to hover when absent, and the rest survives", () => {
+    writeRaw({ schemaVersion: 22, hideMarginWithRightPanel: false });
+    const s = loadSettings();
+    expect(s.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
+    expect(s.marginLineReach).toBe("hover");
+    expect(s.hideMarginWithRightPanel).toBe(false);
+  });
+
   it("hideMarginWithRightPanel reads anything but a literal false as true", () => {
     writeRaw({ schemaVersion: CURRENT_SCHEMA_VERSION, hideMarginWithRightPanel: "no" });
     expect(loadSettings().hideMarginWithRightPanel).toBe(true);

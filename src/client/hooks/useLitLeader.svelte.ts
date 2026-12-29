@@ -1,4 +1,3 @@
-import type { Annotation } from "../../shared/types.js";
 import { isHoverPointer } from "../editor/proximity.js";
 import { debounce } from "../utils/debounce.js";
 
@@ -24,22 +23,19 @@ export interface LitLeader {
  * that leaving a card falls back to what was lit before it.
  */
 export function createLitLeader(opts: {
-  /** The margin's annotations. Only a pending one has a card, so only it can be lit. */
-  getAnnotations: () => readonly Annotation[];
+  /** Whether an annotation has a card on the page. Only then can it be lit. */
+  hasCard: (id: string) => boolean;
   getActiveId: () => string | null;
-  /** The margin annotation whose text is at a point of the window, if any. */
-  idAt: (x: number, y: number) => string | null;
+  /** The margin annotation that a mark in the text belongs to, if any. */
+  idAt: (mark: Element) => string | null;
 }): LitLeader {
   let hovered = $state<string | null>(null);
   let focused = $state<string | null>(null);
 
-  const withCard = $derived(
-    new Set(opts.getAnnotations().flatMap((a) => (a.status === "pending" ? [a.id] : []))),
-  );
   // An id without a card is passed over, not cleared: a card can go while the
   // pointer is on it, and then no event says so.
   const id = $derived(
-    [hovered, focused, opts.getActiveId()].find((c) => c !== null && withCard.has(c)) ?? null,
+    [hovered, focused, opts.getActiveId()].find((c) => c !== null && opts.hasCard(c)) ?? null,
   );
 
   const hoverSoon = debounce((next: string) => {
@@ -70,7 +66,7 @@ export function createLitLeader(opts: {
       // behind to end the hover.
       if (!isHoverPointer(e.pointerType) || e.buttons !== 0) return;
       const onMark = (e.target as Element | null)?.closest?.("[data-annotation-id]");
-      const next = onMark ? opts.idAt(e.clientX, e.clientY) : null;
+      const next = onMark ? opts.idAt(onMark) : null;
       if (next === null || next === hovered) hover(next);
       else hoverSoon(next);
     },

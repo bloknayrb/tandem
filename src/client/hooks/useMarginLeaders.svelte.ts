@@ -41,8 +41,12 @@ export function createMarginLeaders(opts: {
     },
     getReachIds: () => (lineReach === "always" ? "all" : lit.id),
   });
+  const pending = $derived(
+    new Set(annotations.flatMap((a) => (a.status === "pending" ? [a.id] : []))),
+  );
   const lit = createLitLeader({
-    getAnnotations: () => annotations,
+    // As the column places them: one whose words are gone has no place, and no card.
+    hasCard: (id) => pending.has(id) && positions.byId.has(id),
     getActiveId: opts.getActiveId,
     idAt: positions.idAt,
   });
