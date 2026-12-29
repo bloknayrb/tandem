@@ -134,12 +134,16 @@ export function blockDescs(view: EditorView): BlockDescs | null {
     if (typeof size !== "number") return null;
     // A top-level widget's desc has no node and no size.
     if (!d.node) continue;
-    if (index < doc.childCount && doc.child(index) === d.node && d.nodeDOM) {
+    if (index >= doc.childCount) return null;
+    const child = doc.child(index);
+    // Only a desc for the document's own child is filed; the start moves by
+    // that child's size either way, so a stale desc shifts no later start.
+    if (child === d.node && d.nodeDOM) {
       starts.push(pos);
       raw.push(d);
     }
     index++;
-    pos += size;
+    pos += child.nodeSize;
   }
   return new BlockDescs(starts, raw);
 }

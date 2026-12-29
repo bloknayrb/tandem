@@ -27,6 +27,27 @@ function setup() {
 }
 
 describe("blockDescs", () => {
+  it("skips a desc not for the document's own child, and later starts stay right", () => {
+    const e = setup();
+    const children = (e.view as unknown as { docView: { children: { node: unknown }[] } }).docView
+      .children;
+    const real = children[0].node;
+    // As mid-update: the first desc's node is no longer the doc's first child
+    // (and its size differs from that child's).
+    children[0].node = e.state.doc.child(2);
+    try {
+      const descs = blockDescs(e.view)!;
+      const starts: number[] = [];
+      e.state.doc.forEach((_n, pos) => starts.push(pos));
+      expect([...descs.keys()]).toEqual(starts.slice(1));
+      starts.slice(1).forEach((pos, i) => {
+        expect(descs.get(pos)!.el).toBe(e.view.dom.children[i + 1]);
+      });
+    } finally {
+      children[0].node = real;
+    }
+  });
+
   it("finds every top-level block's own element by its start", () => {
     const e = setup();
     const descs = blockDescs(e.view);

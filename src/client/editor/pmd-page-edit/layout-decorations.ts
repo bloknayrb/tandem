@@ -105,6 +105,21 @@ export function pairedStarts(doc: PmNode, applied: AppliedLayout): Map<number, n
   return new Map([...pairs].map(([index, rb]) => [rb.ordinal, top[index].pos]));
 }
 
+/**
+ * The answer blocks the layout pairs in `doc` that have a model, by ordinal
+ * only: for the dispatcher, whose layout object gets its prefixes only as
+ * the state's own copy (`withIds`), so working them out on it would be waste.
+ */
+export function pairedModels(
+  doc: PmNode,
+  applied: AppliedLayout,
+): { ordinal: number; model: ModelBlock }[] {
+  return [...pairedStarts(doc, applied).keys()].flatMap((ordinal) => {
+    const model = applied.models.get(ordinal);
+    return model ? [{ ordinal, model }] : [];
+  });
+}
+
 function pairedAnew(doc: PmNode, applied: AppliedLayout): PairedBlock[] {
   const top = topBlocks(doc);
   const pairs = pairRuns(

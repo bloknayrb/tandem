@@ -400,12 +400,15 @@ function caretIntoText(view: EditorView): void {
 }
 
 /** What lengths are read at (`measuredAt`): zoom and ratio apart, and the root's styling. */
-function scaleKey(snapZoom: number): string {
+export function scaleKey(snapZoom: number): string {
   const root = document.documentElement;
   const styled = ["data-theme", "data-density", "data-console-colors", "class"]
     .map((a) => root.getAttribute(a) ?? "")
     .join("|");
-  return `${snapZoom}|${window.devicePixelRatio}|${styled}`;
+  // The editor font is an inline custom property on the root (`useEditorFont`);
+  // only it, since other inline styles there may change on any frame.
+  const font = root.style.getPropertyValue("--tandem-editor-font-family");
+  return `${snapZoom}|${window.devicePixelRatio}|${styled}|${font}`;
 }
 
 class PageEditView {
@@ -545,8 +548,11 @@ class PageEditView {
       const paired = pairedBlocks(view.state.doc, layout.applied);
       const descs = blockDescs(view);
       const keys = idsOf(layout.applied).keys;
+      // The pages read are worked out before and after the drops: before, a
+      // dropped block's old pages (its `wants`); after, its new ones.
+      const was = base ? relaidPages(base, paired, this.known) : null;
       for (const prefix of unkept(this.known, paired, descs, keys, relaid)) this.drop(prefix);
-      const dirty = base ? relaidPages(base, paired, this.known) : this.dirtyPages(st);
+      const dirty = was ? relaidPages(was, paired, this.known) : this.dirtyPages(st);
       const live = new Set(paired.map((b) => b.prefix));
       // Every unpaired block flows, for its colour (black until its next page
       // is drawn, rule 4). One that was measured keeps its lengths, and its

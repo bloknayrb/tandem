@@ -27,6 +27,7 @@ import {
   PE_ON,
   pmdPageEditKey,
   pmdPageEditPlugin,
+  scaleKey,
 } from "../../../src/client/editor/pmd-page-edit/plugin";
 import type { Underlay } from "../../../src/client/editor/pmd-page-edit/underlay";
 import { type PmNodeLike, type RunBlock, textOfNode } from "../../../src/client/utils/pmd-runs";
@@ -612,5 +613,20 @@ describe("flowSets", () => {
     const sets = flowSets(layout, flowing, new Set([p3]), new Map([[p1, {}]]));
     expect([...sets.colour].sort()).toEqual([p1, p2].sort());
     expect(sets.unmeasured.map((f) => f.prefix)).toEqual([p2]);
+  });
+});
+
+describe("scaleKey", () => {
+  it("changes with the editor font, an inline custom property on the root", () => {
+    const root = document.documentElement;
+    const was = root.getAttribute("style");
+    try {
+      const before = scaleKey(1);
+      root.style.setProperty("--tandem-editor-font-family", "serif");
+      expect(scaleKey(1)).not.toBe(before);
+    } finally {
+      if (was === null) root.removeAttribute("style");
+      else root.setAttribute("style", was);
+    }
   });
 });
