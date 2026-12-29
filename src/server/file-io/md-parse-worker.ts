@@ -1,9 +1,10 @@
 /**
  * Worker entry for `md-parse.ts` (#2610): parse one markdown string and post
  * the tree back as JSON, or a refusal when it nests too deeply. It also runs
- * the two Portable Markdown jobs whose cost an untrusted file controls:
+ * the Portable Markdown jobs whose cost an untrusted file controls:
  * reading a `.pmd` (`pmd-load`), listing its comments (`pmd-comments`) and
- * merging an edit back into one (`pmd-save`), and `session-text`: writing a
+ * merging an edit back into one (`pmd-save`), writing both sides of a compare
+ * out as text (`pmd-compare`), and `session-text`: writing a
  * saved session's document out as text (#2619).
  *
  * Bundled as its own tsup entry, `dist/server/file-io/md-parse-worker.js`, so it
@@ -27,6 +28,7 @@ import { readImageAssets } from "./pmd/assets.js";
 import { listComments } from "./pmd/comment-list.js";
 import { countComments } from "./pmd/comments.js";
 import { type CommentsOut, writeComments } from "./pmd/comments-out.js";
+import { comparableTexts } from "./pmd/compare.js";
 import { getSection, parseContainer } from "./pmd/container.js";
 import { loadPmd, PmdFileError, savePmd } from "./pmd/file.js";
 import { saveBody } from "./pmd/locate.js";
@@ -66,6 +68,14 @@ export type WorkerRequest =
       /** Tandem's own comments, when they go into this file. */
       comments?: CommentsOut;
     } & Limits)
+  | ({
+      kind: "pmd-compare";
+      diskText: string;
+      editedJson: string;
+      maxBlocks: number;
+      /** Each side is answered at most one character past this, so the caller sees it was cut. */
+      maxSideChars: number;
+    } & Limits)
   /** `ydocState`: a session file's base64 state. The reply's `json` is the bare text. */
   | ({ kind: "session-text"; ydocState: string; format: string } & Limits);
 
@@ -74,6 +84,16 @@ export interface PmdLoadPayload {
   tree: Root;
   issueCount: number;
   conditions: { bom: boolean; cr: boolean; unterminated: boolean };
+}
+
+/** What `pmd-compare` answers with, as JSON. */
+export interface PmdComparePayload {
+  /** The edited document. */
+  current: string;
+  /** The file on disk. */
+  other: string;
+  /** Tandem can't save into the file as it is on disk (line endings, a BOM, no end marker). */
+  diskUnsafe: boolean;
 }
 
 /**
@@ -115,6 +135,8 @@ export function reply(message: WorkerRequest): WorkerReply {
       return pmdLoad(message);
     case "pmd-save":
       return pmdSave(message);
+    case "pmd-compare":
+      return pmdCompare(message);
     case "pmd-comments": {
       const parsed = parseContainer(message.text);
       if (!parsed.ok) return { ok: false, pmdFile: parsed.error };
@@ -182,20 +204,59 @@ export function countBlocks(tree: Root): number {
   return n;
 }
 
+/** Why a tree is past the limits, or null. Drops the tree's positions. */
+function overLimit(tree: Root, limits: { maxDepth: number; maxBlocks: number }) {
+  if (stripPositionsAndMeasureDepth(tree) > limits.maxDepth) return "parse-depth" as const;
+  return countBlocks(tree) > limits.maxBlocks ? ("block-count" as const) : null;
+}
+
 function pmdLoad(message: Extract<WorkerRequest, { kind: "pmd-load" }>): WorkerReply {
   try {
     const loaded = loadPmd(message.text);
-    if (stripPositionsAndMeasureDepth(loaded.tree) > message.maxDepth) {
-      return { ok: false, reason: "parse-depth" };
-    }
-    if (countBlocks(loaded.tree) > message.maxBlocks) {
-      return { ok: false, reason: "block-count" };
-    }
+    const reason = overLimit(loaded.tree, message);
+    if (reason) return { ok: false, reason };
     const payload: PmdLoadPayload = {
       tree: loaded.tree,
       // Lines, not issues: one line can hold two (raw HTML inside an unclosed directive).
       issueCount: new Set(loaded.issues.map((i) => i.line)).size,
       conditions: loaded.conditions,
+    };
+    return capped(JSON.stringify(payload), message.maxReplyChars);
+  } catch (err) {
+    if (err instanceof PmdFileError) return { ok: false, pmdFile: err.detail };
+    throw err;
+  }
+}
+
+/**
+ * Both texts, or null when they are too deep to write. By then the file has
+ * passed its own checks, so a stack overflow here must not be answered as the
+ * file's nesting: it can be the document's, and Reload would work.
+ */
+function textsWithin(diskText: string, edited: Root) {
+  try {
+    return comparableTexts(diskText, edited);
+  } catch (err) {
+    if (err instanceof RangeError) return null;
+    throw err;
+  }
+}
+
+/**
+ * Both sides of a compare, as text. The file is refused exactly where opening
+ * it would be, so a comparison never shows a version that Reload can't load.
+ */
+function pmdCompare(message: Extract<WorkerRequest, { kind: "pmd-compare" }>): WorkerReply {
+  try {
+    const { tree, conditions } = loadPmd(message.diskText);
+    const reason = overLimit(tree, message);
+    if (reason) return { ok: false, reason };
+    const texts = textsWithin(message.diskText, JSON.parse(message.editedJson) as Root);
+    if (texts === null) return { ok: false, reason: "parse-memory" };
+    const payload: PmdComparePayload = {
+      current: texts.current.slice(0, message.maxSideChars + 1),
+      other: texts.other.slice(0, message.maxSideChars + 1),
+      diskUnsafe: conditions.bom || conditions.cr || conditions.unterminated,
     };
     return capped(JSON.stringify(payload), message.maxReplyChars);
   } catch (err) {

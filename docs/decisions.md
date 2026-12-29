@@ -4531,7 +4531,13 @@ The MCP features announced on 2026-11-24 prompted a plan to enforce that rule on
 - **It closes when the question goes away, not on the request's success.** The route answers 200 for a stale `detectedAt` and for a reload it skipped.
 - **Rows are paired before the 2,000-row cap.** Capping the one-column rows and pairing them afterwards would show a large replacement as one full column beside an empty one.
 - **Accepted:** the file watcher reports half a second late, and on some network folders not at all, so the left column can be out of date without the window knowing. Keep still backs up what is on disk, and Reload loads the newest.
-- **Not covered:** `.pmd` (the two sides are not read alike yet), and picking change by change.
+- **Not covered:** picking change by change. (`.pmd` was left out here; the 2026-12-29 amendment adds it.)
+
+**Amendment (2026-12-29): Compare for `.pmd`.** The banner's compare takes a `.pmd` too (`canCompareWithDisk`); Version history's does not (`canCompareWithBackups`), because a `.pmd` has two kinds of backup, a whole file and the body as Markdown.
+
+- **Both sides are spelled the same way.** The worker job `pmd-compare` (`src/server/file-io/pmd/compare.ts`) puts the document and the body on disk through the form a save compares them in, then through one Markdown writer. What a save drops or respells is no difference, so a document just saved equals its file; `tests/server/file-io/pmd-compare.test.ts` holds that over generated documents. Nothing of the file is parsed on the main thread.
+- **Only the text is compared, and the window always says so.** "The text is the same" is never "the same file": pictures, title, styles, comments, form answers and settings are named as not compared, in both layouts and in what a screen reader hears.
+- **A refusal says what is still possible.** A file on disk that Tandem can't read can't be reloaded or saved into either, so the message points to Save As, and does not send the user round Refresh. A file it can read but not save into (Windows line endings, a byte-order mark, no end marker) is compared, with that said.
 
 **Amendment (2026-12-24, #2619): the same copy for a document that will not open.** A session can hold unsaved edits for a file that has grown past `MAX_FILE_SIZE`, been deleted, or now opens at another path. Its document fails to open on every start, so there is no Version history to look in, and the session was deleted at once (a missing file) or after 30 days. `src/server/documents/stranded-edits.ts` now writes the edits as a `-unsaved` backup, under the user's own name, and one notice gives its path. Reading a session that size can take more memory than the server has, so it happens in the parse worker, after the restore. The session stays, so the ordinary restore brings the edits back if the file opens again.
 

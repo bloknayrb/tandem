@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import fs from "fs";
 import path from "path";
+import { pmdText } from "../helpers/pmd-fixture";
 import {
   cleanupAllOpenDocuments,
   cleanupFixtureDir,
@@ -49,6 +50,28 @@ async function raiseConflict(page: Page, typed: string): Promise<string> {
     })
     .toContain(typed);
   fs.writeFileSync(filePath, "# Replaced\n\nThe external version.\n");
+  await expect(page.getByTestId("external-conflict-banner")).toBeVisible({ timeout: 10_000 });
+  return filePath;
+}
+
+/** The same for a `.pmd`, whose edits wait for a save. */
+async function raisePmdConflict(page: Page, typed: string): Promise<string> {
+  const filePath = path.join(tmpDir, "notes.pmd");
+  fs.writeFileSync(filePath, pmdText("The first paragraph.\n\nThe second one."));
+  await mcp.callTool("tandem_open", { filePath });
+  await page.goto("/");
+  const first = page.locator(".tiptap p", { hasText: "The first paragraph." });
+  await expect(first).toBeVisible({ timeout: 15_000 });
+  await first.click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(` ${typed}`);
+  await expect
+    .poll(async () => {
+      const r = (await mcp.callTool("tandem_getTextContent", {})) as { data?: { text?: string } };
+      return r.data?.text ?? "";
+    })
+    .toContain(typed);
+  fs.writeFileSync(filePath, pmdText("The first paragraph.\n\nThe external version."));
   await expect(page.getByTestId("external-conflict-banner")).toBeVisible({ timeout: 10_000 });
   return filePath;
 }
@@ -156,4 +179,25 @@ test("a file that changes again while Compare is open must be refreshed before c
   await modal.getByTestId("compare-keep").click();
   await expect(modal).toBeHidden({ timeout: 10_000 });
   await expect(page.locator(".tiptap")).toContainText("STILL MINE");
+});
+
+test("Compare shows a .pmd's text on both sides, and Keep then saves into the file", async ({
+  page,
+}) => {
+  const filePath = await raisePmdConflict(page, "MY PMD EDIT");
+  await page.getByTestId("external-conflict-compare-btn").click();
+  const modal = page.getByTestId("compare-modal");
+  await expect(modal.getByTestId("diff-table")).toBeVisible({ timeout: 20_000 });
+  await expect(modal.getByTestId("diff-pmd-note")).toContainText("Only the text is compared");
+  const cells = (kind: string) => modal.locator(`[data-testid='diff-cell'][data-kind='${kind}']`);
+  await expect(cells("remove").filter({ hasText: "The external version." })).toBeVisible();
+  await expect(cells("add").filter({ hasText: "MY PMD EDIT" })).toBeVisible();
+
+  await modal.getByTestId("compare-keep").click();
+  await expect(modal).toBeHidden({ timeout: 10_000 });
+  await expect(page.locator(".tiptap")).toContainText("MY PMD EDIT");
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect
+    .poll(() => fs.readFileSync(filePath, "utf-8"), { timeout: 15_000 })
+    .toBe(pmdText("The first paragraph. MY PMD EDIT\n\nThe second one."));
 });
