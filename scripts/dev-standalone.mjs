@@ -213,9 +213,10 @@ export async function launchStandalone({
     throw new Error("Standalone startup aborted while waiting for backend readiness");
   }
 
-  // The monitor is deliberately NOT spawned here.
+  // No push consumer is started here, deliberately.
   //
-  // It subscribes to `/api/events` as an `"external"` consumer with no Claude
+  // This script used to start one (the plugin monitor, removed in 1.5). It
+  // subscribed to `/api/events` as an `"external"` consumer with no Claude
   // behind it, so it permanently held `subscribers >= 1` in every dev session.
   // That is a live instance of the inert-consumer problem: `subscribers === 0`
   // is the only sound negative the server has, so a standing fake consumer
@@ -223,16 +224,15 @@ export async function launchStandalone({
   // Claude" notice, the status-pill delivery caveat, and `tandem doctor`'s push
   // check — for exactly the people building and verifying those features.
   //
-  // Run `npx tsx src/monitor/index.ts` by hand when you are actually testing
-  // the monitor. Do not restore this: an always-on consumer is not a neutral
-  // default, it is a mask.
+  // Open the stream by hand when you are actually testing push delivery. Do not
+  // restore this: an always-on consumer is not a neutral default, it is a mask.
   console.error(`[standalone] Backend ready at ${baseUrl}`);
   // Printed, not only commented: the person who needs this is watching this
   // terminal wondering why idle-wake stopped working. A signal that lives only
   // where nobody looks is the same mistake in miniature.
   console.error(
-    "[standalone] Monitor NOT started — an always-on consumer masks `subscribers === 0`. " +
-      "Run `npx tsx src/monitor/index.ts` to test push delivery.",
+    "[standalone] No push consumer started — an always-on one masks `subscribers === 0`. " +
+      `Run \`curl -N ${baseUrl}/api/events\` to watch push delivery.`,
   );
 
   return { baseUrl, client, server };

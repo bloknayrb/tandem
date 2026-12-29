@@ -20,8 +20,7 @@
  * which ships no `node_modules` — the entry would exist (so an `existsSync`
  * guard would happily write it into the user's config) and then die on
  * `ERR_MODULE_NOT_FOUND`, which is strictly worse than the `npx` it replaced.
- * `dist/channel/` and `dist/monitor/` are the same pattern for the same
- * reason; this is the third.
+ * `dist/channel/` is the same pattern for the same reason.
  *
  * The runtime stays in `src/cli/mcp-stdio.ts` so `tandem mcp-stdio` — still
  * used by the npx fallback, the plugin manifest and the Cowork bridge — and
@@ -38,12 +37,8 @@ import "../cli/require-node.js";
 // `process.exit(1)` calls for one fault.
 import { runMcpStdio } from "../cli/mcp-stdio.js";
 
-// Run unconditionally. `src/monitor/index.ts` guards its equivalent with an
-// `isDirectRun` check, and that guard is load-bearing THERE because it
-// re-exports its runtime and is imported by `tests/monitor/*` — importing it
-// must not start a monitor. This file exports nothing and nothing imports it;
-// it exists only to be `node dist/stdio-bridge/index.js`. Copying the guard
-// across would be ceremony protecting against a caller that cannot exist.
+// Run unconditionally: this file exports nothing and nothing imports it; it
+// exists only to be `node dist/stdio-bridge/index.js`.
 runMcpStdio().catch((err) => {
   // stderr only — stdout is the MCP wire (Critical Rule 3).
   console.error("[Tandem stdio-bridge] Fatal error:", err);

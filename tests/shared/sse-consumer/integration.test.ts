@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { TANDEM_MODE_DEFAULT } from "../../src/shared/constants.js";
-import { TandemModeSchema } from "../../src/shared/types.js";
-import { createFetchStub, installMonitorFakeTimers } from "./fetch-harness.js";
+import { TANDEM_MODE_DEFAULT } from "../../../src/shared/constants.js";
+import { TandemModeSchema } from "../../../src/shared/types.js";
+import { createFetchStub, installConsumerFakeTimers } from "../../helpers/fetch-harness.js";
+import { getCachedMode, resetConsumerHost } from "../../helpers/sse-consumer-host.js";
 
-// Both the server-side /api/mode handler and the monitor/channel-side
+// Both the server-side /api/mode handler and the consumer-side
 // getCachedMode() now converge on the SAME cold-start default
-// (TANDEM_MODE_DEFAULT, "tandem"). The monitor side additionally became
+// (TANDEM_MODE_DEFAULT, "tandem"). The consumer side additionally became
 // stale-preserving (#822): once a real mode has been observed, a transient
 // /api/mode failure leaves the mode unchanged — it only ever reverts to the
 // cold-start default when no successful fetch has landed yet. Having both
@@ -14,12 +15,11 @@ import { createFetchStub, installMonitorFakeTimers } from "./fetch-harness.js";
 describe("mode default convergence", () => {
   let stub: ReturnType<typeof createFetchStub>;
 
-  beforeEach(async () => {
-    installMonitorFakeTimers();
+  beforeEach(() => {
+    installConsumerFakeTimers();
     stub = createFetchStub();
     stub.install();
-    const mod = await import("../../src/monitor/index.js");
-    mod._resetMonitorStateForTests();
+    resetConsumerHost();
   });
   afterEach(() => {
     stub.restore();
@@ -43,19 +43,17 @@ describe("mode default convergence", () => {
     expect(TANDEM_MODE_DEFAULT).toBe("tandem");
   });
 
-  it("monitor side uses the cold-start default 'tandem' when /api/mode omits the mode field on a cold start", async () => {
+  it("consumer side uses the cold-start default 'tandem' when /api/mode omits the mode field on a cold start", async () => {
     stub.on("/api/mode", () => new Response(JSON.stringify({}), { status: 200 }));
-    const { getCachedMode } = await import("../../src/monitor/index.js");
     expect(await getCachedMode()).toBe(TANDEM_MODE_DEFAULT);
   });
 
-  it("monitor side preserves an observed 'solo' across a later malformed /api/mode response (does NOT revert to the default)", async () => {
+  it("consumer side preserves an observed 'solo' across a later malformed /api/mode response (does NOT revert to the default)", async () => {
     let serveMalformed = false;
     stub.on("/api/mode", () => {
       if (serveMalformed) return new Response(JSON.stringify({}), { status: 200 });
       return new Response(JSON.stringify({ mode: "solo" }), { status: 200 });
     });
-    const { getCachedMode } = await import("../../src/monitor/index.js");
     expect(await getCachedMode()).toBe("solo");
 
     serveMalformed = true;

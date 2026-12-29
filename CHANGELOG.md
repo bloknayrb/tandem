@@ -15,11 +15,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **When a file changed on disk, Compare shows both versions side by side, and you can choose there.** The file on disk is on the left and your document on the right, with changed lines level and changed words marked. **Keep my edits** and **Reload from file** are in the same window. If the file changes again while you are looking, Tandem asks you to refresh first. For `.md` and `.txt` files.
 - **Long documents with many comments are much faster.** Tandem used to search the document from its first line once for every comment, each time Claude read the comments and each time you typed, and to measure every heading each time you scrolled. On a 5 MB document with 300 comments, Claude now reads the comments in under 0.1 seconds (was 3.7), scrolling is smooth (was two frames a second), a new comment shows in the margin in about a second (was 20), and typing is about twice as fast. Short documents were already fast and are unchanged.
+
+### Removed
+
+- **`tandem monitor` is gone.** Only Tandem plugins from before 1.3 used it, and they run it from the Tandem version they were made for, so they keep working. Run from this version it says to update the plugin.
 
 ### Fixed
 
 - **A `.pmd` file's own comments show once in the margins.** With comment cards in the margins, each comment that came with the file was drawn on both sides of the page. They now show on the right only. In a narrow window, where cards shrink to dots, theirs showed a cut-off name; they are dots now too.
+- **Comment cards stay beside their place when the text is hidden.** With comment cards in the margins, a comment on a `.pmd` file's callout sat near the top of the document instead of beside the callout, and collapsing a section left its comments beside unrelated text. A collapsed section's comments now wait beside its heading, and a reply you had started typing stays. Selecting everything with the last section collapsed opened the formatting popup in the window's corner; it now opens by that section's heading.
 - **Files opened just before a crash come back (#2900).** Tandem recorded a file for reopening only once it had been open for five seconds, and up to a minute later after a forced reload or **Clear all…**, so a crash before that lost its tab. It now records it right away. If Tandem stops again within seconds of reopening such a file, it leaves the file closed and tells you its name, so a file that crashes Tandem can't keep it from starting.
 - **The desktop app remembers the zoom you see (#2862).** Zooming with `Ctrl` and the scroll wheel wasn't saved at all, and zooming with the keys could save a different level than the one on screen. Zoom now goes from 50% to 200% in the same steps on every system. On Windows, pinching a touch screen no longer magnifies the window. `Ctrl+Alt+0` makes plain text again instead of resetting the zoom.
 - **The outline marks the right section when one is collapsed.** With a section collapsed, the outline could mark a heading hidden inside it as the one you were reading. It now marks the collapsed heading.

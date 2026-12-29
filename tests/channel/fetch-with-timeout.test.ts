@@ -1,6 +1,6 @@
 /**
- * Tests for the shared `fetchWithTimeout` helper that channel/ and monitor/
- * route through. Mirrors `tests/monitor/timeouts.test.ts` patterns.
+ * Tests for the shared `fetchWithTimeout` helper that the channel
+ * shim and the shared SSE consumer route through.
  *
  * Coverage:
  *  - timeout fires within bounded ms
@@ -16,7 +16,7 @@ import {
   fetchWithTimeout,
   isAbortOrTimeoutError,
 } from "../../src/shared/fetch-with-timeout.js";
-import { createFetchStub, installMonitorFakeTimers } from "../monitor/fetch-harness.js";
+import { createFetchStub, installConsumerFakeTimers } from "../helpers/fetch-harness.js";
 
 describe("fetchWithTimeout", () => {
   let stub: ReturnType<typeof createFetchStub>;
@@ -26,7 +26,7 @@ describe("fetchWithTimeout", () => {
     process.env = { ...originalEnv };
     delete process.env.TANDEM_AUTH_TOKEN;
     delete process.env.CLAUDE_PLUGIN_OPTION_AUTH_TOKEN;
-    installMonitorFakeTimers();
+    installConsumerFakeTimers();
     stub = createFetchStub();
     stub.install();
   });

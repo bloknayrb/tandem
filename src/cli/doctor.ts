@@ -231,7 +231,7 @@ class Recorder {
  * whatever `engines` currently declares, so it never again silently
  * disagrees with it. `src/cli/node-version.ts`'s CLI startup guard is
  * deliberately NOT unified with this constant — it gates every `tandem`
- * invocation (including the plugin's `tandem-channel`/`monitor` entries) on
+ * invocation (including the plugin's `tandem-channel` entry) on
  * the real ~22.0.0 runtime floor, and tightening it to 22.12.0 would refuse
  * to start on Node versions that run Tandem correctly today. The two are not
  * unrelated, though: {@link evaluateNodeVersion} consults that guard's own

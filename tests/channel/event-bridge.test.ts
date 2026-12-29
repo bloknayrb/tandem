@@ -12,7 +12,7 @@
  *   - retry loop reports CHANNEL_CONNECT_FAILED once per outage and keeps
  *     retrying past exhaustion — it never exits (#1804)
  *
- * Reuses the monitor's fetch-harness for stream control + fetch stubbing.
+ * Uses the shared fetch-harness for stream control + fetch stubbing.
  * `vi.resetModules()` between tests defeats the channel's module-level mode
  * cache so per-test mode stubs are observed without TTL bleed.
  */
@@ -24,10 +24,10 @@ import { OWNERSHIP_CHANGED_SSE_FRAME } from "../../src/shared/events/wake-scope.
 import {
   ControllableStream,
   createFetchStub,
-  installMonitorFakeTimers,
+  installConsumerFakeTimers,
   sseFrame,
   sseResponse,
-} from "../monitor/fetch-harness.js";
+} from "../helpers/fetch-harness.js";
 
 interface MockServer {
   notification: ReturnType<typeof vi.fn>;
@@ -57,7 +57,7 @@ interface Harness {
 }
 
 function setupHarness(modeBody: { mode: "tandem" | "solo" } = { mode: "tandem" }): Harness {
-  installMonitorFakeTimers();
+  installConsumerFakeTimers();
   const stub = createFetchStub();
   stub.install();
   const awarenessCalls: Harness["awarenessCalls"] = [];
@@ -226,7 +226,7 @@ describe("event-bridge: mode is stale-preserving across /api/mode failure", () =
   let modeShouldFail: boolean;
 
   beforeEach(() => {
-    installMonitorFakeTimers();
+    installConsumerFakeTimers();
     h = {
       stub: createFetchStub(),
       mcp: mockMcpServer(),
@@ -485,7 +485,7 @@ describe("event-bridge: retry counter resets after stable uptime", () => {
   });
 
   it("retry counter resets after STABLE_CONNECTION_MS of continuous uptime", async () => {
-    // Mirror of tests/monitor/retry.test.ts. Accumulate retries BEFORE the
+    // Mirror of tests/shared/sse-consumer/retry.test.ts. Accumulate retries BEFORE the
     // stable-uptime period so the reset has something to reset. Attempts 1+2
     // fail (retries climbs to 2), attempt 3 succeeds and stays up past
     // STABLE_CONNECTION_MS (60s) so onStable fires and retries resets to 0.
@@ -551,9 +551,6 @@ describe("event-bridge: retry exhaustion -> CHANNEL_CONNECT_FAILED", () => {
   });
 
   it("POSTs CHANNEL_CONNECT_FAILED after CHANNEL_MAX_RETRIES and keeps retrying", async () => {
-    // The shim shares the consumer with the plugin monitor, so this is the
-    // second host's proof that one fix covered both — `src/channel/
-    // event-bridge.ts` needed no change of its own.
     let attempts = 0;
     h.stub.on("/api/events", () => {
       attempts++;

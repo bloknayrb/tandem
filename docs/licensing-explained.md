@@ -379,7 +379,7 @@ fails if `licenseGateMiddleware`, `licenseGate()` or `gatedTool()` reappear anyw
 `tests/server/license-gate-coverage.test.ts` pins the handshake (armed: refused, and a fresh-trial twin
 admitted) and that the check sits above the `isInit` branch. `tests/server/license-module-seam.test.ts`
 pins which files import each `src/server/license/` module, and that the bundles built without the
-licence `define` — the stdio bridge, the channel shim, the monitor, the shared SSE consumer —
+licence `define` — the stdio bridge, the channel shim, the shared SSE consumer —
 reach none of them; those key only on the wire payload `error === "LICENSE_REQUIRED"`.
 `tests/server/license-armed-restricted.test.ts` is the armed probe of the MCP, push, chat and stdio
 admission points, each paired with a fresh-trial twin, and proves the seven browser write routes
@@ -400,7 +400,7 @@ refused `initialize`, and only that, appends `AI_REFUSAL_RECONNECT_HINT` saying 
 logs one stderr line. The bridge's own replayed `initialize` draws the hint too, so it strips it
 before latching: that host's session never failed.) The shared SSE consumer treats a
 `LICENSE_REQUIRED` 403 as a refusal, not an outage — no retry ladder, no `channel-error` report — and
-retries every 5 minutes; the monitor prints the refusal once on stdout. The
+retries every 5 minutes. The
 [plugin wake](glossary.md#plugin-wake) uses none of that code: a 403 makes it let go of the stream
 without a word, and the next Tandem tool that works starts it again. The channel shim sends
 the model one channel notification (`event_type: license_refused`) per refused stretch. (Its
@@ -480,7 +480,7 @@ seven routes Surface B gated is called from `src/client/` and nowhere else — `
 `editor/toolbar/highlight-remover.ts` (the highlight toggle-off and eraser), `apply-changes` from
 `ApplyChangesButton.svelte`, `scratchpad` from `actions/builtin.svelte.ts`, `backups/restore` from `utils/backups.ts` (the Version history),
 `document/reload` from `editor/SourceView.svelte`, `external-conflict/resolve` from
-`ExternalConflictBanner.svelte`; and `POST /api/open` with `force: true` from
+`hooks/useExternalConflict.svelte.ts` (the changed-on-disk banner and its Compare window); and `POST /api/open` with `force: true` from
 `client/utils/server-paths.ts`. They are the **browser's** write path, twins of an MCP tool only in
 that both end at the same Y.Doc. Keyless editing is granted, so #1521 deleted their gates outright.
 The genuinely AI-facing `/api` surface is the `/api/channel-*` family plus `/api/events` and

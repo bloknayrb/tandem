@@ -2,7 +2,7 @@
 
 [Home](README.md) › [Using Tandem](maps/using-tandem.md)
 
-The `tandem` command is the entry point for the npm-installed Tandem package. It dispatches to a small set of subcommands. The server and `tandem setup` log to stderr. `tandem doctor`, `tandem license`, `tandem activate`, `tandem deactivate`, `--help` and `--version` print their results on stdout. Only the stdio subcommands (`tandem mcp-stdio`, `tandem channel`, `tandem monitor`) reserve stdout for the MCP wire protocol.
+The `tandem` command is the entry point for the npm-installed Tandem package. It dispatches to a small set of subcommands. The server and `tandem setup` log to stderr. `tandem doctor`, `tandem license`, `tandem activate`, `tandem deactivate`, `--help` and `--version` print their results on stdout. Only the stdio subcommands (`tandem mcp-stdio`, `tandem channel`) reserve stdout for the MCP wire protocol.
 
 ## Subcommands
 
@@ -97,17 +97,9 @@ tandem channel
 
 Not intended for direct user invocation — a `tandem-channel` MCP entry wires it up: the one `tandem setup --apply --with-channel-shim` writes, or the one the Tandem plugin carries in its manifest. Either stays inert unless the session is started with the channel flag.
 
-### `tandem monitor`
+### `tandem monitor` (removed)
 
-Kept for Tandem plugins from before Tandem 1.3, whose manifest runs it as `npx -y tandem-editor@<version> monitor`. Newer plugins wake Claude with their own [plugin wake](glossary.md#plugin-wake) and never start it. It subscribes to `/api/events` and writes one line to stdout per event, for Claude Code to surface as a notification. Those plugins start it on first use of the Tandem skill, on Claude Code 2.1.212 or newer, where Claude Code offers a Monitor tool. If it reports `exit 127`, see [Troubleshooting](troubleshooting.md#plugin-monitor-reports-script-failed-exit-127).
-
-```bash
-tandem monitor
-```
-
-Not intended for direct user invocation. Reads `TANDEM_URL` to find the local server. Do not run it *and* the channel shim: each delivers independently, so a session with both receives every event twice.
-
-Each line it prints is a **wake, not a report**: the event type and an instruction to call `tandem_checkInbox`, never the annotation body, chat text, document slice or filename. That matches [ADR-049](decisions.md) decision 2, which every other push path already follows — a line here becomes an unsolicited model turn, and a model that answers from a payload never polls, so the item is never marked surfaced. The full event is still read inside the monitor process to attribute the "Claude is working" indicator to a document; it just does not reach the model.
+Removed in Tandem 1.5. It was how the Tandem plugin from before 1.3 woke Claude, and that plugin runs it from its own pinned npm version, so it keeps working there. Running it from a newer Tandem prints a line saying to update the plugin and exits `1`; newer plugins wake Claude with their own [plugin wake](glossary.md#plugin-wake).
 
 ### `tandem activate <license|path>`
 
@@ -186,8 +178,8 @@ Prints usage and exits.
 
 | Script | What it runs |
 |---|---|
-| `npm run build` | Production build: typecheck, Vite client build, font-asset check, then tsup's five bundles — `dist/server`, `dist/cli`, `dist/channel`, `dist/monitor`, `dist/stdio-bridge` — then writes `dist/THIRD_PARTY_NOTICES.txt`. The client step is `scripts/build-client.mjs`, not a bare `vite build`. |
-| `npm run build:server` | tsup only — bundles server, CLI, channel shim, monitor and the stdio bridge into `dist/`. A missing `dist/stdio-bridge/` is not a build error: the generated `tandem` MCP entry silently falls back to bare `npx` behind a `log::warn!`. |
+| `npm run build` | Production build: typecheck, Vite client build, font-asset check, then tsup's four bundles — `dist/server`, `dist/cli`, `dist/channel`, `dist/stdio-bridge` — then writes `dist/THIRD_PARTY_NOTICES.txt`. The client step is `scripts/build-client.mjs`, not a bare `vite build`. |
+| `npm run build:server` | tsup only — bundles server, CLI, channel shim and the stdio bridge into `dist/`. A missing `dist/stdio-bridge/` is not a build error: the generated `tandem` MCP entry silently falls back to bare `npx` behind a `log::warn!`. |
 | `npm run build:reaper` | Builds the `tandem-reaper` sidecar. Both declared `externalBin`s must exist or `tauri dev` / `tauri build` fails its existence check. |
 | `npm run build:tauri` | Downloads the Node sidecar, builds `tandem-reaper`, then runs the Tauri production build with the repo's own `@tauri-apps/cli` — produces installers. |
 | `npm run check:fonts` | Validates that all referenced font assets are present. Requires a prior `npm run build`: it inspects the built `dist/client/index.html` and errors if that file is absent. |

@@ -52,7 +52,6 @@
     "src/server/**/*.ts",
     "src/shared/**/*.ts",
     "src/channel/**/*.ts",
-    "src/monitor/**/*.ts",
     "src/cli/**/*.ts",
     "src/stdio-bridge/**/*.ts",
     // The two Cloudflare Workers. They were reached only TRANSITIVELY, via the
@@ -82,7 +81,6 @@
     "tests/cli/**/*.ts",
     "tests/docs/**/*.ts",
     "tests/helpers/**/*.ts",
-    "tests/monitor/**/*.ts",
     "tests/plugin/**/*.ts",
     "tests/scripts/**/*.ts",
     "tests/server/**/*.ts",

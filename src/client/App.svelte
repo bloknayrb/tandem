@@ -1643,12 +1643,12 @@ const marginPositions = createMarginPositions({
   getAnnotations: () => [...marginNotes, ...marginComments],
   getLayerEl: () => marginLayerEl,
   getEnabled: () => editorStage.effectivelyOn,
+  getTextVisibility: () => settingsState.settings.showRawMarkdown,
 });
 let sectionIndex = $state(-1);
 const headingsState = createHeadings({ getEditor: () => editor });
-// Replies feed the bubble reply count + thread preview. We observe the raw
-// Y.Map here; MarginColumn applies the `getVisibleReplies()` ADR-027 filter
-// at the lookup site so note / highlight bubbles never expose replies.
+// The raw Y.Map, for the bubble reply count and thread preview. MarginColumn applies the ADR-027
+// filter (`getVisibleReplies()`) at the lookup, so note / highlight bubbles never expose replies.
 const marginReplies = createAnnotationReplies({
   getYdoc: () => activeTab?.ydoc ?? null,
 });

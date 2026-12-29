@@ -17,7 +17,7 @@ import {
  * #2422: Tandem's own programs never send a loopback request through an
  * environment proxy.
  *
- * Each of the stdio bridge, the channel shim and the monitor is the REAL
+ * Each of the stdio bridge and the channel shim is the REAL
  * program, started in its own process with Node's environment proxy on and
  * `HTTP_PROXY` naming a recording proxy. The proxy variables must be
  * on the CHILD: Node fixes its dispatcher at start-up, so setting them in this
@@ -34,7 +34,6 @@ const root = resolve(__dirname, "../..");
 const entries = {
   bridge: ["src/cli/index.ts", "mcp-stdio"],
   shim: ["src/channel/index.ts"],
-  monitor: ["src/monitor/index.ts"],
 } as const;
 
 const suite = nodeHonoursEnvProxy() ? describe : describe.skip;
@@ -199,7 +198,7 @@ async function run(kind: Kind, style: ProxyStyle, host = "127.0.0.1") {
     await new Promise((r) => setTimeout(r, 700));
     p.send(INITIALIZE);
     await waitFor(() => p.stdout().includes('"id":1'), "the bridge's initialize response");
-  } else if (kind === "shim") {
+  } else {
     await new Promise((r) => setTimeout(r, 700));
     p.send(INITIALIZE);
     // The channel notification itself, not any text that merely mentions the type.
@@ -207,8 +206,6 @@ async function run(kind: Kind, style: ProxyStyle, host = "127.0.0.1") {
       () => p.stdout().includes("notifications/claude/channel"),
       "the pushed event as a channel notification",
     );
-  } else {
-    await waitFor(() => p.stdout().includes("Tandem: annotation:created"), "the pushed event");
   }
   return { up, tunnel, p };
 }
@@ -224,7 +221,7 @@ suite("loopback requests never use an environment proxy (#2422)", () => {
     );
   }, 30_000);
 
-  it.each(["bridge", "shim", "monitor"] as const)(
+  it.each(["bridge", "shim"] as const)(
     "%s: not proxied, the upstream gets the Authorization header, and the SSE stream streams",
     async (kind) => {
       const { up, tunnel } = await run(kind, "env-var");

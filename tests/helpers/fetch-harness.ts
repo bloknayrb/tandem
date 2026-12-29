@@ -1,4 +1,3 @@
-// tests/monitor/fetch-harness.ts
 import { vi } from "vitest";
 
 /**
@@ -109,13 +108,13 @@ export function sseFrame(event: unknown, id?: string): string {
 }
 
 /**
- * Install fake timers with the faking surface the monitor tests need.
+ * Install fake timers with the faking surface the SSE consumer tests need.
  * Explicitly opts into faking setTimeout, clearTimeout, setInterval,
  * clearInterval, Date, and performance. AbortSignal.timeout is built
  * on setTimeout, so this is enough to fake it. Also keeps queueMicrotask
  * real so awaited .catch() chains resolve predictably.
  */
-export function installMonitorFakeTimers(): void {
+export function installConsumerFakeTimers(): void {
   vi.useFakeTimers({
     toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date", "performance"],
   });

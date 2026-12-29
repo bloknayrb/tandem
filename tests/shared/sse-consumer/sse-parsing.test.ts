@@ -1,35 +1,37 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { connectAndStream } from "../../src/monitor/index.js";
-import { OWNERSHIP_CHANGED_SSE_FRAME } from "../../src/shared/events/wake-scope.js";
+import { OWNERSHIP_CHANGED_SSE_FRAME } from "../../../src/shared/events/wake-scope.js";
 import {
   ControllableStream,
   createFetchStub,
-  installMonitorFakeTimers,
+  installConsumerFakeTimers,
   sseFrame,
   sseResponse,
-} from "./fetch-harness.js";
+} from "../../helpers/fetch-harness.js";
+import {
+  connectAndStream,
+  deliveries,
+  failNextDelivery,
+  ownershipNudges,
+  resetConsumerHost,
+} from "../../helpers/sse-consumer-host.js";
 
 describe("SSE parsing error isolation", () => {
   let stub: ReturnType<typeof createFetchStub>;
   let stream: ControllableStream;
-  let stdoutSpy: ReturnType<typeof vi.spyOn>;
 
-  beforeEach(async () => {
-    installMonitorFakeTimers();
+  beforeEach(() => {
+    installConsumerFakeTimers();
     stub = createFetchStub();
     stub.install();
     stream = new ControllableStream();
     stub.on("/api/events", () => sseResponse(stream));
     stub.on("/api/mode", () => new Response(JSON.stringify({ mode: "tandem" }), { status: 200 }));
     stub.on("/api/channel-awareness", () => new Response("", { status: 200 }));
-    stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-    const mod = await import("../../src/monitor/index.js");
-    mod._resetMonitorStateForTests();
+    resetConsumerHost();
   });
   afterEach(() => {
     stub.restore();
     vi.useRealTimers();
-    stdoutSpy.mockRestore();
   });
 
   it("advances past a malformed-JSON frame (drops the event; reconnect must not re-deliver)", async () => {
@@ -37,7 +39,7 @@ describe("SSE parsing error isolation", () => {
     // unparseable frame advances lastEventId past it, otherwise a
     // reconnect would re-deliver the same garbage forever. Without the
     // advance, the server replays from the bad event on every retry and
-    // the monitor wedges in an infinite parse-fail loop.
+    // the consumer wedges in an infinite parse-fail loop.
     const onEventId = vi.fn();
     const promise = connectAndStream(undefined, onEventId);
 
@@ -109,24 +111,20 @@ describe("SSE parsing error isolation", () => {
 describe("SSE buffer overflow", () => {
   let stub: ReturnType<typeof createFetchStub>;
   let stream: ControllableStream;
-  let stdoutSpy: ReturnType<typeof vi.spyOn>;
 
-  beforeEach(async () => {
-    installMonitorFakeTimers();
+  beforeEach(() => {
+    installConsumerFakeTimers();
     stub = createFetchStub();
     stub.install();
     stream = new ControllableStream();
     stub.on("/api/events", () => sseResponse(stream));
     stub.on("/api/mode", () => new Response(JSON.stringify({ mode: "tandem" }), { status: 200 }));
     stub.on("/api/channel-awareness", () => new Response("", { status: 200 }));
-    stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-    const mod = await import("../../src/monitor/index.js");
-    mod._resetMonitorStateForTests();
+    resetConsumerHost();
   });
   afterEach(() => {
     stub.restore();
     vi.useRealTimers();
-    stdoutSpy.mockRestore();
   });
 
   it("throws when the buffer grows past 1MB without a frame boundary, advancing past the frame's id", async () => {
@@ -187,37 +185,31 @@ describe("SSE buffer overflow", () => {
   });
 });
 
-describe("EPIPE on stdout.write", () => {
+describe("a delivery that fails", () => {
   let stub: ReturnType<typeof createFetchStub>;
   let stream: ControllableStream;
-  let stdoutSpy: ReturnType<typeof vi.spyOn>;
 
-  beforeEach(async () => {
-    installMonitorFakeTimers();
+  beforeEach(() => {
+    installConsumerFakeTimers();
     stub = createFetchStub();
     stub.install();
     stream = new ControllableStream();
     stub.on("/api/events", () => sseResponse(stream));
     stub.on("/api/mode", () => new Response(JSON.stringify({ mode: "tandem" }), { status: 200 }));
     stub.on("/api/channel-awareness", () => new Response("", { status: 200 }));
-    stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-    const mod = await import("../../src/monitor/index.js");
-    mod._resetMonitorStateForTests();
+    resetConsumerHost();
   });
   afterEach(() => {
     stub.restore();
     vi.useRealTimers();
-    stdoutSpy.mockRestore();
   });
 
-  it("does NOT call onEventId when stdout.write throws (regression fence for #288)", async () => {
+  it("does NOT call onEventId when the delivery throws (regression fence for #288)", async () => {
     // Regression fence: if a future refactor moves `onEventId(eventId)` above
-    // the write or drops the order guarantee, lastEventId would advance past
-    // an event that never reached the plugin host — the server would have no
+    // the delivery or drops the order guarantee, lastEventId would advance past
+    // an event that never reached the host — the server would have no
     // way to replay it on reconnect.
-    stdoutSpy.mockImplementationOnce(() => {
-      throw new Error("EPIPE");
-    });
+    failNextDelivery(new Error("EPIPE"));
     const onEventId = vi.fn();
     const promise = connectAndStream(undefined, onEventId);
 
@@ -238,51 +230,20 @@ describe("EPIPE on stdout.write", () => {
   });
 });
 
-describe("installStdoutErrorHandler (async EPIPE)", () => {
-  it("logs stderr and exits 1 when stdout emits 'error' (async EPIPE)", async () => {
-    // The PR's headline fix: process.stdout.write does NOT synchronously throw
-    // on EPIPE. Node emits an 'error' event asynchronously when the plugin-host
-    // read end closes mid-stream. Without a listener, writes keep advancing
-    // lastEventId past events that never arrived. This test fences that the
-    // handler (a) logs to stderr so support has a trail, and (b) exits 1.
-    //
-    // Not "so the host respawns us" — it does not. `probe-monitor-respawn.py`
-    // measured one start and no retry at either exit code (spike F9). Exiting
-    // is a clean shutdown: a monitor that cannot write cannot deliver, and
-    // carrying on would advance lastEventId past events nobody received.
-    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    const exitSpy = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
-    const mod = await import("../../src/monitor/index.js");
-    const err = new Error("EPIPE");
-
-    mod._monitorTestExports.onStdoutError(err);
-
-    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining("stdout error"), err);
-    expect(exitSpy).toHaveBeenCalledWith(1);
-
-    errSpy.mockRestore();
-    exitSpy.mockRestore();
-  });
-});
-
 describe("SSE resume behavior", () => {
   let stub: ReturnType<typeof createFetchStub>;
-  let stdoutSpy: ReturnType<typeof vi.spyOn>;
 
-  beforeEach(async () => {
-    installMonitorFakeTimers();
+  beforeEach(() => {
+    installConsumerFakeTimers();
     stub = createFetchStub();
     stub.install();
     stub.on("/api/mode", () => new Response(JSON.stringify({ mode: "tandem" }), { status: 200 }));
     stub.on("/api/channel-awareness", () => new Response("", { status: 200 }));
-    stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-    const mod = await import("../../src/monitor/index.js");
-    mod._resetMonitorStateForTests();
+    resetConsumerHost();
   });
   afterEach(() => {
     stub.restore();
     vi.useRealTimers();
-    stdoutSpy.mockRestore();
   });
 
   it("resume: Last-Event-ID header on reconnect matches the last delivered id", async () => {
@@ -345,27 +306,23 @@ describe("SSE resume behavior", () => {
 describe("the ownership-changed nudge (#2358 PR 4a)", () => {
   let stub: ReturnType<typeof createFetchStub>;
   let stream: ControllableStream;
-  let stdoutSpy: ReturnType<typeof vi.spyOn>;
 
-  beforeEach(async () => {
-    installMonitorFakeTimers();
+  beforeEach(() => {
+    installConsumerFakeTimers();
     stub = createFetchStub();
     stub.install();
     stream = new ControllableStream();
     stub.on("/api/events", () => sseResponse(stream));
     stub.on("/api/mode", () => new Response(JSON.stringify({ mode: "tandem" }), { status: 200 }));
     stub.on("/api/channel-awareness", () => new Response("", { status: 200 }));
-    stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-    const mod = await import("../../src/monitor/index.js");
-    mod._resetMonitorStateForTests();
+    resetConsumerHost();
   });
   afterEach(() => {
     stub.restore();
     vi.useRealTimers();
-    stdoutSpy.mockRestore();
   });
 
-  it("prints one payload-free wake line, advances no event id and logs no validation failure", async () => {
+  it("hands over one nudge, advances no event id and logs no validation failure", async () => {
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const onEventId = vi.fn();
     const promise = connectAndStream(undefined, onEventId);
@@ -373,8 +330,8 @@ describe("the ownership-changed nudge (#2358 PR 4a)", () => {
     stream.end();
     await promise.catch(() => {});
 
-    const lines = stdoutSpy.mock.calls.map((c: unknown[]) => String(c[0]));
-    expect(lines).toEqual(["Tandem: ownership-changed — call tandem_checkInbox for details\n"]);
+    expect(ownershipNudges.count).toBe(1);
+    expect(deliveries).toEqual([]);
     expect(onEventId).not.toHaveBeenCalled();
     const logged = errSpy.mock.calls.map((c) => c.join(" "));
     expect(logged.some((m) => m.includes("failed validation"))).toBe(false);
@@ -382,7 +339,7 @@ describe("the ownership-changed nudge (#2358 PR 4a)", () => {
   });
 
   it("an older consumer, blind to the event line, logs one validation failure and advances nothing", async () => {
-    // What a monitor or shim older than PR 4a sees: it reads only `id:` and
+    // What a consumer older than PR 4a sees: it reads only `id:` and
     // `data:`, so the frame is `data: {}` with no id (ownership design §9.1).
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const onEventId = vi.fn();
@@ -391,7 +348,8 @@ describe("the ownership-changed nudge (#2358 PR 4a)", () => {
     stream.end();
     await promise.catch(() => {});
 
-    expect(stdoutSpy).not.toHaveBeenCalled();
+    expect(ownershipNudges.count).toBe(0);
+    expect(deliveries).toEqual([]);
     expect(onEventId).not.toHaveBeenCalled();
     const logged = errSpy.mock.calls.map((c) => c.join(" "));
     expect(logged.filter((m) => m.includes("failed validation"))).toHaveLength(1);

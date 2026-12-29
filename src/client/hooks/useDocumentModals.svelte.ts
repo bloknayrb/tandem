@@ -78,6 +78,10 @@ export function createDocumentModals(deps: DocumentModalsDeps) {
     get compareDocId() {
       return docIdOf("compare");
     },
+    /** The document Compare is open for: its Keep and Reload are that document's. */
+    get compareTab() {
+      return open?.kind === "compare" ? tab : undefined;
+    },
     get commentsExport() {
       return open?.kind === "comments-export" ? open.snapshot : null;
     },
@@ -107,9 +111,14 @@ export function createDocumentModals(deps: DocumentModalsDeps) {
       open = { kind: "version-history", documentId };
     },
 
-    /** From the "changed on disk" banner. Read-only, so no source-view guard. */
+    /**
+     * From the "changed on disk" banner. Its Reload would be undone by a stale
+     * source-view draft's next commit, so never over source view (which hides
+     * the banner anyway).
+     */
     openCompare(documentId: string): void {
       if (unavailable() || !deps.getTabs().some((t) => t.id === documentId)) return;
+      if (inSourceView(documentId)) return;
       open = { kind: "compare", documentId };
     },
 

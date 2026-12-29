@@ -27,7 +27,7 @@
  * dependency tree. The production tree is wrong in both directions: it misses
  * devDependencies the client inlines (svelte's runtime) and lists packages no
  * bundle contains.
- *   - tsup bundles (server, channel, monitor, stdio-bridge, cli): the `sources`
+ *   - tsup bundles (server, channel, stdio-bridge, cli): the `sources`
  *     of the sourcemap tsup writes beside each bundle in the same pass, so the
  *     list cannot describe a different build than the file it sits next to.
  *   - codex-acp: a finished bundle that is copied in. It names each file it

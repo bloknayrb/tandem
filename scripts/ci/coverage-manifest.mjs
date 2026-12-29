@@ -142,7 +142,6 @@ export const AREA_PROJECTS = {
   shared: "both projects",
   cli: "vitest project: node",
   channel: "vitest project: node",
-  monitor: "vitest project: node",
   "stdio-bridge": "vitest project: node",
 };
 
@@ -315,7 +314,7 @@ export function buildManifest({
   // anyone thought to enumerate it. Derived, NOT enumerated, and that is the
   // load-bearing part: an enumerated list guards the areas whoever wrote it
   // thought of. This started as server/client/shared and review found the hole
-  // -- cli, channel, monitor and stdio-bridge were all outside it, two of them
+  // -- cli, channel and stdio-bridge were all outside it, two of them
   // near-dark at the time. A regression scoped to `tests/cli/**` would have
   // left that directory at a uniform 0% and failed nothing.
   const areaIds = [...new Set(onDisk.map(areaOf).filter(Boolean))].sort();
