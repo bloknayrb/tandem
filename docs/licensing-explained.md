@@ -115,9 +115,9 @@ and therefore no list of beta users to work from, so the cohort is the beta test
 ## The states Tandem can be in
 
 1. **Trial** — 14 days from first launch. Everything works. A banner counts down, and can
-   be put away: **Remind me in 3 days** (or tomorrow, near the end) or **Don't show this
-   again**. The choice is kept per browser or desktop app (`tandem:trial-reminder` in
-   localStorage). Settings → License keeps the buy link and the days left.
+   be put away for a few days or for good. The choice is kept per browser or
+   desktop app (`tandem:trial-reminder` in localStorage). Settings → License keeps
+   the buy link and the days left.
 2. **Licensed** — you activated a key. Everything works, forever.
 3. **Grace** — a key is installed but stopped passing its check (see *If
    something goes wrong*). Everything keeps working while it gets sorted out,
