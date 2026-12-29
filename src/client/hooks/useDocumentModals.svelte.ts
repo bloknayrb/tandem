@@ -1,4 +1,4 @@
-import { canCompareWithDisk } from "../../shared/constants";
+import { canCompareWithBackups } from "../../shared/constants";
 import type { TandemNotification } from "../../shared/types";
 import type { CommentsExportSnapshot } from "../panels/comments-export";
 import type { OpenTab } from "../types";
@@ -70,7 +70,7 @@ export function createDocumentModals(deps: DocumentModalsDeps) {
       return tab?.fileName ?? "";
     },
     get canCompare() {
-      return tab !== undefined && canCompareWithDisk(tab);
+      return tab !== undefined && canCompareWithBackups(tab);
     },
     get versionHistoryDocId() {
       return docIdOf("version-history");

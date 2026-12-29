@@ -260,6 +260,8 @@ describe("resolveExternalConflict", () => {
   it('"keep" re-baselines via Date.now() when the file is unreadable, so saves stay unblocked', async () => {
     const { filePath, id, doc } = await flaggedSetup();
     const baselineBefore = doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_SAVED_AT_VERSION) as number;
+    // The baseline is a file time, which can sit a few ms ahead of Date.now().
+    await vi.waitFor(() => expect(Date.now()).toBeGreaterThan(baselineBefore));
     // Make fs.stat fail (transient lock / ENOENT). Without the fallback the
     // banner clears but the stale baseline blocks every subsequent save.
     await fs.rm(filePath);

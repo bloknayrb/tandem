@@ -179,6 +179,7 @@ diff-line
 diff-md-note
 diff-more
 diff-none
+diff-pmd-note
 diff-row
 diff-table
 diff-too-large

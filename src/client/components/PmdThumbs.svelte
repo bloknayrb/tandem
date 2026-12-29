@@ -1,6 +1,6 @@
 <script lang="ts">
 import type { Editor as TiptapEditor } from "@tiptap/core";
-import { TextSelection } from "@tiptap/pm/state";
+import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import { untrack } from "svelte";
 import type * as Y from "yjs";
 import type { HeadingEntry } from "../utils/headings";
@@ -8,7 +8,15 @@ import { pagesNotices, REFUSAL_TEXT } from "../utils/pmd-pages.js";
 import { pmdPagesMode } from "../utils/pmd-pages-mode.svelte.js";
 import { pagesProblem } from "../utils/pmd-pages-problem.js";
 import { attachPmdPages, type PmdPagesSession } from "../utils/pmd-pages-session.svelte.js";
-import { caretFor, firstHeadings, pageAt, pageSpans } from "../utils/pmd-thumbs.js";
+import {
+  blockPage,
+  caretFor,
+  firstHeadings,
+  followBlock,
+  type PageSpans,
+  pageAt,
+  pageSpans,
+} from "../utils/pmd-thumbs.js";
 
 /**
  * The left rail's Pages tab for an open `.pmd` (pmd-render pages-tab plan,
@@ -40,6 +48,8 @@ let {
 } = $props();
 
 const THUMB_LIMIT = 300;
+/** How far under the visible top a pressed page's first block lands, in pixels. */
+const TOP_GAP = 16;
 
 let attached = $state<{ session: PmdPagesSession; viewer: symbol } | null>(null);
 let grid = $state<HTMLDivElement | null>(null);
@@ -49,6 +59,11 @@ let focusIndex = $state(0);
 let textTop = $state(0);
 /** The page last pressed, marked current until the user scrolls. */
 let pinned = $state<number | null>(null);
+/**
+ * For a press in the text view: where the page's first block is now, and the
+ * pages that block and the caret were on. Null for a press in the Pages view.
+ */
+let pressed: { at: number; page: number; caretPage: number } | null = null;
 let pinnedUntil = 0;
 let observer: IntersectionObserver | null = null;
 
@@ -108,6 +123,14 @@ $effect(() => {
   });
 });
 
+// Opening the tab, or a different view or editor, is a new place to look from.
+$effect(() => {
+  void active;
+  void editor;
+  void mode;
+  pinned = null;
+});
+
 // The text view's current page: the page holding the block at its top.
 $effect(() => {
   if (!active || !editor || mode === "pages") return;
@@ -121,9 +144,13 @@ $effect(() => {
   let frame = 0;
   const measure = () => {
     frame = 0;
-    if (performance.now() > pinnedUntil) pinned = null;
     const s = spans();
-    if (!s) return; // An edit not laid out yet: the last answer holds.
+    if (!s) {
+      // An edit not laid out yet: the last answer holds, unless its page is gone.
+      if (pinned !== null && pinned >= count) pinned = null;
+      return;
+    }
+    if (pinned !== null && !stillPressed(s)) pinned = null;
     // At either end of the scroll the answer is the first or last page,
     // whatever margin lies under the measuring point.
     if (scroll.scrollTop <= 1) {
@@ -134,22 +161,37 @@ $effect(() => {
       textTop = s.starts.length - 1;
       return;
     }
-    // Just below whatever covers the scroller's top, in the text's column.
+    // Just below whatever covers the scroller's top, in the text's column, and
+    // inside the first block of a page just pressed, not in the gap over it.
     const text = ed.view.dom.getBoundingClientRect();
     const at = ed.view.posAtCoords({
       left: text.left + text.width / 2,
-      top: Math.max(visibleTop(scroll), text.top) + 8,
+      top: Math.max(visibleTop(scroll), text.top) + TOP_GAP + 4,
     });
     if (at) textTop = pageAt(s, at.pos);
   };
-  const onScroll = () => {
+  const queue = () => {
     if (!frame) frame = requestAnimationFrame(measure);
   };
+  const onScroll = () => {
+    unpin();
+    queue();
+  };
+  const onTransaction = ({ transaction }: { transaction: Transaction }) => {
+    if (pinned === null || !pressed) return;
+    if (transaction.docChanged) {
+      pressed.at = followBlock(transaction.before, transaction.doc, pressed.at);
+    } else if (transaction.selectionSet) {
+      queue(); // The caret may have left the pressed page.
+    }
+  };
+  ed.on("transaction", onTransaction);
   scroll.addEventListener("scroll", onScroll, { passive: true });
   window.addEventListener("resize", onScroll);
-  onScroll();
+  queue();
   return () => {
     if (frame) cancelAnimationFrame(frame);
+    ed.off("transaction", onTransaction);
     scroll.removeEventListener("scroll", onScroll);
     window.removeEventListener("resize", onScroll);
   };
@@ -158,7 +200,7 @@ $effect(() => {
 // In the Pages view a scroll there unpins the pressed page.
 $effect(() => {
   void session?.viewTop;
-  if (mode === "pages" && performance.now() > pinnedUntil) pinned = null;
+  if (mode === "pages") unpin();
 });
 
 $effect(() => {
@@ -189,25 +231,46 @@ function watch(node: HTMLElement) {
   return { destroy: () => observer?.unobserve(node) };
 }
 
+/**
+ * Whether the pressed page is still the one to mark in the text: it exists, its
+ * first block is still on it, and the caret hasn't left it. A new layout alone
+ * changes none of these.
+ */
+function stillPressed(s: PageSpans): boolean {
+  if (!editor || !pressed || pinned === null || pinned >= s.starts.length) return false;
+  const { doc, selection } = editor.state;
+  return (
+    blockPage(s, doc, pressed.at) === pressed.page &&
+    blockPage(s, doc, selection.head) === pressed.caretPage
+  );
+}
+
 /** Go to page `n`, in whichever view is showing. */
 function go(n: number): void {
   if (!session || inSourceView || unplaced) return;
   if (mode === "pages") {
     mark(n);
+    pressed = null;
     session.requestScroll(n);
     return;
   }
   const s = spans();
   const pos = s ? caretFor(s, n) : null;
-  if (!editor || pos === null) return;
+  if (!editor || !s || pos === null) return;
   mark(n);
   const { state, view } = editor;
   const at = Math.min(pos, state.doc.content.size);
   view.dispatch(state.tr.setSelection(TextSelection.near(state.doc.resolve(at)))); // selection-ok: collapsed caret, user pressed a page
+  const { doc, selection } = editor.state;
+  pressed = {
+    at: pos,
+    page: blockPage(s, doc, pos),
+    caretPage: blockPage(s, doc, selection.head),
+  };
   const block = view.nodeDOM(Math.max(0, at - 1));
   const scroll = document.querySelector<HTMLElement>('[data-testid="editor-scroll-container"]');
   if (block instanceof HTMLElement && scroll) {
-    scroll.scrollTop += block.getBoundingClientRect().top - visibleTop(scroll) - 16;
+    scroll.scrollTop += block.getBoundingClientRect().top - visibleTop(scroll) - TOP_GAP;
   }
   view.focus();
 }
@@ -241,6 +304,10 @@ function mark(n: number): void {
   pinned = n;
   // The scroll this press causes must not unpin it.
   pinnedUntil = performance.now() + 500;
+}
+
+function unpin(): void {
+  if (performance.now() > pinnedUntil) pinned = null;
 }
 
 /** Columns the grid lays out now, for Up and Down. */

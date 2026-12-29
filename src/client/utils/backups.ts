@@ -178,9 +178,14 @@ export interface Comparison {
   truncated: boolean;
   /** The document's format; for `md` the document's side is re-serialized Markdown. */
   format?: string;
+  /** A `.pmd` on disk in a form Tandem can't save into (line endings, a BOM, no end marker). */
+  diskUnsafe?: boolean;
 }
 
-export type CompareResult = { ok: true; comparison: Comparison } | { ok: false; message: string };
+/** `final`: asking again won't help, unless the `file` itself is changed, or in this `window` at all. */
+export type CompareResult =
+  | { ok: true; comparison: Comparison }
+  | { ok: false; message: string; final?: "file" | "window" };
 
 /** How the compare view's legend names the other version. */
 export function comparisonLabel(label: Comparison["otherLabel"]): string {
@@ -191,32 +196,79 @@ export function comparisonLabel(label: Comparison["otherLabel"]): string {
       : "The file on disk (backup)";
 }
 
-/** `GET /api/document/compare`: the document now against the file on disk (`"disk"`) or a backup by name. */
-export async function compareDocument(documentId: string, against: string): Promise<CompareResult> {
-  let res: Response;
+/** Past the server's own limits on a comparison: a 20 s read, a 10 s wait for its turn, 25 s of work. */
+export const COMPARE_TIMEOUT_MS = 60_000;
+
+/** Run `request`, stopped by `signal` or by the time limit. */
+async function withinCompareLimit<T>(
+  signal: AbortSignal | undefined,
+  request: (signal: AbortSignal) => Promise<T>,
+): Promise<{ value: T } | { late: boolean }> {
+  // Not `AbortSignal.timeout`/`any`: older Safari, which the npm install still runs in, lacks them.
+  const abort = new AbortController();
+  const stop = () => abort.abort();
+  let late = false;
+  const timer = setTimeout(() => {
+    late = true;
+    stop();
+  }, COMPARE_TIMEOUT_MS);
+  if (signal?.aborted) stop();
+  signal?.addEventListener("abort", stop);
   try {
-    res = await fetch(
-      `${API_BASE}${API_DOCUMENT_COMPARE}?documentId=${encodeURIComponent(documentId)}&against=${encodeURIComponent(against)}`,
-    );
+    const value = await request(abort.signal);
+    // Stopped while the answer was still arriving: what there is of it is no answer.
+    return abort.signal.aborted ? { late } : { value };
   } catch {
-    return { ok: false, message: "Couldn't reach Tandem." };
+    return { late };
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
   }
-  const body = (await res.json().catch(() => null)) as {
-    message?: unknown;
-    data?: Partial<Comparison>;
-  } | null;
-  const d = body?.data;
+}
+
+/**
+ * `GET /api/document/compare`: the document now against the file on disk
+ * (`"disk"`) or a backup by name. `signal` stops one nobody will look at.
+ */
+export async function compareDocument(
+  documentId: string,
+  against: string,
+  signal?: AbortSignal,
+): Promise<CompareResult> {
+  const url = `${API_BASE}${API_DOCUMENT_COMPARE}?documentId=${encodeURIComponent(documentId)}&against=${encodeURIComponent(against)}`;
+  const answer = await withinCompareLimit(signal, async (signal) => {
+    const res = await fetch(url, { signal });
+    return { status: res.status, ok: res.ok, body: await res.json().catch(() => null) };
+  });
+  if ("late" in answer) {
+    return {
+      ok: false,
+      message: answer.late
+        ? "Tandem is taking too long to read the file."
+        : "Couldn't reach Tandem.",
+    };
+  }
+  const { status, ok, body } = answer.value;
+  return (ok ? readComparison(body?.data) : null) ?? compareFailure(status, body?.message);
+}
+
+function compareFailure(status: number, message: unknown): CompareResult {
+  return {
+    ok: false,
+    message: typeof message === "string" ? message : "Couldn't compare these versions.",
+    // The server's word on the file or on this window, not on this moment.
+    ...(status === 413 || status === 422 ? { final: "file" } : {}),
+    ...(status === 403 ? { final: "window" } : {}),
+  };
+}
+
+function readComparison(d: Partial<Comparison> | undefined): CompareResult | null {
   if (
-    !res.ok ||
     typeof d?.current !== "string" ||
     typeof d.other !== "string" ||
     (d.otherLabel !== "disk" && d.otherLabel !== "unsaved" && d.otherLabel !== "disk-backup")
   ) {
-    return {
-      ok: false,
-      message:
-        typeof body?.message === "string" ? body.message : "Couldn't compare these versions.",
-    };
+    return null;
   }
   return {
     ok: true,
@@ -226,6 +278,7 @@ export async function compareDocument(documentId: string, against: string): Prom
       otherLabel: d.otherLabel,
       truncated: d.truncated === true,
       ...(typeof d.format === "string" ? { format: d.format } : {}),
+      ...(d.diskUnsafe === true ? { diskUnsafe: true } : {}),
     },
   };
 }

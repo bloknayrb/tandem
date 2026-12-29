@@ -79,9 +79,12 @@ $effect(() => {
     // user is reading. Read before the request, so a change during it is stale.
     shownFor = question.conflict?.detectedAt;
   });
-  void compareDocument(forDoc, "disk").then((r) => {
+  const abort = new AbortController();
+  void compareDocument(forDoc, "disk", abort.signal).then((r) => {
     if (mine === seq) result = r;
   });
+  // Superseded or closed: the server need not work out what nobody will read.
+  return () => abort.abort();
 });
 
 $effect(() => {
@@ -106,8 +109,17 @@ $effect(() => {
  * document as it is, and Reload keeps those edits in Version history too.
  */
 const stale = $derived(question.conflict !== null && question.conflict.detectedAt !== shownFor);
+/** Refresh is for an answer, or for a comparison still on its way that the file has already outrun. */
+const canRefresh = $derived(result !== null || stale);
 /** A choice belongs to a comparison the user has seen, so none while there isn't one. */
 const cannotChoose = $derived(stale || !result?.ok || question.busy);
+
+function unanswered(final?: "file" | "window"): string {
+  if (final === "window") return "Close this window and choose from the banner.";
+  return final === "file"
+    ? "Close this window and choose from the banner, or press Refresh if the file has been put right."
+    : "Refresh to compare again, or close this window and choose from the banner.";
+}
 
 /** Why there is no choosing yet, or no more: the only thing announced here. */
 const blocked = $derived(
@@ -118,20 +130,23 @@ const blocked = $derived(
         ? "This comparison was made before Tandem noticed a change on disk. Refresh to see it before you choose."
         : "The file changed on disk again. Refresh to see it before you choose."
       : result?.ok === false
-        ? "Refresh to compare again, or close this window and choose from the banner."
+        ? unanswered(result.final)
         : "",
 );
 /** Otherwise what each choice does, which the banner announced and the dialog's description reads. */
 const message = $derived(
   blocked ||
-    (question.conflict && tab
-      ? conflictMessage(question.conflict, {
-          fileName,
-          format: tab.format,
-          source: tab.source,
-          readOnly: tab.readOnly,
-        })
-      : ""),
+    (question.conflict && tab && result === null
+      ? "You can choose here once the comparison is shown."
+      : question.conflict && tab
+        ? conflictMessage(question.conflict, {
+            fileName,
+            format: tab.format,
+            source: tab.source,
+            readOnly: tab.readOnly,
+            diskUnsafe: result?.ok === true && result.comparison.diskUnsafe,
+          })
+        : ""),
 );
 const announcement = $derived([blocked, question.error].filter(Boolean).join(" "));
 
@@ -210,10 +225,10 @@ $effect(() => {
           type="button"
           class="modal-btn modal-refresh"
           data-testid="compare-refresh"
-          aria-disabled={result === null}
+          aria-disabled={!canRefresh}
           onclick={() => {
             // aria-disabled, not disabled: a disabled button drops keyboard focus.
-            if (result !== null) refreshes++;
+            if (canRefresh) refreshes++;
           }}
         >
           Refresh

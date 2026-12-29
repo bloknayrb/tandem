@@ -1,7 +1,9 @@
 /**
  * GET /api/document/compare?documentId=<id>&against=disk|<backup name> — the
  * editor's compare view (ADR-057, PR 4): a document's text as the next save
- * would write it, beside the file on disk or one of its backups.
+ * would write it, beside the file on disk or one of its backups. A `.pmd` is
+ * compared with its file on disk only, by its text (`compare-pmd.ts`), and only
+ * for Tandem's own window.
  *
  * Loopback-only by hand (as `GET /api/document/raw`): `enforceLoopbackMutation`
  * passes every GET. The check comes first, before any id is validated or
@@ -15,7 +17,8 @@
  * open document's backups and of its file on disk, as it can already read the
  * document itself.
  *
- * Every read is bounded before it happens (`readTextBounded`): a file that grew
+ * Every read is bounded before it happens (`readTextBounded`; a `.pmd` by the
+ * size a file may be opened at, since only a whole one can be parsed): a file that grew
  * after it was opened is read only up to the cap, and the response says it was
  * cut. Messages are fixed strings; no filesystem error text (which can carry an
  * absolute path) is echoed.
@@ -26,15 +29,17 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 import type { Request, Response } from "express";
-import { canCompareWithDisk } from "../../../shared/constants.js";
+import { canCompareWithBackups, canCompareWithDisk } from "../../../shared/constants.js";
 import { isLoopback } from "../../auth/middleware.js";
 import { getOpenDocs } from "../../documents/registry.js";
 import { docBackupSnapshotPath, listDocBackups } from "../../file-io/doc-backup.js";
 import { getAdapter } from "../../file-io/index.js";
 import { stripBom, toLf } from "../../file-io/line-endings.js";
+import { mayReadOwnWindowSetting, type OwnWindowPolicy } from "../../models/own-window.js";
 import { resolveAppDataDir } from "../../platform.js";
 import { getDocument } from "../../yjs/provider.js";
 import { isValidDocumentId } from "./_shared.js";
+import { CompareRefusal, comparePmdWithDisk } from "./compare-pmd.js";
 
 /**
  * The bound on each side: this many bytes of a file read from disk, and this
@@ -148,11 +153,105 @@ function isEnoent(err: unknown): boolean {
   return (err as NodeJS.ErrnoException | null)?.code === "ENOENT";
 }
 
-export async function handleGetDocumentCompare(req: Request, res: Response): Promise<void> {
-  if (!isLoopback(req.socket.remoteAddress)) {
-    res.status(403).json({ error: "FORBIDDEN", message: "Loopback only." });
+function sendReadFailure(res: Response, err: unknown, disk: boolean): void {
+  if (isEnoent(err)) {
+    res.status(404).json({
+      error: "NOT_FOUND",
+      message: disk ? "The file is no longer on disk." : "That backup no longer exists.",
+    });
     return;
   }
+  console.error("[Compare] could not read the version to compare:", err);
+  res.status(500).json({ error: "INTERNAL", message: "Couldn't read that version." });
+}
+
+/** Refused before any work: another machine, or another site's `<img>`. */
+function refusedCaller(req: Request, res: Response): boolean {
+  if (!isLoopback(req.socket.remoteAddress)) {
+    res.status(403).json({ error: "FORBIDDEN", message: "Loopback only." });
+    return true;
+  }
+  const site = req.headers["sec-fetch-site"];
+  if (req.headers["sec-fetch-mode"] === "no-cors" && site !== undefined && site !== "same-origin") {
+    res.status(403).json({ error: "FORBIDDEN", message: "Not for another site." });
+    return true;
+  }
+  return false;
+}
+
+/** Compare an open `.pmd` with its file on disk, and answer. */
+async function sendPmdCompare(
+  req: Request,
+  res: Response,
+  { id, filePath }: { id: string; filePath: string },
+  against: string,
+  ownWindow: OwnWindowPolicy | undefined,
+): Promise<void> {
+  // As a `.pmd`'s pages: this costs a worker's time, and the queue it waits in
+  // is the one saves and opens use. No `no-cors` test stops a page's `fetch`.
+  if (!ownWindow || !mayReadOwnWindowSetting(ownWindow, req)) {
+    // An older Safari's requests don't say which page asked, so it lands here too.
+    res.status(403).json({
+      error: "FORBIDDEN",
+      message: "A .pmd file can be compared only in Tandem's own window, in a current browser.",
+    });
+    return;
+  }
+  if (against !== "disk") {
+    res.status(400).json({
+      error: "BAD_REQUEST",
+      message: "Version history can't compare a .pmd file's versions.",
+    });
+    return;
+  }
+  const state = () => {
+    const now = [...getOpenDocs().values()].find((d) => d.id === id);
+    if (!now) return "closed";
+    const same = now.filePath === filePath && now.format === "pmd" && canCompareWithDisk(now);
+    return same ? "same" : "changed";
+  };
+  const gone = () => req.socket.destroyed === true;
+  try {
+    const sides = await comparePmdWithDisk({
+      id,
+      filePath,
+      state,
+      gone,
+      maxSideChars: COMPARE_MAX_BYTES,
+    });
+    if (sides === null) return;
+    const current = capText(sides.current, COMPARE_MAX_BYTES);
+    const other = capText(sides.other, COMPARE_MAX_BYTES);
+    const truncated = current.truncated || other.truncated;
+    const [currentShown, otherShown] = truncated
+      ? alignCuts(current, other)
+      : [current.text, other.text];
+    res.json({
+      data: {
+        current: currentShown,
+        other: otherShown,
+        otherLabel: "disk",
+        truncated,
+        format: "pmd",
+        diskUnsafe: sides.diskUnsafe,
+      },
+    });
+  } catch (err) {
+    if (!(err instanceof CompareRefusal)) throw err;
+    res.status(err.status).json({ error: err.error, message: err.message });
+  }
+}
+
+export function makeCompareHandler(ownWindow: OwnWindowPolicy | undefined) {
+  return (req: Request, res: Response) => handleGetDocumentCompare(req, res, ownWindow);
+}
+
+async function handleGetDocumentCompare(
+  req: Request,
+  res: Response,
+  ownWindow: OwnWindowPolicy | undefined,
+): Promise<void> {
+  if (refusedCaller(req, res)) return;
   const { documentId, against } = req.query;
   if (!isValidDocumentId(documentId)) {
     res.status(400).json({ error: "BAD_REQUEST", message: "documentId is invalid." });
@@ -175,10 +274,13 @@ export async function handleGetDocumentCompare(req: Request, res: Response): Pro
   if (!canCompareWithDisk(docState)) {
     res.status(400).json({
       error: "BAD_REQUEST",
-      message: "Compare is available for .md and .txt files opened from disk, not read-only.",
+      message: "Compare is available for .md, .txt and .pmd files opened from disk, not read-only.",
     });
     return;
   }
+
+  if (!canCompareWithBackups(docState))
+    return sendPmdCompare(req, res, docState, against, ownWindow);
 
   const adapter = getAdapter(docState.format);
   if (!adapter.save) {
@@ -215,16 +317,7 @@ export async function handleGetDocumentCompare(req: Request, res: Response): Pro
       other = await readTextBounded(snapshotPath, COMPARE_MAX_BYTES);
     }
   } catch (err) {
-    if (isEnoent(err)) {
-      res.status(404).json({
-        error: "NOT_FOUND",
-        message:
-          against === "disk" ? "The file is no longer on disk." : "That backup no longer exists.",
-      });
-      return;
-    }
-    console.error("[Compare] could not read the version to compare:", err);
-    res.status(500).json({ error: "INTERNAL", message: "Couldn't read that version." });
+    sendReadFailure(res, err, against === "disk");
     return;
   }
   if (other === "not-a-file") {
