@@ -2,7 +2,9 @@
 import { untrack } from "svelte";
 import type { Annotation, AnnotationReply } from "../../shared/types";
 import { getVisibleReplies } from "../annotations/replies";
+import { isHoverPointer } from "../editor/proximity";
 import { licenseStore } from "../hooks/useLicense.svelte";
+import type { MarginLeaders } from "../hooks/useMarginLeaders.svelte";
 import type { MarginMode } from "../layout/editor-stage.svelte";
 import { isTauriRuntime } from "../tauri/runtime";
 import { setsEqual } from "../utils/sets";
@@ -26,7 +28,7 @@ import {
 } from "./annotation-context-menu-host";
 import { cardDensity } from "./cardDensity";
 import { cardFlyToMargin } from "./cardMotion";
-import { pruneMissing, resolveCollisions, spreadPips } from "./marginCollision";
+import { PIP_HEIGHT_PX, pruneMissing, resolveCollisions, spreadPips } from "./marginCollision";
 import { bezierLeaderPath, leaderColorForAuthor } from "./marginLeaderGeometry";
 import { type CardModel, resolveCrowding } from "./marginPressure";
 
@@ -35,7 +37,12 @@ interface Props {
   annotations: readonly Annotation[];
   /** Computed top offset in pixels (relative to the positioning layer), keyed by annotation id. */
   positions: ReadonlyMap<string, number>;
+  /** Where each leader line meets the text, same origin and keys as `positions`.
+   *  Drawing only: never an input to crowding or the collision sweep. */
+  rowYs: ReadonlyMap<string, number>;
   side: "left" | "right";
+  /** Which line is lit, how a card says it is pointed at, and where the words are. */
+  leaders: MarginLeaders;
   /** Resolved track mode for this side (`full` | `narrow` | `stub`). The width
    *  continuum. A column only mounts when its side is visible, so `off` never
    *  reaches here. C-2 derives bubble density from it (`cardDensity`):
@@ -84,6 +91,8 @@ interface Props {
 let {
   annotations,
   positions,
+  rowYs,
+  leaders,
   side,
   // C-2: drives per-bubble density (`cardDensity`) for both the collision input
   // and the rendered card. `off` never reaches here (the column unmounts when a
@@ -107,13 +116,13 @@ let {
   reduceMotion = false,
 }: Props = $props();
 
-// Vertical inset from the bubble's top edge to its padded content row.
-// Mirrors `--tandem-space-3` (AnnotationCard's `padding` token) at the default
-// `cozy` density. Compact (10px) and spacious (16px) density modes shift the
-// title row by ±2-4px from this constant; matching exactly would require
-// reading `getComputedStyle(...).getPropertyValue("--tandem-space-3")` per
-// render — accepted as a known minor misalignment for now.
-const LEADER_BUBBLE_INSET_PX = 12;
+// Where a leader line meets its card, from the card's top: just under the title
+// row, clear of the rounded corner, which leaves a card level with its text an
+// almost straight line. A pip is one short dot, so there it is the middle.
+const LEADER_BUBBLE_INSET_PX = 21;
+const leaderCardInset = $derived(mode === "stub" ? PIP_HEIGHT_PX / 2 : LEADER_BUBBLE_INSET_PX);
+// Clear of a letter that ends right at the text's edge.
+const LEADER_TEXT_GAP_PX = 4;
 
 // Component-level $derived values for the leader SVG. `side`, `edgeInset`,
 // `gap`, `width` come from $props() and are themselves reactive, so these
@@ -123,7 +132,7 @@ const LEADER_BUBBLE_INSET_PX = 12;
 // `leaderColorForAuthor` — the SVG root no longer carries an inherited color
 // (side ≠ author after Stage C-3: imports render distinct from Claude even
 // though both sit on the right side).
-const editorX = $derived(side === "right" ? 0 : gap);
+const editorX = $derived(side === "right" ? LEADER_TEXT_GAP_PX : gap - LEADER_TEXT_GAP_PX);
 const columnX = $derived(side === "right" ? gap : 0);
 // The column lives in a `.margin-track` grid cell, so percentage geometry
 // resolves against the track and the elastic `clamp()` in `stageLayerStyle`
@@ -132,8 +141,10 @@ const columnX = $derived(side === "right" ? gap : 0);
 // to `inset + column` but independent of the elastic column width, which only
 // CSS knows.
 const leaderInset = $derived(`calc(100% - ${gap}px)`);
+// `height: 100%`, not `bottom: 0`: an <svg> is a replaced element, so top + bottom
+// does not stretch it. It stays 150px tall and cuts off every leader below that.
 const leaderStyle = $derived(
-  `position: absolute; top: 0; bottom: 0; ${side}: ${leaderInset}; width: ${gap}px; pointer-events: none;`,
+  `position: absolute; top: 0; height: 100%; overflow: visible; ${side}: ${leaderInset}; width: ${gap}px; pointer-events: none;`,
 );
 // Column occupies the track minus the outer inset and the inner leader gap.
 const columnWidth = $derived(`calc(100% - ${edgeInset + gap}px)`);
@@ -395,6 +406,35 @@ async function handleAnnotationContextMenu(e: MouseEvent) {
   );
 }
 
+const leaderLines = $derived(
+  placeable.flatMap((ann) => {
+    const top = positions.get(ann.id);
+    if (top === undefined) return [];
+    // The leader points AT a card that says "From: <reviewer>", so a promoted
+    // import keeps the muted import stroke (#1714), otherwise the line and the
+    // card it lands on disagree about whose comment it is.
+    const author = getDisplayAuthor(ann);
+    const y = rowYs.get(ann.id) ?? top;
+    const reach = leaders.reachById.get(ann.id);
+    return {
+      id: ann.id,
+      author,
+      color: leaderColorForAuthor(author, ann.agentIdentity),
+      y,
+      /** Where its words end, nearest this column, once measured. */
+      wordsX: reach && (side === "right" ? -reach.fromRight : gap + reach.fromLeft),
+      d: bezierLeaderPath({
+        startX: editorX,
+        startY: y,
+        endX: columnX,
+        endY: (adjustedPositions.get(ann.id) ?? top) + leaderCardInset,
+      }),
+    };
+  }),
+);
+// Drawn once more, over all the others.
+const litLine = $derived(leaderLines.find((line) => line.id === leaders.id));
+
 $effect(() => {
   const el = columnEl;
   if (!el) return;
@@ -406,62 +446,75 @@ $effect(() => subscribeAnnotationActions());
 </script>
 
 <!-- Leader SVG sits in the gap zone between the editor's text edge and the
-     column's near edge. Top/bottom stretch covers the full layer height so
+     column's near edge. It is as tall as the layer, so
      absolute Y coords (relative to the margin layer) line up with
      `useMarginPositions` output. SVG default user units = pixels (no viewBox),
      so we render at computed Y offsets directly. Decorative only:
      pointer-events: none, aria-hidden.
 
      Stroke + dot fill are PER-AUTHOR (ADR-026), not per-side: matches the C4
-     bundle (MarginFrame.svelte:135-137 — claude / user / fg-subtle). Active
-     review target ramps opacity + width so the focused annotation's connector
-     reads as the dominant line on the page.
+     bundle (MarginFrame.svelte:135-137 — claude / user / fg-subtle). At rest a
+     line stops at the edge of the text, unless `leaders.lineReach` is "always"; the lit
+     one (`litLine`) is wider and runs on to its words. None is transparent in the
+     gap: at full strength the author colours are only about 3:1 on the page, so
+     any alpha would take a line under what WCAG 1.4.11 asks of a graphic.
 
-     `adjTop ?? rawTop` fallback handles a one-frame race where `placeable`
-     updates (annotation added) before `adjustedPositions` `$derived.by`
-     re-runs — without it, the leader+dot disappears for one tick. Consistent
-     with the bubble's own fallback chain in the next block. -->
-<svg data-testid="margin-leaders-{side}" aria-hidden="true" style={leaderStyle}>
-  {#each placeable as ann (ann.id)}
-    {@const rawTop = positions.get(ann.id)}
-    {@const adjTopRaw = adjustedPositions.get(ann.id)}
-    {#if rawTop !== undefined}
-      {@const isActive = ann.id === activeAnnotationId}
-      {@const adjTop = adjTopRaw ?? rawTop}
-      {@const endY = adjTop + LEADER_BUBBLE_INSET_PX}
-      <!-- The leader points AT a card that says "From: <reviewer>", so a
-           promoted import keeps the muted import stroke (#1714) — otherwise the
-           line and the bubble it lands on disagree about whose comment it is. -->
-      {@const displayAuthor = getDisplayAuthor(ann)}
-      {@const color = leaderColorForAuthor(displayAuthor, ann.agentIdentity)}
-      {@const d = bezierLeaderPath({
-        startX: editorX,
-        startY: rawTop,
-        endX: columnX,
-        endY,
-      })}
-      <path
-        data-annotation-id={ann.id}
-        data-tandem-author={displayAuthor}
-        {d}
+     Decorative only, so a line whose card has just been added and not yet
+     spread from its neighbors is drawn for one tick to where the card starts. -->
+<svg data-testid="margin-leaders-{side}" aria-hidden="true" fill="none" style={leaderStyle}>
+  {#each leaderLines as { id, author, color, y, wordsX, d } (id)}
+    <path
+      data-annotation-id={id}
+      data-tandem-author={author}
+      {d}
+      stroke={color}
+      stroke-width="1.5"
+      stroke-linecap="round"
+    />
+    {#if leaders.lineReach === "always" && wordsX !== undefined}
+      <!-- Fainter than the part in the gap: it passes under words the
+           annotation is not about. -->
+      <line
+        data-testid="margin-leader-run"
+        x1={wordsX}
+        x2={editorX}
+        y1={y}
+        y2={y}
         stroke={color}
-        stroke-width={isActive ? 1.8 : 1.1}
-        stroke-opacity={isActive ? 0.82 : 0.38}
-        stroke-linecap="round"
-        fill="none"
+        stroke-opacity="0.5"
       />
+    {:else}
       <circle
         data-testid="margin-anchor-dot"
-        data-annotation-id={ann.id}
-        data-tandem-author={displayAuthor}
+        data-annotation-id={id}
+        data-tandem-author={author}
         cx={editorX}
-        cy={rawTop}
-        r={isActive ? 3 : 2}
+        cy={y}
+        r="2.75"
         fill={color}
-        fill-opacity={isActive ? 0.72 : 0.42}
       />
     {/if}
   {/each}
+  {#if litLine}
+    {@const { color, y, wordsX, d } = litLine}
+    <!-- The halo parts it from the lines it crosses. Only in the gap: under the
+         text it would cover the underlines. -->
+    <path {d} class="leader-halo" />
+    <g
+      data-testid="margin-leader-lit"
+      data-reaches={wordsX !== undefined}
+      stroke={color}
+      stroke-width="2.25"
+      stroke-linecap="round"
+    >
+      <path {d} />
+      {#if wordsX !== undefined}
+        <line x1={wordsX} x2={editorX} y1={y} y2={y} />
+      {:else}
+        <circle cx={editorX} cy={y} r="2.5" fill={color} />
+      {/if}
+    </g>
+  {/if}
 </svg>
 
 <div
@@ -501,6 +554,12 @@ $effect(() => subscribeAnnotationActions());
       class="margin-bubble"
       style="position: absolute; top: {top}px; {side}: 0; width: 100%; pointer-events: auto;"
       in:cardFlyToMargin={{ id: ann.id, reduceMotion }}
+      role="presentation"
+      onpointerenter={(e) => isHoverPointer(e.pointerType) && leaders.hoverCard(ann.id)}
+      onpointerleave={() => leaders.hoverCard(null)}
+      onfocusin={(e) =>
+        (e.target as Element).matches(":focus-visible") && leaders.focusCard(ann.id)}
+      onfocusout={() => leaders.focusCard(null)}
       bind:clientHeight={
         () => heights.get(ann.id) ?? 0,
         (h: number) => recordHeight(ann.id, h)
@@ -582,6 +641,12 @@ $effect(() => subscribeAnnotationActions());
 </div>
 
 <style>
+  .leader-halo {
+    stroke: var(--tandem-bg);
+    stroke-width: 6px;
+    /* The round end covers the resting dot under it. */
+    stroke-linecap: round;
+  }
   /* Wave F #4: hover affordance for margin bubbles. The inner AnnotationCard
      already shows ✎ Edit for pending cards, but the affordance was too
      subtle in margin view. A faint outline halo on hover signals "this is
