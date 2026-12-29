@@ -54,7 +54,9 @@ const browser =
 
 export default defineConfig({
   testDir: CONFIG_DIR,
-  testMatch: "*.spec.ts",
+  // The keystroke bench (keystroke-bench.bench.ts) runs only when asked for:
+  // it prints figures, and the proof refuses any test not on a leg's list.
+  testMatch: process.env.PMD_EDIT_BENCH ? "*.bench.ts" : "*.spec.ts",
   timeout: 180_000,
   forbidOnly: !!process.env.CI,
   // A pass on retry is not a pass: the proof step counts only first-try passes.

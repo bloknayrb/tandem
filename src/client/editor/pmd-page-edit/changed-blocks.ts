@@ -117,7 +117,7 @@ export function touchedRanges(through: Mapping, steps: readonly Step[] | null): 
  * from the first touched position to the last stands for every range, built
  * in one pass: mapping each range through every later map is quadratic.
  */
-const MANY_STEPS = 64;
+export const MANY_STEPS = 64;
 
 function spanOf(through: Mapping, steps: readonly Step[] | null): [number, number] | null {
   let span: [number, number] | null = null;

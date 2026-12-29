@@ -307,6 +307,18 @@ if (LEG === "chromium") {
           },
           [DRAWN_P, at!.i] as const,
         );
+        // The key only once the DOM caret is after that first character: in
+        // WebKit the selection can reach the DOM a frame later, and ArrowLeft
+        // pressed before it moves nothing (a CI run typed "TQhis").
+        await page.waitForFunction(
+          ([drawn, i]) => {
+            const s = window.getSelection();
+            const b = [...document.querySelectorAll<HTMLElement>(drawn)][i];
+            const t = document.createTreeWalker(b, NodeFilter.SHOW_TEXT).nextNode();
+            return !!s && s.isCollapsed && s.focusNode === t && s.focusOffset === 1;
+          },
+          [DRAWN_P, at!.i] as const,
+        );
         await page.keyboard.press("ArrowLeft");
       }
       const caret = await page.evaluate(() => {
