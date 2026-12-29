@@ -439,6 +439,17 @@ describe("the text kept in the annotation file", () => {
     expect(stored).not.toHaveProperty("anchors");
   });
 
+  it("goes with the last comment (docs/data-locations.md says so)", async () => {
+    await open(TEXT);
+    annotate("c", "brown fox");
+    await closeDocumentById(id());
+    expect((await envelope()).anchors.text).toContain("brown fox");
+    await open();
+    withBrowser(doc(), () => records().delete("c"));
+    await closeDocumentById(id());
+    expect(await fs.readFile(envelopePath(), "utf-8")).not.toContain("brown fox");
+  });
+
   it.each<[string, (stored: { anchors: unknown }) => void]>([
     ["missing, as before 1.5.1", (stored) => delete (stored as { anchors?: unknown }).anchors],
     ["not an object", (stored) => (stored.anchors = "x")],
