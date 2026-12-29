@@ -39,10 +39,10 @@ const answersOf = new WeakMap<Y.Doc, Answers>();
  */
 const CHOICE_TIMEOUT_MS = 30_000;
 
-/** Post the choice. Null when the server took it, which includes doing nothing for a stale one. */
+/** Post the choice. No error when the server took it, which includes doing nothing for a stale one. */
 async function postChoice(
   body: Record<string, unknown>,
-): Promise<{ message: string; backupFailed: boolean } | null> {
+): Promise<{ error: string | null; backupFailed: boolean }> {
   // Not `AbortSignal.timeout`: older Safari, which the npm install still runs in, lacks it.
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), CHOICE_TIMEOUT_MS);
@@ -53,16 +53,16 @@ async function postChoice(
       body: JSON.stringify(body),
       signal: abort.signal,
     });
-    if (res.ok) return null;
+    if (res.ok) return { error: null, backupFailed: false };
     const answer = await res.json().catch(() => null);
     return {
-      message: answer?.message ?? `Request failed (HTTP ${res.status}).`,
+      error: answer?.message ?? `Request failed (HTTP ${res.status}).`,
       backupFailed: isBackupFailedResponse(res.status, answer),
     };
   } catch {
     return {
       // The server may still finish a choice that timed out.
-      message: abort.signal.aborted
+      error: abort.signal.aborted
         ? "Tandem is taking too long to answer. Your choice may still go through; if this message stays, choose again."
         : "Could not reach the server.",
       backupFailed: false,
@@ -128,7 +128,7 @@ export function createExternalConflict(
       error: null,
       backupFailed,
     });
-    const failure = await postChoice({
+    const result = await postChoice({
       documentId: getDocumentId(),
       choice,
       // Pins the request to the conflict episode the user actually saw and
@@ -142,8 +142,8 @@ export function createExternalConflict(
     // It also says success when it skipped the request, so "Reload anyway" stays.
     known.set(question, {
       pending: null,
-      error: failure?.message ?? null,
-      backupFailed: backupFailed || (failure?.backupFailed ?? false),
+      error: result.error,
+      backupFailed: backupFailed || result.backupFailed,
     });
   }
 
