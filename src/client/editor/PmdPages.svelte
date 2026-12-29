@@ -526,7 +526,7 @@ async function onKeydown(e: KeyboardEvent): Promise<void> {
           <div
             class="pmd-page"
             class:behind={stale || lastGood || (drawn[n] && drawn[n].key !== pages.key)}
-            class:clickable={pages.hits && !lastGood}
+            class:clickable={pages.hits && !lastGood && sure}
             data-page={n}
             style:width={pageWidth}
             style:aspect-ratio={`${shown.width} / ${shown.height}`}

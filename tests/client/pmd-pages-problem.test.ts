@@ -11,6 +11,7 @@ const schema = new Schema({
     paragraph: { group: "block", content: "text*" },
     text: {},
   },
+  marks: { strong: {} },
 });
 const doc = (...paras: string[]) =>
   schema.node(
@@ -85,6 +86,15 @@ describe("problemPlace", () => {
     const d = doc("One.", "The launch went very ok 日 it all went well ok then");
     const place = problemPlace(d, answer(glyph("日", "65E5", [1])));
     expect(plain(place?.words)).toBe("It is here: “…launch went very ok 日 it all went well ok…”");
+  });
+
+  it("quotes across bold text", () => {
+    const bold = schema.text("launch", [schema.mark("strong")]);
+    const d = schema.node("doc", null, [
+      schema.node("paragraph", null, [schema.text("The "), bold, schema.text(" went 日 ok")]),
+    ]);
+    const place = problemPlace(d, answer(glyph("日", "65E5", [0]), 1));
+    expect(plain(place?.words)).toBe("It is here: “The launch went 日 ok”");
   });
 
   it("never quotes a direction mark itself, but still goes to it", () => {

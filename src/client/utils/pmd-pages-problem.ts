@@ -181,21 +181,20 @@ function layoutMakes(char: string): boolean {
   return (char.codePointAt(0) as number) < 0x80 || "•◦▪‣⁃–—‐".includes(char);
 }
 
-/** The one place `char` stands in `block`, or null when it is there twice or not at all. */
+/** The one place `char` stands in `block`, with the block's text around it; null when there twice or not at all. */
 function onlyAt(block: PmNode, char: string) {
-  let found: { offset: number; before: string; after: string } | null = null;
-  let count = 0;
+  const found: number[] = [];
   block.descendants((node, pos) => {
-    const text = node.text;
-    if (!text) return;
+    const text = node.text ?? "";
     for (let i = text.indexOf(char); i >= 0; i = text.indexOf(char, i + char.length)) {
-      count++;
-      found = {
-        offset: pos + i,
-        before: text.slice(0, i),
-        after: text.slice(i + char.length),
-      };
+      found.push(pos + i);
     }
   });
-  return count === 1 ? (found as { offset: number; before: string; after: string } | null) : null;
+  if (found.length !== 1) return null;
+  const [offset] = found;
+  return {
+    offset,
+    before: block.textBetween(0, offset, " "),
+    after: block.textBetween(offset + char.length, block.content.size, " "),
+  };
 }
