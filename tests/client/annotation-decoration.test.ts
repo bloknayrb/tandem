@@ -102,6 +102,8 @@ vi.mock(import("../../src/shared/sanitize"), async (importOriginal) => {
 vi.mock(import("../../src/client/positions"), () => ({
   // The build makes one per pass and hands it to the doubled resolver, which ignores it.
   pmAnchorLookup: () => () => null,
+  // The doubled documents hold no emoji.
+  wholeCharacters: () => (range) => range,
   annotationToPmRange(_ann: unknown, _doc: unknown, _ydoc: unknown) {
     return buildDecorationsResult === EMPTY_SENTINEL
       ? null

@@ -186,6 +186,44 @@ test("a text-size pick keeps the editor view, the scroll position and the docume
   await expectDocumentStatePreserved(page, docId);
 });
 
+test("changing the text size keeps the reading place, larger and smaller", async ({ page }) => {
+  await boot(page);
+  await markDocumentState(page);
+  // The first block that starts below the scroller's top, and how far below.
+  const scroller = page.locator("[data-testid='editor-scroll-container']");
+  const first = await scroller.evaluate((el) => {
+    el.scrollTop = (el.scrollHeight - el.clientHeight) / 2;
+    const edge = el.getBoundingClientRect().top;
+    return [...el.querySelectorAll(".tandem-editor > *")].findIndex(
+      (b) => b.getBoundingClientRect().top >= edge,
+    );
+  });
+  const below = () =>
+    scroller.evaluate(async (el, i) => {
+      // Past the browser's own late correction, if it makes one.
+      for (let n = 0; n < 2; n++) await new Promise(requestAnimationFrame);
+      const block = el.querySelectorAll(".tandem-editor > *")[i];
+      return block.getBoundingClientRect().top - el.getBoundingClientRect().top;
+    }, first);
+  expect(first, "a block starts below the middle of the document").toBeGreaterThan(0);
+  const start = await below();
+
+  for (const [key, px] of [
+    ["Control+Shift+Period", "18px"],
+    ["Control+Shift+Period", "20px"],
+    ["Control+Shift+Period", "22px"],
+    ["Control+Shift+Comma", "20px"],
+    ["Control+Shift+Comma", "18px"],
+    ["Control+Shift+Comma", "16px"],
+    ["Control+Shift+Comma", "15px"],
+  ]) {
+    await page.keyboard.press(key);
+    await expect.poll(() => editorFontSize(page)).toBe(px);
+    // Within about a line and a paragraph gap.
+    expect(Math.abs((await below()) - start), px).toBeLessThan(40);
+  }
+});
+
 test("bar hidden: the popup's Display menu writes text size on its own", async ({ page }) => {
   await boot(page);
   await page.locator("[data-testid='formatbar-hide-btn']").click();

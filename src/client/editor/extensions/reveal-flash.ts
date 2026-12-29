@@ -1,6 +1,7 @@
 import { Extension } from "@tiptap/core";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
+import { wholeCharacters } from "../../positions";
 
 /**
  * The transient tint a reveal shows in place of a selection — see
@@ -40,7 +41,11 @@ let nextFlashId = 0;
 
 /** Add a flash over `[from, to)` to `tr`, in the same transaction as the reveal. */
 export function setRevealFlash(tr: Transaction, from: number, to: number): Transaction {
-  return from < to ? tr.setMeta(revealFlashPluginKey, { type: "add", from, to }) : tr;
+  if (from >= to) return tr;
+  return tr.setMeta(revealFlashPluginKey, {
+    type: "add",
+    ...wholeCharacters(tr.doc)({ from, to }),
+  });
 }
 
 function flashDeco(from: number, to: number, id: number, fading: boolean): Decoration {

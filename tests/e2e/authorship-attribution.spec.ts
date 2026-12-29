@@ -176,3 +176,30 @@ test("inserting a Claude chat message attributes it to Claude", async ({ page })
   expect(authors).toContain("claude");
   expect(authors).not.toContain("user");
 });
+
+test("Delete removes a whole emoji that a program typed in two halves", async ({ page }) => {
+  await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample.md") });
+  await page.goto("/");
+  const first = page.locator(".tandem-editor p").first();
+  const before = "This is the first paragraph of the test document.";
+  await expect(first).toHaveText(before, { timeout: 10_000 });
+  await first.click();
+  await page.keyboard.press("End");
+
+  // Windows delivers a synthesised emoji as one insertion per UTF-16 half.
+  for (const half of ["\ud83d", "\ude00"]) {
+    await page.evaluate(async (text) => {
+      document.execCommand("insertText", false, text);
+      await new Promise((r) => setTimeout(r, 100));
+    }, half);
+  }
+  await page.keyboard.type("!");
+  await expect(first).toHaveText(`${before}\u{1f600}!`);
+
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowLeft");
+  // The editor hears of a caret move from the browser a moment after the key.
+  await page.waitForTimeout(200);
+  await page.keyboard.press("Delete");
+  await expect(first).toHaveText(`${before}!`);
+});
