@@ -180,6 +180,36 @@ function mcpWriteToSibling(ydoc: Y.Doc, text: string): void {
   }, "mcp-test");
 }
 
+describe("a record with no live anchor", () => {
+  const TEXT = "## Head\n\nFirst line here.\n\nThe quick brown fox.\n";
+  function drawn(textSnapshot: string | undefined): string[] {
+    const { ydoc, editor } = boundEditor(TEXT);
+    const record = {
+      id: "a",
+      author: "claude",
+      type: "comment",
+      audience: "outbound",
+      status: "pending",
+      content: "c",
+      timestamp: 1,
+      range: rangeOf(ydoc, "brown fox"),
+      ...(textSnapshot === undefined ? {} : { textSnapshot }),
+    };
+    ydoc.getMap(Y_MAP_ANNOTATIONS).set("a", record);
+    editor.view.dispatch(editor.state.tr.setMeta(annotationPluginKey, true));
+    return annotationDecorationTexts(editor);
+  }
+
+  it("is drawn where its words are", () => {
+    expect(drawn("brown fox")).toEqual(["brown fox"]);
+    expect(drawn(undefined)).toEqual(["brown fox"]);
+  });
+
+  it("is not drawn on other words", () => {
+    expect(drawn("simplify onboarding")).toEqual([]);
+  });
+});
+
 beforeEach(() => {
   localStorage.setItem(AUTHORSHIP_TOGGLE_KEY, "true");
 });
