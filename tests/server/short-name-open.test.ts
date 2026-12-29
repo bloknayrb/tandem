@@ -1328,7 +1328,9 @@ describe("records saved under the short spelling are moved, per kind, only into 
     await expectUntouched(oldEnvelope(), frozen);
     const oldDoc = await readEnvelope(fx.aliasPath);
     const newDoc = await readEnvelope(fx.longPath);
-    expect(newDoc.annotations).toEqual(oldDoc.annotations);
+    // Anchored by the open, which is the one thing it adds.
+    const unanchored = newDoc.annotations.map(({ relRange: _anchor, ...row }) => row);
+    expect(unanchored).toEqual(oldDoc.annotations);
     expect(oldDoc.meta.filePath).toBe(fx.aliasPath);
     expect(newDoc.meta.filePath).toBe(fx.longPath);
     expect(newDoc.docHash).toBe(docHash(fx.longPath));

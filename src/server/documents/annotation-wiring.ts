@@ -13,12 +13,21 @@ import type { Annotation } from "../../shared/types.js";
 import { generateNotificationId } from "../../shared/utils.js";
 import { docHash } from "../annotations/doc-hash.js";
 import { type OlderHash, recoverRenamedEnvelope } from "../annotations/rename-recovery.js";
-import { createStore } from "../annotations/store.js";
-import { loadAndMerge, persistSnapshot } from "../annotations/sync.js";
+import { closeStore, createStore } from "../annotations/store.js";
+import {
+  loadAndMerge,
+  persistSnapshot,
+  queueClosingSnapshot,
+  type SyncContext,
+} from "../annotations/sync.js";
+import { getFileSyncContextForDoc } from "../events/file-sync-registry.js";
 import { getFileSyncContext, setFileSyncContext } from "../events/queue.js";
 import { collectAnnotations, refreshAllRanges } from "../mcp/annotations.js";
 import { pushNotification } from "../notifications.js";
+import { placeClosedFileAnchors } from "./closed-file-anchors.js";
+import { notifyDetached, type RemappedRecords } from "./detached-notice.js";
 import { syncFileComments } from "./pmd-comments-in.js";
+import type { OlderText } from "./stale-session-anchors.js";
 
 /**
  * Re-anchor every annotation whose relRange belongs to a destroyed lineage
@@ -109,6 +118,17 @@ export async function persistEnvelopeNow(id: string, doc: Y.Doc, filePath: strin
 }
 
 /**
+ * Write what is still waiting for a closing document's envelope. One closed as it
+ * was saved (`clean`) is first snapshotted again: typing moves the comments
+ * without writing them, and the next open places them by the text kept there.
+ */
+export function closeAnnotationStore(doc: Y.Doc, filePath: string, clean: boolean): Promise<void> {
+  const ctx = clean ? getFileSyncContextForDoc(doc) : undefined;
+  if (ctx) queueClosingSnapshot(ctx);
+  return closeStore(docHash(filePath));
+}
+
+/**
  * Wire a document's annotations to the durable per-doc store.
  *
  * Runs `loadAndMerge` so on-disk state merges with whatever the Y.Doc already
@@ -137,8 +157,14 @@ export async function wireAnnotationStore(
   opts?: {
     allowRecovery?: boolean;
     migrateTombstonesFrom?: string;
-    /** Passed through to `loadAndMerge` — see its docblock (#2269). */
+    /**
+     * For a content-replacing reload: moves the records the merge took from the
+     * file, and answers whether it did (#2269). Without it they are placed as a
+     * closed file's are.
+     */
     afterMerge?: (fileWonIds: ReadonlySet<string>) => boolean;
+    /** Older texts of the file, for placing those records (`findStaleText`). */
+    older?: readonly OlderText[];
     /** Passed through to `recoverRenamedEnvelope`. */
     olderHash?: OlderHash;
   },
@@ -173,18 +199,20 @@ export async function wireAnnotationStore(
     // DURING the load read (recorded by the still-attached old observer), so the
     // merge applies the tombstone instead of re-inserting the just-deleted record
     // from the RMW envelope. Undefined on every normal open/reload — no fold.
-    const cleanup = await loadAndMerge(
-      {
-        ydoc: doc,
-        store,
-        docHash: hash,
-        meta: { filePath },
+    let placed: RemappedRecords | undefined;
+    const ctx: SyncContext = { ydoc: doc, store, docHash: hash, meta: { filePath } };
+    const cleanup = await loadAndMerge(ctx, {
+      migrateTombstonesFrom: opts?.migrateTombstonesFrom,
+      afterMerge: (ids, file) => {
+        if (opts?.afterMerge) return opts.afterMerge(ids);
+        placed = placeClosedFileAnchors(doc, filePath, file, opts?.older);
+        return placed !== undefined;
       },
-      { migrateTombstonesFrom: opts?.migrateTombstonesFrom, afterMerge: opts?.afterMerge },
-    );
-    setFileSyncContext(id, { ydoc: doc, store, docHash: hash, meta: { filePath } }, cleanup);
+    });
+    setFileSyncContext(id, ctx, cleanup);
     // After the merge, so the notes already here and the removals are known.
     syncFileComments(id, filePath);
+    notifyDetached(id, doc, placed);
     return { wired: true };
   } catch (err) {
     // Annotations are additive durability — never block a doc open. But a

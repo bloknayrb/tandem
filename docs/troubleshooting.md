@@ -763,7 +763,7 @@ When Tandem cannot safely load a document's annotation file, it moves the file a
 | `<hash>.json.corrupt.<ts>` | Quarantined: the file could not be parsed, failed the schema, or had no row this build could read. It may not be valid JSON. |
 | `<hash>.json.future` | Parked: written by a newer Tandem than the one that opened it. |
 | `<hash>.json.future.<ts>-<hex>` | An earlier park, archived when the same document was parked again. |
-| `<hash>.json.partial.<hex>` | A full copy of the file, kept when some of its rows could not be read. The readable rows loaded; the rest exist only here. |
+| `<hash>.json.partial.<hex>` | A copy of the file, without the document's own text, kept when some of its rows could not be read. The readable rows loaded; the rest exist only here. |
 
 None of these files in `annotations/` is ever deleted, by Tandem or by its cleanup at startup. That is different from the `.corrupt.*` **session** files in `sessions/`, which are removed after 30 days ([A document will not open](#a-document-will-not-open--a-tab-did-not-come-back)). Nothing in Tandem reads them back yet; a recovery command is planned after 1.0. Until then the route is by hand, below.
 
