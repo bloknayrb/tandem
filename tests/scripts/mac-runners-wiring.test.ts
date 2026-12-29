@@ -16,7 +16,13 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
  * never reports.
  */
 
-type Step = { name?: string; run?: string; if?: unknown; "continue-on-error"?: unknown };
+type Step = {
+  name?: string;
+  uses?: string;
+  run?: string;
+  if?: unknown;
+  "continue-on-error"?: unknown;
+};
 type Job = {
   if?: unknown;
   "runs-on"?: unknown;
@@ -96,7 +102,7 @@ describe("the release's Mac machines", () => {
       ["macos-latest", "aarch64-apple-darwin", "--target aarch64-apple-darwin"],
       ["macos-latest", "x86_64-apple-darwin", "--target x86_64-apple-darwin"],
     ]);
-    expect(build["timeout-minutes"], "a frozen machine would hold the release").toBe(75);
+    expect(build["timeout-minutes"], "a frozen machine would hold the release").toBe(150);
   });
 
   it("a pull request that changes the build tries it on the same machine", () => {
@@ -104,9 +110,42 @@ describe("the release's Mac machines", () => {
     expect(trial["runs-on"]).toBe(INTEL);
     expect(trial.if).toBeUndefined();
     expect(trial["continue-on-error"]).toBeUndefined();
-    const run = trial.steps.map((s) => s.run ?? "").join("\n");
-    expect(run).toContain("npx --no-install tauri build --target x86_64-apple-darwin\n");
-    expect(run).toContain('node-sidecar" scripts/ci/ownership-bundle-probe.mjs --expect on');
+
+    // Every step before the build that is not Apple signing, as the release has
+    // it. A step added there must be added to the trial, or named here.
+    const NOT_IN_TRIAL = [
+      "Validate updater signing key",
+      "Validate Apple signing material",
+      "Decode App Store Connect API key",
+    ];
+    const isBuild = (s: Step) => s.uses?.startsWith("tauri-apps/tauri-action@") ?? false;
+    const prep = build.steps
+      .slice(0, build.steps.findIndex(isBuild))
+      .filter((s) => s.name && !NOT_IN_TRIAL.includes(s.name))
+      .filter((s) => s.if === undefined || String(s.if).includes("macos-latest"));
+    const forIntel = (run?: string) =>
+      run?.replaceAll("${{ matrix.node-target }}", "x86_64-apple-darwin");
+    const at = trial.steps.findIndex((s) => s.name === "Build the app and its disk image");
+    expect(at).toBeGreaterThan(0);
+    const trialPrep = trial.steps.slice(0, at).filter((s) => s.name);
+    expect(trialPrep.map((s) => [s.name, s.uses, s.run])).toEqual(
+      prep.map((s) => [s.name, s.uses, forIntel(s.run)]),
+    );
+
+    expect(trial.steps[at].run).toContain(
+      "npx --no-install tauri build --target x86_64-apple-darwin\n",
+    );
+    const check = trial.steps.at(-1)?.run;
+    expect(check).toContain('app="$RUNNER_TEMP/Trial.app"');
+    expect(check).toContain('--entry="$app/Contents/Resources/dist/server/index.js"');
+  });
+
+  it("both Mac legs of the release start the signed app's own server", () => {
+    const smoke = build.steps.filter((s) => s.name === "Smoke-test bundled sidecar (macOS)");
+    expect(smoke).toHaveLength(1);
+    expect(smoke[0].if).toBe("matrix.platform == 'macos-latest'");
+    expect(smoke[0]["continue-on-error"]).toBeUndefined();
+    expect(smoke[0].run).toContain("src-tauri/target/$TARGET/release/bundle/macos/");
   });
 });
 

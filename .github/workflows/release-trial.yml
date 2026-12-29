@@ -18,6 +18,7 @@ on:
       - ".github/workflows/release-trial.yml"
       - "package-lock.json"
       - "scripts/build-reaper.mjs"
+      - "scripts/ci/ownership-bundle-probe.mjs"
       - "scripts/download-node-sidecar.mjs"
       - "scripts/node-sidecar-version.mjs"
       - "scripts/smoke/**"
@@ -26,6 +27,8 @@ on:
       - "scripts/third-party-notices/**"
       - "src-tauri/appimage/**"
       - "src-tauri/Cargo.lock"
+      - "src-tauri/entitlements.plist"
+      - "src-tauri/Info.plist"
       - "src-tauri/tauri*.conf.json"
 
 concurrency:
@@ -184,16 +187,21 @@ jobs:
       - name: Verify third-party notices in the desktop bundle
         run: node scripts/third-party-notices/generate.mjs verify-desktop --target x86_64-apple-darwin
 
-      - name: The app is an Intel one, and its bundled Node runs Tandem's server
+      # The SDK's major version decides how the window looks on that macOS. Raise
+      # it when `macos-latest`, which builds the Apple silicon app, moves on.
+      # The app is copied out of the checkout first, whose package.json would
+      # stand in for the module-type marker the bundle must carry (#2763).
+      - name: The app is an Intel one, and runs its own server on its own Node
         run: |
+          test "$(xcrun --show-sdk-version | cut -d. -f1)" = 26
           cd src-tauri/target/x86_64-apple-darwin/release/bundle
           ls -l dmg/*.dmg macos/*.app.tar.gz.sig
-          app="$(echo "$PWD"/macos/*.app)"
+          cp -R macos/*.app "$RUNNER_TEMP/Trial.app"
+          app="$RUNNER_TEMP/Trial.app"
           codesign --verify --deep --strict "$app"
           for bin in "$app"/Contents/MacOS/*; do
-            echo "$bin: $(lipo -archs "$bin")"
             test "$(lipo -archs "$bin")" = x86_64
           done
-          xcrun --show-sdk-version
           cd "$GITHUB_WORKSPACE"
-          "$app/Contents/MacOS/node-sidecar" scripts/ci/ownership-bundle-probe.mjs --expect on
+          "$app/Contents/MacOS/node-sidecar" scripts/ci/ownership-bundle-probe.mjs --expect on \
+            --entry="$app/Contents/Resources/dist/server/index.js"
