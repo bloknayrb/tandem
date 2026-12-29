@@ -6,7 +6,7 @@
  */
 
 import { cleanup, render } from "@testing-library/svelte";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import DiffView from "../../src/client/components/DiffView.svelte";
 
 afterEach(() => cleanup());
@@ -64,10 +64,64 @@ describe("DiffView", () => {
     );
   });
 
+  it("compares once per layout, however often the window crosses the width between them", async () => {
+    const reads = vi.fn(() => "old\n");
+    const comparison = {
+      current: "new\n",
+      get other() {
+        return reads();
+      },
+      otherLabel: "disk" as const,
+      truncated: false,
+    };
+    const result = { ok: true as const, comparison };
+    const { rerender } = render(DiffView, { props: { result, sideBySide: true } });
+    await rerender({ result, sideBySide: false });
+    const once = reads.mock.calls.length;
+    await rerender({ result, sideBySide: true });
+    await rerender({ result, sideBySide: false });
+    expect(once).toBe(2);
+    expect(reads).toHaveBeenCalledTimes(once);
+  });
+
+  it("calls two level lines a change only when one is known to be the other edited", () => {
+    const table = (other: string, current: string) => {
+      const { container, unmount } = render(DiffView, {
+        props: { ...props(other, current).props, sideBySide: true },
+      });
+      const text = container.querySelector("[data-testid='diff-table']")?.textContent ?? "";
+      unmount();
+      return text;
+    };
+    expect(table("a line\n", "a longer line\n")).toContain("Changed:");
+    expect(table("a line\n", "one\ntwo\nthree\n")).not.toContain("Changed:");
+  });
+
   it("announces the outcome it draws", () => {
     const { container } = render(DiffView, props("same\n", "same\n"));
     expect(container.querySelector("[data-testid='compare-live']")?.textContent).toBe(
       "No differences.",
     );
+  });
+
+  it("side by side: a named column each, level rows, and text that says which side differs", () => {
+    const base = props("same\nold\ngone\n", "same\nnew\n");
+    const { container } = render(DiffView, { props: { ...base.props, sideBySide: true } });
+    const heads = [...container.querySelectorAll("th[scope='col']")].map((h) => h.textContent);
+    expect(heads).toEqual(["The file on disk", "Your document now"]);
+    const rows = [...container.querySelectorAll("[data-testid='diff-row']")];
+    expect(rows.map((r) => r.getAttribute("data-kind"))).toEqual(["same", "change", "change"]);
+    const said = (r: Element) => r.textContent?.replace(/\s+/g, " ").trim();
+    expect(said(rows[1])).toBe("Only here: old Only here: new");
+    expect(said(rows[2])).toBe("Only here: gone");
+    expect(rows[2].querySelectorAll("td")).toHaveLength(2);
+    expect(container.querySelector("[data-testid='diff-line']")).toBeNull();
+  });
+
+  it("side by side renders markup as literal text", () => {
+    const base = props("<b>x</b>\n", "<img src=y>\n");
+    const { container } = render(DiffView, { props: { ...base.props, sideBySide: true } });
+    expect(container.querySelector("b, img")).toBeNull();
+    expect(container.textContent).toContain("<b>x</b>");
   });
 });

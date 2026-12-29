@@ -447,6 +447,20 @@ export interface ResolveConflictResult {
   diskVersionKept?: boolean;
 }
 
+/** Back up the version on disk; undefined when there is no file, so nothing for a save to overwrite. */
+async function keepDiskVersionOf(
+  documentId: string,
+  filePath: string,
+): Promise<boolean | undefined> {
+  const snap = await snapshotBeforeFirstWrite(filePath, {
+    appDataDir: resolveAppDataDir(),
+    documentId,
+    ignoreRunGate: true,
+  });
+  if (snap === "skipped-no-source") return undefined;
+  return snap === "written" || snap === "skipped-identical";
+}
+
 /**
  * Resolve a pending external-conflict (#1069). Invoked by
  * POST /api/external-conflict/resolve from the client banner.
@@ -532,6 +546,27 @@ export async function resolveExternalConflict(
     );
   };
 
+  // reloadFromDisk returns false (and leaves the flag untouched) when a concurrent reload already
+  // holds `reloadInProgress` — in that case this click didn't perform a reload, so don't claim it
+  // did. A user pressed a button, though, so a skip is REPORTED rather than swallowed (#1663): HTTP
+  // 200 with no toast reads as "nothing happened". The report lives here, not in `reloadFromDisk`'s
+  // guard-fail branch, because the file-watcher caller's silence on the same `false` is correct
+  // (the in-flight holder reports its own reload) and the backup-restore caller already throws
+  // RELOAD_IN_PROGRESS.
+  const reportSkipped = (label = "Reload from file"): void => {
+    // `pushNotification` reaches every tab, including the one whose reload
+    // won, so the wording must read correctly there too. Its own `dedupKey`
+    // keeps it from coalescing with `reload:` or `external-conflict:`.
+    pushNotification({
+      id: generateNotificationId(),
+      type: "external-conflict",
+      severity: "warning",
+      message: `${label} did not run for ${path.basename(existing.filePath)}: a reload of it was already in progress. If the conflict banner is still showing, choose again.`,
+      documentId: safeId,
+      dedupKey: `reload-skipped:${safeId}`,
+      timestamp: Date.now(),
+    });
+  };
   if (choice === "keep") {
     // Only re-baseline for a format that HAS a save path. The baseline exists to unblock the
     // external-modification guard on the next save; `.html` has no next save (`saveDocumentToDisk`
@@ -563,17 +598,15 @@ export async function resolveExternalConflict(
     // (the run's once-per-path gate is usually spent by an earlier save). Warn and proceed on
     // failure — the in-memory edits are the newer data, the disk kind's contract — but say so: the
     // module's own warnings are latched once per run or per path.
-    let diskVersionKept: boolean | undefined;
-    if (keepDiskVersion) {
-      const snap = await snapshotBeforeFirstWrite(existing.filePath, {
-        appDataDir: resolveAppDataDir(),
-        documentId: safeId,
-        ignoreRunGate: true,
-      });
-      // No file on disk: no version to keep, nothing for a save to overwrite.
-      if (snap !== "skipped-no-source") {
-        diskVersionKept = snap === "written" || snap === "skipped-identical";
-      }
+    const diskVersionKept = keepDiskVersion
+      ? await keepDiskVersionOf(safeId, existing.filePath)
+      : undefined;
+    // A Reload chosen first and still running (a slow folder: the browser stops
+    // waiting for it) replaces the text whatever this does. Clearing the
+    // question would say the edits were kept.
+    if (isReloadInProgress(safeId)) {
+      reportSkipped("Keep my edits");
+      return {};
     }
     const liveDoc = getDocument(safeId) ?? doc;
     let resolved = false;
@@ -611,27 +644,6 @@ export async function resolveExternalConflict(
     return diskVersionKept === undefined ? {} : { diskVersionKept };
   }
 
-  // reloadFromDisk returns false (and leaves the flag untouched) when a concurrent reload already
-  // holds `reloadInProgress` — in that case this click didn't perform a reload, so don't claim it
-  // did. A user pressed a button, though, so a skip is REPORTED rather than swallowed (#1663): HTTP
-  // 200 with no toast reads as "nothing happened". The report lives here, not in `reloadFromDisk`'s
-  // guard-fail branch, because the file-watcher caller's silence on the same `false` is correct
-  // (the in-flight holder reports its own reload) and the backup-restore caller already throws
-  // RELOAD_IN_PROGRESS.
-  const reportSkipped = (): void => {
-    // `pushNotification` reaches every tab, including the one whose reload
-    // won, so the wording must read correctly there too. Its own `dedupKey`
-    // keeps it from coalescing with `reload:` or `external-conflict:`.
-    pushNotification({
-      id: generateNotificationId(),
-      type: "external-conflict",
-      severity: "warning",
-      message: `Reload from file did not run for ${path.basename(existing.filePath)}: another reload of it was already in progress. If the conflict banner is still showing, choose again.`,
-      documentId: safeId,
-      dedupKey: `reload-skipped:${safeId}`,
-      timestamp: Date.now(),
-    });
-  };
   // ADR-057, PR 3: Reload keeps the unsaved edits it discards, as the Version
   // history restore does (`actor: "user"`: no kept-edits banner, the user chose
   // this). A reload already in flight would skip this one, so report the skip
