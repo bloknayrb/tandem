@@ -193,9 +193,9 @@ const showInstalledNotOnPath = $derived(cliStatus.presence === "INSTALLED_NOT_ON
 // === 0` — i.e. "no target config file/dir has ever been written" — which is a
 // claim about whether Claude has been RUN, not whether it is INSTALLED. A user
 // who installed Claude Code but never ran it (INSTALLED_ON_PATH) or has it only
-// off PATH (INSTALLED_NOT_ON_PATH) landed on a "we couldn't find Claude" headline
-// with "Claude Code is installed…" two lines below it. Key the headline on CLI presence instead: null (still probing) reads the same as
-// NOT_INSTALLED — the safe default until the GET resolves, matching
+// off PATH (INSTALLED_NOT_ON_PATH) got a "we couldn't find Claude" headline over
+// "Claude Code is installed…". Key it on CLI presence instead: null (still probing)
+// reads as NOT_INSTALLED, the safe default until the GET resolves, matching
 // `showInstallCta`'s own loading behavior above.
 const emptyStateFoundInstall = $derived(
   cliStatus.presence === "INSTALLED_ON_PATH" || cliStatus.presence === "INSTALLED_NOT_ON_PATH",

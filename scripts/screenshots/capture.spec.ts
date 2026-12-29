@@ -1224,8 +1224,8 @@ test("13-setup-wizard", async ({ page }) => {
   await expect(page.locator(".itc-status").nth(0)).toHaveText(
     "Already connected — we'll refresh it",
   );
-  await expect(page.locator(".itc-status").nth(1)).toContainText(
-    "Ready to connect. Codex will read, comment, reply",
+  await expect(page.locator(".itc-status").nth(1)).toHaveText(
+    "Ready to connect. Codex will read, comment, reply, and resolve or revise comments without asking. It asks before it edits a document, unless your Codex settings allow that.",
   );
   await page.waitForTimeout(400);
 
