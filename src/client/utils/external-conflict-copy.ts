@@ -49,14 +49,15 @@ export function conflictMessage(conflict: ExternalConflictState, doc: ConflictDo
 
 /**
  * What Keep means for the next save. A .pmd save writes only its body and
- * keeps the file's other sections (comments, metadata) as they are on disk.
+ * keeps the file's other sections (pictures, styles, comments) from the disk,
+ * where a comment on text the edit took away can only keep its nearest place.
  * Keep backs up the version on disk first when the document is a real file.
  */
 function keepMeans(format: string, source: string): string {
   const [clause, backup] =
     format === "pmd"
       ? [
-          "your text replaces the file's text the next time you press Save, and the file's other sections stay as they are on disk",
+          "your text replaces the file's text the next time you press Save, and the file's comments on text you replaced may lose their place",
           " (the version on disk is kept in Version history first)",
         ]
       : ["your next save overwrites the disk changes", ", which are kept in Version history first"];

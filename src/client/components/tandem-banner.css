@@ -121,6 +121,15 @@ body.tandem-reduce-motion .tandem-banner {
   z-index: var(--tandem-z-sticky);
 }
 
+/* Its sentence is long and it has up to four buttons, so in a narrow editor the
+   buttons go below the text rather than squeeze it to a word a line. */
+.tandem-banner--sticky {
+  flex-wrap: wrap;
+}
+.tandem-banner--sticky .tandem-banner__message {
+  flex: 1 1 22em;
+}
+
 .tandem-banner__icon {
   display: inline-flex;
   flex: 0 0 auto;

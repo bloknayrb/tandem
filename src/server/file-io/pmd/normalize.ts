@@ -728,10 +728,15 @@ export function readBack(body: string, reads?: DiskReads): RootContent[] {
 const readBacks = new WeakMap<DiskReads, Map<string, RootContent[]>>();
 
 function readBackAnew(body: string, reads?: DiskReads): RootContent[] {
+  return canonicalize(normalizedDisk(body, reads));
+}
+
+/** A body's blocks as read, normalized as a save's edited side is. */
+export function normalizedDisk(body: string, reads?: DiskReads): RootContent[] {
   const parsed = parseBody(body);
   const { nodes, before: own } = asHeld(parsed);
   const before = joinReads(own, reads);
   // Read from the written body, so its raw blocks are kept as read.
-  const normal = normalizeForPmd({ type: "root", children: nodes }, "all", parsed.refs, before);
-  return canonicalize(normal.root.children);
+  return normalizeForPmd({ type: "root", children: nodes }, "all", parsed.refs, before).root
+    .children;
 }

@@ -12,6 +12,7 @@ import * as Y from "yjs";
 import CompareModal from "../../src/client/components/CompareModal.svelte";
 import ExternalConflictBanner from "../../src/client/components/ExternalConflictBanner.svelte";
 import type { OpenTab } from "../../src/client/types";
+import { COMPARE_TIMEOUT_MS } from "../../src/client/utils/backups";
 import { API_EXTERNAL_CONFLICT_RESOLVE } from "../../src/shared/api-paths";
 import { Y_MAP_DOCUMENT_META, Y_MAP_EXTERNAL_CONFLICT } from "../../src/shared/constants";
 import { withInternal } from "../../src/shared/origins";
@@ -259,6 +260,68 @@ describe("CompareModal: choosing here", () => {
     await settle();
     expect(t.sent).toEqual([]);
     expect(q(t.container, "compare-choice-message")?.textContent).toContain("from the banner");
+  });
+
+  it.each([413, 422])(
+    "a file that can't be compared (%i) doesn't send the user round Refresh",
+    async (status) => {
+      const t = await open(
+        undefined,
+        () => new Response(JSON.stringify({ message: "Not readable." }), { status }),
+      );
+      expect(q(t.container, "compare-error")?.textContent).toBe("Not readable.");
+      expect(q(t.container, "compare-choice-message")?.textContent).toMatch(
+        /^Close this window and choose from the banner/,
+      );
+    },
+  );
+
+  it("while loading it says when choosing starts, and Refresh works once the file moved on", async () => {
+    const t = await open(undefined, () => new Promise<Response>(() => {}));
+    expect(q(t.container, "compare-choice-message")?.textContent).toContain(
+      "once the comparison is shown",
+    );
+    await fireEvent.click(q(t.container, "compare-refresh") as HTMLElement);
+    expect(t.compared).toHaveBeenCalledTimes(1);
+    raise(t.ydoc, 2);
+    await settle();
+    await fireEvent.click(q(t.container, "compare-refresh") as HTMLElement);
+    await settle();
+    expect(t.compared).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops the request when the window closes", async () => {
+    const t = await open(undefined, () => new Promise<Response>(() => {}));
+    const signal = vi.mocked(fetch).mock.calls[0][1]?.signal;
+    expect(signal?.aborted).toBe(false);
+    await t.rerender({ ...t.props, documentId: null as unknown as string });
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it("gives up on a comparison that never comes, and offers Refresh", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_url: string, init?: RequestInit) =>
+          new Promise<Response>((_, reject) =>
+            init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))),
+          ),
+      ),
+    );
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let container: HTMLElement;
+    try {
+      ({ container } = render(CompareModal, {
+        props: { documentId: "doc-1", fileName: "a.pmd", onClose: vi.fn() },
+      }));
+      await tick();
+      vi.advanceTimersByTime(COMPARE_TIMEOUT_MS);
+    } finally {
+      vi.useRealTimers();
+    }
+    await settle();
+    expect(q(container, "compare-error")?.textContent).toContain("taking too long");
+    expect(q(container, "compare-refresh")?.getAttribute("aria-disabled")).toBe("false");
   });
 
   it("a choice under way blocks another after closing and opening again", async () => {

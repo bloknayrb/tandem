@@ -29,6 +29,7 @@ vi.mock(import("../../src/server/integrations/acl-win.js"), () => ({
 }));
 
 import type { Request, Response } from "express";
+import type * as Y from "yjs";
 import { markDirty } from "../../src/server/documents/dirty.js";
 import { openFromDisk } from "../../src/server/documents/open.js";
 import { removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
@@ -44,10 +45,13 @@ import {
   COMPARE_MAX_BYTES,
   handleGetDocumentCompare,
 } from "../../src/server/mcp/routes/compare.js";
+import { PMD_COMPARE_READ_LIMIT_MS } from "../../src/server/mcp/routes/compare-pmd.js";
 import { resolveAppDataDir } from "../../src/server/platform.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
+import { MAX_FILE_SIZE } from "../../src/shared/constants.js";
 import { withMcp } from "../../src/shared/origins.js";
 import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
+import { pmdText } from "../helpers/pmd-fixture.js";
 
 let tmpDir: string;
 
@@ -348,6 +352,151 @@ describe("GET /api/document/compare", () => {
     await fs.writeFile(filePath, text);
     const res = await call({ documentId: id, against: "disk" });
     expect(data(res).other).not.toContain("\uFFFD");
+  });
+});
+
+describe("GET /api/document/compare for a .pmd", () => {
+  const message = (res: { _json: unknown }) => (res._json as { message: string }).message;
+
+  /** Open a `.pmd`, type a word into its first paragraph, then put `later` on disk. */
+  async function conflicted(name: string, body: string, later: string | Buffer) {
+    const { filePath, id } = await opened(name, pmdText(body));
+    const doc = getOrCreateDocument(id);
+    withMcp(doc, () => {
+      const first = doc.getXmlFragment("default").get(0) as Y.XmlElement;
+      (first.get(0) as Y.XmlText).insert(0, "Mine. ");
+    });
+    markDirty(id);
+    await fs.writeFile(filePath, later);
+    return { filePath, id };
+  }
+
+  it("compares the document's text with the file's", async () => {
+    const { id } = await conflicted("a.pmd", "One.\n\nTwo.", pmdText("One.\n\nTwo, theirs."));
+    const res = await call({ documentId: id, against: "disk" });
+    expect(res._status).toBe(200);
+    expect(data(res)).toEqual({
+      current: "Mine. One.\n\nTwo.\n",
+      other: "One.\n\nTwo, theirs.\n",
+      otherLabel: "disk",
+      truncated: false,
+      format: "pmd",
+      diskUnsafe: false,
+    });
+  });
+
+  it("cuts both sides at the cap, and says so", async () => {
+    const long = Array.from({ length: 50 }, (_, i) => `${i}`.padEnd(50_000, "a")).join("\n\n");
+    const { id } = await conflicted("long.pmd", "One.", pmdText(long));
+    const d = data(await call({ documentId: id, against: "disk" }));
+    expect(d.truncated).toBe(true);
+    expect(d.other.length).toBeLessThanOrEqual(COMPARE_MAX_BYTES);
+    expect(d.other.endsWith("\n")).toBe(true);
+    expect(d.current).toBe("Mine. One.\n");
+  });
+
+  it.each([
+    ["not a .pmd at all", "just text\n", 422],
+    ["not UTF-8", Buffer.from([0xff, 0xfe, 0x41]), 422],
+    ["larger than a file may be", Buffer.alloc(MAX_FILE_SIZE + 1, 0x61), 413],
+  ])("says what keeping can still do when the file is %s", async (_name, bytes, status) => {
+    const { id } = await conflicted("bad.pmd", "One.", bytes);
+    const res = await call({ documentId: id, against: "disk" });
+    expect(res._status).toBe(status);
+    expect(message(res)).toContain("Your edits are still here");
+  });
+
+  it("answers a missing file and a folder in its place, and echoes no path", async () => {
+    const { filePath, id } = await conflicted("folder.pmd", "One.", pmdText("x"));
+    await fs.rm(filePath);
+    expect((await call({ documentId: id, against: "disk" }))._status).toBe(404);
+    await fs.mkdir(filePath);
+    const res = await call({ documentId: id, against: "disk" });
+    expect(res._status).toBeGreaterThanOrEqual(422);
+    expect(JSON.stringify(res._json)).not.toContain(tmpDir);
+  });
+
+  it.each([
+    ["EBUSY", 503],
+    ["EACCES", 503],
+    ["EIO", 500],
+  ])("answers %s with %i and no filesystem text", async (code, status) => {
+    const { id } = await conflicted("locked.pmd", "One.", pmdText("x"));
+    const spy = vi
+      .spyOn(fs, "open")
+      .mockRejectedValue(Object.assign(new Error(`${code}: open '/secret'`), { code }));
+    const res = await call({ documentId: id, against: "disk" });
+    spy.mockRestore();
+    expect(res._status).toBe(status);
+    expect(message(res)).not.toContain("secret");
+  });
+
+  it("gives up on a read that never ends", async () => {
+    const { id } = await conflicted("hung.pmd", "One.", pmdText("x"));
+    const spy = vi.spyOn(fs, "open").mockReturnValue(new Promise(() => {}));
+    vi.useFakeTimers();
+    try {
+      const pending = call({ documentId: id, against: "disk" });
+      await vi.advanceTimersByTimeAsync(PMD_COMPARE_READ_LIMIT_MS);
+      expect((await pending)._status).toBe(503);
+    } finally {
+      vi.useRealTimers();
+      spy.mockRestore();
+    }
+  });
+
+  it.each([
+    ["closes", (id: string) => removeDoc(id)],
+    [
+      "becomes another file",
+      (id: string) => {
+        const open = [...getOpenDocs().values()].find((d) => d.id === id);
+        if (open) open.filePath = `${open.filePath}.moved`;
+      },
+    ],
+  ])("answers 404 when the document %s meanwhile", async (_name, change) => {
+    const { id } = await conflicted("moving.pmd", "One.", pmdText("x"));
+    const realOpen = fs.open.bind(fs);
+    const spy = vi.spyOn(fs, "open").mockImplementation(async (...args) => {
+      change(id);
+      return realOpen(...(args as Parameters<typeof fs.open>));
+    });
+    const res = await call({ documentId: id, against: "disk" });
+    spy.mockRestore();
+    expect(res._status).toBe(404);
+  });
+
+  it("does no work for a caller that has gone", async () => {
+    const { id } = await conflicted("left.pmd", "One.", pmdText("x"));
+    const res = mockRes();
+    const asked = req({ documentId: id, against: "disk" });
+    Object.assign(asked.socket, { destroyed: true });
+    await handleGetDocumentCompare(asked, res);
+    expect(res._json).toBeUndefined();
+  });
+
+  it("compares no backup of a .pmd", async () => {
+    const { id } = await opened("backup.pmd", pmdText("One."));
+    const spy = vi.spyOn(fs, "open");
+    const res = await call({ documentId: id, against: "x-20260101-000000-abcdef12.pmd" });
+    expect(res._status).toBe(400);
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  it.each([
+    ["img.pmd", pmdText("One.")],
+    ["img.md", "One.\n"],
+  ])("refuses another site's no-cors request before any work (%s)", async (name, text) => {
+    const { id } = await opened(name, text);
+    const spy = vi.spyOn(fs, "open");
+    const asked = req({ documentId: id, against: "disk" });
+    asked.headers = { "sec-fetch-mode": "no-cors", "sec-fetch-site": "cross-site" };
+    const res = mockRes();
+    await handleGetDocumentCompare(asked, res);
+    expect(res._status).toBe(403);
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
   });
 });
 

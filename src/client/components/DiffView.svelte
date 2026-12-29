@@ -26,6 +26,32 @@ function once<T>(make: () => T): () => T {
 }
 
 const comparison = $derived(result?.ok ? result.comparison : null);
+/** Of a `.pmd` only the text is compared, so "no differences" must never read as "the same file". */
+const pmdNotes = $derived(
+  comparison?.format === "pmd"
+    ? [
+        "Only the text is compared, written as Markdown. The pictures themselves and the file's " +
+          "title, styles, comments, form answers and settings aren't, and may have changed too. " +
+          "Keep and Reload both leave you with the ones in the file now.",
+        ...(comparison.diskUnsafe
+          ? [
+              "Tandem can't save into the file as it is now on disk (Windows line endings, a " +
+                "byte-order mark, or a missing end marker). If you keep your edits, use Save As " +
+                "to write them to a Markdown copy.",
+            ]
+          : []),
+      ]
+    : [],
+);
+const noneText = $derived(
+  comparison?.format === "pmd"
+    ? comparison.truncated
+      ? "The text is the same in the part compared."
+      : "The text is the same."
+    : comparison?.truncated
+      ? "No differences in the part compared."
+      : "No differences.",
+);
 const otherLabel = $derived(comparison ? comparisonLabel(comparison.otherLabel) : "");
 /** Each layout is worked out once per comparison: a resize across the two must not diff again. */
 const oneColumn = $derived(
@@ -43,7 +69,7 @@ const rowCount = $derived((sideBySide ? sideRows : rows)?.length ?? null);
  * What the screen reader hears. Announced here, where the outcome is known: an
  * ok fetch can still be "too different to compare" once the diff gives up.
  */
-const status = $derived(
+const outcome = $derived(
   result === null
     ? "Comparing…"
     : !result.ok
@@ -51,11 +77,10 @@ const status = $derived(
       : rowCount === null
         ? "These versions are too different to compare here."
         : rowCount === 0
-          ? result.comparison.truncated
-            ? "No differences in the part compared."
-            : "No differences."
+          ? noneText
           : "Comparison shown.",
 );
+const status = $derived([outcome, ...pmdNotes].join(" "));
 </script>
 
 <LiveRegion srOnly message={status} data-testid="compare-live" />
@@ -66,12 +91,16 @@ const status = $derived(
   <p class="note note--error" data-testid="compare-error">{result.message}</p>
 {:else}
 <div class="diff-view" data-testid="diff-view">
-  {#if sideBySide}
+  {#if sideBySide && pmdNotes.length === 0}
     <p class="note">Your document is shown as saving would write it.</p>
-  {:else}
+  {:else if !sideBySide}
     <p class="legend">
       <span class="legend-remove">− {otherLabel}</span>
-      <span class="legend-add">+ The document now, as saving would write it</span>
+      <span class="legend-add"
+        >+ {pmdNotes.length > 0
+          ? "Your document now"
+          : "The document now, as saving would write it"}</span
+      >
     </p>
   {/if}
   {#if result.comparison.format === "md"}
@@ -79,6 +108,13 @@ const status = $derived(
       Some differences can be formatting only (such as <code>*</code> or <code>-</code> bullets):
       Tandem writes Markdown in its own style when it saves.
     </p>
+  {/if}
+  {#if pmdNotes.length > 0}
+    <div class="pmd-notes" data-testid="diff-pmd-note">
+      {#each pmdNotes as note (note)}
+        <p class="note">{note}</p>
+      {/each}
+    </div>
   {/if}
   {#if result.comparison.truncated}
     <p class="note" data-testid="diff-truncated">
@@ -89,9 +125,7 @@ const status = $derived(
   {#if rowCount === null}
     <p class="note" data-testid="diff-too-large">These versions are too different to compare here.</p>
   {:else if rowCount === 0}
-    <p class="note" data-testid="diff-none">
-      {result.comparison.truncated ? "No differences in the part compared." : "No differences."}
-    </p>
+    <p class="note" data-testid="diff-none">{noneText}</p>
   {:else if sideRows}
     <DiffTable rows={sideRows} {otherLabel} />
   {:else if rows}
@@ -165,6 +199,11 @@ const status = $derived(
     margin: 0;
     font-size: var(--tandem-text-sm);
     color: var(--tandem-fg-muted);
+  }
+  .pmd-notes {
+    display: flex;
+    flex-direction: column;
+    gap: var(--tandem-space-2);
   }
   .note--error {
     color: var(--tandem-error-fg-strong);
