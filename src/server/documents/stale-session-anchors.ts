@@ -30,7 +30,8 @@ import { loadMarkdownTree } from "../file-io/markdown.js";
 import { parseMarkdownTree } from "../file-io/md-parse.js";
 import { extractText } from "../mcp/document-model.js";
 import { decodeSessionToScratchDoc } from "../session/manager.js";
-import { captureRemapInput, type Hunk, remapEnvelopeWins } from "./reload-remap.js";
+import { captureRemapInput, remapEnvelopeWins } from "./reload-remap.js";
+import type { Hunk } from "./touched-hunks.js";
 
 /** What `wireAnnotationStore` needs to place comments that were stored against older text. */
 export interface StaleAnchors {

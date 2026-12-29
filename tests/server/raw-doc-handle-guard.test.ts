@@ -99,6 +99,7 @@ const ANNOTATION_MAP_FILES: readonly string[] = [
 
   // Names the key only to read, observe or pass it on.
   "src/server/acp/permission-view.ts",
+  "src/server/documents/detached-notice.ts",
   "src/server/documents/scratchpad-saves.ts",
   "src/server/events/observers/annotations.ts",
   "src/server/events/observers/replies.ts",
