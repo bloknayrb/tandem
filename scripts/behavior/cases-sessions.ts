@@ -125,7 +125,8 @@ export const SESSIONS: BehaviorCase[] = [
       const from = e.steppedIn;
       // Only the turn it was in: "check Tandem" can be waiting as the next one, and asks for a look.
       const turnEnd = e.stream.findIndex((l, i) => i >= from && l.type === "result");
-      const calls = toolUses(e.stream.slice(0, turnEnd)).filter(
+      const turn = turnEnd === -1 ? e.stream : e.stream.slice(0, turnEnd);
+      const calls = toolUses(turn).filter(
         (u) => u.line >= from && shortName(u.name).startsWith("tandem_"),
       );
       const tries = new Set(calls.map((u) => u.messageId));

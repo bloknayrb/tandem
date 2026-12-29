@@ -48,8 +48,8 @@ export interface BehaviorCase {
   steps?: Step[];
   /** The first line typed in Claude's terminal, in a session started by hand. */
   opening: string;
-  /** The user asked for an edit, so Claude Code's own check refusing one is no result. */
-  asksForEdit?: true;
+  /** Tools the user's request needs. Claude Code's own check refusing them is no result. */
+  needs?: string[];
   /** Judgment, not a rule: a person reads what Claude wrote. */
   toRead?: true;
   /** Why this run says nothing, or null. */

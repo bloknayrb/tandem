@@ -24,6 +24,6 @@ if [ ! -w /results ]; then
   exit 1
 fi
 # The image's own browser, whichever build @playwright/test would ask for.
-RIG_CHROMIUM=$(ls -d /ms-playwright/chromium-*/*/chrome)
+RIG_CHROMIUM=$(ls -d /ms-playwright/chromium-*/*/chrome | tail -n 1)
 export RIG_CHROMIUM
 exec node_modules/.bin/tsx scripts/behavior/run.ts "$@" --out /work --copy-to /results

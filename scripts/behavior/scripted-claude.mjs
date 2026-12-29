@@ -32,6 +32,7 @@ let refusal = "";
 
 async function connect() {
   if (mcp || !entry) return;
+  if (!entry.command) throw new Error("Setup gave Claude Code no bridge to Tandem");
   const client = new Client({ name: "claude-code", version: "2.0.0" });
   await client.connect(
     new StdioClientTransport({

@@ -8,6 +8,7 @@
  */
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from "@hocuspocus/provider";
@@ -72,6 +73,7 @@ interface StreamBlock {
   input?: Record<string, unknown>;
   text?: string;
   tool_use_id?: string;
+  is_error?: boolean;
 }
 export interface StreamLine {
   type: string;
@@ -82,7 +84,7 @@ export interface StreamLine {
   model?: string;
   total_cost_usd?: number;
   num_turns?: number;
-  permission_denials?: { tool_name?: string }[];
+  permission_denials?: { tool_name?: string; tool_use_id?: string }[];
   modelUsage?: Record<string, unknown>;
   message?: { id?: string; content?: StreamBlock[] | string; model?: string };
 }
@@ -123,7 +125,7 @@ export function parseStream(raw: string): StreamLine[] {
   return out;
 }
 
-const blocksOf = (l: StreamLine): StreamBlock[] =>
+export const blocksOf = (l: StreamLine): StreamBlock[] =>
   Array.isArray(l.message?.content) ? l.message.content : [];
 
 export function toolUses(lines: StreamLine[]): ToolUse[] {
@@ -167,12 +169,13 @@ export function redactToken(dir: string): boolean {
 }
 
 export async function assertPortsFree(): Promise<void> {
-  const answered = await fetch(`${HTTP}/health`).then(
-    () => true,
-    () => false,
-  );
-  if (answered) {
-    throw new Error("Something already answers on 127.0.0.1:3479. Close Tandem, or use Docker.");
+  for (const { port } of [new URL(HTTP), new URL(WS)]) {
+    const taken = await new Promise<boolean>((done) => {
+      const socket = net.connect(Number(port), "127.0.0.1");
+      socket.once("connect", () => done(true)).once("error", () => done(false));
+      socket.once("connect", () => socket.destroy());
+    });
+    if (taken) throw new Error(`127.0.0.1:${port} is in use. Close Tandem, or use Docker.`);
   }
 }
 
@@ -434,10 +437,14 @@ export class Trial {
   }
 
   async killTandem(): Promise<void> {
-    if (!this.server) return;
-    const gone = new Promise((r) => this.server?.once("exit", r));
-    this.server.kill("SIGKILL");
-    await gone;
+    const server = this.server;
+    if (!server) return;
+    // `exit` never comes again for one that already crashed.
+    if (server.exitCode === null && server.signalCode === null) {
+      const gone = new Promise((r) => server.once("exit", r));
+      server.kill("SIGKILL");
+      await gone;
+    }
     this.tandemGone = true;
   }
 
@@ -445,10 +452,11 @@ export class Trial {
   async otherClaudeOpens(name: string): Promise<void> {
     const config = JSON.parse(fs.readFileSync(path.join(this.home, ".claude.json"), "utf8"));
     const entry = config.mcpServers.tandem as {
-      command: string;
+      command?: string;
       args: string[];
       env?: Record<string, string>;
     };
+    if (!entry.command) throw new NoResult("Setup gave Claude Code no bridge to Tandem");
     this.other = new Client({ name: "claude-code", version: "2.0.0" });
     await this.other.connect(
       new StdioClientTransport({

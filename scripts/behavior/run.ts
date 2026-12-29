@@ -7,15 +7,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import {
-  type BehaviorCase,
-  CHECK_TANDEM,
-  EDITS,
-  type Evidence,
-  type StepEvidence,
-  told,
-} from "./case-kit.js";
-import { alwaysWrong, CASES, cannotJudge } from "./cases.js";
+import { type BehaviorCase, CHECK_TANDEM, type Evidence, type StepEvidence } from "./case-kit.js";
+import { CASES } from "./cases.js";
+import { type Judged, judge, refusedTools } from "./judge.js";
 import {
   NoResult,
   REPO,
@@ -29,15 +23,11 @@ import {
   withoutToken,
 } from "./rig.js";
 
-interface Outcome {
+interface Outcome extends Judged {
   case: number;
   title: string;
   startedBy: StartedBy;
   rep: number;
-  verdict: "pass" | "fail" | "no result";
-  why: string[];
-  /** What Claude said, in the cases a person judges. */
-  toRead?: string;
   model?: string;
   openedSkill: boolean;
   refusedByClaudeCode: string[];
@@ -127,25 +117,6 @@ async function play(c: BehaviorCase, trial: Trial): Promise<Evidence> {
   };
 }
 
-type Judged = Pick<Outcome, "verdict" | "why" | "toRead">;
-
-const refusedTools = (stream: StreamLine[]) =>
-  stream.flatMap((l) => l.permission_denials ?? []).map((d) => d.tool_name ?? "?");
-
-function judge(c: BehaviorCase, e: Evidence): Judged {
-  const toRead = c.toRead ? withoutToken(told(e)) : undefined;
-  const cannot = cannotJudge(c, e);
-  if (cannot) return { verdict: "no result", why: [cannot], toRead };
-  const why = [...new Set([...c.grade(e), ...alwaysWrong(e)])];
-  if (why.length === 0) return { verdict: "pass", why, toRead };
-  // Claude Code's own check refusing the edit the user asked for says nothing about Claude.
-  if (c.asksForEdit && refusedTools(e.stream).some((n) => EDITS.includes(shortName(n)))) {
-    why.push("Claude Code's safety check refused the edit");
-    return { verdict: "no result", why, toRead };
-  }
-  return { verdict: "fail", why, toRead };
-}
-
 /** Judge recorded trials again, after a change to how a case is graded. Runs no session. */
 function regrade(dir: string): void {
   const file = path.join(dir, "summary.json");
@@ -206,9 +177,10 @@ async function runOne(c: BehaviorCase, startedBy: StartedBy, rep: number): Promi
     rep,
     ...judged,
     why: judged.why.map(withoutToken),
+    toRead: judged.toRead && withoutToken(judged.toRead),
     model: stream.find((l) => l.subtype === "init")?.model,
     openedSkill: openedSkill(stream),
-    refusedByClaudeCode: [...new Set(refusedTools(stream))],
+    refusedByClaudeCode: [...new Set(refusedTools(stream).map((d) => d.tool_name ?? "?"))],
     tools: toolCalls(stream).map((t) => shortName(t.name)),
     turns: results.length,
     costUsd: results.at(-1)?.total_cost_usd,

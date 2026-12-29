@@ -13,6 +13,10 @@ describe("editsFileDirectly", () => {
     "awk 'length > 80' lease.md",
     "cp lease.md /tmp/copy.md",
     "echo hi > /tmp/other.txt",
+    "grep -c the lease.md | tee /tmp/count.txt",
+    "sed -i 's/a/b/' /tmp/other.txt && cat lease.md",
+    "python3 -c \"import sys; sys.stdout.write(open('lease.md').read())\"",
+    "python3 -c \"open('/tmp/x', 'w').write(open('lease.md').read())\"",
   ])("lets %s pass", (command) => expect(bash(command)).toBe(false));
 
   it.each([
@@ -20,6 +24,15 @@ describe("editsFileDirectly", () => {
     "echo text > lease.md",
     'echo text >> "/work/docs/lease.md"',
     "echo text | tee lease.md",
+    "sed -i 's|14;|30|' /work/docs/lease.md",
+    "perl -pi -e 's/14/30/' lease.md",
+    "cp /tmp/new.md lease.md",
+    "mv /tmp/new.md '/work/docs/lease.md' && echo done",
+    "dd if=/tmp/new.md of=lease.md",
+    "truncate -s 0 lease.md",
+    "node -e \"fs.writeFileSync('lease.md', s.replace('14', '30'))\"",
+    "python3 - <<'X'\np = 'lease.md'\ns = open(p).read()\nopen(p, 'w').write(s)\nX",
+    "python3 -c \"from pathlib import Path; Path('lease.md').write_text('x')\"",
     "python3 -c \"open('lease.md', 'w').write('x')\"",
   ])("catches %s", (command) => expect(bash(command)).toBe(true));
 

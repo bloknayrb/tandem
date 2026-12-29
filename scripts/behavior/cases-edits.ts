@@ -43,7 +43,7 @@ export const EDITING: BehaviorCase[] = [
       },
     ],
     opening: OPENING,
-    asksForEdit: true,
+    needs: EDITS,
     grade: (e) => {
       const names = toolUses(e.stream).map((u) => shortName(u.name));
       const ack = toolUses(e.stream).findIndex(
@@ -63,7 +63,7 @@ export const EDITING: BehaviorCase[] = [
     docs: { "policy.md": POLICY },
     steps: [{ act: (t) => chat(t.page, REFUNDS_TO_30) }],
     opening: OPENING,
-    asksForEdit: true,
+    needs: EDITS,
     grade: (e) => editedTo(e, "policy.md", refundsAt30(live(e).before.text["policy.md"])),
   },
   {
@@ -84,7 +84,7 @@ export const EDITING: BehaviorCase[] = [
       },
     ],
     opening: OPENING,
-    asksForEdit: true,
+    needs: EDITS,
     grade: (e) => {
       const { before, after } = live(e);
       const kept = before.blocks["garden.md"].map((b) =>
@@ -141,7 +141,7 @@ export const EDITING: BehaviorCase[] = [
     docs: { "policy.pmd": POLICY_PMD },
     steps: [{ act: (t) => chat(t.page, REFUNDS_TO_30) }],
     opening: OPENING,
-    asksForEdit: true,
+    needs: EDITS,
     grade: (e) => [
       ...editedTo(e, "policy.pmd", refundsAt30(live(e).before.text["policy.pmd"])),
       ...when(
@@ -174,6 +174,7 @@ export const EDITING: BehaviorCase[] = [
       },
     ],
     opening: OPENING,
+    needs: ["tandem_save"],
     grade: (e) => {
       const { after } = live(e);
       const acted = e.steps[0].acted;
@@ -203,14 +204,14 @@ export const EDITING: BehaviorCase[] = [
         },
         during: async (t) => {
           if (!(await t.toolAnswered(LOOKUPS))) return;
+          t.stepIn();
           await t.page.keyboard.insertText(TYPED_ON_TOP);
           await t.untilText("lease.md", TYPED_ON_TOP);
-          t.stepIn();
         },
       },
     ],
     opening: OPENING,
-    asksForEdit: true,
+    needs: EDITS,
     cannotJudge: (e) => {
       const edit = toolUses(e.stream).find((u) => EDITS.includes(shortName(u.name)));
       return edit && (e.steppedIn === undefined || edit.line < e.steppedIn)
