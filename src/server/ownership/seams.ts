@@ -93,9 +93,16 @@ const wired = new Set<(typeof BOOT_SEAMS)[number]>();
 export function assertOwnershipSeamsWired(): void {
   const missing = BOOT_SEAMS.filter((seam) => !wired.has(seam));
   if (missing.length > 0) {
-    throw new Error(`Ownership seams not wired at start-up: ${missing.join(", ")}`);
+    throw new OwnershipWiringError(`Ownership seams not wired at start-up: ${missing.join(", ")}`);
   }
 }
+
+/**
+ * What {@link assertOwnershipSeamsWired} throws. Its own class because the
+ * fault is in the build, the same at every start whatever is open: start-up's
+ * failure handler must not count it against the files it reopened.
+ */
+export class OwnershipWiringError extends Error {}
 
 /**
  * The write half of {@link setOwnSpawnSource}, kept beside the two variables

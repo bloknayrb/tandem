@@ -97,6 +97,7 @@ const OUTSIDE_IMPORTS: Record<string, readonly string[]> = {
   "src/server/index.ts <- state": ["setOwnershipTransportMode"],
   "src/server/launcher/supervisor-options.ts <- decision-types": ["type LauncherFacts"],
   "src/server/launcher/supervisor/presence.ts <- decision-types": ["type LauncherFacts"],
+  "src/server/listen-failure.ts <- seams": ["OwnershipWiringError"],
   "src/server/mcp/annotations.ts <- records": ["forgetThreadAnswerers"],
   "src/server/mcp/channel-routes.ts <- decision-types": ["type ReplyGate"],
   "src/server/mcp/channel-routes.ts <- gates": ["channelReplyGate"],

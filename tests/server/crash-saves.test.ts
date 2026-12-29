@@ -68,6 +68,7 @@ import {
   restoreOpenDocuments,
 } from "../../src/server/mcp/document-service.js";
 import { readModeState } from "../../src/server/mode.js";
+import { OwnershipWiringError } from "../../src/server/ownership/seams.js";
 import { SESSION_DIR } from "../../src/server/platform.js";
 import {
   deleteSession,
@@ -663,6 +664,17 @@ describe("saveForCrash", () => {
       await start();
       exitOnStartupFailure(new Error("a later step"));
       expect(await justOpened()).toEqual({ [filePath]: "reopening" });
+    });
+
+    it("is not counted when start-up fails on the build's own ownership wiring", async () => {
+      const filePath = await openPath("a.md");
+      await saveForCrash();
+      await crashAndStart();
+      vi.spyOn(process, "exit").mockImplementation((() => endRunForTests("exit")) as never);
+      exitOnStartupFailure(
+        new OwnershipWiringError("Ownership seams not wired at start-up: presence"),
+      );
+      expect(await justOpened()).toEqual({ [filePath]: "opened" });
     });
 
     it("is neither judged nor recorded by a second Tandem", async () => {

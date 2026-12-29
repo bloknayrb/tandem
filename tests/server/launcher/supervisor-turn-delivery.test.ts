@@ -2242,7 +2242,7 @@ describe("#2125 — a crash restart whose integrations read fails", () => {
       reads.restore();
     }
 
-    expect(occurrences("Superseded restart's plan read failed")).toBe(1);
+    expect(occurrences("Superseded start's plan read failed")).toBe(1);
     expect(occurrences("Restarting Claude in")).toBe(1);
     expect(children).toHaveLength(2);
     expect(sup.status().running).toBe(true);
