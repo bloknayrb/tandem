@@ -491,6 +491,8 @@ pmd-comments-name
 pmd-comments-out-btn
 pmd-edit-note
 pmd-page
+pmd-pages-problem
+pmd-pages-problem-go
 pmd-pages-view
 pmd-pdf-export
 pmd-pdf-status

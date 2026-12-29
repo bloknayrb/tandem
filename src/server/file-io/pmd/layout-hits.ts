@@ -15,6 +15,7 @@
 import type { RootContent } from "mdast";
 import { MAX_DEPTH } from "./block-parse.js";
 import { type PmdBlock, parseBody } from "./blocks.js";
+import type { PmdContainer } from "./container.js";
 
 /** Most rows kept for one page; rows past it are dropped, and clicks there do nothing. */
 export const MAX_ROWS_PER_PAGE = 20_000;
@@ -158,6 +159,26 @@ export function pathAt(paths: BodyPaths, line: number): number {
     } else hi = mid - 1;
   }
   return found;
+}
+
+/**
+ * The path of the block holding line `line` of the file `c` (from 1, as the
+ * engine reports a problem), or null when that line is not in the body: a
+ * margin's text, a style or the metadata has no block to show.
+ */
+export function pathOfFileLine(c: PmdContainer, paths: BodyPaths, line: number): number[] | null {
+  let marker = 1;
+  for (const s of c.sections) {
+    marker++;
+    if (s.name === "body") {
+      const inBody = line - marker;
+      if (inBody < 1 || inBody > s.lines.length) return null;
+      const at = pathAt(paths, inBody);
+      return at < 0 ? null : paths.paths[at];
+    }
+    marker += s.lines.length;
+  }
+  return null;
 }
 
 /** Every page's rows with block lines replaced by path indices. */
