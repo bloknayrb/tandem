@@ -132,15 +132,18 @@ if (LEG === "msedge") {
             if (a.ok && "pages" in a && a.pages.layoutMs !== null) layouts.push(a.pages.layoutMs);
           }
           // One keystroke's plugin work: a one-character insert in page 1's
-          // first paragraph, dispatched and timed, then undone, twenty times.
+          // first paragraph, dispatched and timed with the page pass it queues
+          // (a microtask), then undone, twenty times.
           const first = [...document.querySelectorAll(drawn)][1];
           const at = ed.view.posAtDOM(first, 0) + 1;
           const keys: number[] = [];
           for (let k = 0; k < 20; k++) {
             const t0 = performance.now();
             ed.view.dispatch(ed.state.tr.insertText("x", at));
+            await new Promise<void>((r) => queueMicrotask(r));
             keys.push(performance.now() - t0);
             ed.view.dispatch(ed.state.tr.delete(at, at + 1));
+            await new Promise<void>((r) => queueMicrotask(r));
           }
           keys.sort((a, b) => a - b);
           return { layouts, key: keys[Math.floor(keys.length / 2)] };

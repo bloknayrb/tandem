@@ -87,6 +87,17 @@ export function pairedBlocks(doc: PmNode, applied: AppliedLayout): readonly Pair
   return out;
 }
 
+/** `pairedBlocks` for `doc`, worked out another way (`fast-path.ts`); kept only if none is. */
+export function seedPaired(
+  doc: PmNode,
+  applied: AppliedLayout,
+  paired: readonly PairedBlock[],
+): void {
+  let byLayout = pairedMemo.get(doc);
+  if (!byLayout) pairedMemo.set(doc, (byLayout = new WeakMap()));
+  if (!byLayout.has(applied)) byLayout.set(applied, paired);
+}
+
 function pairedAnew(doc: PmNode, applied: AppliedLayout): PairedBlock[] {
   const top = topBlocks(doc);
   const pairs = pairRuns(
