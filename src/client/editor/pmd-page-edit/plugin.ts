@@ -58,6 +58,7 @@ import {
 import { baseSheetText, flowSheetText, layoutColoursByPage, PE_ON } from "./page-sheet.js";
 import { PassQueue } from "./pass-queue.js";
 import { probeScale } from "./probes.js";
+import { scaleKey } from "./scale-key.js";
 import { Spacers } from "./spacers.js";
 import {
   applyTr,
@@ -399,18 +400,6 @@ function caretIntoText(view: EditorView): void {
   sel.collapse(text, 0);
 }
 
-/** What lengths are read at (`measuredAt`): zoom and ratio apart, and the root's styling. */
-export function scaleKey(snapZoom: number): string {
-  const root = document.documentElement;
-  const styled = ["data-theme", "data-density", "data-console-colors", "class"]
-    .map((a) => root.getAttribute(a) ?? "")
-    .join("|");
-  // The editor font is an inline custom property on the root (`useEditorFont`);
-  // only it, since other inline styles there may change on any frame.
-  const font = root.style.getPropertyValue("--tandem-editor-font-family");
-  return `${snapZoom}|${window.devicePixelRatio}|${styled}|${font}`;
-}
-
 class PageEditView {
   private known = new Map<string, Lengths>();
   /** Pages that held a dropped kept length: their sheets are rebuilt by the next pass. */
@@ -542,7 +531,11 @@ class PageEditView {
     const layout = st.layout;
     // A layout whose pass threw is released already, and its clear queued.
     if (!layout || layout.applied === this.failed) return;
-    const { relaid, base } = this.begin(st, layout.applied, snapZoom);
+    const { relaid, base } = this.begin(
+      st,
+      layout.applied,
+      `${scaleKey(snapZoom)}|${u.width}|${u.height}|${u.gap}`,
+    );
     const geo: PassGeometry = { pageHeight: u.height, pageGap: u.gap, snapZoom };
     try {
       const paired = pairedBlocks(view.state.doc, layout.applied);
@@ -601,10 +594,16 @@ class PageEditView {
       let res = run(dirty, relaid);
       if (res.stale.length > 0) {
         // R7: a kept block that no longer starts where it was placed is
-        // measured afresh, once; a miss after that ends the mode below.
+        // measured afresh, once; a miss after that ends the mode below. The
+        // first run's fresh starts are kept, not read again, so its worst
+        // counts too; its pages are read again, so every baseline is judged.
+        const first = res.worstStart;
         this.known = res.lengths;
         for (const prefix of res.stale) this.drop(prefix);
-        res = run(base ? relaidPages(base, paired, this.known) : null, false);
+        const again =
+          base && dirty ? relaidPages(new Set([...base, ...dirty]), paired, this.known) : null;
+        res = run(again, false);
+        res = { ...res, worstStart: Math.max(first, res.worstStart) };
       }
       this.passed = { log: st.log, gen: st.gen };
       this.rewrite.clear();
@@ -674,9 +673,9 @@ class PageEditView {
   private begin(
     st: PageEditState,
     applied: AppliedLayout,
-    snapZoom: number,
+    // `scaleKey` and the page geometry: spacers on unread pages assume it.
+    scale: string,
   ): { relaid: boolean; base: ReadonlySet<number> | null } {
-    const scale = scaleKey(snapZoom);
     const relaid = this.measuredLayout !== applied;
     const diffed = relaid && this.measuredAt === scale && st.relaid?.from === this.measuredLayout;
     const base = diffed ? (st.relaid?.pages ?? null) : null;
@@ -705,12 +704,8 @@ class PageEditView {
       ...idsOf(applied).keys.keys(),
       ...(before ? idsOf(before).keys.keys() : []),
     ]);
-    for (const prefix of [...this.known.keys()])
-      if (!live.has(prefix)) {
-        const l = this.known.get(prefix);
-        this.known.delete(prefix);
-        if (l) for (const id of l.breaks.keys()) this.spacers.drop(id);
-      }
+    for (const prefix of [...this.known.keys()]) if (!live.has(prefix)) this.known.delete(prefix);
+    this.spacers.keepOnly(live);
   }
 
   /**

@@ -64,6 +64,17 @@ export class Spacers {
     this.heights.clear();
   }
 
+  /**
+   * The spacers of blocks `live` does not name (`<prefix>-s<line>`) forgotten:
+   * a layout replaced before its pass adopted elements nothing measures.
+   */
+  keepOnly(live: ReadonlySet<string>): void {
+    for (const id of [...this.els.keys(), ...this.heights.keys()]) {
+      const cut = id.lastIndexOf("-s");
+      if (cut < 0 || !live.has(id.slice(0, cut))) this.drop(id);
+    }
+  }
+
   /** Everything forgotten: the mode's end. */
   reset(): void {
     this.heights.clear();
