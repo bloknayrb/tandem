@@ -10,7 +10,7 @@
 > work there. A rule stays in this file if it can be broken without opening its folder, or if
 > breaking it is silent and serious.
 >
-> **No rule here is not evidence of safety (#1604).** These files record failures already
+> **A missing rule is not evidence of safety (#1604).** These files record failures already
 > survived. Reason from what actually reaches the code.
 
 ## Critical Rules
@@ -21,10 +21,10 @@ Breaking one of these usually raises no type error. The mechanism is in the fold
 2. **Wrap every Y.Doc write in an origin helper** (`withMcp`, `withFileSync`, `withInternal`, `withReload`, `withModeRelease`, `withBrowser`), client included; never raw `doc.transact(...)` or a bare `map.set(...)`. The helper decides which writes reach Claude as events, and the wrong one fails silently. (`src/CLAUDE.md`)
 3. **stdout is reserved** for the MCP wire in stdio mode; log to stderr.
 4. **Make ranges with `validateRange()` + `anchoredRange()`, never raw offsets**, because only the pair keeps the flat offset and the CRDT anchor in step. (`src/server/CLAUDE.md`)
-5. **`tandem_getTextContent` uses `extractText()`, never `extractMarkdown()`**, even for `.md`: markdown shifts every offset annotations are stored in. For real markdown, `tandem_save` and read the file.
+5. **`tandem_getTextContent` uses `extractText()`, never `extractMarkdown()`**, even for `.md`: markdown shifts every offset annotations are stored in. For real markdown, `tandem_save` and read the file. (`src/server/CLAUDE.md`)
 6. **An edit or a suggestion never spans a heading prefix** (`## `), because applying it deletes the heading. A plain comment may. (`src/server/CLAUDE.md`)
-7. **`data-testid` selectors are a contract**: add freely, never remove one, and update `testid-coverage.test.ts`'s snapshot in the same PR when you add or deliberately rename one.
-8. **CORS denies by absence, never by `null`.** `null` is what a sandboxed iframe on any page sends, so answering it grants access (#1291).
+7. **`data-testid` selectors are a contract**: add freely, never remove one, and update `testid-coverage.test.ts`'s snapshot in the same PR when you add or deliberately rename one. (`src/client/CLAUDE.md`)
+8. **CORS denies by absence, never by `null`.** `null` is what a sandboxed iframe on any page sends, so answering it grants access (#1291). (`src/server/CLAUDE.md`)
 9. **A new way for an AI to get in must consult `aiRefusal()`; a browser or editor write never does (#1521).** Without a licence Tandem is a fully editable editor with no AI, so never gate saving, editing or a single tool. A new mutating `/api` route needs a reasoned row in the licence table. (`src/server/CLAUDE.md`)
 
 ## Quick Reference

@@ -15,10 +15,15 @@ Loaded when Claude reads or writes a file under `src/client/`. Read it before ed
 ## Tokens and selectors
 
 - **Critical Rule 7. E2E tests use `data-testid` attributes (kebab-case), and the set is a contract**: sub-PRs may add selectors but must not remove one. Enforced by `tests/design-system-impl/testid-coverage.test.ts`, which snapshots what it scans out of `src/client/` into `__snapshots__/testid-set.snap.txt` — **never rename a selector without regenerating that snapshot.** The list in [docs/design-system-impl/testid-manifest.md](../../docs/design-system-impl/testid-manifest.md) is a *convenience copy* no test reads, so it drifts silently; trust the snapshot.
-- `npm run build` -- typecheck + client build + font-asset check + tsup -> `dist/{server,channel,stdio-bridge,cli,client}/`. The client step is `scripts/build-client.mjs`, **not a bare `vite build`**: it deletes any ambient `VITE_TANDEM_*` so a harness port left exported in your shell cannot bake into the shipped client (which would then be permanently "Disconnected" with no diagnosis). `cargo tauri build` and `npm publish` both route through it.
+
 Full enumeration: [docs/semantic-tokens.md](../../docs/semantic-tokens.md). `check-token-violation.sh` + pre-commit catch raw hex/rgba in `src/client/**` — these five it does **not** catch:
+
 - Families are defined in `index.html` `:root` (light), `[data-theme="dark"]` and `[data-theme="warm"]` (neutral, page, scrollbar and pill-shadow tokens only; the rest inherit light), with density and high-contrast override blocks after them. Use `var(--tandem-*)` or `src/client/utils/colors.ts`. (`rgba(0,0,0,…)` / `rgba(255,255,255,…)` for shadows and overlays are fine.)
 - **Dark mode uses hand-coded saturated hex, not `color-mix`.** `color-mix` against the dark neutral produces washed-out surfaces; hand-picked values read as intentionally colored.
 - **Theme-picker swatch tokens (`--tandem-swatch-light|dark|warm`) are `:root`-only.** They preview each scheme, so a per-theme override would make them adapt to the theme they are supposed to be showing you.
 - **An all-decimal-digit hex outside a color-value position is read as an issue reference, not a color (#1534)** — so `#333` in prose is exempt while `#a3f` in the same spot still reports. The narrowing is position-gated, not value-gated: it never fires where a color can actually appear, and an inconclusive position fails toward reporting.
 - Pick the right family: `success`/`warning`/`error`/`info`/`suggestion` (violet, distinct from indigo accent) each expose `-fg-strong`, `-bg` and `-border`, and every family except `suggestion` also exposes `-fg`. Authorship uses `data-tandem-author` attributes, not CSS classes (ADR-026). CSS-facing highlights use `HIGHLIGHT_COLOR_VARS`, not raw `HIGHLIGHT_COLORS`.
+
+## Building the client
+
+- `npm run build` -- typecheck + client build + font-asset check + tsup -> `dist/{server,channel,stdio-bridge,cli,client}/`. The client step is `scripts/build-client.mjs`, **not a bare `vite build`**: it deletes any ambient `VITE_TANDEM_*` so a harness port left exported in your shell cannot bake into the shipped client (which would then be permanently "Disconnected" with no diagnosis). `cargo tauri build` and `npm publish` both route through it.

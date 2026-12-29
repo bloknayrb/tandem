@@ -489,12 +489,14 @@ describe("a finding's bound is in front of whoever edits the code it depends on"
     const text = segments().notCounted;
     const label = "**Fixed but unverified:**";
     const start = indexAtTopLevel(text, label);
-    const end = indexAtTopLevel(text, "**Accepted");
     if (start === -1) {
       expect(claimBullet()).not.toMatch(/fixed-but-unverified/);
       return;
     }
-    const n = issueRefsAtTopLevel(text.slice(start, end === -1 ? undefined : end)).length;
+    const rest = text.slice(start);
+    const end = indexAtTopLevel(rest, "**Accepted");
+    const n = issueRefsAtTopLevel(end === -1 ? rest : rest.slice(0, end)).length;
+    expect(NUMBER_WORDS[n], `no number word for ${n} unverified findings`).toBeTruthy();
     expect(claimBullet().toLowerCase()).toContain(
       `${NUMBER_WORDS[n].toLowerCase()} ${n === 1 ? "is" : "are"} fixed-but-unverified`,
     );

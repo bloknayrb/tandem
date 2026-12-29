@@ -270,6 +270,11 @@ If you have a genuine reason (the hook itself is broken), the sanctioned escape 
 Git's own per-invocation hook-skip flag (the long `--no`-prefixed one, and its single-letter
 alias) is **hard-blocked** in agent sessions for exactly that reason. Use `HUSKY=0` or fix the hook.
 
+Two failures that are not about your change:
+
+- **`core.autocrlf=true` plus a late `.gitattributes eol=lf` leaves the working tree CRLF-stale.** When biome fails locally with only CRLF errors while CI passes, check `git ls-files --eol` before blaming the diff under review; fix with `git add --renormalize .` as its own PR, never `core.autocrlf=false`.
+- **`.husky/pre-commit` needs its `#!/usr/bin/env sh` shebang** or git-bash fails the commit with "Exec format error".
+
 ## Style
 
 `.editorconfig` and `biome.json` are authoritative: UTF-8, LF, final newline, two-space indent,
@@ -429,9 +434,6 @@ Claude Code build does — needs the missing fact landed in the repo first, or n
 amount of investigation inside the repo substitutes. `needs-human-evidence` marks the second
 bucket — `gh issue list --label needs-human-evidence` is the current membership; release urgency
 is independent of the bucket, so the label is not a priority signal.
-
-- **`core.autocrlf=true` plus a late `.gitattributes eol=lf` leaves the working tree CRLF-stale.** When biome fails locally with only CRLF errors while CI passes, check `git ls-files --eol` before blaming the diff under review; fix with `git add --renormalize .` as its own PR, never `core.autocrlf=false`.
-- **`.husky/pre-commit` needs its `#!/usr/bin/env sh` shebang** or git-bash fails the commit with "Exec format error".
 
 ## Security
 
