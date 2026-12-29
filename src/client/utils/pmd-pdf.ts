@@ -44,6 +44,20 @@ export interface PmdPdfRequest {
   openPaths: readonly string[];
 }
 
+/** What the Pages view says about an export that ended this way. */
+export function pdfOutcomeText(outcome: PmdPdfOutcome): string {
+  switch (outcome.kind) {
+    case "saved":
+      return `Saved as ${outcome.fileName}.`;
+    case "downloaded":
+      return "Downloaded the PDF.";
+    case "cancelled":
+      return "";
+    case "failed":
+      return outcome.message;
+  }
+}
+
 export async function exportPmdPdf(req: PmdPdfRequest): Promise<PmdPdfOutcome> {
   const made = await fetchPdf(req.documentId, req.ydoc);
   if (!(made instanceof Blob)) return { kind: "failed", message: made };

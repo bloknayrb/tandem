@@ -88,6 +88,7 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   `App.svelte`)
 - `editor-stage` — Phase 3.5 grid-stage container (content track + per-side
   margin tracks); the margin-annotation positioning layer (`marginLayerEl`)
+- `pmd-pages-scroll-pill` — the track of the same thumb for a `.pmd`'s Pages view
 - `editor-scroll-pill`, `editor-scroll-pill-thumb` — the proximity-faded scroll
   thumb overlaying the scroller's right edge. The track is always mounted and
   `pointer-events: none`; only the thumb is interactive, and only while its

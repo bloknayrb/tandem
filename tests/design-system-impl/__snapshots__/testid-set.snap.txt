@@ -503,6 +503,7 @@ pmd-edit-note
 pmd-page
 pmd-pages-problem
 pmd-pages-problem-go
+pmd-pages-scroll-pill
 pmd-pages-view
 pmd-pdf-export
 pmd-pdf-status

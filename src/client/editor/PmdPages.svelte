@@ -24,7 +24,7 @@ import {
 } from "../utils/pmd-pages-mode.svelte.js";
 import { problemPlace } from "../utils/pmd-pages-problem.js";
 import { attachPmdPages, type PmdPagesSession } from "../utils/pmd-pages-session.svelte.js";
-import { exportPmdPdf } from "../utils/pmd-pdf.js";
+import { exportPmdPdf, type PmdPdfOutcome, pdfOutcomeText } from "../utils/pmd-pdf.js";
 import PmdPagesProblem from "./PmdPagesProblem.svelte";
 import { MAX_EDIT_PAGES, offeredTo } from "./pmd-page-edit/apply-layout.js";
 import {
@@ -35,6 +35,8 @@ import {
   pageCountOffered,
   startPageEdit,
 } from "./pmd-page-edit/mode.js";
+import ScrollPill from "./ScrollPill.svelte";
+import { DRAGGING_CLASS } from "./scroll-pill-controller.js";
 
 /**
  * The Pages view of an open `.pmd` (pmd-render page-layout plan): the file
@@ -58,6 +60,8 @@ let {
   tab,
   openPaths,
   overText = $bindable(null),
+  scrollPill = false,
+  reduceMotion = false,
 }: {
   documentId: string;
   ydoc: Y.Doc;
@@ -68,6 +72,9 @@ let {
   openPaths?: () => readonly string[];
   /** This view's scroller while it covers the text: the document's banners move into it. */
   overText?: HTMLElement | null;
+  /** The slim scroll bar stands in for the browser's own (Settings, Scrolling). */
+  scrollPill?: boolean;
+  reduceMotion?: boolean;
 } = $props();
 
 // Export as PDF (pmd-render PDF export plan): only a file on this computer.
@@ -79,7 +86,7 @@ async function exportPdf() {
   if (exporting || !tab) return;
   exporting = true;
   exportStatus = "Making the PDF…";
-  let outcome: Awaited<ReturnType<typeof exportPmdPdf>>;
+  let outcome: PmdPdfOutcome;
   try {
     outcome = await exportPmdPdf({
       documentId,
@@ -93,14 +100,7 @@ async function exportPdf() {
   } finally {
     exporting = false;
   }
-  exportStatus =
-    outcome.kind === "saved"
-      ? `Saved as ${outcome.fileName}.`
-      : outcome.kind === "downloaded"
-        ? "Downloaded the PDF."
-        : outcome.kind === "cancelled"
-          ? ""
-          : outcome.message;
+  exportStatus = pdfOutcomeText(outcome);
 }
 
 const BESIDE_WIDTH = 1100;
@@ -469,6 +469,8 @@ async function onKeydown(e: KeyboardEvent): Promise<void> {
   if (e.key !== "Escape") return;
   // In a banner's field Escape is the field's (an input method uses it too).
   if (e.target instanceof HTMLInputElement) return;
+  // While a slim scroll bar is dragged Escape takes the drag back (scroll-pill-controller.ts).
+  if (document.body.classList.contains(DRAGGING_CLASS)) return;
   e.preventDefault();
   const wasCovering = covering;
   setMode("text");
@@ -514,7 +516,8 @@ async function onKeydown(e: KeyboardEvent): Promise<void> {
     <!-- A scroll region the keyboard can scroll, where Escape goes back to Text. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <div
-      class="pmd-pages"
+      class="pmd-pages tandem-scroll-pill-surface"
+      class:tandem-scroll-pill-host={scrollPill}
       class:beside
       data-testid="pmd-pages-view"
       role="region"
@@ -577,6 +580,14 @@ async function onKeydown(e: KeyboardEvent): Promise<void> {
         {/if}
       </div>
     </div>
+    <!-- After the pages, not in them, for ScrollPill's reasons. The host has no
+         box, so it is placed in the editor's column like the text's own. -->
+    <ScrollPill
+      scrollEl={scroller}
+      enabled={scrollPill}
+      {reduceMotion}
+      data-testid="pmd-pages-scroll-pill"
+    />
   {/if}
 </div>
 
@@ -644,6 +655,18 @@ async function onKeydown(e: KeyboardEvent): Promise<void> {
 
   .pmd-pages :global(.tandem-banner) {
     margin-bottom: var(--tandem-space-3);
+  }
+
+  .pmd-pages + :global(.scroll-pill-track) {
+    /* The text's scroller has a 2px border that this one lacks. */
+    right: calc(var(--tandem-space-2) - 2px);
+    /* Beside the text the pages have an `order`, which paints them after it. */
+    z-index: 1;
+  }
+
+  .pmd-pages:not(.beside) + :global(.scroll-pill-track) {
+    /* Over the pages, which cover the text at the same level. */
+    z-index: 2;
   }
 
   .pmd-pages-body {

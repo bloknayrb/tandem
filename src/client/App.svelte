@@ -2099,7 +2099,7 @@ const tutorial = createTutorial(
       <ConsoleReadout {editor} headings={headingsState.headings} index={sectionIndex} />
     {/if}
     {#if activeTab?.format === "pmd" && !documentWorkspace.inSourceView}
-      {#key activeTab.id}<PmdPages documentId={activeTab.id} ydoc={activeTab.ydoc} {editor} tab={activeTab} openPaths={() => yjsSync.tabs.map((t) => t.filePath)} bind:overText={pagesOverText} />{/key}
+      {#key activeTab.id}<PmdPages documentId={activeTab.id} ydoc={activeTab.ydoc} {editor} tab={activeTab} openPaths={() => yjsSync.tabs.map((t) => t.filePath)} bind:overText={pagesOverText} scrollPill={scrollPillEnabled} reduceMotion={settingsState.settings.reduceMotion} />{/key}
     {/if}
     <!-- `role="main"`, not `region`: the document being edited is the page's main
          content (as a region, axe's `page-has-main` / `landmark-one-main` fired,
@@ -2128,8 +2128,7 @@ const tutorial = createTutorial(
       over={pagesOverText}
       inSourceView={documentWorkspace.inSourceView}
       readOnly={isReadOnly}
-      {docModals}
-      {aiReadiness}
+      {docModals} {aiReadiness}
     />
     {#snippet editorContent()}
       <Editor
@@ -2320,8 +2319,9 @@ const tutorial = createTutorial(
          The two bars decide for themselves whether they show. -->
     <ScrollPill
       scrollEl={editorScrollEl}
-      enabled={scrollPillEnabled}
+      enabled={scrollPillEnabled && !pagesOverText}
       reduceMotion={settingsState.settings.reduceMotion}
+      data-testid="editor-scroll-pill"
     />
     <DirectEditsBar {editor} />
     <FindReplaceBar
