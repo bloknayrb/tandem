@@ -222,6 +222,60 @@ function namedDirectoryImports(file: string, text: string) {
 }
 
 describe("what leaves the supervisor's directory is listed (tech-debt D4 step 1)", () => {
+  // `onRestartFailed` compares the epoch it is handed with the live one, to
+  // tell a failure a stop or relaunch has overtaken. An epoch read where the
+  // failure is handled is the live one, so the comparison could never differ.
+  // The epoch is therefore a local read before the start, and the handler
+  // that makes the call (a `.catch` callback or a `catch` clause) never reads
+  // `stopEpoch`.
+  const lateEpochReads = (files?: ReadonlyMap<string, string>) =>
+    supervisorSites((node) => {
+      if (!ts.isCallExpression(node) || node.expression.getText() !== "onRestartFailed") {
+        return null;
+      }
+      const epoch = node.arguments[2];
+      // The handler: the `catch` clause or the callback holding the call.
+      let handler: ts.Node = node;
+      while (handler.parent && !ts.isFunctionLike(handler) && !ts.isCatchClause(handler)) {
+        handler = handler.parent;
+      }
+      const late = !epoch || !ts.isIdentifier(epoch) || /\bstopEpoch\b/.test(handler.getText());
+      return late ? "late" : "captured";
+    }, files);
+
+  it("a failed start is judged against the epoch read before it, never one read in its handler", () => {
+    expect(lateEpochReads()).toEqual(
+      [
+        "api/resumeAfterLicence:captured",
+        "run/scheduleRestart:captured",
+        "standby/onLocalPeriodChange:captured",
+        "standby/startAfterAcp:captured",
+      ].sort(),
+    );
+    const planted = (body: string) =>
+      lateEpochReads(new Map([[`${SUPERVISOR_DIR}/planted.ts`, `function f() { ${body} }`]]));
+    expect(
+      planted(
+        "start(sup, sup.stopEpoch).catch((err) => onRestartFailed(sup, err, sup.stopEpoch));",
+      ),
+    ).toEqual(["planted/f:late"]);
+    expect(
+      planted(
+        "start(sup).catch((err) => { const epoch = sup.stopEpoch; onRestartFailed(sup, err, epoch); });",
+      ),
+    ).toEqual(["planted/f:late"]);
+    expect(
+      planted(
+        "const epoch = sup.stopEpoch; start(sup, epoch).catch((err) => onRestartFailed(sup, err, epoch));",
+      ),
+    ).toEqual(["planted/f:captured"]);
+    expect(
+      planted(
+        "try { await start(sup); } catch (err) { onRestartFailed(sup, err, sup.stopEpoch); }",
+      ),
+    ).toEqual(["planted/f:late"]);
+  });
+
   it("only supervisor.ts imports from the directory, and exactly these names", () => {
     const importers = [...IMPORTS]
       .filter(

@@ -7,6 +7,7 @@
  * (a file imports only files below it) and how the state objects may be used.
  */
 
+import type { ChildProcess } from "node:child_process";
 import { type LauncherSettings } from "../../../shared/launcher/contract.js";
 import { ownershipEnabled } from "../../ownership-flag.js";
 import { classifyRouteCwd } from "../safe-cwd.js";
@@ -331,6 +332,26 @@ async function stopAndSpawnSteps(
   return { spawned: true };
 }
 
+/** Wait up to `ms` for `c` to exit: true when it did. Whichever of the
+ * listener and the timer loses is taken away again, so a stop leaves neither
+ * a pending timer nor a listener on a child that would not go. Listener
+ * first, then the timer, as the two waits in `stopInternal` always had it.
+ * No `exitCode` fast path: a child that had already exited waits the bound
+ * out, as before. Keep it a hoisted `function`. */
+function waitForExit(c: ChildProcess, ms: number): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    const onExit = () => {
+      clearTimeout(timer);
+      resolve(true);
+    };
+    c.once("exit", onExit);
+    const timer = setTimeout(() => {
+      c.off("exit", onExit);
+      resolve(false);
+    }, ms);
+  });
+}
+
 export async function stopInternal(sup: SupervisorState): Promise<void> {
   sup.stopEpoch++;
   sup.stopRequested = true;
@@ -369,11 +390,7 @@ export async function stopInternal(sup: SupervisorState): Promise<void> {
   // safety-net timeout so we never block shutdown indefinitely.
   const SIGTERM_GRACE_MS = 6_000;
   const SAFETY_NET_MS = 10_000;
-  const exited = await new Promise<boolean>((resolve) => {
-    const onExit = () => resolve(true);
-    c.once("exit", onExit);
-    setTimeout(() => resolve(false), SIGTERM_GRACE_MS);
-  });
+  const exited = await waitForExit(c, SIGTERM_GRACE_MS);
   if (!exited) {
     console.error("[Launcher] Reaper did not exit on SIGTERM — escalating to SIGKILL");
     try {
@@ -381,10 +398,7 @@ export async function stopInternal(sup: SupervisorState): Promise<void> {
     } catch {
       // best-effort
     }
-    await new Promise<void>((resolve) => {
-      c.once("exit", () => resolve());
-      setTimeout(resolve, SAFETY_NET_MS - SIGTERM_GRACE_MS);
-    });
+    await waitForExit(c, SAFETY_NET_MS - SIGTERM_GRACE_MS);
     if (c.exitCode === null && c.signalCode === null) {
       console.error(
         "[Launcher] Reaper failed to exit even after SIGKILL — abandoning handle, child may persist",
