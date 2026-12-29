@@ -531,12 +531,13 @@ describe("docs match the wiring", () => {
   // the gate had ever existed. #1399 was a doc claiming less coverage than
   // existed; an undocumented gate is the same failure with no paper trail at all.
   const claudeMd = readFileSync(path.join(ROOT, "CLAUDE.md"), "utf-8");
+  const testsMd = readFileSync(path.join(ROOT, "tests/CLAUDE.md"), "utf-8");
 
   it("CLAUDE.md names the script that typechecks the test tree", () => {
     expect(claudeMd).toMatch(/typecheck:tests/);
   });
 
-  it("CLAUDE.md names this guard", () => {
-    expect(claudeMd).toMatch(/typecheck-tests-wiring/);
+  it("tests/CLAUDE.md names this guard", () => {
+    expect(testsMd).toMatch(/typecheck-tests-wiring/);
   });
 });

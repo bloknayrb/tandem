@@ -1,6 +1,7 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { claudeMdFiles } from "./claude-md-files.js";
 
 /**
  * `CLAUDE.md` states a COUNT of open security findings and then enumerates
@@ -341,6 +342,9 @@ describe("open security-findings claims (CLAUDE.md vs docs/security.md)", () => 
  * recorded here — the exemption and the rule are the same sentence.
  */
 const CLOSED_NOT_IN_CLAUDE_MD = [
+  { issue: 1829, why: "tracker for #1745/#1746: FIXED AND VERIFIED by execution; not counted" },
+  { issue: 1292, why: "the last HIGH: FIXED and CLOSED 2026-09-08; entry kept for the mechanism" },
+  { issue: 1671, why: "the revisit issue of accepted #1654, which the bullet does carry" },
   // Retained under the closed-findings heading because the mechanism is load-bearing for the
   // entry above it; closed findings are deliberately not carried in CLAUDE.md's bullet at all.
   { issue: 1537, why: "hyphenated-scheme render bypass — CLOSED, kept for the mechanism" },
@@ -391,5 +395,68 @@ describe("the register does not outgrow CLAUDE.md's enumeration", () => {
         "the enumeration (and move the count word), or add a row to CLOSED_NOT_IN_CLAUDE_MD " +
         "with a written reason if the finding is closed.",
     ).toEqual([]);
+  });
+});
+
+/**
+ * The root bullet gives each finding one line: its number and what would undo it. The bound
+ * itself lives in the register and in the CLAUDE.md of the folder whose code can break it
+ * (ADR-058, amended 2026-12-29). That only helps if the right folder file names the finding, so
+ * each register entry lists the files that can undo it, and this checks the list both ways.
+ */
+describe("a finding's bound is in front of whoever edits the code it depends on", () => {
+  const MARKER = "**Files to watch:**";
+
+  /** Every not-counted finding in the root bullet, with the paths its register entry lists. */
+  function watched(): Map<number, string[]> {
+    const out = new Map<number, string[]>();
+    // An entry runs from its bullet to the next top-level bullet or heading.
+    const entries = registerSection().split(/\n(?=- |#{2,3} )/);
+    for (const n of issueRefsAtTopLevel(segments().notCounted)) {
+      const paths = entries
+        .filter((e) => e.startsWith(`- **[#${n}](`))
+        .flatMap((e) => e.split("\n").filter((l) => l.trim().startsWith(MARKER)))
+        .flatMap((l) => [...l.matchAll(/`([^`]+)`/g)].map((m) => m[1]));
+      out.set(n, paths);
+    }
+    return out;
+  }
+
+  it("every accepted or unverified finding lists files to watch, and they exist", () => {
+    const list = [...watched()];
+    expect(list.length, "derived no findings at all").toBeGreaterThan(20);
+    expect(
+      list.filter(([, paths]) => paths.length === 0).map(([n]) => n),
+      `these entries in docs/security.md have no "${MARKER}" line`,
+    ).toEqual([]);
+    const gone = list.flatMap(([n, paths]) =>
+      paths.filter((p) => !existsSync(join(REPO_ROOT, p))).map((p) => `#${n}: ${p}`),
+    );
+    expect(gone, "watched paths that no longer exist; follow the code to its new home").toEqual([]);
+  });
+
+  it("a folder CLAUDE.md that loads for each watched file names the finding", () => {
+    const folders = claudeMdFiles()
+      .filter((rel) => rel !== "CLAUDE.md")
+      .map((rel) => ({
+        dir: rel.slice(0, -"CLAUDE.md".length),
+        text: readFileSync(join(REPO_ROOT, rel), "utf-8"),
+      }));
+    const missing: string[] = [];
+    let checked = 0;
+    for (const [n, paths] of watched()) {
+      for (const p of paths) {
+        // A path outside every folder file (docs/, hooks/, a root config) has only the root's
+        // one-line trigger. hooks/ and opencode-plugin/ ship to users, so they get no CLAUDE.md.
+        const loading = folders.filter(({ dir }) => p.startsWith(dir));
+        if (loading.length === 0) continue;
+        checked++;
+        if (!loading.some(({ text }) => new RegExp(`#${n}(?!\\d)`).test(text))) {
+          missing.push(`#${n}: ${p}`);
+        }
+      }
+    }
+    expect(checked, "matched no watched path to a folder").toBeGreaterThan(20);
+    expect(missing, "add the finding's bound to that folder's CLAUDE.md").toEqual([]);
   });
 });

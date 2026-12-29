@@ -18,8 +18,8 @@
  * that imports it.
  *
  * **The sweep is deliberately wider than anything it guards**: every file under
- * `src/`, every extension, `.svelte` included, no filter. A guard scoped to
- * where the answer already is cannot report a new answer somewhere else — and
+ * `src/`, every extension, `.svelte` included, except the `CLAUDE.md`
+ * instruction files, which are prose. A guard scoped to where the answer already is cannot report a new answer somewhere else — and
  * `annotation-remove-seam.test.ts` learned the narrow version's cost the hard
  * way, when review put a caller in a `.tsx` and then a `.js` and both survived
  * green. There are no such files in `src/` today, which is exactly why the
@@ -48,7 +48,8 @@ function walk(dir: string, out: string[] = []): string[] {
 const STRICT_UTF8 = new TextDecoder("utf-8", { fatal: true });
 
 /**
- * Every file under `src/`, repo-relative POSIX path → contents. Read once.
+ * Every file under `src/` but the `CLAUDE.md` instruction files, repo-relative
+ * POSIX path → contents. Read once.
  *
  * **Undecodable content throws rather than entering the map**, because it is the
  * one failure mode a static guard cannot survive: `readFileSync(p, "utf8")` does
@@ -61,11 +62,18 @@ const STRICT_UTF8 = new TextDecoder("utf-8", { fatal: true });
  * strict (`TextDecoder` with `fatal: true`, in `readTree`), so a file that
  * legitimately contains U+FFFD still reads.
  */
-export const SRC_FILES: ReadonlyMap<string, string> = readTree(SRC);
+export const SRC_FILES: ReadonlyMap<string, string> = readTree(
+  SRC,
+  // Instruction prose, not code: a rule that names a guarded symbol (ADR-058
+  // moves rules into `src/**/CLAUDE.md`) is not a use of it. Exactly this file
+  // name, so no other extension leaves the sweep.
+  (name) => name !== "CLAUDE.md",
+);
 
 /**
  * Every file under `dir`, repo-relative POSIX path → contents, with the same
- * fail-closed decode check as `SRC_FILES` (which is `readTree` of `src/`).
+ * fail-closed decode check as `SRC_FILES` (which is `readTree` of `src/` without
+ * its `CLAUDE.md` files).
  * `filter` narrows by file name. For a guard over a tree other than `src/`
  * (`tests/server/ownership-module-seam.test.ts` reads `tests/`).
  */

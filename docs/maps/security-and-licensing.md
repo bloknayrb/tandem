@@ -51,7 +51,7 @@ use.
   a signed licence, and [license update](../../infra/license-update-worker/README.md) serves the
   licence-checked update manifest.
 - [ADR-040](../decisions.md#adr-040-audience-and-monetization-individuals-same-canvas-moat-free-beta-to-one-time-license)
-  is the decision, and [CLAUDE.md → Licensing gate](../../CLAUDE.md#licensing-gate-1116-adr-040--armed-since-v10)
+  is the decision, and [src/server/CLAUDE.md → Licence](../../src/server/CLAUDE.md#licence)
   lists its rules.
 - [The licence review](../reviews/2026-10-01-license-review.md) is a dated agent review of the
   licence and every place that restates it.

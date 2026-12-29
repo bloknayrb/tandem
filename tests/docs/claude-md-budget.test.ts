@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { claudeMdFiles, REPO_ROOT } from "./claude-md-files.js";
 
 /**
- * Word budget for every `CLAUDE.md` (ADR-058, amended 2026-11-28: placement).
+ * Word budget for every `CLAUDE.md` (ADR-058, amended 2026-11-28 and 2026-12-29: placement).
  *
  * The root file is auto-loaded into every session, and a colocated file into
  * every session that touches its directory, so each word is paid for many times.
@@ -24,6 +24,12 @@ import { claudeMdFiles, REPO_ROOT } from "./claude-md-files.js";
  */
 const SLACK = 50;
 
+/**
+ * Claude Code cuts a folder's `CLAUDE.md` at 40,000 characters on a model with a
+ * 200K context (its docs, 2026-12-29), and says nothing in the file about it.
+ */
+const MAX_CHARS = 40_000;
+
 interface Budget {
   ceiling: number;
   /** The file's size when the ceiling was last set from a measurement. */
@@ -33,13 +39,14 @@ interface Budget {
 }
 
 const BUDGETS: Record<string, Budget> = {
-  "CLAUDE.md": {
-    ceiling: 10874,
-    measured: 10874,
-  },
-  "src/client/CLAUDE.md": { ceiling: 240, measured: 240 },
-  "src/server/CLAUDE.md": { ceiling: 1517, measured: 1517 },
-  "tests/CLAUDE.md": { ceiling: 215, measured: 215 },
+  "CLAUDE.md": { ceiling: 2122, measured: 2122 },
+  "src/CLAUDE.md": { ceiling: 2720, measured: 2720 },
+  "src/client/CLAUDE.md": { ceiling: 649, measured: 649 },
+  "src/server/CLAUDE.md": { ceiling: 5088, measured: 5088 },
+  "src-tauri/CLAUDE.md": { ceiling: 573, measured: 573 },
+  "infra/CLAUDE.md": { ceiling: 279, measured: 279 },
+  ".github/CLAUDE.md": { ceiling: 575, measured: 575 },
+  "tests/CLAUDE.md": { ceiling: 724, measured: 724 },
 };
 
 function words(rel: string): number {
@@ -49,11 +56,15 @@ function words(rel: string): number {
 describe("CLAUDE.md word budget", () => {
   const files = claudeMdFiles({ trackedOnly: true });
 
-  it("lists the root and the three colocated files (positive control)", () => {
+  it("lists the root and the folder files (positive control)", () => {
     for (const rel of [
       "CLAUDE.md",
+      "src/CLAUDE.md",
       "src/server/CLAUDE.md",
       "src/client/CLAUDE.md",
+      "src-tauri/CLAUDE.md",
+      "infra/CLAUDE.md",
+      ".github/CLAUDE.md",
       "tests/CLAUDE.md",
     ]) {
       expect(files).toContain(rel);
@@ -79,6 +90,11 @@ describe("CLAUDE.md word budget", () => {
       budget.ceiling - n,
       `${rel} is ${n} words, more than ${SLACK} under its ceiling of ${budget.ceiling}: lower the ceiling to ${n}`,
     ).toBeLessThanOrEqual(SLACK);
+  });
+
+  it.each(files)("%s is under the size Claude Code cuts at", (rel) => {
+    const n = readFileSync(join(REPO_ROOT, rel), "utf-8").length;
+    expect(n, `${rel} is ${n} characters; the end of it would not load`).toBeLessThan(MAX_CHARS);
   });
 
   it("has no entry for a file that does not exist", () => {
