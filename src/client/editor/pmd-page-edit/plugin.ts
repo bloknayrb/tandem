@@ -28,8 +28,7 @@ import { cssRule, frameCss } from "../../../shared/pmd/page-css.js";
 import type { ModelBlock } from "../../../shared/pmd/page-model.js";
 import { redraw } from "../extensions/raw-join-guard.js";
 import type { ChangeLog } from "./changed-blocks.js";
-import { clickLine } from "./click-line.js";
-import { PE_BREAK, PE_MARK } from "./decoration-specs.js";
+import { clickOnLine } from "./click-line.js";
 import {
   deletesTail,
   deletesUndrawn,
@@ -48,6 +47,7 @@ import { MODE_CSS } from "./mode-css.js";
 import type { PageTrouble, PageWindow } from "./page-images.js";
 import { type Lengths, type PassGeometry, runPass } from "./page-pass.js";
 import { baseSheetText, flowSheetText, layoutColoursByPage, PE_ON } from "./page-sheet.js";
+import { PassQueue } from "./pass-queue.js";
 import { probeScale } from "./probes.js";
 import { Spacers } from "./spacers.js";
 import {
@@ -103,6 +103,7 @@ export const LOADING_NOTE = "This page is still loading. Try again in a moment."
 
 /** Each view's layer, for the window a dispatch joins (the pages in view). */
 const views = new WeakMap<EditorView, { window: () => PageWindow | null }>();
+const queues = new WeakMap<EditorView, PassQueue>();
 
 /** The load window for the pages in view, or null when no layout is on screen. */
 export function viewWindow(view: EditorView): PageWindow | null {
@@ -177,6 +178,8 @@ export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> 
     },
     props: {
       decorations: (s) => pmdPageEditKey.getState(s)?.decos,
+      // Held while a pass is queued: done after it, at the new heights.
+      handleScrollToSelection: (view) => queues.get(view)?.holdScroll() ?? false,
       attributes: (s): Record<string, string> =>
         pmdPageEditKey.getState(s)?.layout ? { class: PE_ON } : {},
       handleKeyDown: (view, event) => ours("keydown", () => pageKeyDown(view, event)),
@@ -395,48 +398,6 @@ function vertical(view: EditorView, st: PageEditState, dir: -1 | 1): number | nu
 }
 
 /**
- * A plain click in the upper part of a paired block's line, over the spacer
- * its glyphs overlap: aimed again at the line (`clickLine`), since WebKit
- * puts it at the end of the block or line before.
- */
-function clickOnLine(view: EditorView, event: MouseEvent): boolean {
-  if (!pmdPageEditKey.getState(view.state)?.layout) return false;
-  if (event.button !== 0 || event.detail !== 1 || event.shiftKey || event.metaKey) return false;
-  const block = clickedBlock(view, event);
-  if (!block) return false;
-  // A mark is a zero-height inline-block, so its top is its line's baseline.
-  const baselines = [...block.querySelectorAll(`.${PE_MARK}`)].map(
-    (m) => m.getBoundingClientRect().top,
-  );
-  const aim = clickLine(event.clientY, baselines);
-  const at = aim === null ? null : view.posAtCoords({ left: event.clientX, top: aim });
-  if (!at) return false;
-  event.preventDefault();
-  view.focus();
-  foreign(
-    () =>
-      view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(at.pos)))), // selection-ok: a click aimed at its line
-  );
-  return true;
-}
-
-/**
- * The paired block a click lands in: the top-level child holding its target,
- * or the one after it when the click is inside that one's box (WebKit can
- * target the block above when a line's glyphs reach over its spacer).
- */
-function clickedBlock(view: EditorView, event: MouseEvent): Element | null {
-  let block = event.target instanceof Element ? event.target : null;
-  while (block && block.parentElement !== view.dom) block = block.parentElement;
-  for (const el of [block, block?.nextElementSibling]) {
-    if (!el?.querySelector(`:scope > .${PE_BREAK}`)) continue;
-    const r = el.getBoundingClientRect();
-    if (event.clientY >= r.top && event.clientY < r.bottom) return el;
-  }
-  return null;
-}
-
-/**
  * The node after a caret at `node`/`offset` in an element, or after the widget
  * holding it: WebKit puts a click on a spacer's box (which the first line's
  * glyphs overlap) inside the spacer, and the caret then draws at its top.
@@ -457,6 +418,7 @@ function afterCaret(view: EditorView, node: Node, offset: number): Node | null {
  * back to the same position, so the DOM caret is moved there.
  */
 function caretIntoText(view: EditorView): void {
+  if (!view.hasFocus() || view.composing) return;
   const sel = view.dom.ownerDocument.getSelection();
   if (!sel || !sel.isCollapsed || !sel.focusNode) return;
   let next = afterCaret(view, sel.focusNode, sel.focusOffset);
@@ -523,17 +485,22 @@ class PageEditView {
     private readonly opts: PageEditOptions,
     private readonly spacers: Spacers,
   ) {
+    this.queue = new PassQueue(view, () => this.passNow());
     this.base.replaceSync(`${baseSheetText()}\n${MODE_CSS}`);
     // A plugin view made again (another plugin registered while the mode is
     // on) finds the spacers ProseMirror kept, made before this view was.
     spacers.readopt(view.dom);
     views.set(view, { window: () => (this.shown ? this.layer.scrollWindow() : null) });
+    queues.set(view, this.queue);
     // A browser or WebView zoom changes the device pixel ratio and fires
     // resize; the text then shapes at a new scale, so every block is read
     // again (rule 7: lengths read at one scale say nothing about another).
     window.addEventListener("resize", this.onResize);
-    this.update(view);
+    // At once, not queued: a re-made view's spacers were just reset to 0.
+    this.update(view, true);
   }
+
+  private readonly queue: PassQueue;
 
   private readonly onResize = (): void => {
     if (this.frameAsked) return;
@@ -547,10 +514,10 @@ class PageEditView {
     });
   };
 
-  update(view: EditorView): void {
+  update(view: EditorView, now = false): void {
     const st = pmdPageEditKey.getState(view.state);
     this.releaseUnshown(st?.layout?.underlay ?? null);
-    if (st?.layout && view.hasFocus() && !view.composing) caretIntoText(view);
+    if (st?.layout) caretIntoText(view);
     if (!st || st.decos === this.last) return;
     if (!st.layout) {
       this.last = st.decos;
@@ -563,10 +530,23 @@ class PageEditView {
     // runs on them either.
     if (view.composing || st.mapped) return;
     this.last = st.decos;
-    const u = st.layout.underlay;
+    if (now) this.passNow();
+    else if (st.layout.underlay && this.opts.zoom() !== null) this.queue.ask();
+  }
+
+  /**
+   * The pass, if the state still asks for the one `update` recorded (the
+   * queued pass runs here, after the task). Not passed: the next update must
+   * pass, though its decorations may be these.
+   */
+  private passNow(): void {
+    const view = this.view;
+    const st = pmdPageEditKey.getState(view.state);
+    const u = st?.layout?.underlay;
     const snapZoom = this.opts.zoom();
-    if (!u || snapZoom === null) return;
-    this.pass(view, st, u, snapZoom);
+    const live = st?.layout && !view.composing && !st.mapped && st.decos === this.last;
+    if (live && u && snapZoom !== null) this.pass(view, st, u, snapZoom);
+    else this.last = null;
   }
 
   /** Every paired block read back and written at the window's scale; any miss ends the mode. */
@@ -579,15 +559,15 @@ class PageEditView {
     this.measuredAt = scale;
     this.measuredLayout = layout.applied;
     const geo: PassGeometry = { pageHeight: u.height, pageGap: u.gap, snapZoom };
-    const paired = pairedBlocks(view.state.doc, layout.applied);
-    const live = new Set(paired.map((b) => b.prefix));
-    // Every unpaired block flows, for its colour (black until its next page is
-    // drawn, rule 4). One that was measured keeps its lengths, and its rules
-    // stay in its page's sheet (its fonts); the flow sheet holds only one never
-    // measured.
-    const flows = flowSets(layout, st.flowing, live, this.known);
-    this.flowsNow = flows.colour;
     try {
+      const paired = pairedBlocks(view.state.doc, layout.applied);
+      const live = new Set(paired.map((b) => b.prefix));
+      // Every unpaired block flows, for its colour (black until its next page
+      // is drawn, rule 4). One that was measured keeps its lengths, and its
+      // rules stay in its page's sheet (its fonts); the flow sheet holds only
+      // one never measured.
+      const flows = flowSets(layout, st.flowing, live, this.known);
+      this.flowsNow = flows.colour;
       // Inside: a run's CSS refused here clears the layout through onFail.
       put(this.flow, flowSheetText(flows.unmeasured));
       this.showFrame(view, u);
@@ -771,6 +751,8 @@ class PageEditView {
 
   destroy(): void {
     views.delete(this.view);
+    queues.delete(this.view);
+    this.queue.cancel();
     window.removeEventListener("resize", this.onResize);
     if (this.frameAsked) cancelAnimationFrame(this.frameAsked);
     this.releaseUnshown(null);

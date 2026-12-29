@@ -26,10 +26,21 @@ function stop(): void {
   performance.measure(WORK, { start, end: performance.now(), detail: { serial, part } });
 }
 
-/** `fn`, timed as the plugin's own work under `name` unless already inside some. */
-export function ours<T>(name: string, fn: () => T): T {
+/** The serial of the keystroke being timed now, or null between keystrokes. */
+export function currentSerial(): number | null {
+  return open ? serial : null;
+}
+
+/**
+ * `fn`, timed as the plugin's own work under `name` unless already inside some.
+ * `at`, a serial from `currentSerial`, files it under that keystroke (work
+ * queued by a keystroke and run after its serial closed, as the page pass is).
+ */
+export function ours<T>(name: string, fn: () => T, at: number | null = null): T {
   if (depth > 0) return fn();
-  if (!open) {
+  const was = serial;
+  if (at !== null) serial = at;
+  else if (!open) {
     open = true;
     serial++;
     if (serial % KEEP_SERIALS === 0) performance.clearMeasures(WORK);
@@ -45,6 +56,7 @@ export function ours<T>(name: string, fn: () => T): T {
   } finally {
     depth = 0;
     stop();
+    if (at !== null) serial = Math.max(was, at);
   }
 }
 
