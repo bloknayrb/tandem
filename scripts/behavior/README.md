@@ -25,7 +25,7 @@ mkdir -p behavior-results && chmod a+rwx behavior-results   # the container has 
 $DC run --rm run --claude perfect   # must pass every case; no sign-in, costs nothing
 $DC run --rm run --claude idle      # must fail every case
 $DC run --rm signin                 # once: a Claude sign-in, kept in a Docker volume
-$DC run --rm run --claude real      # spends the plan's limits
+$DC run --rm run --claude real --model opus   # spends the plan's limits
 $DC logs proxy                      # hosts that were refused
 ```
 

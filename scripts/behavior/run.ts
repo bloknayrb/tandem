@@ -66,6 +66,8 @@ const { values } = parseArgs({
 
 const kind = values.claude as "real" | "perfect" | "idle";
 if (!["real", "perfect", "idle"].includes(kind)) throw new Error("--claude: real, perfect or idle");
+// Without it Claude Code picks the default of whichever plan signed in, and two runs can't be compared.
+if (kind === "real" && !values.model) throw new Error("--claude real needs --model, such as opus");
 const claudeProgram =
   kind === "real"
     ? (process.env.RIG_CLAUDE ?? "claude")
