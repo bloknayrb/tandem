@@ -190,7 +190,8 @@ test("changing the text size keeps the reading place, larger and smaller", async
   await boot(page);
   await markDocumentState(page);
   // The first block that starts below the scroller's top, and how far below.
-  const first = await page.locator(".editor-scroll").evaluate((el) => {
+  const scroller = page.locator("[data-testid='editor-scroll-container']");
+  const first = await scroller.evaluate((el) => {
     el.scrollTop = (el.scrollHeight - el.clientHeight) / 2;
     const edge = el.getBoundingClientRect().top;
     return [...el.querySelectorAll(".tandem-editor > *")].findIndex(
@@ -198,12 +199,13 @@ test("changing the text size keeps the reading place, larger and smaller", async
     );
   });
   const below = () =>
-    page.locator(".editor-scroll").evaluate(async (el, i) => {
+    scroller.evaluate(async (el, i) => {
       // Past the browser's own late correction, if it makes one.
       for (let n = 0; n < 2; n++) await new Promise(requestAnimationFrame);
       const block = el.querySelectorAll(".tandem-editor > *")[i];
       return block.getBoundingClientRect().top - el.getBoundingClientRect().top;
     }, first);
+  expect(first, "a block starts below the middle of the document").toBeGreaterThan(0);
   const start = await below();
 
   for (const [key, px] of [

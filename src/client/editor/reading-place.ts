@@ -6,6 +6,10 @@ export interface Anchor {
   top: number;
 }
 
+/** Where the scroller's visible area starts. The document's own scroller starts at the viewport's top. */
+const topEdge = (scroller: Element): number =>
+  scroller === document.scrollingElement ? 0 : scroller.getBoundingClientRect().top;
+
 /**
  * The first top-level block whose box reaches below the scroller's top, and
  * where it is. The document's own scrolling element has its top at the
@@ -14,7 +18,7 @@ export interface Anchor {
  */
 export function anchorOf(content: Element, scroller: Element | null): Anchor | null {
   if (!scroller) return null;
-  const edge = scroller === document.scrollingElement ? 0 : scroller.getBoundingClientRect().top;
+  const edge = topEdge(scroller);
   const blocks = content.children;
   // A hidden block (a collapsed marker line) has an empty box: the next shown
   // one stands in for it, so the order holds.
@@ -59,7 +63,7 @@ export function holdReadingPlace(scroller: Element | null, change: () => void): 
     change();
     return;
   }
-  const edge = scroller.getBoundingClientRect().top;
+  const edge = topEdge(scroller);
   const inner = [...outer.block.querySelectorAll(TEXT_BLOCKS)].find((el) => {
     const r = el.getBoundingClientRect();
     return r.height > 0 && r.bottom > edge;
