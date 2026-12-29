@@ -4,6 +4,7 @@ import { shouldSkipChannel, withModeRelease } from "../../shared/origins.js";
 import { type RawAnnotation, sanitizeAnnotation } from "../../shared/sanitize.js";
 import type { Annotation } from "../../shared/types.js";
 import { readModeState } from "../mode.js";
+import { deepEqual, isRecord } from "./arbiter-merge.js";
 import { nextRev } from "./schema.js";
 
 /**
@@ -71,6 +72,22 @@ import { nextRev } from "./schema.js";
  * or a doc swap — skipping it is what keeps a restore from re-marking every
  * historical record.
  */
+const PLACE: ReadonlySet<string> = new Set(["range", "relRange"]);
+
+/**
+ * Whether a write changed only where the comment is. The browser moves an anchor
+ * when an edit such as Enter rebuilds the block its words are in; the user did not
+ * touch the comment, so Solo has nothing new to hold.
+ */
+function onlyMoved(
+  { action, oldValue: before }: { action: string; oldValue: unknown },
+  after: Record<string, unknown>,
+): boolean {
+  if (action !== "update" || !isRecord(before)) return false;
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+  return [...keys].every((k) => PLACE.has(k) || deepEqual(before[k], after[k]));
+}
+
 export function makeHeldInSoloStampObserver({
   docName,
   doc,
@@ -90,6 +107,7 @@ export function makeHeldInSoloStampObserver({
       const raw = map.get(key) as Record<string, unknown> | undefined;
       if (!raw) continue;
       if (raw.heldInSolo === true) continue;
+      if (onlyMoved(change, raw)) continue;
       let ann: Annotation;
       try {
         ann = sanitizeAnnotation(raw as unknown as Annotation | RawAnnotation, () => {});

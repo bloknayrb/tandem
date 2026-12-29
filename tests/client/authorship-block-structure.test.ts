@@ -168,6 +168,14 @@ describe("attribution survives a block-structure change", () => {
     expect(gutterAuthors(ydoc, editor)).toEqual(["user", "user"]);
   });
 
+  it("Shift+Enter mid-run keeps the tail attributed", () => {
+    const { ydoc, editor } = boundEditor("Alpha\n");
+    seedUserText(editor);
+    const at = editor.state.doc.content.size - 1 - 4;
+    editor.chain().setTextSelection(at).setHardBreak().run();
+    expect((decoratedTextByAuthor(ydoc, editor).user ?? []).join("|")).toContain("TEXT");
+  });
+
   it("splitListItem keeps the tail attributed", () => {
     // A different step against a different fixture, and #1512 names both.
     const { ydoc, editor } = boundEditor("- alpha\n");
