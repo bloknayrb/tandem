@@ -19,7 +19,7 @@
  *
  * Dependency-free on purpose: `tests/scripts/client-config-home-wiring.test.ts`
  * builds this file with and without the define and checks both behaviours, and
- * pins that no bundle lacking the define (stdio-bridge, channel, monitor) can
+ * pins that no bundle lacking the define (stdio-bridge, channel) can
  * import it.
  */
 

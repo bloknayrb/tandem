@@ -1,7 +1,7 @@
 // Multi-session document ownership (#2358, ADR-054), on since the flip.
 // `__OWNERSHIP_ENABLED__` is injected by tsup (see tsup.config.ts) from
 // `OWNERSHIP_ENABLED` in src/shared/constants.ts into the server + cli
-// bundles. The define-less bundles (the stdio bridge, the shim, the monitor)
+// bundles. The define-less bundles (the stdio bridge, the shim)
 // and `src/shared` never import this module; tests/server/ownership-module-seam.test.ts
 // pins that.
 

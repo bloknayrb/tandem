@@ -1,13 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { connectAndStream, main } from "../../src/monitor/index.js";
-import { CHANNEL_MAX_RETRIES } from "../../src/shared/constants.js";
+import { CHANNEL_MAX_RETRIES } from "../../../src/shared/constants.js";
 import {
   ControllableStream,
   createFetchStub,
-  installMonitorFakeTimers,
+  installConsumerFakeTimers,
   sseFrame,
   sseResponse,
-} from "./fetch-harness.js";
+} from "../../helpers/fetch-harness.js";
+import {
+  connectAndStream,
+  resetConsumerHost,
+  startConsumer,
+} from "../../helpers/sse-consumer-host.js";
 
 /** The `/api/channel-error` bodies the consumer has POSTed so far. */
 function errorReportBodies(stub: ReturnType<typeof createFetchStub>): Array<{ error?: string }> {
@@ -18,15 +22,13 @@ function errorReportBodies(stub: ReturnType<typeof createFetchStub>): Array<{ er
 
 describe("retry counter semantics", () => {
   let stub: ReturnType<typeof createFetchStub>;
-  let stdoutSpy: ReturnType<typeof vi.spyOn>;
   let exitSpy: ReturnType<typeof vi.spyOn>;
   let errorSpy: ReturnType<typeof vi.spyOn>;
 
-  beforeEach(async () => {
-    installMonitorFakeTimers();
+  beforeEach(() => {
+    installConsumerFakeTimers();
     stub = createFetchStub();
     stub.install();
-    stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     exitSpy = vi.spyOn(process, "exit").mockImplementation((() => {
       throw new Error("process.exit called");
@@ -34,13 +36,11 @@ describe("retry counter semantics", () => {
     stub.on("/api/mode", () => new Response(JSON.stringify({ mode: "tandem" }), { status: 200 }));
     stub.on("/api/channel-awareness", () => new Response("", { status: 200 }));
     stub.on("/api/channel-error", () => new Response("", { status: 200 }));
-    const mod = await import("../../src/monitor/index.js");
-    mod._resetMonitorStateForTests();
+    resetConsumerHost();
   });
   afterEach(() => {
     stub.restore();
     vi.useRealTimers();
-    stdoutSpy.mockRestore();
     errorSpy.mockRestore();
     exitSpy.mockRestore();
   });
@@ -73,7 +73,7 @@ describe("retry counter semantics", () => {
       return sseResponse(s);
     });
 
-    void main().catch(() => {});
+    void startConsumer().catch(() => {});
     // Well past the old 2+4+8+16+30 budget: at the 30s cap this is ~10 cycles.
     await vi.advanceTimersByTimeAsync(200_000);
     await vi.advanceTimersByTimeAsync(0);
@@ -82,56 +82,31 @@ describe("retry counter semantics", () => {
     // asserts against the live counters races its own teardown.
     const attempts = connectAttempts;
     const reports = errorReportBodies(stub);
-    const stdoutCalls: string[] = stdoutSpy.mock.calls.map((c: unknown[]) => String(c[0]));
 
     expect(attempts).toBeGreaterThanOrEqual(8);
     // An upper bound alone would pass for a fix that still exits.
     expect(exitSpy).not.toHaveBeenCalled();
     expect(reports).toHaveLength(1);
-    expect(reports[0]?.error).toBe("MONITOR_CONNECT_FAILED");
-    // Matched on the notice's own phrase, not `tandem_checkInbox`: the
-    // per-event line this stub also produces contains that phrase too.
-    expect(stdoutCalls.filter((s) => /retrying in the background/.test(s))).toHaveLength(1);
+    expect(reports[0]?.error).toBe("CHANNEL_CONNECT_FAILED");
   });
 
-  // Contract narrowed deliberately: the stdout notice is conditional on having
-  // connected at least once. Tandem was never running, so say nothing on
-  // stdout — stdout is what the model reads, and the line claims events
-  // stopped flowing when none ever did.
-  //
-  // The original argument was population-based (the host armed this monitor in
-  // EVERY session, so a never-connected run was usually unrelated work) and
-  // #1354 inverted that premise: arming now follows a Tandem skill dispatch.
-  // The contract is unchanged, on grounds that never depended on population —
-  // nothing was lost, any `tandem_*` call reports the real problem far better,
-  // and a monitor that exits is never respawned (spike F9), so this line would
-  // outlive its own truth. See the long note in `src/monitor/run.ts`.
-  // `tests/monitor/index.test.ts` covers the connected-then-dropped case,
-  // where the notice DOES fire.
-  it("stays silent on stdout when it never connected, and keeps retrying", async () => {
+  it("reports once when it never connected, and keeps retrying", async () => {
     let connectAttempts = 0;
     stub.on("/api/events", () => {
       connectAttempts++;
       throw new Error("refused");
     });
 
-    void main().catch(() => {});
+    void startConsumer().catch(() => {});
     await vi.advanceTimersByTimeAsync(200_000);
     await vi.advanceTimersByTimeAsync(0);
 
     const attempts = connectAttempts;
-    const stdoutCalls: string[] = stdoutSpy.mock.calls.map((c: unknown[]) => String(c[0]));
-    // Matched on the new notice's phrases, not the retired "disconnected"
-    // wording — that would go vacuous and leave the `!everConnected` guard
-    // pinned by nothing.
-    expect(stdoutCalls.find((s) => /retrying in the background/.test(s))).toBeUndefined();
-    expect(stdoutCalls.find((s) => /tandem_checkInbox/.test(s))).toBeUndefined();
     expect(attempts).toBeGreaterThanOrEqual(8);
     expect(exitSpy).not.toHaveBeenCalled();
-    // Silent on stdout, but the server is still told it could not connect.
     const reports = errorReportBodies(stub);
     expect(reports).toHaveLength(1);
-    expect(reports[0]?.error).toBe("MONITOR_CONNECT_FAILED");
+    expect(reports[0]?.error).toBe("CHANNEL_CONNECT_FAILED");
   });
 
   it("retries on a 503 from /api/events (non-ok response, not a thrown error)", async () => {
@@ -141,7 +116,7 @@ describe("retry counter semantics", () => {
       return new Response("unavailable", { status: 503 });
     });
 
-    void main().catch(() => {});
+    void startConsumer().catch(() => {});
     await vi.advanceTimersByTimeAsync(200_000);
     await vi.advanceTimersByTimeAsync(0);
 
@@ -155,7 +130,7 @@ describe("retry counter semantics", () => {
     // Accumulate retries BEFORE the stable-uptime period so the reset has
     // something to reset. Attempts 1+2 fail (retries climbs to 2), attempt 3
     // succeeds and stays up past STABLE_CONNECTION_MS (60s) so onStable fires
-    // and main() resets retries to 0. When attempt 3 ends, main's catch runs:
+    // and the loop resets retries to 0. When attempt 3 ends, its catch runs:
     //   - With the reset: retries goes 0→1, backoff = 2000ms.
     //   - Without the reset: retries would go 2→3, backoff = 8000ms.
     // Asserting that attempt 4 fires within ~2s proves the reset happened.
@@ -172,7 +147,7 @@ describe("retry counter semantics", () => {
       throw new Error("unexpected attempt");
     });
 
-    void main().catch(() => {});
+    void startConsumer().catch(() => {});
 
     // Drive past attempts 1+2 (backoffs 2s+4s) so attempt 3 is active.
     await vi.advanceTimersByTimeAsync(10_000);
@@ -220,7 +195,7 @@ describe("retry counter semantics", () => {
       throw new Error("refused again");
     });
 
-    void main().catch(() => {});
+    void startConsumer().catch(() => {});
     // 2+4+8+16+30+30+30 = 120s of backoff before the eighth connect.
     await vi.advanceTimersByTimeAsync(125_000);
     expect(errorReportBodies(stub)).toHaveLength(1);
@@ -250,13 +225,13 @@ describe("retry counter semantics", () => {
   });
 
   it("reports the first real loss after a never-connected start, even inside STABLE_CONNECTION_MS", async () => {
-    // Tandem was not running when the monitor armed: six refused connects set
-    // the once-per-outage latch with a report the monitor swallows
-    // (`everConnected` false). Then the server appears and dies on every
+    // Tandem was not running when the consumer started: six refused connects set
+    // the once-per-outage latch with a report about a server that was
+    // never there. Then the server appears and dies on every
     // connect before it can survive 60s, so `onStable` never fires. Without a
     // reset on the never→connected transition the latch is still set and
     // `retries` still past the threshold, so this — the first outage the user
-    // can feel — reports nothing: no POST, no notice, no stderr line.
+    // can feel — reports nothing: no POST, no stderr line.
     let attempt = 0;
     stub.on("/api/events", () => {
       attempt++;
@@ -279,18 +254,16 @@ describe("retry counter semantics", () => {
       return sseResponse(s);
     });
 
-    void main().catch(() => {});
+    void startConsumer().catch(() => {});
     // 2+4+8+16+30+30 = 90s before the first connect, then a fresh ladder
     // (2+4+8+16+30 = 60s) before the connected-then-lost report.
     await vi.advanceTimersByTimeAsync(300_000);
     await vi.advanceTimersByTimeAsync(0);
 
     const reports = errorReportBodies(stub);
-    const stdoutCalls: string[] = stdoutSpy.mock.calls.map((c: unknown[]) => String(c[0]));
     const stderrCalls: string[] = errorSpy.mock.calls.map((c: unknown[]) => String(c[0]));
-    // One swallowed never-connected report, then one real one.
+    // One never-connected report, then one real one.
     expect(reports).toHaveLength(2);
-    expect(stdoutCalls.filter((s) => /retrying in the background/.test(s))).toHaveLength(1);
     // The transition is announced once, and only because a report was latched.
     expect(stderrCalls.filter((s) => /SSE connection established/.test(s))).toHaveLength(1);
     expect(exitSpy).not.toHaveBeenCalled();
@@ -309,27 +282,23 @@ describe("retry counter semantics", () => {
 
 describe("exponential backoff", () => {
   let stub: ReturnType<typeof createFetchStub>;
-  let stdoutSpy: ReturnType<typeof vi.spyOn>;
   let exitSpy: ReturnType<typeof vi.spyOn>;
 
-  beforeEach(async () => {
-    installMonitorFakeTimers();
+  beforeEach(() => {
+    installConsumerFakeTimers();
     stub = createFetchStub();
     stub.install();
-    stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     exitSpy = vi.spyOn(process, "exit").mockImplementation((() => {
       throw new Error("process.exit called");
     }) as never);
     stub.on("/api/mode", () => new Response(JSON.stringify({ mode: "tandem" }), { status: 200 }));
     stub.on("/api/channel-awareness", () => new Response("", { status: 200 }));
     stub.on("/api/channel-error", () => new Response("", { status: 200 }));
-    const mod = await import("../../src/monitor/index.js");
-    mod._resetMonitorStateForTests();
+    resetConsumerHost();
   });
   afterEach(() => {
     stub.restore();
     vi.useRealTimers();
-    stdoutSpy.mockRestore();
     exitSpy.mockRestore();
   });
 
@@ -342,7 +311,7 @@ describe("exponential backoff", () => {
       throw new Error("refused");
     });
 
-    void main().catch(() => {});
+    void startConsumer().catch(() => {});
     await vi.advanceTimersByTimeAsync(200_000);
     await vi.advanceTimersByTimeAsync(0);
 

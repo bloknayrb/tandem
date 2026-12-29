@@ -17,7 +17,7 @@ import { TANDEM_PURCHASE_URL, TANDEM_SUPPORT_EMAIL } from "./constants.js";
  * The wire discriminant every AI refusal carries (#1521): the `/api` 403 body's
  * `error`, the MCP JSON-RPC error's `data.error`, and the wake socket's close
  * reason. Consumers bundled WITHOUT the licence `define` (the stdio bridge, the
- * channel shim, the plugin monitor, the shared SSE consumer) key on this string
+ * channel shim, the shared SSE consumer) key on this string
  * alone and never import the server's licence modules.
  */
 export const LICENSE_REQUIRED = "LICENSE_REQUIRED";

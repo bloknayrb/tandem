@@ -24,8 +24,8 @@ export const OWNERSHIP_CHANGED_CHANNEL_CONTENT =
   "Tandem: work changed hands between sessions. Call tandem_checkInbox to see whether any of it is yours.";
 
 /**
- * Stdio-mode SSE bridge. New push-path work should target src/monitor/.
- * This path remains active for stdio-mode Claude Code connections.
+ * The channel shim's SSE bridge, for users who opted in to the shim
+ * (`--with-channel-shim`).
  */
 export async function startEventBridge(mcp: Server, tandemUrl: string): Promise<void> {
   return runEventConsumer({
@@ -42,8 +42,7 @@ export async function startEventBridge(mcp: Server, tandemUrl: string): Promise<
       }),
     // #1521: stderr is invisible to the model, so a refused stream would
     // otherwise go silent. One channel notification per refused stretch (the
-    // consumer latches it; it re-arms on the next admitted handshake), the same
-    // cost as the plugin monitor's stdout line. `content` is the server's fixed
+    // consumer latches it; it re-arms on the next admitted handshake). `content` is the server's fixed
     // refusal copy, never document or chat content. The meta key and value use
     // underscores: the Channels API silently drops hyphenated keys.
     onLicenseRefused: (message) => {

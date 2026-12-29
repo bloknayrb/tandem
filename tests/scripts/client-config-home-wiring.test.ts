@@ -32,7 +32,7 @@ import {
  * 1. Behaviour, both ways: the leaf is built in-process with and without the
  *    define (esbuild, ~10 ms) and each build is asked the question.
  * 2. The define reaches both bundles that import the leaf.
- * 3. No bundle WITHOUT the define (stdio-bridge, channel, monitor) can reach it.
+ * 3. No bundle WITHOUT the define (stdio-bridge, channel) can reach it.
  * 4. The harnesses set the variable (vitest root, per worker; playwright's server).
  * 5. At runtime under vitest, detection resolves under the stand-in, never under
  *    the real home (read from the passwd entry, not `$HOME`).
@@ -92,7 +92,7 @@ describe("the define reaches every bundle that imports the leaf (and the second 
     expect(entry?.define?.__TANDEM_VERSION__).toBeTruthy();
   });
 
-  it.each(["dist/stdio-bridge", "dist/channel", "dist/monitor"])(
+  it.each(["dist/stdio-bridge", "dist/channel"])(
     "%s (no define) cannot reach the leaf or apply.ts",
     async (outDir) => {
       const entry = entries.find((e) => e.outDir === outDir);

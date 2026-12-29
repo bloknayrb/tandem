@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createFetchStub, installMonitorFakeTimers } from "./fetch-harness.js";
+import { createFetchStub, installConsumerFakeTimers } from "../../helpers/fetch-harness.js";
+import { getCachedMode, resetConsumerHost } from "../../helpers/sse-consumer-host.js";
 
 describe("fetch timeout", () => {
   let stub: ReturnType<typeof createFetchStub>;
 
-  beforeEach(async () => {
-    installMonitorFakeTimers();
+  beforeEach(() => {
+    installConsumerFakeTimers();
     stub = createFetchStub();
     stub.install();
-    const mod = await import("../../src/monitor/index.js");
-    mod._resetMonitorStateForTests();
+    resetConsumerHost();
   });
   afterEach(() => {
     stub.restore();
@@ -27,7 +27,6 @@ describe("fetch timeout", () => {
       });
     });
 
-    const { getCachedMode } = await import("../../src/monitor/index.js");
     const modePromise = getCachedMode();
     // Advance past the 2000ms mode-check timeout
     await vi.advanceTimersByTimeAsync(2500);
@@ -42,12 +41,11 @@ describe("fetch timeout", () => {
 describe("mode cache under clock skew", () => {
   let stub: ReturnType<typeof createFetchStub>;
 
-  beforeEach(async () => {
-    installMonitorFakeTimers();
+  beforeEach(() => {
+    installConsumerFakeTimers();
     stub = createFetchStub();
     stub.install();
-    const mod = await import("../../src/monitor/index.js");
-    mod._resetMonitorStateForTests();
+    resetConsumerHost();
   });
   afterEach(() => {
     stub.restore();
@@ -66,8 +64,7 @@ describe("mode cache under clock skew", () => {
       return new Response(JSON.stringify({ mode: currentMode }), { status: 200 });
     });
 
-    const mod = await import("../../src/monitor/index.js");
-    expect(await mod.getCachedMode()).toBe("tandem");
+    expect(await getCachedMode()).toBe("tandem");
     expect(modeCallCount).toBe(1);
 
     const realNow = Date.now;
@@ -76,7 +73,7 @@ describe("mode cache under clock skew", () => {
     // Under backward skew, (now - cachedModeAt) is negative, so the TTL check
     // treats the cache as still fresh and no refetch fires. Stuck but safe.
     await vi.advanceTimersByTimeAsync(5000);
-    expect(await mod.getCachedMode()).toBe("tandem");
+    expect(await getCachedMode()).toBe("tandem");
     expect(modeCallCount).toBe(1);
 
     // Restore the clock and flip the server response. A working recovery path
@@ -85,7 +82,7 @@ describe("mode cache under clock skew", () => {
     vi.restoreAllMocks();
     currentMode = "solo";
     await vi.advanceTimersByTimeAsync(3000);
-    expect(await mod.getCachedMode()).toBe("solo");
+    expect(await getCachedMode()).toBe("solo");
     expect(modeCallCount).toBe(2);
   });
 });

@@ -2,7 +2,7 @@
  * Single source of truth for Tandem's internal HTTP path strings.
  *
  * Server route registration (`src/server/mcp/{api,channel}-routes.ts`) and every
- * client/CLI/channel-shim/monitor caller import from here so a rename hits one file.
+ * client/CLI/channel-shim caller import from here so a rename hits one file.
  */
 
 // --- Channel / event stream (SSE + push-back) -------------------------------
@@ -22,7 +22,7 @@ export const API_CHANNEL_REPLY = "/api/channel-reply";
 // --- Mode / metadata --------------------------------------------------------
 export const API_MODE = "/api/mode";
 /** WS-A2: Solo→Tandem release. Flips mode server-side, clears held markers,
- * wakes the push monitor. Mutating → origin-allowlist + loopback gated. */
+ * sends one release wake. Mutating → origin-allowlist + loopback gated. */
 export const API_MODE_RELEASE = "/api/mode/release";
 export const API_INFO = "/api/info";
 // Multi-session document ownership (#2358 PR 5a, ADR-054; ownership design

@@ -1277,7 +1277,7 @@ Registered in `src/server/mcp/api-routes.ts` (`registerApiRoutes`), `src/server/
 | `GET /api/info` | App metadata for Settings → Help & about. | scrubs non-public fields |
 | `GET /api/diagnostics` | `tandem doctor` report + host info. | loopback-only by hand (403) |
 | `GET /api/notify-stream` | SSE stream of server notifications. | — |
-| `GET /api/mode` · `POST /api/mode/release` | Read / release Solo mode. `POST /api/mode/release` no longer writes the mode key: it answers 409 `MODE_NOT_TANDEM` when the room does not read Tandem, and releases nothing (#1769). A `{"wake": false}` body (#1899, sent by a window that adopted Tandem from another window) clears the held markers without the monitor wake or the Solo-release start-or-wake. | origin + loopback |
+| `GET /api/mode` · `POST /api/mode/release` | Read / release Solo mode. `POST /api/mode/release` no longer writes the mode key: it answers 409 `MODE_NOT_TANDEM` when the room does not read Tandem, and releases nothing (#1769). A `{"wake": false}` body (#1899, sent by a window that adopted Tandem from another window) clears the held markers without the release wake or the Solo-release start-or-wake. | origin + loopback |
 | `GET /api/license/status` · `POST /api/license/activate` | License status and activation. | activate: loopback; when an Origin is present, Tandem's own window only (the CLI sends none, #2205), and with no Origin, refused when `Sec-Fetch-Site` names another site (anything but `same-origin` or `none`, #2707), plus a required JSON `license` field. Status: full only to a loopback caller that is Tandem's own window, or sends no `Origin` and no `Sec-Fetch-Site` naming another site (the updater, the CLI, doctor, the npm page's same-origin GET); everyone else, including a page on another local port, gets the scrubbed subset (the grace period's dates and code survive the scrub, #2231) |
 | `POST /api/license/deactivate` | Remove this device's license and grace record (#1943). Local only: no seat release. Answers `{ removed, wasUnverifiable?, ...status }`, or 500 `LICENSE_REMOVE_FAILED`. | loopback; when an Origin is present, Tandem's own window only (the CLI sends none), and with no Origin, refused when `Sec-Fetch-Site` names another site (anything but `same-origin` or `none`, #2707), plus a required JSON `confirm: true` |
 | `POST /api/open` | Open a file by absolute path. | **one layer** |
@@ -1325,7 +1325,7 @@ Registered in `src/server/mcp/api-routes.ts` (`registerApiRoutes`), `src/server/
 | `GET/POST /api/launcher/*` | Claude launcher status, nonce, relaunch, working directory. | origin + loopback + nonce; relaunch, start-fresh and the deferred start answer 403 `LAUNCHER_UNLICENSED` (with the licence envelope) while Tandem is unlicensed; relaunch with `allowAccountSwitch: true` and settings with `skipSafetyCheck: true` also need Tandem's own window |
 | `GET /api/acp/status` · `GET/POST /api/acp/managed-agent` · `GET/POST /api/acp/settings` | The assistant Tandem runs itself (Claude Code, OpenCode or Codex; ADR-060), its state and start mode. | status: loopback-readable, error details only for Tandem's own window; the rest: loopback; Tandem's own window only, plus the per-launch token on desktop |
 | `POST /api/acp/{start,stop,relaunch,cancel}` · `GET /api/acp/permissions` · `GET /api/acp/permissions/stream` · `POST /api/acp/permissions/decide` | Run that agent, when it is not Claude, and answer its cards. | loopback; Tandem's own window only, plus the per-launch token on desktop; start, relaunch and Allow are refused while Tandem is unlicensed |
-| `/api/channel-*`, `DELETE /api/chat` | Channel shim + monitor transport. | carved out of the loopback invariant by name; `POST /api/channel-reply` answers 403 `LICENSE_REQUIRED` while Tandem is unlicensed |
+| `/api/channel-*`, `DELETE /api/chat` | Channel shim transport. | carved out of the loopback invariant by name; `POST /api/channel-reply` answers 403 `LICENSE_REQUIRED` while Tandem is unlicensed |
 | `/api/wake` | WebSocket upgrade for the self-armed idle watch (ADR-049). | own Origin guard; never reaches Express; refused 403 (JSON body) while unlicensed, and a live socket is closed `4403 LICENSE_REQUIRED` |
 
 The channel routes and `GET /api/events` are documented in [Channel API](#channel-api-real-time-push) below.
@@ -1506,7 +1506,7 @@ The channel API endpoints expose real-time events from the editor as an SSE stre
 
 ### GET /api/events
 
-SSE (Server-Sent Events) stream of `TandemEvent` objects. The channel shim connects here and forwards events to Claude Code as `notifications/claude/channel`; the [plugin wake](glossary.md#plugin-wake) reads the same stream with `?filter=wake` and uses nothing from it but the fact that something arrived. Plugins from before Tandem 1.3 run a monitor on the full stream, which writes the event's `type` and nothing else to stdout (#1354).
+SSE (Server-Sent Events) stream of `TandemEvent` objects. The channel shim connects here and forwards events to Claude Code as `notifications/claude/channel`; the [plugin wake](glossary.md#plugin-wake) reads the same stream with `?filter=wake` and uses nothing from it but the fact that something arrived. Plugins from before Tandem 1.3 run a monitor on the full stream, from their own pinned npm version, which writes the event's `type` and nothing else to stdout (#1354).
 
 **Headers:**
 - `Accept: text/event-stream`
@@ -1524,7 +1524,7 @@ data: {"id":"evt_1710936000000_a1b2c3","type":"chat:message","timestamp":1710936
 
 **With multi-session ownership on** (#2358 PR 4a, ADR-054; on since the flip, and a build with it off does neither): a stream whose `X-Claude-Session-Id` maps to an owner record gets only the events of documents that record holds or nobody holds, chat that record owns or may claim, and document-less events; a stream with no header, or one that maps to no record, gets the whole stream as above. Every stream also gets a payload-free nudge when work changes hands between sessions — `event: ownership-changed` followed by `data: {}`, with **no `id:` line**, so it never moves `Last-Event-ID`. It is not a `TandemEvent`: a direct subscriber should treat it as "call `tandem_checkInbox`", not parse `{}` as an event.
 
-**While Tandem is unlicensed** (#1521) this answers `403` with `{ error: "LICENSE_REQUIRED", kind, message }` before any frame — a `Last-Event-ID` replays nothing — and a live stream is ended by the next event pushed while refused. The shared consumer (shim and monitor) treats that 403 as a licence refusal, not an outage: it retries every 5 minutes, reports no `channel-error`, and the monitor of a plugin from before 1.3 prints the refusal once on stdout. The plugin wake lets go of the stream and says nothing; its next chance is the next Tandem tool that works. Events pushed while refused are still buffered, and replay to the first consumer admitted after activation.
+**While Tandem is unlicensed** (#1521) this answers `403` with `{ error: "LICENSE_REQUIRED", kind, message }` before any frame — a `Last-Event-ID` replays nothing — and a live stream is ended by the next event pushed while refused. The channel shim treats that 403 as a licence refusal, not an outage: it retries every 5 minutes, reports no `channel-error`, and the monitor of a plugin from before 1.3 prints the refusal once on stdout. The plugin wake lets go of the stream and says nothing; its next chance is the next Tandem tool that works. Events pushed while refused are still buffered, and replay to the first consumer admitted after activation.
 
 Events are only emitted for editor-originated Y.Map changes (MCP-originated writes are filtered via origin tagging). Keepalives are sent every 15 seconds. The event buffer holds up to 200 events or 60 seconds of history for reconnection replay.
 
@@ -1540,7 +1540,7 @@ It used to write `ClaudeAwareness` into the document's awareness map, which drov
 
 The heartbeat proves the server→consumer leg works. It does **not** prove delivery to a model, and nothing may gate on it.
 
-Unknown keys in the body are ignored. Worth stating because this line previously claimed `focusParagraph` / `focusOffset` were kept for compatibility with pinned shim versions — no shim has ever sent them (a full-history `git log --all -S` across `src/channel/`, `src/monitor/` and `sse-consumer.ts` returns nothing). They described Claude's cursor, which this caller has never had first-hand knowledge of. The server also retains no `documentId` from this route: a document id is a filename slug, not an opaque hash, and nothing read it.
+Unknown keys in the body are ignored. Worth stating because this line previously claimed `focusParagraph` / `focusOffset` were kept for compatibility with pinned shim versions — no shim has ever sent them (a full-history `git log --all -S` across `src/channel/`, the old `src/monitor/` and `sse-consumer.ts` returns nothing). They described Claude's cursor, which this caller has never had first-hand knowledge of. The server also retains no `documentId` from this route: a document id is a filename slug, not an opaque hash, and nothing read it.
 
 **Request:**
 ```json
@@ -1634,7 +1634,7 @@ CLI **2.1.157** began injecting `CLAUDE_CODE_SESSION_ID` and `CLAUDECODE=1` into
 
 **Decision: consume it as an opaque correlation tag, forwarded as an HTTP header.** Both stdio entry points Tandem ships are exactly such subprocesses — the channel shim (`src/channel/`) and the stdio proxy (`src/cli/mcp-stdio.ts`). `resolveClaudeSessionId()` in `src/shared/cli-runtime.ts` reads the id, but **only when `CLAUDECODE === "1"`** (so a value a user happened to export in their own shell is never forwarded), trims it, and applies a printable-ASCII length-bounded guard (header-injection / oversize defense). The id is then attached as the `X-Claude-Session-Id` header on outbound requests to the Tandem server:
 
-- `authFetch` (channel/monitor SSE path: awareness, mode, error-report POSTs) attaches it unconditionally.
+- `authFetch` (the channel shim's SSE path: awareness, mode, error-report POSTs) attaches it unconditionally.
 - The channel shim's `tandem_reply` POST attaches it via `withClaudeSessionHeader` (the permission-relay POST that also did was deleted in #1885).
 - The stdio proxy attaches it to every forwarded JSON-RPC POST via the transport's `requestInit.headers`.
 

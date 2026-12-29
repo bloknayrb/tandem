@@ -30,13 +30,15 @@ describe("tandem --help (#1823)", () => {
   it("documents every command the dispatcher accepts", async () => {
     // DERIVED, not hardcoded: a fixed array would pass today and catch no
     // future drift. The dispatch literals are de-duplicated into a Set
-    // because the `isStdioMode` guard repeats three of them, so a naive scan
-    // returns ten literals for seven commands. The `args.includes(...)` flag
+    // because the `isStdioMode` guard repeats some of them. The `args.includes(...)` flag
     // forms (--help, --version, --apply, --json) are out of the derivation by
     // design — they are flags, not commands.
     const src = await fs.readFile(CLI_ENTRY, "utf-8");
     const dispatched = new Set<string>();
     for (const m of src.matchAll(/args\[0\]\s*===\s*"([^"]+)"/g)) dispatched.add(m[1]);
+
+    // Removed in 1.5: its branch only says so, and --help must not offer it.
+    expect(dispatched.delete("monitor")).toBe(true);
 
     expect(
       dispatched.size,
@@ -45,12 +47,12 @@ describe("tandem --help (#1823)", () => {
 
     const { code, stdout } = await runHelp();
     expect(code).toBe(0);
+    expect(stdout).not.toMatch(/tandem monitor/);
 
     for (const cmd of dispatched) {
       // Match the DOCUMENTED FORM (`  tandem <cmd>`), not a bare substring.
       // Measured: a plain `toContain("start")` passes even with the `start`
-      // line deleted, because the monitor entry's prose says "…starts it when
-      // the tandem skill is first used". That made this spec non-discriminating
+      // line deleted, because another entry's prose used the word. That made this spec non-discriminating
       // for the one command it was written for.
       const documented = new RegExp(
         `^\\s*tandem ${cmd.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`,

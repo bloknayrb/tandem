@@ -1954,7 +1954,7 @@ interface RefreshDescriptor {
  *
  * It also forces the ownership question to be *answered* for each key rather
  * than inherited from whichever default a `??` happened to fall through to —
- * and a third key (`dist/monitor`, say) cannot be added without answering both
+ * and a third key (a new `dist/` entry, say) cannot be added without answering both
  * columns.
  */
 const REFRESHABLE: Record<RefreshableEntryKey, RefreshDescriptor> = {

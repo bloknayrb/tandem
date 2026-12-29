@@ -87,7 +87,7 @@ Every ADR lives in [decisions.md](../decisions.md). Grouped by what they govern:
   [ADR-054](../decisions.md#adr-054-multi-session-document-ownership--identity-and-shipping-dark) multi-session document ownership (ships dark).
 - **Push, wake and chat:** [ADR-019](../decisions.md#adr-019-channel-shim-for-push-notifications-issue-106--claude-default-integration) channel shim,
   [ADR-020](../decisions.md#adr-020-sse-for-ephemeral-toast-notifications-issue-101) toasts over SSE,
-  [ADR-028](../decisions.md#adr-028-plugin-monitor-url-and-auth-resolution--userconfig-over-hardcoded-default) plugin monitor (retired in 1.3),
+  [ADR-028](../decisions.md#adr-028-plugin-monitor-url-and-auth-resolution--userconfig-over-hardcoded-default) plugin monitor (retired in 1.3, deleted in 1.5),
   [ADR-047](../decisions.md#adr-047-claude-code-push-transport-activation) push activation,
   [ADR-049](../decisions.md#adr-049-the-self-armed-wake--ws-transport-no-arbitration-payload-free-frames) the self-armed wake,
   [ADR-013](../decisions.md#adr-013-chat-persistence-via-json-files-not-crdt) and

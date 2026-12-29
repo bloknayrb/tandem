@@ -25,7 +25,7 @@
  *
  * `loopbackFetch` is used by the programs that carry the auth token, the owner
  * handle or a licence to the local server: the stdio bridge's MCP transport and
- * preflight, `authFetch` (the channel shim, the monitor and the SSE consumer),
+ * preflight, `authFetch` (the channel shim and its SSE consumer),
  * `tandem rotate-token`, the licence commands (`tandem activate` / `deactivate`),
  * and the start-up instance probe (`probeHealthOnce`), which decides whether
  * a start may go ahead beside whatever holds the port (#1758), and the

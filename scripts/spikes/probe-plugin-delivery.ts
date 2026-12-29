@@ -31,7 +31,7 @@
  *       which did exactly this for Cowork workspaces until it was removed).
  *
  *   P2 (--plugin-dir activation) — does `experimental.monitors[]` fire when the
- *       plugin is loaded via `--plugin-dir`?  `probe-monitor-viability.ts`
+ *       plugin is loaded via `--plugin-dir`?  `probe-monitor-viability.ts` (deleted in 1.5)
  *       answered NO on v2.1.143, and the spike banner records a reversal on
  *       2.1.212 — but that reversal is documented for the MARKETPLACE path.
  *       Note the old probe tested `--plugin-dir` AND `-p` print mode together,

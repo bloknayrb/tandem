@@ -65,14 +65,14 @@ export function registerChannelRoutes(app: Express, apiMiddleware: Handler): voi
   // SSE event stream for channel shim
   app.get(API_EVENTS, apiMiddleware, sseHandler);
 
-  // Push-consumer heartbeat: a channel shim / plugin monitor reports that it
+  // Push-consumer heartbeat: a channel shim, or a pre-1.3 plugin's monitor, reports that it
   // received an SSE event. Recorded for diagnostics only — see the comment in
   // the handler and `events/push-liveness.ts`.
   //
   // Unknown keys in the body are ignored. Worth stating because an earlier
   // version of this comment claimed `focusParagraph`/`focusOffset` were kept for
   // compatibility with pinned shim versions — no shim has ever sent them
-  // (`git log --all -S` across src/channel, src/monitor and sse-consumer.ts
+  // (`git log --all -S` across src/channel, the old src/monitor and sse-consumer.ts
   // returns nothing). They described Claude's cursor, which this caller has
   // never had first-hand knowledge of.
   app.options(API_CHANNEL_AWARENESS, apiMiddleware);
@@ -86,7 +86,7 @@ export function registerChannelRoutes(app: Express, apiMiddleware: Handler): voi
     //
     // It used to write `ClaudeAwareness` into the document's Y.Map('awareness'),
     // which drives the status pill's `· {status}` suffix and the chat panel's
-    // thinking line. But the caller is the channel shim / plugin monitor, and
+    // thinking line. But the caller is the channel shim (or an old plugin's monitor), and
     // `sse-consumer.ts` fires it on EVENT RECEIPT — not on Claude doing
     // anything. A shim whose host never negotiated the channel still receives
     // SSE, so it kept stamping `status: "processing: …"` and then the 3s
