@@ -10,6 +10,7 @@ import { tick } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import CompareModal from "../../src/client/components/CompareModal.svelte";
+import ExternalConflictBanner from "../../src/client/components/ExternalConflictBanner.svelte";
 import type { OpenTab } from "../../src/client/types";
 import { API_EXTERNAL_CONFLICT_RESOLVE } from "../../src/shared/api-paths";
 import { Y_MAP_DOCUMENT_META, Y_MAP_EXTERNAL_CONFLICT } from "../../src/shared/constants";
@@ -268,6 +269,76 @@ describe("CompareModal: choosing here", () => {
     await fireEvent.click(q(t.container, "compare-keep") as HTMLElement);
     await settle();
     expect(t.sent).toHaveLength(2);
+    // What is known about a question outlives its views, so let it end here.
+    answer(json({ success: true }));
+    await settle();
+  });
+
+  it("a choice the server never answers frees the buttons again, and says so", async () => {
+    const clock = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(clock.signal);
+    try {
+      const t = await open(
+        () =>
+          new Promise<Response>((_, reject) =>
+            clock.signal.addEventListener("abort", () => reject(clock.signal.reason)),
+          ),
+      );
+      await fireEvent.click(q(t.container, "compare-reload") as HTMLElement);
+      await settle();
+      expect(q(t.container, "compare-keep")?.getAttribute("aria-disabled")).toBe("true");
+      expect(timeout).toHaveBeenCalledTimes(1);
+      clock.abort(new DOMException("timed out", "TimeoutError"));
+      await settle();
+      expect(q(t.container, "compare-keep")?.getAttribute("aria-disabled")).toBe("false");
+      expect(t.container.textContent).toContain("taking too long to answer");
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
+  it("a refusal that arrives after the window closed shows in the banner, with its way out", async () => {
+    let answer: (r: Response) => void = () => {};
+    const t = await open(() => new Promise<Response>((r) => (answer = r)));
+    const banner = render(ExternalConflictBanner, {
+      props: {
+        ydoc: t.ydoc,
+        documentId: "doc-1",
+        fileName: "a.md",
+        format: "md",
+        source: "file",
+        readOnly: false,
+      },
+    }).container;
+    await fireEvent.click(q(t.container, "compare-reload") as HTMLElement);
+    await t.rerender({ ...t.props, documentId: null as unknown as string, tab: undefined });
+    await settle();
+    answer(
+      new Response(JSON.stringify({ error: "BACKUP_FAILED", message: "No room." }), {
+        status: 409,
+      }),
+    );
+    await settle();
+    expect(banner.textContent).toContain("No room.");
+    expect(q(banner, "external-conflict-reload-anyway-btn")).toBeTruthy();
+    // A newer question starts clean.
+    raise(t.ydoc, 2);
+    await settle();
+    expect(banner.textContent).not.toContain("No room.");
+    expect(q(banner, "external-conflict-reload-anyway-btn")).toBeNull();
+  });
+
+  it("a question that arrives after the comparison asks for Refresh without saying 'again'", async () => {
+    const t = await open();
+    const ydoc = new Y.Doc();
+    await t.rerender({ ...t.props, tab: { ...t.tab, ydoc } });
+    await fireEvent.click(q(t.container, "compare-refresh") as HTMLElement);
+    await settle();
+    raise(ydoc, 3);
+    await settle();
+    const message = q(t.container, "compare-choice-message")?.textContent;
+    expect(message).toContain("Refresh to see it");
+    expect(message).not.toContain("again");
   });
 
   it("stays open when the document is replaced by one not filled yet", async () => {

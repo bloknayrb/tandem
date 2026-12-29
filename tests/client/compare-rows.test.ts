@@ -132,7 +132,20 @@ describe("buildSideRows", () => {
     for (const r of rows.slice(0, -1)) {
       expect(r.kind === "change" && r.other !== undefined && r.current !== undefined).toBe(true);
     }
-    expect(rows.at(-1)).toEqual({ kind: "more", count: 500 });
+    // 500 lines hidden on each side, the number one column gives too.
+    expect(rows.at(-1)).toEqual({ kind: "more", count: 1000 });
+    expect(buildDiffRows(lines("x"), lines("y"), 10_000)?.at(-1)).toEqual({
+      kind: "more",
+      count: 2 * n - MAX_DIFF_ROWS,
+    });
+  });
+
+  it("counts both sides of a replacement wholly past the cap", () => {
+    const head = Array.from({ length: MAX_DIFF_ROWS }, (_, i) => `h${i}`);
+    const same = ["s1", "s2"];
+    const other = [...head, ...same, "old 1", "old 2"].join("\n");
+    const current = [...head.map((l) => `${l}!`), ...same, "new 1"].join("\n");
+    expect(buildSideRows(other, current, 10_000)?.at(-1)).toEqual({ kind: "more", count: 2 + 3 });
   });
 
   it("agrees with the one-column view on no differences and on giving up", () => {

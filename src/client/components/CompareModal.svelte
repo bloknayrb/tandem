@@ -109,7 +109,9 @@ const message = $derived(
   question.conflict === null || !tab
     ? ""
     : stale
-      ? "The file changed on disk again. Refresh to see it before you choose."
+      ? shownFor === undefined
+        ? "This comparison was made before Tandem noticed a change on disk. Refresh to see it before you choose."
+        : "The file changed on disk again. Refresh to see it before you choose."
       : result?.ok === false
         ? "Refresh to compare again, or close this window and choose from the banner."
         : conflictMessage(question.conflict, {

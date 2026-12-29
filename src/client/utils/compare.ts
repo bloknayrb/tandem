@@ -44,7 +44,7 @@ export type SideRow =
   /** A difference: the other version's line, the document's, or both. Never neither. */
   | { kind: "change"; other?: SideCell; current?: SideCell }
   | { kind: "gap"; count: number }
-  /** `count` further rows past `MAX_DIFF_ROWS`, not shown. */
+  /** `count` further lines past `MAX_DIFF_ROWS` rows, not shown (both sides' lines count, as in one column). */
   | { kind: "more"; count: number };
 
 /** Unchanged lines kept around each change. */
@@ -243,18 +243,16 @@ export function buildSideRows(
       for (const text of b.lines) out.emit({ kind: "same", text });
       continue;
     }
-    const height = Math.max(b.removed.length, b.added.length);
     if (out.full) {
-      out.hide(height);
+      out.hide(b.removed.length + b.added.length);
       continue;
     }
+    const height = Math.max(b.removed.length, b.added.length);
     const pairs = words(b.removed, b.added);
     for (let k = 0; k < height; k++) {
-      out.emit({
-        kind: "change",
-        other: cell(b.removed, k, pairs[k]?.[0]),
-        current: cell(b.added, k, pairs[k]?.[1]),
-      });
+      const left = cell(b.removed, k, pairs[k]?.[0]);
+      const right = cell(b.added, k, pairs[k]?.[1]);
+      out.emit({ kind: "change", other: left, current: right }, left && right ? 2 : 1);
     }
   }
   return out.done();
