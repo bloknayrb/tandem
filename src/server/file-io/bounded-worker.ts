@@ -71,18 +71,20 @@ export function watchHeap(w: WatchedWorker, refuseAtMb: number): HeapWatch {
     timer = undefined;
   };
   const poll = (asked: NodeJS.Timeout) => {
-    w.getHeapStatistics?.().then(
+    const answered = w.getHeapStatistics?.().then(
       (heap) => {
         // The answer can come after `stop`, when the worker may be on another job.
         if (asked !== timer || !isOver(heap, refuseAtMb)) return;
         stop();
         const err = new Error("Worker terminated due to reaching memory limit: JS heap");
-        w.emit("error", Object.assign(err, { code: OUT_OF_MEMORY }));
         void w.terminate();
+        w.emit("error", Object.assign(err, { code: OUT_OF_MEMORY }));
       },
       // The worker is gone; its `exit` says so.
       () => undefined,
     );
+    // A listener that threw: an unhandled rejection would end the server.
+    answered?.catch((err: unknown) => console.error("[worker] an error listener failed:", err));
   };
   return {
     start() {

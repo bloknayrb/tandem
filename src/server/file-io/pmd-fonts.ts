@@ -15,7 +15,13 @@
  * rebuilt waits for that job instead of being told busy.
  */
 import type { FontAsset, FontsOutcome } from "./pmd/font-assets.js";
-import { endWorker, LAYOUT_TIME_LIMIT_MS, PmdPagesError, spawnPagesWorker } from "./pmd-pages.js";
+import {
+  deathOf,
+  endWorker,
+  LAYOUT_TIME_LIMIT_MS,
+  PmdPagesError,
+  spawnPagesWorker,
+} from "./pmd-pages.js";
 import type { PagesReply, PagesRequest } from "./pmd-pages-worker.js";
 
 /** The rebuild needs no engine and no merge: a smaller heap than the pages worker's. */
@@ -120,7 +126,7 @@ export async function rebuiltFonts(faceSet: string, assets: FontAsset[]): Promis
 
 async function rebuildOnce(faceSet: string, assets: FontAsset[]): Promise<FontsAnswer> {
   try {
-    const out = await run(assets);
+    const out = await run(assets).catch(refusedForMemory);
     if (!out.ok && MAYBE_MACHINE.has(out.reason)) return failedMaybe(faceSet, out.reason, out.id);
     if (out.ok) remember(rebuilt, faceSet, out, POSITIVE_MAX);
     else remember(refused, faceSet, refusalRecord(out), NEGATIVE_MAX);
@@ -134,14 +140,21 @@ async function rebuildOnce(faceSet: string, assets: FontAsset[]): Promise<FontsA
   }
 }
 
+/** A rebuild that ran out of memory in a worker of its own did so on these fonts. */
+function refusedForMemory(err: unknown): FontsOutcome {
+  if (err instanceof PmdPagesError && err.failure === "too-large")
+    return { ok: false, reason: "rebuild-error" };
+  throw err;
+}
+
 async function run(assets: FontAsset[]): Promise<FontsOutcome> {
   const w = spawnPagesWorker(FONTS_HEAP_MB);
   try {
     const reply = await new Promise<PagesReply>((resolve, reject) => {
       const timer = setTimeout(() => reject(new PmdPagesError("time")), LAYOUT_TIME_LIMIT_MS);
-      const crashed = () => {
+      const crashed = (err: unknown) => {
         clearTimeout(timer);
-        reject(new PmdPagesError("crashed"));
+        reject(deathOf(err));
       };
       w.once("error", crashed);
       w.once("messageerror", crashed);

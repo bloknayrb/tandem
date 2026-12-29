@@ -458,10 +458,9 @@ export function comparePmdInWorker(
 /**
  * A session can hold an over-limit document, so its text needs more heap and
  * time than a file under `MAX_FILE_SIZE` does. Measured: a 50 MB document of
- * 100-character paragraphs (74 MB of state) took 1.7 GB and 18 s. It can run
- * beside a parse, so with the headroom (`bounded-worker.ts`) it is refused at 3 GB.
+ * 100-character paragraphs (74 MB of state) took 1.7 GB and 18 s.
  */
-const SESSION_TEXT_HEAP_LIMIT_MB = 2560;
+const SESSION_TEXT_HEAP_LIMIT_MB = 3072;
 const SESSION_TEXT_TIME_LIMIT_MS = 60_000;
 
 /**

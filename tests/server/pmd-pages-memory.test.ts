@@ -42,6 +42,7 @@ vi.mock(import("../../src/server/file-io/bounded-worker.js"), async (orig) => {
   return { ...real, startBoundedWorker } as never;
 });
 
+import { clearPmdFontsCache, rebuiltFonts } from "../../src/server/file-io/pmd-fonts.js";
 import { drawPage, layOut, shutdownPmdPages } from "../../src/server/file-io/pmd-pages.js";
 import { exportPmdPdf } from "../../src/server/file-io/pmd-pdf.js";
 import { recordPmdLayout } from "../../src/server/file-io/pmd-record.js";
@@ -61,10 +62,25 @@ const posted = (kind: string): Promise<FakeWorker> =>
     { timeout: 10_000 },
   );
 
-it("a layout that ran out of memory is the file's own failure", async () => {
+it("a layout that ran out of memory in a new worker is the file's own failure", async () => {
   const job = expect(layOut("k", "x")).rejects.toMatchObject({ failure: "too-large" });
   (await posted("layout")).outOfMemory();
   await job;
+});
+
+it("a layout that ran out after another file's is asked again, in a new worker", async () => {
+  const other = layOut("other", "x");
+  const first = await posted("layout");
+  first.answer({ laidOut: {} });
+  await other;
+  const job = expect(layOut("k", "x")).rejects.toMatchObject({ failure: "crashed" });
+  await vi.waitFor(() => expect(first.posted).toHaveLength(3));
+  first.outOfMemory();
+  await job;
+  const again = expect(layOut("k", "x")).rejects.toMatchObject({ failure: "too-large" });
+  await vi.waitFor(() => expect(last).not.toBe(first));
+  (await posted("layout")).outOfMemory();
+  await again;
 });
 
 it("a page draw that ran out may have been another file's heap, so it can be asked again", async () => {
@@ -89,4 +105,15 @@ it("a PDF export or a recorded layout that ran out is too large", async () => {
   const record = recordPmdLayout("x");
   (await posted("record")).outOfMemory();
   expect(await record).toEqual({ ok: false, reason: "too-large" });
+});
+
+it("fonts that ran out of memory are refused at once, not tried again", async () => {
+  clearPmdFontsCache();
+  const job = rebuiltFonts("set", []);
+  await posted("fonts");
+  last?.outOfMemory();
+  expect(await job).toEqual({ ok: false, reason: "rebuild-error" });
+  const spawned = last;
+  expect(await rebuiltFonts("set", [])).toEqual({ ok: false, reason: "rebuild-error" });
+  expect(last).toBe(spawned);
 });

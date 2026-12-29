@@ -359,7 +359,7 @@ bounds it once on:
 - **Budgets per file**: at most 32 faces, 8 MB of assets and 8 MB rebuilt, 2 MB a rebuilt face.
   2 s a face and 8 s a file are checked between the rebuild's stages and between faces, so a
   single HarfBuzz call or walker pass is ended only by the job's own timer, 15 s from the
-  worker's start. The job runs in a one-shot worker with a 256 MB heap (refused at 768 MB, `bounded-worker.ts`), one at a time (a request for
+  worker's start. The job runs in a one-shot worker with a 256 MB heap (refused at 768 MB, V8's own limit at 1,280 MB: the room keeps a sudden jump from ending the server, `bounded-worker.ts`), one at a time (a request for
   the same set waits for it, one for another set answers 503 with `Retry-After`); each face gets fresh HarfBuzz instances of a fixed
   65 MiB of wasm memory, outside that heap cap, freed with the worker. A timeout is remembered
   as a refusal only when the same set fails again between one and five minutes after the first

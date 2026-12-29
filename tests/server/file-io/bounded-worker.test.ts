@@ -4,6 +4,7 @@
 import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { Worker } from "node:worker_threads";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   HEAP_HEADROOM_MB,
@@ -81,6 +82,20 @@ describe("watchHeap", () => {
     expect(w.terminate).not.toHaveBeenCalled();
   });
 
+  it("an error listener that throws does not become an unhandled rejection", async () => {
+    const { w, answers } = fake();
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    w.emit.mockImplementation(() => {
+      throw new Error("listener");
+    });
+    watchHeap(w, 1000).start();
+    vi.advanceTimersByTime(200);
+    await answers[0](2000);
+    await vi.waitFor(() => expect(said).toHaveBeenCalledTimes(1));
+    expect(w.terminate).toHaveBeenCalledTimes(1);
+    said.mockRestore();
+  });
+
   it("does not poll while stopped, and starting twice polls once", () => {
     const { w } = fake();
     const watch = watchHeap(w, 1000);
@@ -102,18 +117,24 @@ describe("watchHeap", () => {
   });
 });
 
-it("a jump past the line is refused and the process lives on", async () => {
-  // Its own process, because the bug aborts it. NODE_OPTIONS is dropped: a
-  // --max-old-space-size there voids `resourceLimits` and hides the bug.
-  const { NODE_OPTIONS: _, ...env } = process.env;
-  const child = join(REPO_ROOT, "tests/helpers/bounded-worker-child.ts");
-  const { stdout } = await promisify(execFile)(process.execPath, ["--import", "tsx", child], {
-    cwd: REPO_ROOT,
-    env,
-    timeout: 50_000,
-  });
-  expect(JSON.parse(stdout)).toEqual({ code: "ERR_WORKER_OUT_OF_MEMORY" });
-}, 60_000);
+// Node 22.12 to 22.15 has no heap statistics, so nothing refuses before V8 does.
+const canWatch = typeof Worker.prototype.getHeapStatistics === "function";
+it.runIf(canWatch)(
+  "a jump past the line is refused and the process lives on",
+  async () => {
+    // Its own process, because the bug aborts it. NODE_OPTIONS is dropped: a
+    // --max-old-space-size there voids `resourceLimits` and hides the bug.
+    const { NODE_OPTIONS: _, ...env } = process.env;
+    const child = join(REPO_ROOT, "tests/helpers/bounded-worker-child.ts");
+    const { stdout } = await promisify(execFile)(process.execPath, ["--import", "tsx", child], {
+      cwd: REPO_ROOT,
+      env,
+      timeout: 50_000,
+    });
+    expect(JSON.parse(stdout)).toEqual({ code: "ERR_WORKER_OUT_OF_MEMORY" });
+  },
+  60_000,
+);
 
 it("every worker thread is started with a watched heap", () => {
   const EXEMPT = new Map([
