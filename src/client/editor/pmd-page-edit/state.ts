@@ -9,6 +9,7 @@ import { PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Mapping } from "@tiptap/pm/transform";
 import { type Decoration, DecorationSet } from "@tiptap/pm/view";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
+import { assignIds, type BlockIds, idsOf, ordinalOf } from "./block-ids.js";
 import { blockRemap, syncStepMap } from "./block-remap.js";
 import { blockKeys, ChangeLog, changedStarts, touchedRanges } from "./changed-blocks.js";
 import { type DecorationSpec, PE_BREAK } from "./decoration-specs.js";
@@ -29,6 +30,7 @@ import {
   modelRuns,
   type PairedBlock,
   pairedBlocks,
+  pairedStarts,
   type RunSpec,
   seedPaired,
   toDecorationSet,
@@ -68,6 +70,13 @@ export interface PageEditState {
   log: ChangeLog;
   /** This state's generation in `log`. */
   gen: number;
+  /**
+   * Set on a newly applied layout whose decorations were the old layout's
+   * with only some blocks built again (`relaidDecos`): the layout it was
+   * diffed against and the pages of every block built again, old and new.
+   * The view reads only those pages again when `from` is what it measured.
+   */
+  relaid?: { from: AppliedLayout; pages: ReadonlySet<number> };
 }
 
 export const EMPTY: PageEditState = {
@@ -199,7 +208,8 @@ function nextRuns(
     if (pos === null || was === null || placed.has(prefix)) continue;
     let prev: readonly RunSpec[] | undefined = old.runs.get(prefix);
     if (!prev) {
-      const model = layout.applied.models.get(Number(prefix.slice(2)));
+      const ordinal = ordinalOf(layout.applied, prefix);
+      const model = ordinal === null ? undefined : layout.applied.models.get(ordinal);
       const node = tr.before.nodeAt(was);
       if (!model || !node) continue;
       prev = modelRuns(model, prefix, was);
@@ -282,7 +292,8 @@ function metaState(
   spacers: Spacers,
 ): PageEditState | undefined {
   if (meta && "clear" in meta) return EMPTY;
-  if (meta && "apply" in meta) return applied(tr.doc, meta.apply, spacers);
+  if (meta && "apply" in meta)
+    return applied(tr.doc, withIds(tr.doc, meta.apply, old), spacers, old);
   if (old.layout && meta && "rebuild" in meta && old.mapped)
     return {
       ...old,
@@ -430,25 +441,88 @@ function replaceBlocks(
   return added.length ? kept.add(doc, added) : kept;
 }
 
-/** The state a newly applied layout starts: every decoration built. */
-function applied(doc: PmNode, layout: PageEditApply, spacers: Spacers): PageEditState {
+/**
+ * The layout as applied: a new layout object carrying its prefixes, drawn
+ * from the old state's table (plan pr47 R2, I1 of round 2: never the
+ * dispatched object, whose pairing is memoized already).
+ */
+function withIds(doc: PmNode, layout: PageEditApply, old: PageEditState): PageEditApply {
+  const prev = old.layout?.applied;
+  // One meta applied to two states from the same layout (a reference state
+  // in a test, a re-applied transaction) gets the same ids, in its own
+  // layout object (each state's pairing is memoized on its own). Keyed by
+  // the answer's block list, which a copy of the layout shares, and the old
+  // ids, not the document: two states that differ there can get the same ids
+  // where they would place blocks apart. Harmless, as a prefix carries no
+  // length by itself (reuse needs the same x key, and the pass keeps a length
+  // only for the same element), and a cleared mode forgets every length.
+  let byOld = idsMemo.get(layout.applied.blocks);
+  if (!byOld) idsMemo.set(layout.applied.blocks, (byOld = new WeakMap()));
+  const memoKey = prev ? idsOf(prev) : NO_IDS;
+  let ids = byOld.get(memoKey);
+  if (!ids) {
+    // Where each of the old layout's blocks is now: its start mapped through
+    // every edit since (`flowing`), so copies of an edited paragraph, which
+    // the old answer no longer pairs, still find their own prefixes.
+    const was = prev ? { ids: idsOf(prev), starts: oldStarts(prev, old.flowing) } : null;
+    ids = assignIds(layout.applied, layout.families, pairedStarts(doc, layout.applied), was);
+    byOld.set(memoKey, ids);
+  }
+  return { ...layout, applied: { ...layout.applied, ids } };
+}
+const idsMemo = new WeakMap<object, WeakMap<object, BlockIds>>();
+
+/** The old layout's blocks' starts now, by ordinal. */
+function oldStarts(
+  prev: AppliedLayout,
+  flowing: ReadonlyMap<string, number | null>,
+): Map<number, number> {
+  const out = new Map<number, number>();
+  for (const [prefix, pos] of flowing) {
+    const ordinal = ordinalOf(prev, prefix);
+    if (pos !== null && ordinal !== null) out.set(ordinal, pos);
+  }
+  return out;
+}
+const NO_IDS = {};
+
+/**
+ * The state a newly applied layout starts. Its decorations are the old
+ * layout's set with only the blocks whose pairing differs built again (plan
+ * pr47 §4): a block keeps its prefix across layouts (`block-ids.ts`), and its
+ * specs are a function of its model and prefix, so an equal key (paired under
+ * the same prefix, flowing, collapsed or neither) means equal decorations.
+ * Built in full for the first layout, or after mapped decorations.
+ */
+function applied(
+  doc: PmNode,
+  layout: PageEditApply,
+  spacers: Spacers,
+  old: PageEditState = EMPTY,
+): PageEditState {
   const flowing = startsOf(doc, layout);
   const collapsed = unsupportedStarts(doc, layout.applied);
   const located = layout.blockPages;
-  const collapsedPages = collapsed.map((at) => located?.get(doc.resolve(at).index(0)) ?? null);
+  const collapsedPages = collapsed.map((at) => located?.get(topIndex(doc, at)) ?? null);
   const runs = new Map<string, RunSpec[]>();
   const paired = pairedBlocks(doc, layout.applied);
+  const re =
+    old.layout && !old.mapped
+      ? relaidDecos(doc, old, { flowing, collapsed, runs, paired }, layout, spacers)
+      : null;
   return {
     layout,
     flowing,
     collapsed,
     collapsedPages,
     runs,
-    decos: build(doc, layout, flowing, collapsed, runs, spacers, paired),
+    decos: re ? re.decos : build(doc, layout, flowing, collapsed, runs, spacers, paired),
     mapped: false,
-    // A new layout's log: the view measures every page of it first.
+    // A new layout's log: the view measures every page of it first, or
+    // only `relaid.pages` (`plugin.ts`).
     log: new ChangeLog(),
     gen: 0,
+    ...(re && old.layout ? { relaid: { from: old.layout.applied, pages: re.pages } } : {}),
   };
 }
 
@@ -478,6 +552,38 @@ function keysOf(
   const keys = blockKeys(doc, paired, flowing, collapsed);
   keysMemo.set(flowing, { doc, paired, collapsed, keys });
   return keys;
+}
+
+/** The old layout's decorations with the blocks whose pairing key changed built again. */
+function relaidDecos(
+  doc: PmNode,
+  old: PageEditState,
+  next: Parameters<typeof incremental>[4],
+  layout: PageEditApply,
+  spacers: Spacers,
+): { decos: DecorationSet; pages: Set<number> } {
+  const was = old.layout as PageEditApply;
+  const oldKeys = keysOf(doc, pairedBlocks(doc, was.applied), old.flowing, old.collapsed);
+  const newKeys = keysOf(doc, next.paired, next.flowing, next.collapsed);
+  const changed = new Set<number>();
+  const pages = new Set<number>();
+  for (const [pos, k] of newKeys) {
+    const o = oldKeys.get(pos);
+    if (o?.key === k.key) continue;
+    changed.add(pos);
+    for (const p of [...k.pages, ...(o?.pages ?? [])]) pages.add(p);
+  }
+  if (changed.size === 0) return { decos: old.decos, pages };
+  const specs = layoutSpecs(
+    doc,
+    layout.applied,
+    next.flowing,
+    next.collapsed,
+    next.runs,
+    next.paired,
+    changed,
+  );
+  return { decos: replaceBlocks(old.decos, doc, changed, specs, spacers), pages };
 }
 
 /**

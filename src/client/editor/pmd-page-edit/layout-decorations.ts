@@ -15,13 +15,8 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { headingIdTail } from "../../../shared/pmd/block-digest.js";
 import { blockModel, type ModelBlock } from "../../../shared/pmd/page-model.js";
 import { type PmNodeLike, pairRuns, type RunBlock, textOfNode } from "../../utils/pmd-runs.js";
-import {
-  blockSpecs,
-  type DecorationSpec,
-  PE_FLOW,
-  PE_FREE,
-  pairingPrefix,
-} from "./decoration-specs.js";
+import { type BlockIds, ordinalOf, prefixOf } from "./block-ids.js";
+import { blockSpecs, type DecorationSpec, PE_FLOW, PE_FREE } from "./decoration-specs.js";
 import type { Spacers } from "./spacers.js";
 
 export { PE_FLOW };
@@ -32,6 +27,8 @@ export interface AppliedLayout {
   blocks: readonly RunBlock[];
   /** By answer ordinal. */
   models: ReadonlyMap<number, ModelBlock | null>;
+  /** Each block's prefix (`block-ids.ts`), given when the state applies the layout. */
+  ids?: BlockIds;
 }
 
 /** The model for each answer block, built once from its own text when the layout is applied. */
@@ -98,6 +95,16 @@ export function seedPaired(
   if (!byLayout.has(applied)) byLayout.set(applied, paired);
 }
 
+/** Each answer block's start in `doc` as the layout pairs it (no prefixes: `block-ids.ts` uses it). */
+export function pairedStarts(doc: PmNode, applied: AppliedLayout): Map<number, number> {
+  const top = topBlocks(doc);
+  const pairs = pairRuns(
+    top.map((t) => textOfNode(t.node as unknown as PmNodeLike)?.digest ?? null),
+    applied.blocks,
+  );
+  return new Map([...pairs].map(([index, rb]) => [rb.ordinal, top[index].pos]));
+}
+
 function pairedAnew(doc: PmNode, applied: AppliedLayout): PairedBlock[] {
   const top = topBlocks(doc);
   const pairs = pairRuns(
@@ -107,11 +114,12 @@ function pairedAnew(doc: PmNode, applied: AppliedLayout): PairedBlock[] {
   const out: PairedBlock[] = [];
   for (const [index, rb] of pairs) {
     const model = applied.models.get(rb.ordinal);
-    if (!model) continue;
+    const prefix = prefixOf(applied, rb.ordinal);
+    if (!model || prefix === null) continue;
     const { node, pos } = top[index];
     out.push(
       Object.freeze({
-        prefix: pairingPrefix(rb.ordinal),
+        prefix,
         ordinal: rb.ordinal,
         model,
         pos,
@@ -231,7 +239,8 @@ function flowingSpecs(
   node: PmNode | undefined,
   runs: ReadonlyMap<string, readonly RunSpec[]>,
 ): DecorationSpec[] {
-  const model = applied.models.get(Number(prefix.slice(2)));
+  const ordinal = ordinalOf(applied, prefix);
+  const model = ordinal === null ? undefined : applied.models.get(ordinal);
   if (!node || !model) return [];
   const kept = runs.get(prefix) ?? modelRuns(model, prefix, pos);
   return flowSpecs(kept, pos, node.nodeSize);

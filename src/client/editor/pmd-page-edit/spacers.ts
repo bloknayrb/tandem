@@ -49,6 +49,12 @@ export class Spacers {
     if (el) write(el, height);
   }
 
+  /** A spacer no layout kept names any more: its height and element forgotten. */
+  drop(id: string): void {
+    this.heights.delete(id);
+    this.els.delete(id);
+  }
+
   /**
    * Every height forgotten (a new layout or scale: each is set again before
    * it is read); the elements are kept, since ProseMirror made this state's

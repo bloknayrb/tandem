@@ -25,10 +25,12 @@ import { DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { PMD_EDIT_START_PT } from "../../../shared/pmd/edit-scales.js";
 import { cssRule, frameCss } from "../../../shared/pmd/page-css.js";
-import type { ModelBlock } from "../../../shared/pmd/page-model.js";
 import { redraw } from "../extensions/raw-join-guard.js";
+import { idsOf } from "./block-ids.js";
 import type { ChangeLog } from "./changed-blocks.js";
 import { clickOnLine } from "./click-line.js";
+import { blockDescs, LazyBlock, unkept } from "./descs.js";
+import { flowSets } from "./flow-sets.js";
 import {
   deletesTail,
   deletesUndrawn,
@@ -44,8 +46,15 @@ import {
 } from "./keys.js";
 import { type AppliedLayout, pairedBlocks } from "./layout-decorations.js";
 import { MODE_CSS } from "./mode-css.js";
+import { ModeSheets, put, sheetWrites } from "./mode-sheets.js";
 import type { PageTrouble, PageWindow } from "./page-images.js";
-import { type Lengths, type PassGeometry, runPass } from "./page-pass.js";
+import {
+  forgetProbes,
+  type Lengths,
+  type PassGeometry,
+  relaidPages,
+  runPass,
+} from "./page-pass.js";
 import { baseSheetText, flowSheetText, layoutColoursByPage, PE_ON } from "./page-sheet.js";
 import { PassQueue } from "./pass-queue.js";
 import { probeScale } from "./probes.js";
@@ -74,17 +83,6 @@ function breaksHidden(tr: Transaction, st: PageEditState, doc: PmNode): boolean 
   const applied = st.layout.applied;
   const tailed = hasTail(applied) ? tailedBlocks(doc, pairedBlocks(doc, applied)) : [];
   return !keepsHidden(tr, st.collapsed, tailed);
-}
-
-const sheetTexts = new WeakMap<CSSStyleSheet, string>();
-/** How many sheets `put` replaced, ever: the view compares it across a pass. */
-let sheetWrites = 0;
-/** A sheet replaced only when its text changed: each replace restyles the whole editor. */
-function put(sheet: CSSStyleSheet, text: string): void {
-  if (sheetTexts.get(sheet) === text) return;
-  sheet.replaceSync(text);
-  sheetTexts.set(sheet, text);
-  sheetWrites++;
 }
 
 export { MODE_CSS, type PageEditApply, type PageEditMeta, PE_ON, pmdPageEditKey };
@@ -267,42 +265,6 @@ function othersHandle(view: EditorView, call: (p: Plugin) => boolean | void): bo
   return false;
 }
 
-/** The runs and families of each block paired at apply time that no longer is. */
-function flowingRuns(
-  layout: PageEditApply,
-  flowing: ReadonlyMap<string, number | null>,
-  live: ReadonlySet<string>,
-) {
-  const out: { prefix: string; runs: ModelBlock["runs"]; families: readonly string[] }[] = [];
-  for (const [prefix, pos] of flowing) {
-    if (live.has(prefix) || pos === null) continue;
-    const ordinal = Number(prefix.slice(2));
-    const model = layout.applied.models.get(ordinal);
-    const families = layout.families.get(ordinal);
-    if (model && families && families.length === model.runs.length)
-      out.push({ prefix, runs: model.runs, families });
-  }
-  return out;
-}
-
-/**
- * Of the blocks paired at apply time that no longer are: every one, for colour
- * (each waits for its next page's drawing, rule 4), and the ones never measured,
- * whose fonts only the flow sheet holds.
- */
-export function flowSets(
-  layout: PageEditApply,
-  flowing: ReadonlyMap<string, number | null>,
-  live: ReadonlySet<string>,
-  measured: ReadonlyMap<string, unknown>,
-) {
-  const all = flowingRuns(layout, flowing, live);
-  return {
-    colour: new Set(all.map((f) => f.prefix)) as ReadonlySet<string>,
-    unmeasured: all.filter((f) => !measured.has(f.prefix)),
-  };
-}
-
 /** Whether any block of the layout has a hidden tail (most have none, so the guards skip the walk). */
 function hasTail(applied: AppliedLayout): boolean {
   for (const m of applied.models.values()) if (m && m.drawn < m.length) return true;
@@ -437,17 +399,21 @@ function caretIntoText(view: EditorView): void {
   sel.collapse(text, 0);
 }
 
+/** What lengths are read at (`measuredAt`): zoom and ratio apart, and the root's styling. */
+function scaleKey(snapZoom: number): string {
+  const root = document.documentElement;
+  const styled = ["data-theme", "data-density", "data-console-colors", "class"]
+    .map((a) => root.getAttribute(a) ?? "")
+    .join("|");
+  return `${snapZoom}|${window.devicePixelRatio}|${styled}`;
+}
+
 class PageEditView {
   private known = new Map<string, Lengths>();
-  private readonly base = new CSSStyleSheet();
-  private readonly frame = new CSSStyleSheet();
-  /** The fonts of the blocks that unpaired since apply (they flow, in their own runs' faces). */
-  private readonly flow = new CSSStyleSheet();
-  /**
-   * Every run's colour, one sheet per block's first page: the file's where all
-   * its block's pages are drawn, else black (rule 4).
-   */
-  private readonly colours = new Map<number, CSSStyleSheet>();
+  /** Pages that held a dropped kept length: their sheets are rebuilt by the next pass. */
+  private readonly rewrite = new Set<number>();
+  /** The mode's style sheets (`mode-sheets.ts`). */
+  private readonly sheets = new ModeSheets();
   /** The layout and drawn-set version the colour sheet was written for. */
   private colourFor: { layout: PageEditApply; drawnAt: number; flow: string } | null = null;
   private drawnAt = 0;
@@ -468,12 +434,15 @@ class PageEditView {
     },
   );
   private shown: Underlay | null = null;
-  private readonly pages = new Map<number, CSSStyleSheet>();
   private last: DecorationSet | null = null;
   /** The applied layout whose pass threw: never passed again (its clear is queued). */
   private failed: unknown = null;
-  /** The scale (CSS zoom × device pixel ratio) the kept lengths were read at. */
-  private measuredAt: number | null = null;
+  /**
+   * What the kept lengths were read at: the CSS zoom and the device pixel
+   * ratio apart (never their product: lengths snap at the zoom), and the
+   * root's theme and density classes (plan pr47 R4).
+   */
+  private measuredAt: string | null = null;
   private frameAsked = 0;
   /** The change log and generation the last pass measured up to (`state.ts`). */
   private passed: { log: ChangeLog; gen: number } | null = null;
@@ -490,7 +459,7 @@ class PageEditView {
     private readonly spacers: Spacers,
   ) {
     this.queue = new PassQueue(view, () => this.passNow());
-    this.base.replaceSync(`${baseSheetText()}\n${MODE_CSS}`);
+    this.sheets.base.replaceSync(`${baseSheetText()}\n${MODE_CSS}`);
     // A plugin view made again (another plugin registered while the mode is
     // on) finds the spacers ProseMirror kept, made before this view was.
     spacers.readopt(view.dom);
@@ -522,7 +491,9 @@ class PageEditView {
     const st = pmdPageEditKey.getState(view.state);
     this.releaseUnshown(st?.layout?.underlay ?? null);
     if (st?.layout) caretIntoText(view);
-    if (!st || st.decos === this.last) return;
+    // A new layout is passed even when its decorations are the old set
+    // object (no block changed): its drawings and colours are new (R3).
+    if (!st || this.seen(st)) return;
     if (!st.layout) {
       this.last = st.decos;
       this.detach();
@@ -538,6 +509,12 @@ class PageEditView {
     else if (st.layout.underlay && this.opts.zoom() !== null) this.queue.ask();
   }
 
+  /** Nothing new to pass: the same decorations, and no new layout (R3). */
+  private seen(st: PageEditState): boolean {
+    if (st.decos !== this.last) return false;
+    return !st.layout || st.layout.applied === this.measuredLayout;
+  }
+
   /**
    * The pass, if the state still asks for the one `update` recorded (the
    * queued pass runs here, after the task). Not passed: the next update must
@@ -551,10 +528,10 @@ class PageEditView {
     const u = st?.layout?.underlay;
     const snapZoom = this.opts.zoom();
     const live = st?.layout && !view.composing && !st.mapped && st.decos === this.last;
-    const was = this.spacers.writes + sheetWrites;
+    const was = this.spacers.writes + sheetWrites();
     if (live && u && snapZoom !== null) this.pass(view, st, u, snapZoom);
     else this.last = null;
-    return this.spacers.writes + sheetWrites !== was;
+    return this.spacers.writes + sheetWrites() !== was;
   }
 
   /** Every paired block read back and written at the window's scale; any miss ends the mode. */
@@ -562,13 +539,14 @@ class PageEditView {
     const layout = st.layout;
     // A layout whose pass threw is released already, and its clear queued.
     if (!layout || layout.applied === this.failed) return;
-    const scale = snapZoom * window.devicePixelRatio;
-    if (this.measuredAt !== scale || this.measuredLayout !== layout.applied) this.forget();
-    this.measuredAt = scale;
-    this.measuredLayout = layout.applied;
+    const { relaid, base } = this.begin(st, layout.applied, snapZoom);
     const geo: PassGeometry = { pageHeight: u.height, pageGap: u.gap, snapZoom };
     try {
       const paired = pairedBlocks(view.state.doc, layout.applied);
+      const descs = blockDescs(view);
+      const keys = idsOf(layout.applied).keys;
+      for (const prefix of unkept(this.known, paired, descs, keys, relaid)) this.drop(prefix);
+      const dirty = base ? relaidPages(base, paired, this.known) : this.dirtyPages(st);
       const live = new Set(paired.map((b) => b.prefix));
       // Every unpaired block flows, for its colour (black until its next page
       // is drawn, rule 4). One that was measured keeps its lengths, and its
@@ -577,30 +555,53 @@ class PageEditView {
       const flows = flowSets(layout, st.flowing, live, this.known);
       this.flowsNow = flows.colour;
       // Inside: a run's CSS refused here clears the layout through onFail.
-      put(this.flow, flowSheetText(flows.unmeasured));
+      put(this.sheets.flow, flowSheetText(flows.unmeasured));
       this.showFrame(view, u);
       this.writeColours();
-      this.attach();
-      const res = runPass(
-        view,
-        paired.map((b) => ({
-          prefix: b.prefix,
-          model: b.model,
-          pos: b.pos,
-          families: layout.families.get(b.ordinal) ?? [],
-        })),
-        geo,
-        (sheets) => this.writeSheets(sheets),
-        this.known,
-        disturbersFor(st, view.state.doc),
-        (id, h) => this.spacers.set(id, h),
-        { dirty: this.dirtyPages(st), kept: this.firstLines, scale: this.scale(snapZoom) },
-      );
-      this.passed = { log: st.log, gen: st.gen };
+      this.sheets.attach();
       // The check fails a step that leaves a start or baseline past the bound
       // (rule 7); the window ends the mode at such a pass. Written as
       // !(x <= bound) so a NaN read fails too.
       const bound = (PMD_EDIT_START_PT * 96) / 72;
+      const blocks = paired.map(
+        (b) =>
+          new LazyBlock(
+            b.prefix,
+            b.model,
+            b.pos,
+            layout.families.get(b.ordinal) ?? [],
+            descs,
+            keys,
+          ),
+      );
+      const run = (pages: ReadonlySet<number> | null, judge: boolean) =>
+        runPass(
+          view,
+          blocks,
+          geo,
+          (sheets) => this.sheets.writePages(sheets),
+          this.known,
+          disturbersFor(st, view.state.doc),
+          (id, h) => this.spacers.set(id, h),
+          {
+            dirty: pages,
+            kept: this.firstLines,
+            rewrite: this.rewrite,
+            scale: this.scale(snapZoom),
+            scratch: (text) => put(this.sheets.scratch, text),
+            ...(judge ? { judgeKept: bound } : {}),
+          },
+        );
+      let res = run(dirty, relaid);
+      if (res.stale.length > 0) {
+        // R7: a kept block that no longer starts where it was placed is
+        // measured afresh, once; a miss after that ends the mode below.
+        this.known = res.lengths;
+        for (const prefix of res.stale) this.drop(prefix);
+        res = run(base ? relaidPages(base, paired, this.known) : null, false);
+      }
+      this.passed = { log: st.log, gen: st.gen };
+      this.rewrite.clear();
       if (!(res.worstStart <= bound) || !(res.worstBaseline <= bound))
         throw new Error("page pass left the text off its record");
       this.known = res.lengths;
@@ -632,21 +633,9 @@ class PageEditView {
     if (c && c.layout === layout && c.drawnAt === this.drawnAt && c.flow === flow) return;
     const drawn = (n: number) => u.images.drawn(n);
     const { count } = u.images;
-    const texts = layoutColoursByPage(
-      layout.applied.models,
-      layout.families,
-      this.flowsNow,
-      drawn,
-      count,
-    );
-    for (const [page, sheet] of this.colours) if (!texts.has(page)) put(sheet, "");
-    for (const [page, text] of texts) {
-      let sheet = this.colours.get(page);
-      if (!sheet) this.colours.set(page, (sheet = new CSSStyleSheet()));
-      put(sheet, text);
-    }
+    const texts = layoutColoursByPage(layout.applied, layout.families, this.flowsNow, drawn, count);
+    this.sheets.writeColours(texts);
     this.colourFor = { layout, drawnAt: this.drawnAt, flow };
-    this.attach();
   }
 
   /** A layout replaced before its drawings were ever shown still holds their blob URLs. */
@@ -671,25 +660,74 @@ class PageEditView {
     return scale;
   }
 
-  /** Every kept length dropped (a new layout or scale): each page's sheet emptied until written. */
+  /**
+   * What this pass keeps from the last: nothing at a new scale; after a new
+   * layout diffed against the one measured, all but some pages' readings
+   * (`base`, for `relaidPages`); after any other new layout, the lengths only.
+   */
+  private begin(
+    st: PageEditState,
+    applied: AppliedLayout,
+    snapZoom: number,
+  ): { relaid: boolean; base: ReadonlySet<number> | null } {
+    const scale = scaleKey(snapZoom);
+    const relaid = this.measuredLayout !== applied;
+    const diffed = relaid && this.measuredAt === scale && st.relaid?.from === this.measuredLayout;
+    const base = diffed ? (st.relaid?.pages ?? null) : null;
+    if (this.measuredAt !== scale) this.forget();
+    else if (relaid) this.relaid(applied, base !== null);
+    this.measuredAt = scale;
+    this.measuredLayout = applied;
+    return { relaid, base };
+  }
+
+  /**
+   * A new layout at the same scale (plan pr47 R4): the lengths of prefixes
+   * in neither it nor the layout before are dropped, with their spacers; the
+   * rest stay, checked block by block in `keepSameDom`. The pages read are
+   * the changed ones when `partly` (`relaidPages`), and the first lines are
+   * then kept for the chain; else every page is read and they go.
+   */
+  private relaid(applied: AppliedLayout, partly: boolean): void {
+    this.passed = null;
+    // Kept when only some pages are read: the chain compares the others'.
+    if (!partly) this.firstLines.clear();
+    // Kept for this layout and the one before (a layout replaced before its
+    // pass ran keeps the lengths of the one measured).
+    const before = this.measuredLayout;
+    const live = new Set([
+      ...idsOf(applied).keys.keys(),
+      ...(before ? idsOf(before).keys.keys() : []),
+    ]);
+    for (const prefix of [...this.known.keys()])
+      if (!live.has(prefix)) {
+        const l = this.known.get(prefix);
+        this.known.delete(prefix);
+        if (l) for (const id of l.breaks.keys()) this.spacers.drop(id);
+      }
+  }
+
+  /**
+   * A kept length dropped, to be measured afresh: its page's sheet is rebuilt
+   * by the next pass, or its old rules there (a later page's sheet wins) would
+   * beat the new ones if it is now measured on an earlier page.
+   */
+  private drop(prefix: string): void {
+    const l = this.known.get(prefix);
+    if (!l) return;
+    this.known.delete(prefix);
+    this.rewrite.add(l.page);
+  }
+
+  /** Every kept length dropped (a new scale): each page's sheet emptied until written. */
   private forget(): void {
     this.passed = null;
+    this.rewrite.clear();
+    forgetProbes();
     this.firstLines.clear();
     this.known.clear();
     this.spacers.clear();
-    for (const sheet of this.pages.values()) put(sheet, "");
-  }
-
-  private writeSheets(sheets: Map<number, string>): void {
-    for (const [n, text] of sheets) {
-      let sheet = this.pages.get(n);
-      if (!sheet) {
-        sheet = new CSSStyleSheet();
-        this.pages.set(n, sheet);
-      }
-      put(sheet, text);
-    }
-    this.attach();
+    this.sheets.clearPages();
   }
 
   /** The editor's box sized to the pages, and the drawings placed under it. */
@@ -701,52 +739,18 @@ class PageEditView {
       // Also under the paged editor's own sizing rule, which an unscoped
       // rule loses to (two classes against one).
       const decls = frameCss(u.width, all);
-      this.frame.replaceSync(
+      // Written only when its text changed (`put`): a re-layout of the same
+      // page count and size writes nothing.
+      put(
+        this.sheets.frame,
         cssRule("frame", PE_ON, decls) + cssRule("frame", PE_ON, decls, "tandem-paged"),
       );
     }
     this.layer.show(view, u);
   }
 
-  private mine(): Set<CSSStyleSheet> {
-    return new Set<CSSStyleSheet>([
-      this.base,
-      this.frame,
-      this.flow,
-      ...this.pages.values(),
-      ...this.colours.values(),
-    ]);
-  }
-
-  /**
-   * Our sheets at the tail of the document's, in order. Assigned only when
-   * they are not already there: any assignment restyles the whole document,
-   * which on a long one costs tens of milliseconds.
-   */
-  private attach(): void {
-    // Last: a run's colour beats the mode's black reset at equal specificity.
-    const colours = [...this.colours].sort(([a], [z]) => a - z).map(([, sheet]) => sheet);
-    const sheets = [this.base, this.frame, this.flow, ...this.pages.values(), ...colours];
-    const now = document.adoptedStyleSheets;
-    const at = now.length - sheets.length;
-    const mine = this.mine();
-    if (
-      at >= 0 &&
-      sheets.every((s, i) => now[at + i] === s) &&
-      !now.slice(0, at).some((s) => mine.has(s))
-    )
-      return;
-    document.adoptedStyleSheets = [...now.filter((s) => !mine.has(s)), ...sheets];
-  }
-
   private detach(): void {
-    const mine = this.mine();
-    // Assigned only when one of ours is there: any assignment restyles the
-    // whole document, and a cleared layout can reach here twice.
-    if (document.adoptedStyleSheets.some((s) => mine.has(s)))
-      document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => !mine.has(s));
-    this.pages.clear();
-    this.colours.clear();
+    this.sheets.detach();
     this.known.clear();
     this.spacers.reset();
     this.layer.remove();
