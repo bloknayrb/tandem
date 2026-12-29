@@ -8,7 +8,7 @@
  * have the right length over the wrong text.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import {
   applyRemap,
@@ -528,12 +528,19 @@ describe("applyRemap — text that comes back", () => {
   it.each([
     ["in another place", "Intro one.\n\nNo money.\n\nMore.\n\nThe budget is ten.\n", {}],
     ["twice", "Intro one.\n\nThe budget is ten. The budget is ten.\n\nMore.\n", {}],
+    ["inside a word", "Intro one.\n\nThe rebudget is ten.\n\nMore.\n", {}],
+    ["in a file rewritten all through", `${"Other.\n".repeat(400)}The budget is ten.\n`, {}],
     ["with a cut-off snapshot", PLAN.slice(8), { textSnapshotTruncated: true }],
+    ["already accepted", PLAN.slice(8), { status: "accepted" as const }],
   ])("stays detached: %s", (_label, back, extra) => {
     const doc = makeMarkdownDoc(PLAN.slice(8));
     seedOn(doc, "a", "budget is ten", 0, extra);
     reload(doc, "Intro one.\n\nNo money.\n\nMore.\n");
+    // Said once, by the reload that took the text away.
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
     reload(doc, back);
+    expect(said).not.toHaveBeenCalled();
+    said.mockRestore();
     const ann = annotationsOf(doc).get("a");
     expect(ann?.range.from).toBe(ann?.range.to);
     expect(ann?.relRange).toBeUndefined();

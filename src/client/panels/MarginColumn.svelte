@@ -7,6 +7,7 @@ import type { MarginMode } from "../layout/editor-stage.svelte";
 import { isTauriRuntime } from "../tauri/runtime";
 import { setsEqual } from "../utils/sets";
 import AnnotationCard from "./AnnotationCard.svelte";
+import { isTextGone } from "./anchor-gone";
 import { getDisplayAuthor } from "./annotation-card-helpers";
 import {
   canAccept,
@@ -71,8 +72,6 @@ interface Props {
    * leaves it out. Required, so the one App mount cannot forget it.
    */
   isTargetLost: (id: string) => boolean;
-  /** Likewise, `isTextGone`: the card says its text is no longer there. */
-  isTextGone: (id: string) => boolean;
   /**
    * #1626/#2360: accept a reply's rewrite. Passed on comment cards; the thread
    * gates each reply with `canAcceptReplySuggestion`, user cards included.
@@ -104,7 +103,6 @@ let {
   onReply,
   onSendToClaude,
   isTargetLost,
-  isTextGone,
   onAcceptReplySuggestion,
   reduceMotion = false,
 }: Props = $props();
@@ -233,7 +231,7 @@ function toCardModel(a: Annotation): CardModel {
     hasSuggestion: a.suggestedText !== undefined,
     replyCount: getVisibleReplies(a, repliesById.get(a.id)).length,
     // As the card decides it.
-    textGone: isTextGone(a.id) && !isAcceptBlocked(a, isTargetLost(a.id)),
+    textGone: isTextGone(a) && !isAcceptBlocked(a, isTargetLost(a.id)),
     hasActions: canAccept(a) || canDismiss(a) || canRemove(a),
   };
 }
@@ -578,7 +576,6 @@ $effect(() => subscribeAnnotationActions());
         onAcceptReplySuggestion={ann.type === "comment" ? onAcceptReplySuggestion : undefined}
         openRequest={cardOpenRequest?.id === ann.id ? cardOpenRequest : null}
         targetLost={isTargetLost(ann.id)}
-        textGone={isTextGone(ann.id)}
         {aiDisabled}
       />
     </div>

@@ -11,7 +11,6 @@
 
 import { render, within } from "@testing-library/svelte";
 import { Editor } from "@tiptap/core";
-import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
@@ -26,7 +25,6 @@ import type {
   useAnnotationReview,
 } from "../../src/client/panels/useAnnotationReview.svelte";
 import UseAnnotationReviewHarness from "../../src/client/svelte-harness/UseAnnotationReviewHarness.svelte";
-import { SNAPSHOT_CAP } from "../../src/shared/snapshot";
 import type { Annotation } from "../../src/shared/types";
 import { range } from "../helpers/positions";
 
@@ -50,40 +48,16 @@ const DETACHED = { range: range(3, 3) };
 const ANCHOR = { relRange: { fromRel: {}, toRel: {} } };
 
 describe("isTextGone", () => {
-  const long = "x".repeat(SNAPSHOT_CAP);
-  it.each<[string, Extras, string, boolean]>([
-    ["its text stands where it was", {}, "hello world", false],
-    ["a reload took its text away", DETACHED, "bye world", true],
-    // Only the reload that brings it back attaches it again.
-    ["taken away, though a copy stands there", DETACHED, "bye hello", true],
-    ["a later paragraph made a heading", { textSnapshot: "a\nb" }, "Oh a\n## b", false],
-    ["a line break that became a space", { textSnapshot: "a\nb" }, "Oh! a b", false],
-    ["its heading's level changed", { textSnapshot: "## a" }, "Oh!\n### a", false],
-    ["its heading rewritten, its word elsewhere", { textSnapshot: "## a" }, "## b\nOh a", true],
-    ["taken away with all the rest", DETACHED, "", true],
-    ["other text there, its own nowhere", {}, "howdy world", true],
-    // Not re-attached yet, but the user can still see the text.
-    ["other text there, its own further on", {}, "Oh! hello world", false],
-    ["anchored: the user's own edit under it", ANCHOR, "howdy world", false],
-    ["no snapshot", { textSnapshot: undefined }, "howdy world", false],
-    ["blank snapshot", { textSnapshot: " \n", ...DETACHED }, "howdy world", false],
-    ["resolved", { status: "accepted", ...DETACHED }, "howdy world", false],
-    ["no range", { range: undefined }, "howdy world", false],
-    ["an editor still filling up", {}, "", false],
-    [
-      "a cut-off snapshot whose text still stands",
-      { textSnapshot: long, textSnapshotTruncated: true, range: range(0, 5000) },
-      "x".repeat(5000),
-      false,
-    ],
-  ])("%s → %s", (_label, extras, flat, gone) => {
-    expect(isTextGone(comment(extras), () => flat)).toBe(gone);
-  });
-
-  it("does not read the document for an anchored record", () => {
-    const flat = vi.fn(() => "hello world");
-    isTextGone(comment(ANCHOR), flat);
-    expect(flat).not.toHaveBeenCalled();
+  it.each<[string, Extras, boolean]>([
+    ["a reload took its text away", DETACHED, true],
+    ["attached", ANCHOR, false],
+    ["the user's own edit under it, its anchor lost", { textSnapshot: "howdy" }, false],
+    ["no snapshot", { textSnapshot: undefined, ...DETACHED }, false],
+    ["blank snapshot", { textSnapshot: " \n", ...DETACHED }, false],
+    ["resolved", { status: "accepted", ...DETACHED }, false],
+    ["no range", { range: undefined }, false],
+  ])("%s → %s", (_label, extras, gone) => {
+    expect(isTextGone(comment(extras))).toBe(gone);
   });
 });
 
@@ -120,51 +94,27 @@ describe("in the editor", () => {
     return { api, unmount: r.unmount };
   }
 
-  it("follows the document as it changes", async () => {
-    const { api, unmount } = mount([comment()]);
-    expect(api.isTextGone("a1")).toBe(false);
-    editor.commands.insertContentAt({ from: 1, to: 6 }, "bye");
-    await vi.waitFor(async () => {
-      await tick();
-      expect(api.isTextGone("a1")).toBe(true);
-    });
-    unmount();
-  });
-
-  it("doesn't wait for ever while the document keeps changing", async () => {
-    const { api, unmount } = mount([comment()]);
-    editor.commands.insertContentAt({ from: 1, to: 6 }, "bye");
-    const writing = setInterval(() => editor.commands.insertContent("x"), 50);
-    try {
-      await vi.waitFor(() => expect(api.isTextGone("a1")).toBe(true), { timeout: 5000 });
-    } finally {
-      clearInterval(writing);
-    }
-    unmount();
-  }, 10_000);
-
-  it("a click goes to the text, and nowhere when other text stands there", () => {
+  it("a click goes to the text, and nowhere once a reload took it away", () => {
     const { api, unmount } = mount([]);
     api.scrollToAnnotation(comment());
     expect(reveal).toHaveBeenCalledTimes(1);
 
-    api.scrollToAnnotation(comment({ textSnapshot: "howdy" }));
     api.scrollToAnnotation(comment({ ...DETACHED, textSnapshot: "howdy" }));
     expect(reveal).toHaveBeenCalledTimes(1);
 
     // A browser comment has no snapshot: nothing says the place is wrong.
     api.scrollToAnnotation(comment({ textSnapshot: undefined }));
-    // Accepting put this text there.
-    api.scrollToAnnotation(
-      comment({ status: "accepted", textSnapshot: "howdy", suggestedText: "hello" }),
-    );
-    expect(reveal).toHaveBeenCalledTimes(3);
+    // The user edited the text of one that lost its anchor.
+    api.scrollToAnnotation(comment({ textSnapshot: "howdy" }));
+    // Accepting put this text there, or took it away.
+    const accepted = { status: "accepted", textSnapshot: "howdy" };
+    api.scrollToAnnotation(comment({ ...accepted, suggestedText: "hello" }));
+    api.scrollToAnnotation(comment({ ...accepted, ...DETACHED, suggestedText: "" }));
+    expect(reveal).toHaveBeenCalledTimes(5);
 
     // Accepted, then taken away by a reload.
-    api.scrollToAnnotation(
-      comment({ status: "accepted", textSnapshot: "howdy", suggestedText: "hey", ...DETACHED }),
-    );
-    expect(reveal).toHaveBeenCalledTimes(3);
+    api.scrollToAnnotation(comment({ ...accepted, ...DETACHED, suggestedText: "hey" }));
+    expect(reveal).toHaveBeenCalledTimes(5);
     unmount();
   });
 
@@ -207,20 +157,19 @@ describe("the card", () => {
     ["note", { type: "note", author: "user", audience: "private" }, "The text this note was on"],
     ["highlight", { type: "highlight", author: "user" }, "The text this highlight was on"],
     ["suggestion", { suggestedText: "howdy" }, "The text this suggestion was on"],
-  ])("a %s says so, and only when told", (_kind, extras, text) => {
-    const ann = comment(extras);
+  ])("a %s says so, and only then", (_kind, extras, text) => {
+    const ann = comment({ ...DETACHED, ...extras });
     expect(goneText(ann)).toContain(text);
-    const quiet = card(ann);
+    const quiet = card(comment({ ...extras, range: range(0, 5) }));
     expect(quiet.view.queryByTestId("anchor-gone-a1")).toBeNull();
     quiet.unmount();
-    const { view, unmount } = card(ann, { textGone: true });
+    const { view, unmount } = card(ann);
     expect(view.getByTestId("anchor-gone-a1").textContent).toContain(text);
     unmount();
   });
 
   it("leaves it to Accept's own reason when that is shown", () => {
-    const { view, unmount } = card(comment({ suggestedText: "howdy" }), {
-      textGone: true,
+    const { view, unmount } = card(comment({ ...DETACHED, suggestedText: "howdy" }), {
       targetLost: true,
     });
     expect(view.queryByTestId("anchor-gone-a1")).toBeNull();

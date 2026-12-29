@@ -42,7 +42,6 @@ function mount(annotations = THREE, activeAnnotationId: string | null = null) {
     getReviewIndex: () => 0,
     getReviewTargets: () => [],
     isTargetLost: () => false,
-    isTextGone: () => false,
   };
   const { container, component } = render(SidePanelHarness, {
     props: {

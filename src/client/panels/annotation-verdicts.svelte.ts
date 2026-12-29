@@ -7,7 +7,6 @@ import type { Annotation, AnnotationReply } from "../../shared/types";
 import { pmDocFlatText } from "../positions";
 import { createCoalescingTick } from "../utils/coalescing-tick";
 import { setsEqual } from "../utils/sets";
-import { isTextGone } from "./anchor-gone";
 import {
   canAccept,
   canAcceptReplySuggestion,
@@ -24,8 +23,6 @@ export interface AnnotationVerdicts {
    * gate — a plain comment's Accept writes no text and stays live.
    */
   isTargetLost: (id: string) => boolean;
-  /** `anchor-gone.ts`'s verdict: the card says so. Reactive, as above. */
-  isTextGone: (id: string) => boolean;
 }
 
 /**
@@ -94,11 +91,6 @@ function lostTargets(annotations: Annotation[], pmDoc: PmNode, ydoc: Y.Doc | nul
   return lost;
 }
 
-/** How long the document must rest before {@link AnnotationVerdicts.isTextGone} is worked out again. */
-const GONE_PAUSE_MS = 300;
-/** The longest it waits while the document never rests, as when Claude writes. */
-const GONE_MAX_WAIT_MS = 2000;
-
 /** What each annotation's card must say about the text it is on. Call during component init. */
 export function createAnnotationVerdicts(deps: {
   getAnnotations: () => Annotation[];
@@ -161,43 +153,5 @@ export function createAnnotationVerdicts(deps: {
     return lost;
   });
 
-  // Once typing pauses: looking for each lost text reads the whole document.
-  let pauseTick = $state(0);
-  let waitingSince: number | null = null;
-  $effect(() => {
-    void docTick;
-    waitingSince ??= Date.now();
-    const left = Math.max(0, waitingSince + GONE_MAX_WAIT_MS - Date.now());
-    const timer = setTimeout(
-      () => {
-        waitingSince = null;
-        pauseTick++;
-      },
-      Math.min(GONE_PAUSE_MS, left),
-    );
-    return () => clearTimeout(timer);
-  });
-  let lastGone = new Set<string>();
-  const goneIds = $derived.by(() => {
-    void pauseTick;
-    const live = boundEditor(deps.getEditor(), deps.getYdoc());
-    let flat: string | undefined;
-    const flatText = () => (flat ??= live ? pmDocFlatText(live.state.doc) : "");
-    const gone = new Set<string>();
-    for (const ann of deps.getAnnotations()) {
-      try {
-        if (isTextGone(ann, flatText)) gone.add(ann.id);
-      } catch {
-        // No verdict, no line: as in `lostTargets`, the panels must still render.
-      }
-    }
-    if (setsEqual(gone, lastGone)) return lastGone;
-    lastGone = gone;
-    return gone;
-  });
-
-  return {
-    isTargetLost: (id) => lostTargetIds.has(id),
-    isTextGone: (id) => goneIds.has(id),
-  };
+  return { isTargetLost: (id) => lostTargetIds.has(id) };
 }

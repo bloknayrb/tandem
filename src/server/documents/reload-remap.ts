@@ -55,7 +55,7 @@
  *          `degraded` for it forever: honest, and it paints nothing. Each
  *          collapse logs one `[reload-remap] detached annotation <id>` line.
  *          A later reload that puts its text back there re-anchors it
- *          (`returnedRange`, `touched-hunks.ts`).
+ *          (`detachedPlace`, `touched-hunks.ts`).
  *        - **Found, but an endpoint cannot be anchored** (a heading prefix, an
  *          empty block's separator) — the range is kept without a relRange,
  *          which is what `anchoredRange`'s `fullyAnchored: false` means; it is
@@ -128,7 +128,7 @@ import {
   splitsSurrogatePair,
   storedRangeStillMatches,
 } from "../positions.js";
-import { type Hunk, returnedRange, touchedHunks } from "./touched-hunks.js";
+import { detachedPlace, type Hunk, touchedHunks } from "./touched-hunks.js";
 
 /**
  * Edit-distance budget, in LINES, before the diff gives up. Past it `diffLines`
@@ -689,15 +689,17 @@ export function remapOne(
   };
 
   // Detached by an earlier reload: only its text coming back moves it off its point.
-  const returned = returnedRange(ann, oldRange, hunks, newText);
-  if (returned) return anchorOrKeep(returned.from, returned.to);
+  const place = isDetached(ann) ? detachedPlace(ann, oldRange, hunks, newText) : null;
+  if (place) {
+    return place.from === place.to
+      ? withRange(ann, place, undefined)
+      : anchorOrKeep(place.from, place.to);
+  }
 
   const truncated = !trusted && isSnapshotTruncated(ann);
   const probe = trusted
     ? remap.oldText.slice(oldRange.from, oldRange.to)
-    : isDetached(ann)
-      ? ""
-      : snapshotSearchPrefix(ann);
+    : snapshotSearchPrefix(ann);
   const span = oldRange.to - oldRange.from;
 
   // A truncated snapshot is a PREFIX (#1486): it places the start, and the

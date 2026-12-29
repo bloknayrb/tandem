@@ -7,7 +7,7 @@ import { recipientKind } from "../status/tandem-agent.svelte";
 import { activationKeydown } from "../utils/keyboard-activate";
 import AnnotationCardActions from "./AnnotationCardActions.svelte";
 import AnnotationEditForm from "./AnnotationEditForm.svelte";
-import { goneText } from "./anchor-gone";
+import { goneText, isTextGone } from "./anchor-gone";
 import { getCardLabel, getCardTint, getDisplayAuthor } from "./annotation-card-helpers";
 import { dismissLabel, isAcceptBlocked, needsRemoveConfirm } from "./annotation-context-menu";
 import CommentCard from "./CommentCard.svelte";
@@ -91,8 +91,6 @@ interface Props {
    * reason. See `isAcceptBlocked` for the default.
    */
   targetLost?: boolean;
-  /** Its text is no longer in the document (`anchor-gone.ts`): the card says so. */
-  textGone?: boolean;
   /**
    * The licence refuses the AI (#1521). REQUIRED, no default: a mount that
    * forgets it must fail to compile rather than fail open. Forwarded to the
@@ -127,7 +125,6 @@ let {
   openRequest = null,
   onAcceptReplySuggestion,
   targetLost = false,
-  textGone = false,
   aiDisabled,
 }: Props = $props();
 
@@ -401,7 +398,7 @@ function onCardMouseDown(event: MouseEvent) {
   {/if}
 
   <!-- Not beside Accept's own reason, which says the same. -->
-  {#if textGone && !isAcceptBlocked(annotation, targetLost)}
+  {#if isTextGone(annotation) && !isAcceptBlocked(annotation, targetLost)}
     <div class="tandem-annotation-gone" data-testid="anchor-gone-{annotation.id}">
       {goneText(annotation)}
     </div>
