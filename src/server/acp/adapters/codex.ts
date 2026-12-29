@@ -89,6 +89,9 @@ function environmentsFile(env: NodeJS.ProcessEnv, workdir: string): AcpRefusal |
     : null;
 }
 
+/** Each start asks twice, and the answer seldom changes. */
+let lastLeftOn = "";
+
 /** Codex's own word that the limits are in effect. */
 async function checkLimits(codex: CodexCli, limits: CodexLimits): Promise<AcpRefusal | null> {
   const args = limitArguments(limits);
@@ -97,12 +100,12 @@ async function checkLimits(codex: CodexCli, limits: CodexLimits): Promise<AcpRef
     servers(codex, args),
     codex.settings(...args),
   ]);
-  const holds = limitsHold({ features: on, servers: connected, ...settings });
-  const byItself = holds ? leftOn(on) : [];
-  if (byItself.length > 0) {
-    console.error(`[Tandem] Codex keeps these features on by itself: ${byItself.join(", ")}`);
+  const names = leftOn(on).join(", ");
+  if (names !== "" && names !== lastLeftOn) {
+    console.error(`[Tandem] Codex leaves these features on: ${names}`);
   }
-  return holds
+  lastLeftOn = names;
+  return limitsHold({ features: on, servers: connected, ...settings })
     ? null
     : refused(
         "config-conflict",

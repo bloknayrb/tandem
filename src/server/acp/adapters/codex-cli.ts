@@ -31,9 +31,11 @@ const CONFIG_REQUEST = [
 export interface CodexSettings {
   /** The settings in effect once every layer is applied, managed ones too. */
   config: Record<string, unknown>;
-  /** Features that a setting other than the ones in the arguments decides, as
-   *  that setting names them; null when this Codex does not say. */
-  decidedElsewhere: string[] | null;
+  /** What settings other than the ones in the arguments make of features, under
+   *  the names those settings use. */
+  decidedElsewhere: Map<string, boolean>;
+  /** Whether this Codex answered all that `decidedElsewhere` is read from. */
+  saysWhoDecided: boolean;
 }
 
 export interface CodexCli {
@@ -63,25 +65,33 @@ function answerIn(line: string): Answer | null {
   }
 }
 
-function decidedElsewhere(config: Answer, requirements: Answer | undefined): string[] | null {
-  const origins = config.result?.origins;
-  const pinned = requirements?.result?.requirements;
-  if (!origins || pinned === undefined) return null;
-  if (pinned !== null && pinned.featureRequirements === undefined) return null;
-  const set = Object.entries(origins)
-    .filter(([name, from]) => name.startsWith("features.") && from?.name?.type !== "sessionFlags")
-    .map(([name]) => name.slice("features.".length));
-  const pins = Object.entries(pinned?.featureRequirements ?? {});
-  return [...set, ...pins.map(([name]) => name)];
+/** The setting at a dotted path; a name may have dots in it itself. */
+function settingAt(table: unknown, path: string): unknown {
+  if (!table || typeof table !== "object") return undefined;
+  const found = Object.entries(table).find(([key]) => path === key || path.startsWith(`${key}.`));
+  if (!found) return undefined;
+  const [key, value] = found;
+  return path === key ? value : settingAt(value, path.slice(key.length + 1));
 }
 
 function readSettings(answers: ReadonlyMap<unknown, Answer>): CodexSettings {
   const answer = answers.get(CONFIG_ID);
   const config = answer?.result?.config;
   if (!answer || !config || typeof config !== "object") throw new Error("no config in the answer");
+  const origins = answer.result?.origins;
+  const pinned = answers.get(REQUIREMENTS_ID)?.result?.requirements;
+  const pins = pinned === null ? {} : pinned?.featureRequirements;
+  // One without a value to be seen may well be on.
+  const set = Object.entries(origins ?? {})
+    .filter(([name, from]) => name.startsWith("features.") && from?.name?.type !== "sessionFlags")
+    .map(([name]) => [name.slice("features.".length), settingAt(config, name) !== false] as const);
   return {
     config: config as Record<string, unknown>,
-    decidedElsewhere: decidedElsewhere(answer, answers.get(REQUIREMENTS_ID)),
+    decidedElsewhere: new Map([
+      ...set,
+      ...Object.entries(pins ?? {}).map(([name, value]) => [name, value !== false] as const),
+    ]),
+    saysWhoDecided: Boolean(origins) && pins !== undefined,
   };
 }
 

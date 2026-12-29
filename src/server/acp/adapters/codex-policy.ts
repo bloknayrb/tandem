@@ -80,7 +80,7 @@ const ACTING: ReadonlySet<string> = new Set([
 export function parseFeatures(listed: string): Map<string, boolean> {
   const features = new Map<string, boolean>();
   for (const line of listed.split(/\r?\n/)) {
-    const row = /^(\S+)\s.*\s(true|false)\s*$/.exec(line);
+    const row = /^(\w[\w.-]*)\s.*\s(true|false)\s*$/.exec(line);
     if (row) features.set(row[1], row[2] === "true");
   }
   // Nothing could be switched off then.
@@ -123,9 +123,11 @@ export interface CodexInEffect {
   features: ReadonlyMap<string, boolean>;
   servers: ReadonlyMap<string, boolean>;
   config: Readonly<Record<string, unknown>>;
-  /** Features that a setting other than Tandem's decides, under the name that
-   *  setting uses; null when Codex did not say. */
-  decidedElsewhere: readonly string[] | null;
+  /** What settings other than Tandem's make of features, under the names those
+   *  settings use. */
+  decidedElsewhere: ReadonlyMap<string, boolean>;
+  /** Whether Codex told all of that. */
+  saysWhoDecided: boolean;
 }
 
 /** The features that are on and are not known to be harmless. */
@@ -136,9 +138,11 @@ export function leftOn(features: ReadonlyMap<string, boolean>): string[] {
 }
 
 /** Whether somebody's setting, and not Codex itself, turned this feature on. */
-function turnedOn(name: string, { features, decidedElsewhere }: CodexInEffect): boolean {
-  if (decidedElsewhere === null) return ACTING.has(name);
-  return decidedElsewhere.some((other) => {
+function turnedOn(name: string, now: CodexInEffect): boolean {
+  const { features, decidedElsewhere, saysWhoDecided } = now;
+  if (!saysWhoDecided && ACTING.has(name)) return true;
+  return [...decidedElsewhere].some(([other, on]) => {
+    if (!on) return false;
     // `a.b` is a setting of feature `a`, or a feature of its own.
     const known = features.has(other) ? other : other.split(".")[0];
     // Codex still takes old names and lists the new one, so one that is not
@@ -153,7 +157,8 @@ export function limitsHold(now: CodexInEffect): boolean {
   const { features, servers, config, decidedElsewhere } = now;
   // Its MCP calls would fail. A release that made it permanent may list it as off.
   const cannotAsk =
-    features.get(KEPT_FEATURE) === false && decidedElsewhere?.includes(KEPT_FEATURE) === true;
+    features.get(KEPT_FEATURE) === false && decidedElsewhere.get(KEPT_FEATURE) === false;
+  // About an instructions file in the agent's own folder, which is empty.
   const docBytes = config.project_doc_max_bytes ?? SETTINGS.project_doc_max_bytes;
   return (
     !cannotAsk &&

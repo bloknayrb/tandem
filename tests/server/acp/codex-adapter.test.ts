@@ -141,6 +141,7 @@ describe("Codex's limits", () => {
     expect([...parseFeatures("NAME STAGE ENABLED\nnew-tool  under development  true")]).toEqual([
       ["new-tool", true],
     ]);
+    expect(() => parseFeatures("WARNING: moved = true\n--flag  stable  true")).toThrow();
     // None at all is no list: nothing could be switched off.
     for (const none of ["", "shell_tool  on"]) expect(() => parseFeatures(none)).toThrow();
     for (const bad of ["", "{}", "[{}]", "[null]"]) expect(() => parseServers(bad)).toThrow();
@@ -172,7 +173,8 @@ describe("Codex's limits", () => {
       features: new Map(Object.entries({ [KEPT]: true, apps: false, ...on })),
       servers: new Map([["a", false]]),
       config: { web_search: "disabled", project_doc_max_bytes: 0 },
-      decidedElsewhere: [],
+      decidedElsewhere: new Map(),
+      saysWhoDecided: true,
       ...over,
     });
 
@@ -190,7 +192,7 @@ describe("Codex's limits", () => {
   });
 
   it("does not take one that a setting turned on, whatever the setting calls it", () => {
-    const by = (...decidedElsewhere: string[]) => ({ decidedElsewhere });
+    const by = (name: string, on = true) => ({ decidedElsewhere: new Map([[name, on]]) });
     expect(holds({ apps: true }, by("apps"))).toBe(false);
     expect(holds({ new_one: true }, by("new_one"))).toBe(false);
     expect(holds({ new_one: true }, by("new_one.enabled"))).toBe(false);
@@ -200,11 +202,17 @@ describe("Codex's limits", () => {
     expect(holds({ new_one: true }, by("apps"))).toBe(true);
     expect(holds({}, by("memory_tool"))).toBe(true);
     expect(holds({ pets: true }, by("pets"))).toBe(true);
+    // Left in a config from an older Codex, and switched off there.
+    expect(holds({ new_one: true }, by("gone_long_ago", false))).toBe(true);
   });
 
   it("goes by what a feature does when Codex cannot say who turned it on", () => {
-    expect(holds({ new_one: true }, { decidedElsewhere: null })).toBe(true);
-    expect(holds({ shell_tool: true }, { decidedElsewhere: null })).toBe(false);
+    const unsaid = { saysWhoDecided: false };
+    expect(holds({ new_one: true }, unsaid)).toBe(true);
+    expect(holds({ shell_tool: true }, unsaid)).toBe(false);
+    // What it did say still counts.
+    const decidedElsewhere = new Map([["new_one", true]]);
+    expect(holds({ new_one: true }, { ...unsaid, decidedElsewhere })).toBe(false);
   });
 
   it("needs the servers and web search off, and the feature MCP needs not switched off", () => {
@@ -218,7 +226,7 @@ describe("Codex's limits", () => {
     expect(holds({}, config({ project_doc_max_bytes: undefined }))).toBe(true);
     // Codex lists some it has made permanent as off.
     expect(holds({ [KEPT]: false })).toBe(true);
-    expect(holds({ [KEPT]: false }, { decidedElsewhere: [KEPT] })).toBe(false);
+    expect(holds({ [KEPT]: false }, { decidedElsewhere: new Map([[KEPT, false]]) })).toBe(false);
   });
 
   it("refuses a version for being old, never for being new", () => {
@@ -270,8 +278,12 @@ if (args.includes("app-server")) {
   if (says.noAnswer) process.exit(0);
   process.stdout.write('Update available!\\n{"id":1,"result":{}}\\n{"method":"other"}\\n');
   const web_search = says.webSearch ?? (limited ? "disabled" : "cached");
-  const config = { web_search, project_doc_max_bytes: limited ? 0 : 32768 };
+  const config = { web_search, project_doc_max_bytes: limited ? 0 : 32768, features: says.set ?? {} };
   const origins = { "features.shell_tool": { name: { type: says.ignoresLimits ? "user" : "sessionFlags" } } };
+  for (const [name, value] of Object.entries(says.set ?? {})) {
+    const inner = typeof value === "object" ? "." + Object.keys(value)[0] : "";
+    origins["features." + name + inner] = { name: { type: "user" } };
+  }
   const line = JSON.stringify({ id: 2, result: { config, origins } }) + "\\n";
   const second = says.noRequirements
     ? { id: 3, error: { code: -32600 } }
@@ -370,11 +382,25 @@ if (args.includes("app-server")) {
       tool_call_mcp_elicitation: true,
       brand_new: false,
     });
-    expect(log).toHaveBeenCalledWith(expect.stringContaining("brand_new"));
+    expect(await found.recheck?.()).toBeNull();
+    const lines = log.mock.calls.filter(([line]) => String(line).includes("brand_new"));
+    expect(lines).toHaveLength(1);
     // One that cannot say what a company pins starts too.
     says({ version: "codex-cli 1.7.0", keepsOn: ["brand_new"], noRequirements: true });
     expect(await launch()).toMatchObject({ ok: true });
     log.mockRestore();
+  });
+
+  it("starts one whose config has a dead name switched off, not one switched on", async () => {
+    says({ keepsOn: ["brand_new"], set: { dead_name: false } });
+    expect(await launch()).toMatchObject({ ok: true });
+    for (const set of [{ dead_name: true }, { brand_new: true }, { brand_new: { depth: 2 } }]) {
+      says({ keepsOn: ["brand_new"], set });
+      expect(await launch()).toMatchObject({ ok: false, code: "config-conflict" });
+      // Also when it does not answer about pins.
+      says({ keepsOn: ["brand_new"], set, noRequirements: true });
+      expect(await launch()).toMatchObject({ ok: false, code: "config-conflict" });
+    }
   });
 
   it("does not start one whose unknown feature a company pins, or that lists none", async () => {
