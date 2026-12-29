@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Change the editor's text size with a shortcut, and see and reset the desktop app's zoom
 - Long documents with many comments are much faster
 - A `.pmd` that can't be laid out says why, and keeps its last pages
+- Put the trial banner away for a few days, or for good
 
 ### Added
 
@@ -29,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Change the editor's text size a step at a time.** `Ctrl+Shift+.` makes the text larger and `Ctrl+Shift+,` smaller, from 12 to 28 px. **Larger** and **Smaller** are also in the **Display** menu (`Aa`), in Settings → Editor beside Small, Medium and Large, and in the command palette, and the two shortcuts can be changed in Settings → Shortcuts. Large headings now grow with text larger than Medium, and where there is room lines widen too, so each still holds about as many characters. If you already use Large, you will notice both. On a French (AZERTY) keyboard these are the keys that superscript and `Ctrl+/` for Help used; `?` still opens Help, and changing the text size shortcuts gives superscript its keys back.
 - **Tandem tells you when a comment's text changed on disk.** When a file is reloaded and the text a comment, note, highlight or suggestion was on has changed or gone, a notice says how many there are and each card says so, still showing the old text. Clicking such a card no longer jumps to whatever stands in that place now, and a comment whose text only moved takes you to it. If the file changes again and the same text comes back in that place, the comment is attached to it again, unless the passage is long (over 200 characters), the change around it is (over 2,000), the text now stands there more than once or inside a longer word, or the comment was already accepted, dismissed or resolved. For a file that changed while it was closed in Tandem there is no notice, and the card may say nothing.
 - **The slim scroll bar in a `.pmd`'s Pages view.** The pages had the system's own scroll bar whatever the setting said. They now follow **Settings → Editor → Use the slim scrollbar**, and beside the text each side has its own bar.
+- **Put the trial banner away.** It now has **Remind me in 3 days** (**tomorrow** when the trial is nearly over) and **Don't show this again**. The second turns it off for good in that browser or desktop app. You can still see the days left, and buy or activate a license, in Settings → License, where **Buy a license** is now the main button until you have one.
 
 ### Changed
 

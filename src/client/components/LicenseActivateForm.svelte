@@ -7,8 +7,12 @@ import { licenseStore } from "../hooks/useLicense.svelte";
 interface Props {
   /** Called after a successful activation (e.g. to show a toast). */
   onActivated?: () => void;
+  /** Draw the button outlined, where the page has another main button (Buy a license). */
+  quiet?: boolean;
+  /** Id of text above the key box that belongs to it. */
+  describedBy?: string;
 }
-const { onActivated }: Props = $props();
+const { onActivated, quiet = false, describedBy }: Props = $props();
 
 let licenseInput = $state("");
 let error = $state<string | null>(null);
@@ -40,6 +44,8 @@ async function submit(): Promise<void> {
     class="license-activate__input"
     bind:value={licenseInput}
     placeholder="Paste your license key"
+    aria-label="License key"
+    aria-describedby={describedBy}
     rows={4}
     disabled={submitting}
     spellcheck="false"
@@ -52,6 +58,7 @@ async function submit(): Promise<void> {
   <button
     type="button"
     class="license-activate__submit"
+    class:quiet
     data-testid="license-activate-submit"
     onclick={() => void submit()}
     disabled={submitting}
@@ -99,6 +106,11 @@ async function submit(): Promise<void> {
   border: none;
   border-radius: var(--tandem-r-2);
   cursor: pointer;
+}
+.license-activate__submit.quiet {
+  color: var(--tandem-fg);
+  background: var(--tandem-surface);
+  border: 1px solid var(--tandem-border-strong);
 }
 .license-activate__submit:disabled {
   opacity: 0.6;
