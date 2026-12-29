@@ -80,6 +80,8 @@ vi.mock("@tiptap/core", () => ({
 vi.mock(import("../../src/client/positions"), () => ({
   // The build makes one per pass and hands it to the doubled resolver, which ignores it.
   pmAnchorLookup: () => () => null,
+  // The doubled documents hold no emoji.
+  wholeCharacters: () => (range) => range,
   annotationToPmRange(_ann: unknown, _doc: unknown, _ydoc: unknown) {
     return { from: 1, to: 5, method: "flat" } as unknown as NonNullable<
       ReturnType<typeof import("../../src/client/positions").annotationToPmRange>

@@ -19,6 +19,7 @@
  * across the pass instead.
  */
 import type { EditorView } from "@tiptap/pm/view";
+import { anchorOf, restore } from "../reading-place";
 import { currentSerial, foreign, ours } from "./work.js";
 
 /** Meta of the transaction dispatched after a queued pass that moved text. */
@@ -77,7 +78,7 @@ export class PassQueue {
   private flush(): void {
     const scroll = this.scrollOwed;
     this.scrollOwed = false;
-    const keep = scroll || this.anchors ? null : anchorOf(this.view, this.scroller());
+    const keep = scroll || this.anchors ? null : anchorOf(this.view.dom, this.scroller());
     let moved = false;
     try {
       moved = this.run();
@@ -106,49 +107,6 @@ export class PassQueue {
       this.scrollEl = scrollerOf(this.view.dom) ?? document.scrollingElement;
     return this.scrollEl;
   }
-}
-
-interface Anchor {
-  scroller: Element;
-  block: Element;
-  top: number;
-}
-
-/**
- * The first top-level block whose box reaches below the scroller's top, and
- * where it is. The document's own scrolling element has its top at the
- * viewport's. Blocks stand in document order down the page, so a binary
- * search finds it in a few rects (one forced layout, then cached geometry).
- */
-function anchorOf(view: EditorView, scroller: Element | null): Anchor | null {
-  if (!scroller) return null;
-  const edge = scroller === document.scrollingElement ? 0 : scroller.getBoundingClientRect().top;
-  const blocks = view.dom.children;
-  // A hidden block (a collapsed marker line) has an empty box: the next shown
-  // one stands in for it, so the order holds.
-  const shown = (i: number): { i: number; r: DOMRect } | null => {
-    for (let j = i; j < blocks.length; j++) {
-      const r = blocks[j].getBoundingClientRect();
-      if (r.bottom !== r.top || r.right !== r.left) return { i: j, r };
-    }
-    return null;
-  };
-  let lo = 0;
-  let hi = blocks.length;
-  while (lo < hi) {
-    const at = shown((lo + hi) >> 1);
-    if (!at || at.i >= hi) hi = (lo + hi) >> 1;
-    else if (at.r.bottom > edge) hi = at.i;
-    else lo = at.i + 1;
-  }
-  const at = shown(lo);
-  return at && at.r.bottom > edge ? { scroller, block: blocks[at.i], top: at.r.top } : null;
-}
-
-function restore(a: Anchor): void {
-  if (!a.block.isConnected) return;
-  const moved = a.block.getBoundingClientRect().top - a.top;
-  if (moved) a.scroller.scrollTop += moved;
 }
 
 function scrollerOf(el: Element): Element | null {
