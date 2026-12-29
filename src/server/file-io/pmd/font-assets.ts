@@ -28,6 +28,11 @@ import { FILE_FACES_MAX, FILE_FONTS_MAX_BYTES, rebuildFile } from "./fonts/rebui
 
 const FONT_TYPES = new Set(["font/ttf", "font/otf"]);
 
+/** Whether the file carries any font asset, readable or not. */
+export function carriesFonts(c: PmdContainer): boolean {
+  return c.sections.some((s) => s.name === "asset" && FONT_TYPES.has(s.marker.split(" ")[2] ?? ""));
+}
+
 export interface FontAsset {
   id: string;
   base64: string;
