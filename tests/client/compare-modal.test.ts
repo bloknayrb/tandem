@@ -131,8 +131,10 @@ describe("CompareModal: choosing here", () => {
 
   /** The window open over a pending question; `onResolve` answers the choice's request. */
   async function open(
-    onResolve: (body: Record<string, unknown>) => Response | Promise<Response> = () =>
-      json({ success: true }),
+    onResolve: (
+      body: Record<string, unknown>,
+      init?: RequestInit,
+    ) => Response | Promise<Response> = () => json({ success: true }),
     onCompare: () => Response | Promise<Response> = () =>
       json({ data: { current: "a\n", other: "b\n", otherLabel: "disk", truncated: false } }),
   ) {
@@ -154,11 +156,17 @@ describe("CompareModal: choosing here", () => {
         if (!url.endsWith(API_EXTERNAL_CONFLICT_RESOLVE)) return Promise.resolve(compared());
         const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
         sent.push(body);
-        return Promise.resolve(onResolve(body));
+        return Promise.resolve(onResolve(body, init));
       }),
     );
     const onClose = vi.fn();
-    const props = { documentId: "doc-1", fileName: "a.md", tab, onClose };
+    const props = {
+      documentId: "doc-1",
+      fileName: "a.md",
+      tab,
+      activeDocumentId: "doc-1",
+      onClose,
+    };
     const view = render(CompareModal, { props });
     await settle();
     return { ...view, ydoc, tab, sent, onClose, props, compared };
@@ -269,32 +277,75 @@ describe("CompareModal: choosing here", () => {
     await fireEvent.click(q(t.container, "compare-keep") as HTMLElement);
     await settle();
     expect(t.sent).toHaveLength(2);
-    // What is known about a question outlives its views, so let it end here.
-    answer(json({ success: true }));
-    await settle();
   });
 
   it("a choice the server never answers frees the buttons again, and says so", async () => {
-    const clock = new AbortController();
-    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(clock.signal);
-    try {
-      const t = await open(
-        () =>
-          new Promise<Response>((_, reject) =>
-            clock.signal.addEventListener("abort", () => reject(clock.signal.reason)),
-          ),
+    let signal: AbortSignal | undefined;
+    const t = await open((_, init) => {
+      signal = init?.signal ?? undefined;
+      return new Promise<Response>((_, reject) =>
+        signal?.addEventListener("abort", () => reject(new DOMException("", "AbortError"))),
       );
+    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
       await fireEvent.click(q(t.container, "compare-reload") as HTMLElement);
-      await settle();
       expect(q(t.container, "compare-keep")?.getAttribute("aria-disabled")).toBe("true");
-      expect(timeout).toHaveBeenCalledTimes(1);
-      clock.abort(new DOMException("timed out", "TimeoutError"));
-      await settle();
-      expect(q(t.container, "compare-keep")?.getAttribute("aria-disabled")).toBe("false");
-      expect(t.container.textContent).toContain("taking too long to answer");
+      vi.advanceTimersByTime(30_000);
     } finally {
-      timeout.mockRestore();
+      vi.useRealTimers();
     }
+    expect(signal?.aborted).toBe(true);
+    await settle();
+    expect(q(t.container, "compare-keep")?.getAttribute("aria-disabled")).toBe("false");
+    expect(t.container.textContent).toContain("taking too long to answer");
+  });
+
+  it("keeps Reload anyway when the server says success but skipped it", async () => {
+    let n = 0;
+    const t = await open(() =>
+      ++n === 1
+        ? new Response(JSON.stringify({ error: "BACKUP_FAILED", message: "No room." }), {
+            status: 409,
+          })
+        : json({ success: true }),
+    );
+    await fireEvent.click(q(t.container, "compare-reload") as HTMLElement);
+    await settle();
+    await fireEvent.click(q(t.container, "compare-reload-anyway") as HTMLElement);
+    await settle();
+    expect(t.sent).toHaveLength(2);
+    expect(t.container.textContent).not.toContain("No room.");
+    expect(q(t.container, "compare-reload-anyway")).toBeTruthy();
+  });
+
+  it("a document opened again shows no failure from before it was closed", async () => {
+    const t = await open(
+      () =>
+        new Response(JSON.stringify({ error: "BACKUP_FAILED", message: "No room." }), {
+          status: 409,
+        }),
+    );
+    await fireEvent.click(q(t.container, "compare-reload") as HTMLElement);
+    await settle();
+    expect(t.container.textContent).toContain("No room.");
+    // Reopening makes a new Y.Doc, and the server restores the same question into it.
+    const ydoc = new Y.Doc();
+    raise(ydoc, 1);
+    await t.rerender({ ...t.props, tab: { ...t.tab, ydoc } });
+    await settle();
+    expect(q(t.container, "compare-keep")).toBeTruthy();
+    expect(t.container.textContent).not.toContain("No room.");
+    expect(q(t.container, "compare-reload-anyway")).toBeNull();
+  });
+
+  it("announces only what the banner has not: why there is no choosing", async () => {
+    const t = await open();
+    const live = () => q(t.container, "compare-choice-live")?.textContent?.trim();
+    expect(live()).toBe("");
+    raise(t.ydoc, 2);
+    await settle();
+    expect(live()).toContain("Refresh to see it");
   });
 
   it("a refusal that arrives after the window closed shows in the banner, with its way out", async () => {
@@ -348,18 +399,29 @@ describe("CompareModal: choosing here", () => {
     expect(t.onClose).not.toHaveBeenCalled();
   });
 
-  it("gives focus to the editor when a choice took the banner's button away", async () => {
-    const button = document.body.appendChild(document.createElement("button"));
-    const editor = document.body.appendChild(document.createElement("div"));
-    editor.className = "tiptap";
-    editor.tabIndex = -1;
-    button.focus();
-    const t = await open();
-    button.remove();
-    await t.rerender({ ...t.props, documentId: null as unknown as string });
-    await settle();
-    expect(document.activeElement).toBe(editor);
-    editor.remove();
+  it("gives focus to the editor when a choice took the banner's button away, if it shows that document", async () => {
+    for (const [active, expected] of [
+      ["doc-1", "editor"],
+      ["doc-2", "body"],
+    ] as const) {
+      const button = document.body.appendChild(document.createElement("button"));
+      const editor = document.body.appendChild(document.createElement("div"));
+      editor.className = "tiptap";
+      editor.tabIndex = -1;
+      button.focus();
+      const t = await open();
+      await t.rerender({ ...t.props, activeDocumentId: active });
+      button.remove();
+      await t.rerender({
+        ...t.props,
+        activeDocumentId: active,
+        documentId: null as unknown as string,
+      });
+      await settle();
+      expect(document.activeElement).toBe(expected === "editor" ? editor : document.body);
+      editor.remove();
+      cleanup();
+    }
   });
 
   it("with no question pending it only shows, and stays open", async () => {

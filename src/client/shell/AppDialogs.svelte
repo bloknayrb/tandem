@@ -166,6 +166,7 @@ let {
   documentId={docModals.compareDocId}
   fileName={docModals.fileName}
   tab={docModals.compareTab}
+  activeDocumentId={yjsSync.activeTabId}
   onClose={docModals.close}
 />
 

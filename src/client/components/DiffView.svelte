@@ -20,14 +20,22 @@ interface Props {
 
 const { result, sideBySide = false }: Props = $props();
 
+function once<T>(make: () => T): () => T {
+  let made: { value: T } | undefined;
+  return () => (made ??= { value: make() }).value;
+}
+
 const comparison = $derived(result?.ok ? result.comparison : null);
 const otherLabel = $derived(comparison ? comparisonLabel(comparison.otherLabel) : "");
-const rows = $derived(
-  comparison && !sideBySide ? buildDiffRows(comparison.other, comparison.current) : null,
+/** Each layout is worked out once per comparison: a resize across the two must not diff again. */
+const oneColumn = $derived(
+  comparison && once(() => buildDiffRows(comparison.other, comparison.current)),
 );
-const sideRows = $derived(
-  comparison && sideBySide ? buildSideRows(comparison.other, comparison.current) : null,
+const twoColumns = $derived(
+  comparison && once(() => buildSideRows(comparison.other, comparison.current)),
 );
+const rows = $derived(sideBySide ? null : (oneColumn?.() ?? null));
+const sideRows = $derived(sideBySide ? (twoColumns?.() ?? null) : null);
 /** How many rows the layout in use has; null when the diff gave up. */
 const rowCount = $derived((sideBySide ? sideRows : rows)?.length ?? null);
 

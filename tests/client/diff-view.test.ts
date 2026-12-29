@@ -6,7 +6,7 @@
  */
 
 import { cleanup, render } from "@testing-library/svelte";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import DiffView from "../../src/client/components/DiffView.svelte";
 
 afterEach(() => cleanup());
@@ -62,6 +62,26 @@ describe("DiffView", () => {
     expect(failed.container.querySelector("[data-testid='compare-error']")?.textContent).toBe(
       "That backup no longer exists.",
     );
+  });
+
+  it("compares once per layout, however often the window crosses the width between them", async () => {
+    const reads = vi.fn(() => "old\n");
+    const comparison = {
+      current: "new\n",
+      get other() {
+        return reads();
+      },
+      otherLabel: "disk" as const,
+      truncated: false,
+    };
+    const result = { ok: true as const, comparison };
+    const { rerender } = render(DiffView, { props: { result, sideBySide: true } });
+    await rerender({ result, sideBySide: false });
+    const once = reads.mock.calls.length;
+    await rerender({ result, sideBySide: true });
+    await rerender({ result, sideBySide: false });
+    expect(once).toBe(2);
+    expect(reads).toHaveBeenCalledTimes(once);
   });
 
   it("announces the outcome it draws", () => {

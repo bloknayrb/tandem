@@ -24,10 +24,12 @@ interface Props {
   fileName: string;
   /** The document compared, for its Keep and Reload. Without it the window only shows. */
   tab?: OpenTab;
+  /** The document in the editor, which gets focus back only if it is the one compared. */
+  activeDocumentId?: string | null;
   onClose: () => void;
 }
 
-const { documentId, fileName, tab, onClose }: Props = $props();
+const { documentId, fileName, tab, activeDocumentId, onClose }: Props = $props();
 
 /** From here up the two versions sit side by side; below, one column. */
 const SIDE_BY_SIDE_MIN_WIDTH = 900;
@@ -105,7 +107,8 @@ const stale = $derived(question.conflict !== null && question.conflict.detectedA
 /** A choice belongs to a comparison the user has seen, so none while there isn't one. */
 const cannotChoose = $derived(stale || !result?.ok || question.busy);
 
-const message = $derived(
+/** Why there is no choosing yet, or no more: the only thing announced here. */
+const blocked = $derived(
   question.conflict === null || !tab
     ? ""
     : stale
@@ -114,14 +117,21 @@ const message = $derived(
         : "The file changed on disk again. Refresh to see it before you choose."
       : result?.ok === false
         ? "Refresh to compare again, or close this window and choose from the banner."
-        : conflictMessage(question.conflict, {
-            fileName,
-            format: tab.format,
-            source: tab.source,
-            readOnly: tab.readOnly,
-          }),
+        : "",
 );
-const announcement = $derived([message, question.error].filter(Boolean).join(" "));
+/** Otherwise what each choice does, which the banner announced and the dialog's description reads. */
+const message = $derived(
+  blocked ||
+    (question.conflict && tab
+      ? conflictMessage(question.conflict, {
+          fileName,
+          format: tab.format,
+          source: tab.source,
+          readOnly: tab.readOnly,
+        })
+      : ""),
+);
+const announcement = $derived([blocked, question.error].filter(Boolean).join(" "));
 
 function choose(choice: "keep" | "reload", discardUnsavedEdits = false) {
   // aria-disabled, not disabled: a disabled button drops keyboard focus.
@@ -134,6 +144,7 @@ $effect(() => {
   const el = untrack(() => dialogEl);
   if (!el) return;
   prevFocus = document.activeElement;
+  const compared = untrack(() => documentId);
   el.focus();
   const onFocusIn = (e: FocusEvent) => {
     if (el && !el.contains(e.target as Node)) el.focus();
@@ -144,7 +155,8 @@ $effect(() => {
     if (prevFocus instanceof HTMLElement && document.contains(prevFocus)) prevFocus.focus();
     // A choice takes the banner away, and the Compare button that had focus with it.
     void tick().then(() => {
-      if (document.activeElement !== document.body) return;
+      // Not into another document's editor: the next keys would land there.
+      if (document.activeElement !== document.body || activeDocumentId !== compared) return;
       document.querySelector<HTMLElement>(".tiptap")?.focus({ preventScroll: true });
     });
   };

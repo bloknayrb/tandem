@@ -1,4 +1,3 @@
-import { untrack } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 import type * as Y from "yjs";
 import { API_EXTERNAL_CONFLICT_RESOLVE } from "../../shared/api-paths";
@@ -23,14 +22,16 @@ interface Answer {
   backupFailed: boolean;
 }
 
+/** By episode: `detectedAt` is stable for one, so a newer conflict inherits nothing. */
+type Answers = SvelteMap<number, Answer>;
+
 /**
- * By document and episode (`detectedAt`, stable per episode), shared by the
- * banner and the window: closing the window does not call its request back, a
- * second choice for the same question could land after it (a Keep, then the
- * first one's Reload), and a failure must show in whichever view is left. A
- * newer conflict is another key, so it never inherits this one's state.
+ * Shared by the banner and the window: closing the window does not call its
+ * request back, a second choice for the same question could land after it (a
+ * Keep, then the first one's Reload), and a failure must show in whichever view
+ * is left. Held by the Y.Doc, so it goes when the document's tab does.
  */
-const answers = new SvelteMap<string, Answer>();
+const answersOf = new WeakMap<Y.Doc, Answers>();
 
 /**
  * A choice reads and backs up a whole file, maybe on a slow network folder. A
@@ -42,12 +43,15 @@ const CHOICE_TIMEOUT_MS = 30_000;
 async function postChoice(
   body: Record<string, unknown>,
 ): Promise<{ message: string; backupFailed: boolean } | null> {
+  // Not `AbortSignal.timeout`: older Safari, which the npm install still runs in, lacks it.
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), CHOICE_TIMEOUT_MS);
   try {
     const res = await fetch(`${API_BASE}${API_EXTERNAL_CONFLICT_RESOLVE}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(CHOICE_TIMEOUT_MS),
+      signal: abort.signal,
     });
     if (res.ok) return null;
     const answer = await res.json().catch(() => null);
@@ -55,15 +59,16 @@ async function postChoice(
       message: answer?.message ?? `Request failed (HTTP ${res.status}).`,
       backupFailed: isBackupFailedResponse(res.status, answer),
     };
-  } catch (err) {
-    // The server may still finish the first choice; it ignores one whose question is gone.
-    const timedOut = err instanceof Error && err.name === "TimeoutError";
+  } catch {
     return {
-      message: timedOut
+      // The server may still finish a choice that timed out.
+      message: abort.signal.aborted
         ? "Tandem is taking too long to answer. Your choice may still go through; if this message stays, choose again."
         : "Could not reach the server.",
       backupFailed: false,
     };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -83,25 +88,21 @@ export function createExternalConflict(
   getDocumentId: () => string | null,
 ) {
   let conflict = $state<ExternalConflictState | null>(null);
-  const key = () => `${getDocumentId()}:${conflict?.detectedAt}`;
-  const answer = () => answers.get(key());
+  let answers = $state.raw<Answers | undefined>(undefined);
+  const answer = () => (conflict === null ? undefined : answers?.get(conflict.detectedAt));
 
   $effect(() => {
     // Track the document — re-observe when it changes. No document, no conflict.
     const ydoc = getYdoc();
     if (!ydoc) return;
     const meta = ydoc.getMap(Y_MAP_DOCUMENT_META);
-    /** Plain, not state: `read()` runs inside this effect, which must not read what it writes. */
-    let seen: string | undefined;
+    const known: Answers = answersOf.get(ydoc) ?? new SvelteMap();
+    answersOf.set(ydoc, known);
+    answers = known;
     const read = () => {
       conflict = (meta.get(Y_MAP_EXTERNAL_CONFLICT) as ExternalConflictState | undefined) ?? null;
-      const next = conflict === null ? undefined : key();
-      // The question went away: so does what was known about it. One still on
-      // its way settles by itself.
-      if (seen !== undefined && seen !== next && !answers.get(seen)?.pending) answers.delete(seen);
-      seen = next;
     };
-    untrack(read);
+    read();
     const observer = (event: Y.YMapEvent<unknown>) => {
       if (!event.keysChanged.has(Y_MAP_EXTERNAL_CONFLICT)) return;
       read();
@@ -116,11 +117,13 @@ export function createExternalConflict(
   async function resolve(choice: "keep" | "reload", discardUnsavedEdits = false) {
     // Pinned before the await: the document and the conflict can both change
     // while the request is under way, and its result belongs to this question.
-    const question = key();
-    const before = answer();
+    const known = answers;
+    const question = conflict?.detectedAt;
+    if (known === undefined || question === undefined) return;
+    const before = known.get(question);
     if (before?.pending) return;
     const backupFailed = before?.backupFailed ?? false;
-    answers.set(question, {
+    known.set(question, {
       pending: discardUnsavedEdits ? "reload-anyway" : choice,
       error: null,
       backupFailed,
@@ -132,18 +135,16 @@ export function createExternalConflict(
       // clicked on — the server no-ops instead of resolving a different episode
       // that may have replaced it before this request lands (#1238 review
       // finding).
-      detectedAt: conflict?.detectedAt,
+      detectedAt: question,
       ...(discardUnsavedEdits ? { discardUnsavedEdits: true } : {}),
     });
     // On success the server clears the meta flag — the observer clears `conflict`.
-    if (failure === null) answers.delete(question);
-    else {
-      answers.set(question, {
-        pending: null,
-        error: failure.message,
-        backupFailed: backupFailed || failure.backupFailed,
-      });
-    }
+    // It also says success when it skipped the request, so "Reload anyway" stays.
+    known.set(question, {
+      pending: null,
+      error: failure?.message ?? null,
+      backupFailed: backupFailed || (failure?.backupFailed ?? false),
+    });
   }
 
   return {
