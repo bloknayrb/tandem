@@ -160,7 +160,7 @@ describe("LicenseBanner live region", () => {
   afterEach(() => licenseStore.set(dark));
 
   it("mounts the region before the trial countdown, then fills that same node", async () => {
-    const { container } = render(LicenseBanner);
+    const { container } = render(LicenseBanner, { props: { onRemindersOff: () => {} } });
     const before = mountedEmpty(container, "license-banner-live");
     expect(q(container, "license-trial-banner")).toBeNull();
 
@@ -175,7 +175,7 @@ describe("LicenseBanner live region", () => {
   // #1521: the trial gates the AI, not editing, so the banner says so.
   it("offers a license to keep Claude, not to keep editing", async () => {
     licenseStore.set(trial(5));
-    const { container } = render(LicenseBanner);
+    const { container } = render(LicenseBanner, { props: { onRemindersOff: () => {} } });
     await tick();
     const text = q(container, "license-trial-banner")?.textContent ?? "";
     expect(text).toContain("to keep Claude when it ends");
@@ -189,7 +189,7 @@ describe("LicenseBanner live region", () => {
   // banner must tell them to ask rather than buy.
   it("tells a beta tester to email for a free license", async () => {
     licenseStore.set(trial(5));
-    const { container } = render(LicenseBanner);
+    const { container } = render(LicenseBanner, { props: { onRemindersOff: () => {} } });
     await tick();
     const text = q(container, "license-trial-banner")?.textContent ?? "";
     expect(text).toContain("Beta tester who sent feedback?");
@@ -202,7 +202,7 @@ describe("LicenseBanner live region", () => {
   // paid, so no purchase link (ADR-040 decision 8).
   it("a trial with an unverifiable licence shows no buy link", async () => {
     licenseStore.set({ ...trial(5), licenseUnverifiable: "BAD_SIGNATURE" });
-    const { container } = render(LicenseBanner);
+    const { container } = render(LicenseBanner, { props: { onRemindersOff: () => {} } });
     await tick();
     expect(q(container, "license-trial-buy")).toBeNull();
     expect(q(container, "license-trial-beta")).toBeNull();

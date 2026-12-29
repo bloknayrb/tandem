@@ -56,7 +56,7 @@ describe("BannerStack holds every top-of-shell banner inside the measured elemen
         "onDismiss={connectionBanner.dismiss}",
         "onRetry={() => { yjsSync.reconnect(); }}",
         "/>",
-        "<LicenseBanner />",
+        "<LicenseBanner onRemindersOff={onTrialRemindersOff} />",
         "{#if tutorial.tutorialActive && !wizardLifecycle.show && !wizardLifecycle.modelPickerOpen}",
         "<OnboardingTutorial",
         "reviewed={tutorial.reviewed}",
@@ -95,7 +95,7 @@ describe("App mounts the banner stack once, first in the shell", () => {
     expect(APP.match(/<BannerStack\b/g)).toHaveLength(1);
     const from = APP.indexOf("<BannerStack");
     expect(flat(APP.slice(from, APP.indexOf("/>", from) + 2))).toBe(
-      "<BannerStack {yjsSync} {pendingUpdateBanner} {updaterBanner} {connectionBanner} {tutorial} {wizardLifecycle} />",
+      '<BannerStack {yjsSync} {pendingUpdateBanner} {updaterBanner} {connectionBanner} {tutorial} {wizardLifecycle} onTrialRemindersOff={(saved) => notifications.push(trialReminderOffNotice(saved), { label: "Open", onClick: openLicenseSettings, stay: true })} />',
     );
   });
 

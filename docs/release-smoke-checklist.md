@@ -183,7 +183,8 @@ before it meets a paying user.
       first time on launch day. On a gate-enabled build, run each step below.
       The full checklist, with setup notes, is
       [#2204](https://github.com/bloknayrb/tandem/issues/2204).
-      - [ ] **Trial end.** The trial banner appears → end the trial (rewrite
+      - [ ] **Trial end.** The trial banner appears (unless **Don't show this again** was
+            pressed in this browser or app before) → end the trial (rewrite
             `trial.json`'s `firstRunAt` more than 14 days back) → the **editor
             stays editable** and only the AI is off: the AI pill reads "AI off",
             the rail notice (open the right rail) says "AI features are off",

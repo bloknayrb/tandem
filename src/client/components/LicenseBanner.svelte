@@ -1,11 +1,47 @@
 <script lang="ts">
 import { TANDEM_PURCHASE_URL, TANDEM_SUPPORT_EMAIL, TRIAL_DAYS } from "../../shared/constants";
+import { readStorage, writeStorage } from "../hooks/scratchpad-storage";
 import { licenseStore } from "../hooks/useLicense.svelte";
+import {
+  TRIAL_REMINDER_KEY,
+  TRIAL_REMINDER_NEVER,
+  trialReminderQuiet,
+  trialSnoozeDays,
+  trialSnoozeUntil,
+} from "../utils/license-ui";
 import LiveRegion from "./LiveRegion.svelte";
+import "./tandem-banner.css";
+
+interface Props {
+  /** The user chose "Don't show this again". `saved`: whether it could be stored. */
+  onRemindersOff: (saved: boolean) => void;
+}
+const { onRemindersOff }: Props = $props();
 
 // Trial countdown banner (#1116). Only renders during an active trial; the
 // store is dormant (and `ui.showTrialBanner` false) when the gate is dark.
 const ui = $derived(licenseStore.ui);
+
+// A trial user can hold a licence file that fails to verify (#1521). `aiNotice`
+// is null in a trial, so this keys on the reason code. Such a reader most likely
+// paid: they are never shown the purchase link (ADR-040 decision 8), and this is
+// a fault to fix, not a reminder, so it can't be put away.
+const unverifiable = $derived(licenseStore.status?.licenseUnverifiable !== undefined);
+
+let reminder = $state(readStorage(TRIAL_REMINDER_KEY));
+
+/** False when the browser refused to store it: it then holds until a reload. */
+function saveReminder(value: string): boolean {
+  reminder = value;
+  return writeStorage(TRIAL_REMINDER_KEY, value);
+}
+
+// No timer: every licence poll assigns a new `status`, which `ui` derives from,
+// so the clock is read again each minute and a snooze ends in an open window.
+const visible = $derived(
+  ui.showTrialBanner && (unverifiable || !trialReminderQuiet(reminder, Date.now())),
+);
+const snoozeDays = $derived(trialSnoozeDays(ui.trialDaysRemaining));
 </script>
 
 <!-- #1431: the region has to outlive the banner, so the host wraps the `{#if}`
@@ -15,8 +51,8 @@ const ui = $derived(licenseStore.ui);
      That case is unreachable by any wrapper; the wrapper fixes every trial that
      becomes known while the app is already up. -->
 <LiveRegion data-testid="license-banner-live">
-  {#if ui.showTrialBanner}
-    <div class="license-trial-banner" data-testid="license-trial-banner">
+  {#if visible}
+    <div class="license-trial-banner tandem-banner--warning" data-testid="license-trial-banner">
       <span class="license-trial-banner__text">
         {#if ui.trialDaysRemaining != null}
           <strong data-testid="license-trial-days">{ui.trialDaysRemaining}</strong>
@@ -24,11 +60,7 @@ const ui = $derived(licenseStore.ui);
         {:else}
           You're on a {TRIAL_DAYS}-day Tandem trial.
         {/if}
-        {#if licenseStore.status?.licenseUnverifiable}
-          <!-- A trial user can hold a licence file that fails to verify (#1521).
-               `aiNotice` is null in a trial, so this keys on the reason code: a
-               paying user must never be shown the purchase link (ADR-040
-               decision 8). -->
+        {#if unverifiable}
           Your installed license couldn't be verified — see Settings → License.
         {:else}
           <!-- A purchase link, not just "activate a license": telling someone their
@@ -57,6 +89,28 @@ const ui = $derived(licenseStore.ui);
           > for your free license.
         {/if}
       </span>
+      {#if !unverifiable}
+        <span class="license-trial-banner__actions">
+          {#if snoozeDays !== null}
+            <button
+              type="button"
+              class="tandem-banner__cta"
+              data-testid="license-trial-snooze"
+              onclick={() => saveReminder(String(trialSnoozeUntil(snoozeDays, Date.now())))}
+            >
+              {snoozeDays === 1 ? "Remind me tomorrow" : `Remind me in ${snoozeDays} days`}
+            </button>
+          {/if}
+          <button
+            type="button"
+            class="tandem-banner__cta"
+            data-testid="license-trial-never"
+            onclick={() => onRemindersOff(saveReminder(TRIAL_REMINDER_NEVER))}
+          >
+            Don't show this again
+          </button>
+        </span>
+      {/if}
     </div>
   {/if}
 </LiveRegion>
@@ -64,13 +118,24 @@ const ui = $derived(licenseStore.ui);
 <style>
 .license-trial-banner {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--tandem-space-2);
+  gap: var(--tandem-space-2) var(--tandem-space-3);
   padding: var(--tandem-space-2) var(--tandem-space-4);
   font-size: var(--tandem-text-sm);
   color: var(--tandem-warning-fg-strong);
   background: var(--tandem-warning-bg);
   border-bottom: 1px solid var(--tandem-warning-border);
+}
+/* A small basis: the text wraps beside the buttons, which drop below it only in
+   a narrow window. */
+.license-trial-banner__text {
+  flex: 1 1 22em;
+}
+.license-trial-banner__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tandem-space-2);
 }
 .license-trial-banner__text strong {
   font-weight: 700;

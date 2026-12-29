@@ -23,6 +23,7 @@ import {
   licenseGraceNoticeMessage,
 } from "../../shared/license-copy";
 import type { TandemNotification } from "../../shared/types";
+import { generateNotificationId } from "../../shared/utils";
 
 /** Why the AI features are off on this client. One union, shared with the server's refusal. */
 export type AiNotice = AiRefusalKind;
@@ -205,6 +206,64 @@ export function aiOffCopy(kind: AiNotice): { short: string; sentence: string; re
       return _exhaustive;
     }
   }
+}
+
+/**
+ * What the user chose on the trial banner: `"never"`, or the time (epoch ms) a
+ * snooze ends. localStorage, so it is per browser or desktop app.
+ */
+export const TRIAL_REMINDER_KEY = "tandem:trial-reminder";
+export const TRIAL_REMINDER_NEVER = "never";
+
+type SnoozeDays = 1 | 3;
+const LONGEST_SNOOZE_DAYS: SnoozeDays = 3;
+
+/**
+ * How long "Remind me" waits, or `null` on the last day, when there is nothing
+ * left to remind about. `daysRemaining` is rounded UP, so "4" can be 3 days and
+ * a minute: three days is offered only from 5, which leaves over a day of trial
+ * when the banner comes back.
+ */
+export function trialSnoozeDays(daysRemaining: number | null): SnoozeDays | null {
+  if (daysRemaining === null) return 1;
+  if (daysRemaining >= 5) return 3;
+  return daysRemaining >= 2 ? 1 : null;
+}
+
+/** The start of the local day `days` from now, so "tomorrow" holds from the morning. */
+export function trialSnoozeUntil(days: SnoozeDays, now: number): number {
+  const d = new Date(now);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days).getTime();
+}
+
+/**
+ * Is the trial reminder put away right now? An unreadable value is not, and nor
+ * is a time further ahead than any snooze reaches (the clock was moved back),
+ * so a bad value can only show the banner, never lose it. The spare hours cover
+ * a daylight-saving change.
+ */
+export function trialReminderQuiet(saved: string | null, now: number): boolean {
+  if (saved === TRIAL_REMINDER_NEVER) return true;
+  const until = Number(saved);
+  return now < until && until - now <= (LONGEST_SNOOZE_DAYS * 24 + 2) * 3_600_000;
+}
+
+/**
+ * Said once, when the user turns the trial reminder off: where to buy later.
+ * `saved` is false when the browser refused to store the choice.
+ */
+export function trialReminderOffNotice(saved: boolean): TandemNotification {
+  const lead = saved
+    ? "The trial reminder is off."
+    : "The trial reminder is hidden for now, but your choice couldn't be saved.";
+  return {
+    id: generateNotificationId(),
+    timestamp: Date.now(),
+    type: "license",
+    severity: "info",
+    message: `${lead} You can buy or activate a license any time in Settings → License.`,
+    dedupKey: "trial-reminder-off",
+  };
 }
 
 /** The activity-tray identity of the grace-period notice (#2231). */

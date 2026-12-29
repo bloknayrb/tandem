@@ -387,6 +387,8 @@ license-trial-banner
 license-trial-beta
 license-trial-buy
 license-trial-days
+license-trial-never
+license-trial-snooze
 license-unverifiable-warning
 license-update-window-ended
 license-window-support-link
