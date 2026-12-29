@@ -190,7 +190,11 @@ async function sendPmdCompare(
   // As a `.pmd`'s pages: this costs a worker's time, and the queue it waits in
   // is the one saves and opens use. No `no-cors` test stops a page's `fetch`.
   if (!ownWindow || !mayReadOwnWindowSetting(ownWindow, req)) {
-    res.status(403).json({ error: "FORBIDDEN", message: "Only Tandem's own window may ask." });
+    // An older Safari's requests don't say which page asked, so it lands here too.
+    res.status(403).json({
+      error: "FORBIDDEN",
+      message: "A .pmd file can be compared only in Tandem's own window, in a current browser.",
+    });
     return;
   }
   if (against !== "disk") {

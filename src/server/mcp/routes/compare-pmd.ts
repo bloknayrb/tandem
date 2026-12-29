@@ -129,9 +129,10 @@ const REFUSED_BY_CODE: Record<string, () => CompareRefusal> = {
 /** A worker limit. The first two are the file's own, as opening it would find; the rest may be the comparison's. */
 function limitRefusal(reason: unknown): CompareRefusal {
   if (reason === "parse-depth" || reason === "block-count") return tooLarge();
+  // Not a 413, which the window reads as the file's own fault.
   return new CompareRefusal(
-    413,
-    "FILE_TOO_LARGE",
+    503,
+    "COMPARE_TOO_LARGE",
     "These versions are too large or complex to compare.",
   );
 }

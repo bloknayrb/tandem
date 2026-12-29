@@ -12,10 +12,12 @@ export interface ConflictDoc {
   format: string;
   source: string;
   readOnly: boolean;
+  /** A `.pmd` on disk that a save would refuse. Only a comparison finds out, so the banner leaves it out. */
+  diskUnsafe?: boolean;
 }
 
 export function conflictMessage(conflict: ExternalConflictState, doc: ConflictDoc): string {
-  const { fileName, format, source, readOnly } = doc;
+  const { fileName, format, source, readOnly, diskUnsafe } = doc;
   /**
    * Formats with NO path back to disk: the server refuses every save for them.
    * Keeping edits on one of these means keeping them in this session only, which
@@ -43,7 +45,11 @@ export function conflictMessage(conflict: ExternalConflictState, doc: ConflictDo
    */
   const reloadKeepsEdits = keepsUnsavedEditsOnDiscard({ format, source, readOnly });
   return conflict.kind === "external-edit"
-    ? externalEditMessage(fileName, keepMeans(format, source), reloadKeepsEdits)
+    ? externalEditMessage(
+        fileName,
+        diskUnsafe ? KEEP_UNSAVEABLE : keepMeans(format, source),
+        reloadKeepsEdits,
+      )
     : restoredMessage(fileName, conflict.diskChanged === true, reloadKeepsEdits);
 }
 
@@ -63,6 +69,9 @@ function keepMeans(format: string, source: string): string {
       : ["your next save overwrites the disk changes", ", which are kept in Version history first"];
   return source === "file" ? clause + backup : clause;
 }
+
+const KEEP_UNSAVEABLE =
+  "your text stays open here, but Tandem can't save it into the file as it is now on disk";
 
 function externalEditMessage(fileName: string, keep: string, reloadKeepsEdits: boolean): string {
   const reload = reloadKeepsEdits

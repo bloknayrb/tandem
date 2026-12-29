@@ -276,6 +276,13 @@ describe("CompareModal: choosing here", () => {
     },
   );
 
+  it("a window that may not compare isn't sent to Refresh at all", async () => {
+    const t = await open(undefined, () => new Response("{}", { status: 403 }));
+    expect(q(t.container, "compare-choice-message")?.textContent).toBe(
+      "Close this window and choose from the banner.",
+    );
+  });
+
   it("while loading it says when choosing starts, and Refresh works once the file moved on", async () => {
     const t = await open(undefined, () => new Promise<Response>(() => {}));
     expect(q(t.container, "compare-choice-message")?.textContent).toContain(

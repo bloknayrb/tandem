@@ -182,10 +182,10 @@ export interface Comparison {
   diskUnsafe?: boolean;
 }
 
-/** `final`: asking again won't help unless the file itself is changed. */
+/** `final`: asking again won't help, unless the `file` itself is changed, or in this `window` at all. */
 export type CompareResult =
   | { ok: true; comparison: Comparison }
-  | { ok: false; message: string; final?: boolean };
+  | { ok: false; message: string; final?: "file" | "window" };
 
 /** How the compare view's legend names the other version. */
 export function comparisonLabel(label: Comparison["otherLabel"]): string {
@@ -256,8 +256,9 @@ function compareFailure(status: number, message: unknown): CompareResult {
   return {
     ok: false,
     message: typeof message === "string" ? message : "Couldn't compare these versions.",
-    // The server's word on the file itself, not on this moment.
-    ...(status === 413 || status === 422 ? { final: true } : {}),
+    // The server's word on the file or on this window, not on this moment.
+    ...(status === 413 || status === 422 ? { final: "file" } : {}),
+    ...(status === 403 ? { final: "window" } : {}),
   };
 }
 

@@ -491,6 +491,18 @@ describe("GET /api/document/compare for a .pmd", () => {
     spy.mockRestore();
   });
 
+  it.each(["parse-time", "parse-memory"])("doesn't blame the file for %s", async (reason) => {
+    const { id } = await conflicted("limit.pmd", "One.", pmdText("x"));
+    const spy = vi
+      .spyOn(mdParse, "comparePmdInWorker")
+      .mockRejectedValue(Object.assign(new Error("limit"), { code: "FILE_TOO_LARGE", reason }));
+    const res = await call({ documentId: id, against: "disk" });
+    spy.mockRestore();
+    // The window reads a 413 as the file's own fault, and says to put it right.
+    expect(res._status).toBe(503);
+    expect((res._json as { message: string }).message).toContain("These versions");
+  });
+
   it("gives up its place in a busy queue, and the job never runs", async () => {
     const { id } = await conflicted("queued.pmd", "One.", pmdText("x"));
     let free: () => void = () => {};
