@@ -737,7 +737,7 @@ async function loadOne(docHash: string, filePath: string): Promise<AnnotationDoc
     console.error(
       `[ANNOTATION-STORE] Failed to read ${target}: ${(err as Error).message}. Returning empty doc.`,
     );
-    return emptyDoc(docHash, filePath);
+    return { ...emptyDoc(docHash, filePath), unread: true };
   }
 
   const result = parseAnnotationDoc(raw);
@@ -764,7 +764,7 @@ async function loadOne(docHash: string, filePath: string): Promise<AnnotationDoc
         `[ANNOTATION-STORE] ${target} had ${result.skipped.annotations} unreadable annotation(s) and ${result.skipped.replies} unreadable reply(ies); ${
           partialPath === null
             ? "those rows were NOT preserved and the next write will drop them."
-            : `a full copy was kept at ${partialPath}.`
+            : `a copy of all its rows was kept at ${partialPath}.`
         }`,
       );
     }

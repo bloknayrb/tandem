@@ -407,7 +407,10 @@ managed-agent-option-opencode
 margin-anchor-dot
 margin-bubble-{*}
 margin-column-{*}
+margin-leader-lit
+margin-leader-run
 margin-leaders-{*}
+margin-line-reach-{*}-btn
 margin-pin-btn-{*}
 math-drawn
 math-preview

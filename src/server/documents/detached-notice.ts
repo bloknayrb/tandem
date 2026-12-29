@@ -7,17 +7,20 @@ import { generateNotificationId } from "../../shared/utils.js";
 import { pushNotification } from "../notifications.js";
 import type { ReloadRemap } from "./reload-remap.js";
 
+/** The records as they were before their file's text changed. */
+export type RemappedRecords = Pick<ReloadRemap, "entries" | "filePath">;
+
 const isOpenAndDetached = (ann: Annotation | undefined): boolean =>
   ann?.status === "pending" && isDetached(ann);
 
 /**
- * Tell the editor how many annotations a reload took the text away from. Call it
+ * Tell the editor how many annotations a reload, or a reopened file, took the text away from. Call it
  * once the reload has settled, after any envelope merge. A count only: private
  * notes are in it. Not counted: the tutorial's own, which are put back, and a
  * file's comments, which a sync places again. Not for a source view commit,
  * which is the user's own edit.
  */
-export function notifyDetached(id: string, doc: Y.Doc, remap: ReloadRemap | undefined): void {
+export function notifyDetached(id: string, doc: Y.Doc, remap: RemappedRecords | undefined): void {
   if (!remap) return;
   const map = doc.getMap<Annotation>(Y_MAP_ANNOTATIONS);
   let count = 0;

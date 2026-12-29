@@ -82,6 +82,8 @@ exports[`where each control is > every control on collaboration, in order 1`] = 
   "settings-modal-solo-rail-hidden-toggle",
   "settings-modal-margin-view-toggle",
   "settings-modal-margin-hide-with-panel-toggle",
+  "margin-line-reach-hover-btn",
+  "margin-line-reach-always-btn",
   "appearance-show-authorship",
   "appearance-show-comments",
   "appearance-show-highlights",
