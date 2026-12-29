@@ -93,7 +93,7 @@ interface TraceEvent {
 
 async function traced(cdp: CDPSession, run: () => Promise<unknown>): Promise<TraceEvent[]> {
   const events: TraceEvent[] = [];
-  cdp.on("Tracing.dataCollected", (d) => events.push(...(d.value as TraceEvent[])));
+  cdp.on("Tracing.dataCollected", (d) => events.push(...(d.value as unknown as TraceEvent[])));
   const done = new Promise<void>((r) => cdp.once("Tracing.tracingComplete", () => r()));
   await cdp.send("Tracing.start", {
     categories: "devtools.timeline,blink.user_timing",

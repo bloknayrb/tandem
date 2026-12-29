@@ -10,28 +10,34 @@ import { Mapping } from "@tiptap/pm/transform";
 import { type Decoration, DecorationSet } from "@tiptap/pm/view";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { blockRemap, syncStepMap } from "./block-remap.js";
-import {
-  type BlockKey,
-  blockKeys,
-  ChangeLog,
-  changedStarts,
-  touchedRanges,
-} from "./changed-blocks.js";
+import { blockKeys, ChangeLog, changedStarts, touchedRanges } from "./changed-blocks.js";
 import { type DecorationSpec, PE_BREAK } from "./decoration-specs.js";
 import {
+  across,
+  disturbersAcross,
+  type Middle,
+  middlePages,
+  middleStarts,
+  pairedAcross,
+  samePairing,
+} from "./fast-path.js";
+import {
   type AppliedLayout,
+  disturbersOf,
   layoutSpecs,
   mapRuns,
   modelRuns,
   type PairedBlock,
   pairedBlocks,
   type RunSpec,
+  seedPaired,
   toDecorationSet,
   toDecorations,
   unsupportedStarts,
 } from "./layout-decorations.js";
 import type { Spacers } from "./spacers.js";
 import type { Underlay } from "./underlay.js";
+import type { Disturber } from "./vertical.js";
 
 export interface PageEditApply {
   applied: AppliedLayout;
@@ -58,8 +64,6 @@ export interface PageEditState {
   decos: DecorationSet;
   /** The decorations were mapped through a composition, not built from the layout. */
   mapped: boolean;
-  /** Each top-level block's start, decoration state and pages (`blockKeys`), for the next update. */
-  keys: ReadonlyMap<number, BlockKey>;
   /** The pages each state's edit changed, by `gen`, for the view's pass. */
   log: ChangeLog;
   /** This state's generation in `log`. */
@@ -74,7 +78,6 @@ export const EMPTY: PageEditState = {
   collapsedPages: [],
   decos: DecorationSet.empty,
   mapped: false,
-  keys: new Map(),
   log: new ChangeLog(),
   gen: 0,
 };
@@ -217,23 +220,24 @@ export function applyTr(
   old: PageEditState,
   composing: boolean,
   spacers: Spacers,
+  /** Test only: false keeps every transaction on the full path. */
+  fast = true,
 ): PageEditState {
   const meta = tr.getMeta(pmdPageEditKey) as PageEditMeta | undefined;
-  if (meta && "clear" in meta) return EMPTY;
-  if (meta && "apply" in meta) return applied(tr.doc, meta.apply, spacers);
-  if (!old.layout) return old;
-  if (meta && "rebuild" in meta && old.mapped)
-    return {
-      ...old,
-      decos: build(tr.doc, old.layout, old.flowing, old.collapsed, old.runs, spacers),
-      mapped: false,
-      gen: logged(old, null),
-    };
-  if (!tr.docChanged) return old;
+  const byMeta = metaState(tr, meta, old, spacers);
+  if (byMeta) return byMeta;
+  if (!old.layout || !tr.docChanged) return old;
   // A y-sync transaction replaces the whole document in one step: its blocks
   // are matched by content instead, and a block that pairs is found by its
   // digest first (a content match can guess wrong between changed blocks).
   const synced = tr.getMeta(ySyncPluginKey) !== undefined;
+  // Mid-composition the DOM is the input method's: rebuilding decorations
+  // there would redraw the text being composed. Any transaction then (a
+  // remote one carries no composition meta) maps instead.
+  const mapped = composing || !!tr.getMeta("composition");
+  const middle =
+    fast && !synced && !mapped && !meta && !old.mapped ? samePairing(tr, old.layout.applied) : null;
+  if (middle) return carried(tr, old, old.layout, middle, spacers);
   const { move, moveBlock } = movers(tr, synced);
   const paired = pairedBlocks(tr.doc, old.layout.applied);
   // A block that pairs is where it pairs now (Enter at its start moves it
@@ -243,17 +247,11 @@ export function applyTr(
     [...old.flowing].map(([p, pos]) => [p, again.get(p) ?? moveBlock(pos) ?? null]),
   );
   const collapsed = old.collapsed.map(move);
-  const placed = new Set(paired.map((b) => b.prefix));
-  const runs = nextRuns(tr, old, old.layout, flowing, placed, synced);
-  // Mid-composition the DOM is the input method's: rebuilding decorations
-  // there would redraw the text being composed. Any transaction then (a
-  // remote one carries no composition meta) maps instead.
-  const mapped = composing || !!tr.getMeta("composition");
+  const runs = nextRuns(tr, old, old.layout, flowing, placedOf(paired), synced);
   // A y-sync replace maps every decoration deleted: it is mapped as the
   // change of the blocks between the unchanged ones at each end instead.
   const through = synced ? new Mapping([syncStepMap(tr.before, tr.doc)]) : tr.mapping;
-  const keys = blockKeys(tr.doc, paired, flowing, collapsed);
-  const parts = { flowing, collapsed, runs, paired, keys };
+  const parts = { flowing, collapsed, runs, paired };
   const { decos, pages } = nextDecos(
     tr,
     old,
@@ -271,10 +269,86 @@ export function applyTr(
     runs,
     decos,
     mapped,
-    keys,
     log: old.log,
     gen: logged(old, pages),
   };
+}
+
+/** The state a layout meta (or no layout, or no edit) makes, or undefined for an edit's own. */
+function metaState(
+  tr: Transaction,
+  meta: PageEditMeta | undefined,
+  old: PageEditState,
+  spacers: Spacers,
+): PageEditState | undefined {
+  if (meta && "clear" in meta) return EMPTY;
+  if (meta && "apply" in meta) return applied(tr.doc, meta.apply, spacers);
+  if (old.layout && meta && "rebuild" in meta && old.mapped)
+    return {
+      ...old,
+      decos: build(tr.doc, old.layout, old.flowing, old.collapsed, old.runs, spacers),
+      mapped: false,
+      gen: logged(old, null),
+    };
+  return undefined;
+}
+
+/** The prefixes of `paired`, once per list. */
+const placedMemo = new WeakMap<readonly PairedBlock[], ReadonlySet<string>>();
+function placedOf(paired: readonly PairedBlock[]): ReadonlySet<string> {
+  let out = placedMemo.get(paired);
+  if (!out) placedMemo.set(paired, (out = new Set(paired.map((b) => b.prefix))));
+  return out;
+}
+
+/** The state after `tr` on the fast path (`fast-path.ts`): the pairing carried across `m`. */
+function carried(
+  tr: Transaction,
+  old: PageEditState,
+  layout: PageEditApply,
+  m: Middle,
+  spacers: Spacers,
+): PageEditState {
+  const { move, moveBlock } = movers(tr, false);
+  const before = pairedBlocks(tr.before, layout.applied);
+  const paired = pairedAcross(m, before);
+  seedPaired(tr.doc, layout.applied, paired);
+  const flowing = new Map([...old.flowing].map(([p, pos]) => [p, across(m, pos, moveBlock)]));
+  const collapsed = old.collapsed.map((pos) => across(m, pos, move));
+  const placed = placedOf(before);
+  if (paired !== before) placedMemo.set(paired, placed);
+  const runs = nextRuns(tr, old, layout, flowing, placed, false);
+  const starts = middleStarts(m, tr.doc);
+  const set = old.decos.map(tr.mapping, tr.doc);
+  const specs = layoutSpecs(tr.doc, layout.applied, flowing, collapsed, runs, paired, starts);
+  const next: PageEditState = {
+    layout,
+    flowing,
+    collapsed,
+    collapsedPages: old.collapsedPages,
+    runs,
+    decos: replaceBlocks(set, tr.doc, starts, specs, spacers),
+    mapped: false,
+    log: old.log,
+    gen: logged(old, middlePages(m, paired)),
+  };
+  const was = disturbersMemo.get(old);
+  if (was) disturbersMemo.set(next, disturbersAcross(m, tr.doc, was, paired, new Set(collapsed)));
+  return next;
+}
+
+const disturbersMemo = new WeakMap<PageEditState, readonly Disturber[]>();
+/**
+ * The blocks in browser flow under `st` (whose document is `doc`), once per
+ * state: carried across the edit on the fast path, else `disturbersOf`.
+ */
+export function disturbersFor(st: PageEditState, doc: PmNode): readonly Disturber[] {
+  let out = disturbersMemo.get(st);
+  if (!out && st.layout) {
+    out = disturbersOf(doc, pairedBlocks(doc, st.layout.applied), st.collapsed);
+    disturbersMemo.set(st, out);
+  }
+  return out ?? [];
 }
 
 /** The decorations after `tr`, and the pages it changed (null: all). */
@@ -372,7 +446,6 @@ function applied(doc: PmNode, layout: PageEditApply, spacers: Spacers): PageEdit
     runs,
     decos: build(doc, layout, flowing, collapsed, runs, spacers, paired),
     mapped: false,
-    keys: blockKeys(doc, paired, flowing, collapsed),
     // A new layout's log: the view measures every page of it first.
     log: new ChangeLog(),
     gen: 0,
@@ -394,23 +467,32 @@ function incremental(
     collapsed: (number | null)[];
     runs: ReadonlyMap<string, readonly RunSpec[]>;
     paired: readonly PairedBlock[];
-    keys: ReadonlyMap<number, BlockKey>;
   },
   spacers: Spacers,
   composed?: number,
 ): { decos: DecorationSet; pages: ReadonlySet<number> } {
-  const changed = changedStarts(
-    tr.doc,
-    through,
-    touchedRanges(through, steps),
-    old.keys,
-    next.keys,
+  const layout = old.layout as PageEditApply;
+  // The old keys are the old state's: its document, pairing and kept starts.
+  const oldKeys = blockKeys(
+    tr.before,
+    pairedBlocks(tr.before, layout.applied),
+    old.flowing,
+    old.collapsed,
   );
+  const newKeys = blockKeys(tr.doc, next.paired, next.flowing, next.collapsed);
+  const changed = changedStarts(tr.doc, through, touchedRanges(through, steps), oldKeys, newKeys);
   const set = old.decos.map(through, tr.doc);
   if (composed !== undefined && stillMarked(set, tr.doc, composed)) changed.starts.delete(composed);
-  const applied = (old.layout as PageEditApply).applied;
   const { flowing, collapsed, runs, paired } = next;
-  const specs = layoutSpecs(tr.doc, applied, flowing, collapsed, runs, paired, changed.starts);
+  const specs = layoutSpecs(
+    tr.doc,
+    layout.applied,
+    flowing,
+    collapsed,
+    runs,
+    paired,
+    changed.starts,
+  );
   return {
     decos: replaceBlocks(set, tr.doc, changed.starts, specs, spacers),
     pages: changed.pages,

@@ -42,7 +42,7 @@ import {
   tailedBlocks,
   verticalTarget,
 } from "./keys.js";
-import { type AppliedLayout, disturbersOf, pairedBlocks } from "./layout-decorations.js";
+import { type AppliedLayout, pairedBlocks } from "./layout-decorations.js";
 import { MODE_CSS } from "./mode-css.js";
 import type { PageTrouble, PageWindow } from "./page-images.js";
 import { type Lengths, type PassGeometry, runPass } from "./page-pass.js";
@@ -52,6 +52,7 @@ import { probeScale } from "./probes.js";
 import { Spacers } from "./spacers.js";
 import {
   applyTr,
+  disturbersFor,
   EMPTY,
   type PageEditApply,
   type PageEditMeta,
@@ -584,7 +585,7 @@ class PageEditView {
         geo,
         (sheets) => this.writeSheets(sheets),
         this.known,
-        disturbersOf(view.state.doc, paired, st.collapsed),
+        disturbersFor(st, view.state.doc),
         (id, h) => this.spacers.set(id, h),
         { dirty: this.dirtyPages(st), kept: this.firstLines, scale: this.scale(snapZoom) },
       );
