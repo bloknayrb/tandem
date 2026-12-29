@@ -3,6 +3,9 @@ import { untrack } from "svelte";
 import type { Annotation, AnnotationReply } from "../../shared/types";
 import { getVisibleReplies } from "../annotations/replies";
 import { licenseStore } from "../hooks/useLicense.svelte";
+import type { LitLeader } from "../hooks/useLitLeader.svelte";
+import type { LeaderReach } from "../hooks/useMarginPositions.svelte";
+import type { MarginLineReach } from "../hooks/useTandemSettings";
 import type { MarginMode } from "../layout/editor-stage.svelte";
 import { isTauriRuntime } from "../tauri/runtime";
 import { setsEqual } from "../utils/sets";
@@ -39,6 +42,13 @@ interface Props {
    *  Drawing only: never an input to crowding or the collision sweep. */
   rowYs: ReadonlyMap<string, number>;
   side: "left" | "right";
+  /** Which annotation is pointed out, and how the column says the pointer or the
+   *  keyboard is on a card. App owns it, because pointing at the text counts too. */
+  lit?: Pick<LitLeader, "id" | "hoverCard" | "focusCard">;
+  /** Where the words are, for the lines that run on to them. */
+  reachById?: ReadonlyMap<string, LeaderReach>;
+  /** Whether every line runs on to its words, or only the lit one. */
+  lineReach?: MarginLineReach;
   /** Resolved track mode for this side (`full` | `narrow` | `stub`). The width
    *  continuum. A column only mounts when its side is visible, so `off` never
    *  reaches here. C-2 derives bubble density from it (`cardDensity`):
@@ -88,6 +98,9 @@ let {
   annotations,
   positions,
   rowYs,
+  lit,
+  reachById = new Map(),
+  lineReach = "hover",
   side,
   // C-2: drives per-bubble density (`cardDensity`) for both the collision input
   // and the rendered card. `off` never reaches here (the column unmounts when a
@@ -141,6 +154,33 @@ const leaderInset = $derived(`calc(100% - ${gap}px)`);
 const leaderStyle = $derived(
   `position: absolute; top: 0; height: 100%; overflow: visible; ${side}: ${leaderInset}; width: ${gap}px; pointer-events: none;`,
 );
+/** SVG-local X of the end of an annotation's words nearest this column, once measured. */
+function wordsX(id: string): number | undefined {
+  const reach = reachById.get(id);
+  return reach && (side === "right" ? -reach.fromRight : gap + reach.fromLeft);
+}
+
+// The lit annotation's line, drawn once more over all the others.
+const litLine = $derived.by(() => {
+  const ann = placeable.find((a) => a.id === lit?.id);
+  const top = ann && positions.get(ann.id);
+  if (!ann || top === undefined) return null;
+  const startY = rowYs.get(ann.id) ?? top;
+  const ends = {
+    startX: editorX,
+    startY,
+    endX: columnX,
+    endY: (adjustedPositions.get(ann.id) ?? top) + leaderCardInset,
+  };
+  const words = wordsX(ann.id);
+  return {
+    color: leaderColorForAuthor(getDisplayAuthor(ann), ann.agentIdentity),
+    y: startY,
+    halo: bezierLeaderPath(ends),
+    line: bezierLeaderPath({ ...ends, wordsX: words }),
+    reaches: words !== undefined,
+  };
+});
 // Column occupies the track minus the outer inset and the inner leader gap.
 const columnWidth = $derived(`calc(100% - ${edgeInset + gap}px)`);
 
@@ -419,10 +459,11 @@ $effect(() => subscribeAnnotationActions());
      pointer-events: none, aria-hidden.
 
      Stroke + dot fill are PER-AUTHOR (ADR-026), not per-side: matches the C4
-     bundle (MarginFrame.svelte:135-137 — claude / user / fg-subtle). The active
-     review target's line is wider, never less transparent: at full strength the
-     author colours are only about 3:1 on the page, so any alpha would take a
-     line under what WCAG 1.4.11 asks of a graphic.
+     bundle (MarginFrame.svelte:135-137 — claude / user / fg-subtle). At rest a
+     line stops at the edge of the text, unless `lineReach` is "always"; the lit
+     one (`litLine`) is wider and runs on to its words. None is transparent in the
+     gap: at full strength the author colours are only about 3:1 on the page, so
+     any alpha would take a line under what WCAG 1.4.11 asks of a graphic.
 
      `adjTop ?? rawTop` fallback handles a one-frame race where `placeable`
      updates (annotation added) before `adjustedPositions` `$derived.by`
@@ -433,7 +474,6 @@ $effect(() => subscribeAnnotationActions());
     {@const rawTop = positions.get(ann.id)}
     {@const adjTopRaw = adjustedPositions.get(ann.id)}
     {#if rawTop !== undefined}
-      {@const isActive = ann.id === activeAnnotationId}
       {@const adjTop = adjTopRaw ?? rawTop}
       {@const rowY = rowYs.get(ann.id) ?? rawTop}
       {@const endY = adjTop + leaderCardInset}
@@ -453,21 +493,54 @@ $effect(() => subscribeAnnotationActions());
         data-tandem-author={displayAuthor}
         {d}
         stroke={color}
-        stroke-width={isActive ? 2.25 : 1.5}
+        stroke-width="1.5"
         stroke-linecap="round"
         fill="none"
       />
-      <circle
-        data-testid="margin-anchor-dot"
-        data-annotation-id={ann.id}
-        data-tandem-author={displayAuthor}
-        cx={editorX}
-        cy={rowY}
-        r={isActive ? 3.5 : 2.75}
-        fill={color}
-      />
+      {@const words = lineReach === "always" ? wordsX(ann.id) : undefined}
+      {#if words === undefined}
+        <circle
+          data-testid="margin-anchor-dot"
+          data-annotation-id={ann.id}
+          data-tandem-author={displayAuthor}
+          cx={editorX}
+          cy={rowY}
+          r="2.75"
+          fill={color}
+        />
+      {:else}
+        <!-- Fainter than the part in the gap: it passes under words the
+             annotation is not about. -->
+        <line
+          data-testid="margin-leader-run"
+          x1={words}
+          x2={editorX}
+          y1={rowY}
+          y2={rowY}
+          stroke={color}
+          stroke-opacity="0.5"
+        />
+      {/if}
     {/if}
   {/each}
+  {#if litLine}
+    <!-- The halo parts it from the lines it crosses. Only in the gap: under the
+         text it would cover the underlines. -->
+    <path d={litLine.halo} class="leader-halo" />
+    <path
+      data-testid="margin-leader-lit"
+      data-reaches={litLine.reaches}
+      d={litLine.line}
+      stroke={litLine.color}
+      stroke-width="2.25"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      fill="none"
+    />
+    {#if !litLine.reaches}
+      <circle cx={editorX} cy={litLine.y} r="3.5" fill={litLine.color} />
+    {/if}
+  {/if}
 </svg>
 
 <div
@@ -507,6 +580,12 @@ $effect(() => subscribeAnnotationActions());
       class="margin-bubble"
       style="position: absolute; top: {top}px; {side}: 0; width: 100%; pointer-events: auto;"
       in:cardFlyToMargin={{ id: ann.id, reduceMotion }}
+      role="presentation"
+      onpointerenter={(e) => e.pointerType !== "touch" && lit?.hoverCard(ann.id)}
+      onpointerleave={() => lit?.hoverCard(null)}
+      onfocusin={(e) =>
+        (e.target as Element).matches(":focus-visible") && lit?.focusCard(ann.id)}
+      onfocusout={() => lit?.focusCard(null)}
       bind:clientHeight={
         () => heights.get(ann.id) ?? 0,
         (h: number) => recordHeight(ann.id, h)
@@ -588,6 +667,13 @@ $effect(() => subscribeAnnotationActions());
 </div>
 
 <style>
+  .leader-halo {
+    stroke: var(--tandem-bg);
+    stroke-width: 6px;
+    /* The round end covers the resting dot under it. */
+    stroke-linecap: round;
+    fill: none;
+  }
   /* Wave F #4: hover affordance for margin bubbles. The inner AnnotationCard
      already shows ✎ Edit for pending cards, but the affordance was too
      subtle in margin view. A faint outline halo on hover signals "this is

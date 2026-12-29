@@ -1,7 +1,8 @@
 import type { Editor as TiptapEditor } from "@tiptap/core";
+import type { Node as PmNode } from "@tiptap/pm/model";
 import type * as Y from "yjs";
 import type { Annotation } from "../../shared/types.js";
-import { type DrawnBox, drawnBox } from "../editor/drawn-box.js";
+import { type DrawnBox, drawnBox, firstRowSpan } from "../editor/drawn-box.js";
 import { annotationToPmRange, pmAnchorLookup } from "../positions.js";
 
 export interface MarginPositions {
@@ -13,6 +14,17 @@ export interface MarginPositions {
    * spread by `byId`; a row's height must not move them.
    */
   readonly rowYById: ReadonlyMap<string, number>;
+  /** Where the words are, for each line that runs on to them. */
+  readonly reachById: ReadonlyMap<string, LeaderReach>;
+  /** The pending annotation whose text is at a point of the window: the shortest,
+   *  where several overlap. */
+  idAt: (x: number, y: number) => string | null;
+}
+
+/** How far in from each edge of the text column the words on the first row are. */
+export interface LeaderReach {
+  readonly fromLeft: number;
+  readonly fromRight: number;
 }
 
 export interface CreateMarginPositionsOpts {
@@ -28,6 +40,8 @@ export interface CreateMarginPositionsOpts {
    * either.
    */
   getTextVisibility: () => unknown;
+  /** Whose lines run on to their words: every one's, or only the lit one's. */
+  getReachIds: () => "all" | string | null;
 }
 
 export interface ComputeResult {
@@ -40,6 +54,8 @@ export interface ComputeResult {
   thrown: number;
 }
 
+/** App's text column: its edges are where the leader lines stop at rest. */
+const CONTENT_TRACK = ".editor-content-track";
 /** Clear of the last pixel of the glyphs, level with the underline a comment draws. */
 const ROW_GAP_PX = 2;
 /** No line of text is this tall: it is a picture, a table or a whole block. */
@@ -51,8 +67,12 @@ const TALL_BOX_INSET_PX = 12;
  * reads as a continuation of the underline. The bottom of something tall can be a
  * screen away from the card, so there it is near the top instead.
  */
-export function leaderRowY({ top, bottom }: Pick<DrawnBox, "top" | "bottom">): number {
-  return bottom - top > TALL_BOX_PX ? top + TALL_BOX_INSET_PX : bottom + ROW_GAP_PX;
+export function leaderRowY(box: Pick<DrawnBox, "top" | "bottom">): number {
+  return isTall(box) ? box.top + TALL_BOX_INSET_PX : box.bottom + ROW_GAP_PX;
+}
+
+function isTall({ top, bottom }: Pick<DrawnBox, "top" | "bottom">): boolean {
+  return bottom - top > TALL_BOX_PX;
 }
 
 /**
@@ -157,8 +177,14 @@ export function createScheduler(fn: () => void): Scheduler {
 export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPositions {
   let byId = $state<Map<string, number>>(new Map());
   let rowYById = $state<Map<string, number>>(new Map());
+  let reachById = $state<Map<string, LeaderReach>>(new Map());
+  /** Where the last pass found each pending annotation, good for as long as the
+   *  document is the same object. */
+  let found: { doc: PmNode; ranges: Map<string, { from: number; to: number }> } | null = null;
 
   function clear(): void {
+    found = null;
+    if (reachById.size > 0) reachById = new Map();
     if (byId.size > 0) byId = new Map();
     if (rowYById.size > 0) rowYById = new Map();
   }
@@ -182,10 +208,21 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
     const pmDoc = editor.state.doc;
     const lookup = pmAnchorLookup(ydoc, pmDoc);
     const seen = new Map<Element, DrawnBox>();
+    const ranges = new Map<string, { from: number; to: number }>();
+    const rows = new Map<object, DrawnBox>();
+    found = { doc: pmDoc, ranges };
     const { positions, rowYs, attempted, thrown } = _computeNextPositionsForTesting(
       annotations,
-      (ann) => annotationToPmRange(ann, pmDoc, ydoc, lookup),
-      ({ from, to }) => drawnBox(editor.view, from, to, seen),
+      (ann) => {
+        const range = annotationToPmRange(ann, pmDoc, ydoc, lookup);
+        if (range && ann.status === "pending") ranges.set(ann.id, range);
+        return range;
+      },
+      (range) => {
+        const row = drawnBox(editor.view, range.from, range.to, seen);
+        rows.set(range, row);
+        return row;
+      },
       () => layer.getBoundingClientRect().top,
     );
 
@@ -199,9 +236,57 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
     // moves the bottom of its row.
     if (!mapsEqual(byId, positions)) byId = positions;
     if (!mapsEqual(rowYById, rowYs)) rowYById = rowYs;
+    measureReach(rows);
+  }
+
+  /** `rows`: where a pass that has just ended found each range, to save reading it again. */
+  function measureReach(rows?: ReadonlyMap<object, DrawnBox>): void {
+    const next = readReach(rows);
+    if (!reachesEqual(reachById, next)) reachById = next;
+  }
+
+  function readReach(rows?: ReadonlyMap<object, DrawnBox>): Map<string, LeaderReach> {
+    const reaches = new Map<string, LeaderReach>();
+    const wanted = opts.getReachIds();
+    const editor = opts.getEditor();
+    const track = opts.getLayerEl()?.querySelector(CONTENT_TRACK);
+    // A newer document has a full pass on its way, which ends here.
+    if (wanted === null || !editor || !track || found?.doc !== editor.state.doc) return reaches;
+    const column = track.getBoundingClientRect();
+    const seen = new Map<Element, DrawnBox>();
+    for (const [id, range] of found.ranges) {
+      if (wanted !== "all" && wanted !== id) continue;
+      try {
+        const { from, to } = range;
+        const row = rows?.get(range) ?? drawnBox(editor.view, from, to, seen);
+        const span = isTall(row) ? null : firstRowSpan(editor.view, from, to, row);
+        if (!span) continue;
+        reaches.set(id, {
+          fromLeft: span.left - column.left,
+          fromRight: column.right - span.right,
+        });
+      } catch {
+        // Stale position, as in the pass above. The line stops at the edge.
+      }
+    }
+    return reaches;
+  }
+
+  function idAt(x: number, y: number): string | null {
+    const editor = opts.getEditor();
+    if (!editor || found?.doc !== editor.state.doc) return null;
+    const pos = editor.view.posAtCoords({ left: x, top: y })?.pos;
+    if (pos === undefined) return null;
+    let best: { id: string; length: number } | null = null;
+    for (const [id, { from, to }] of found.ranges) {
+      if (pos < from || pos > to || (best && best.length <= to - from)) continue;
+      best = { id, length: to - from };
+    }
+    return best?.id ?? null;
   }
 
   const scheduler = createScheduler(recompute);
+  const reachScheduler = createScheduler(() => measureReach());
 
   // Wire/teardown listeners when editor or layer becomes available (or disabled flips).
   $effect(() => {
@@ -216,16 +301,25 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
     const ro = new ResizeObserver(() => scheduler.schedule());
     ro.observe(layer);
     // A narrower or wider column rewraps the text inside a layer of the same size.
-    const track = layer.querySelector(".editor-content-track");
+    const track = layer.querySelector(CONTENT_TRACK);
     if (track) ro.observe(track);
+    // Captured: a wide table or formula scrolls sideways inside the page.
+    layer.addEventListener("scroll", reachScheduler.schedule, { capture: true, passive: true });
 
     scheduler.schedule();
 
     return () => {
       editor.off("transaction", onTx);
       ro.disconnect();
+      layer.removeEventListener("scroll", reachScheduler.schedule, { capture: true });
       scheduler.cancel();
+      reachScheduler.cancel();
     };
+  });
+
+  $effect(() => {
+    void opts.getReachIds();
+    reachScheduler.schedule();
   });
 
   // Recompute when the annotation set changes (additions, deletions, edits), or
@@ -243,6 +337,10 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
     get rowYById() {
       return rowYById;
     },
+    get reachById() {
+      return reachById;
+    },
+    idAt,
   };
 }
 
@@ -264,6 +362,20 @@ function mapsEqual(a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number
   for (const [k, v] of a) {
     const bv = b.get(k);
     if (bv === undefined || Math.abs(bv - v) > 0.5) return false;
+  }
+  return true;
+}
+
+function reachesEqual(
+  a: ReadonlyMap<string, LeaderReach>,
+  b: ReadonlyMap<string, LeaderReach>,
+): boolean {
+  if (a.size !== b.size) return false;
+  for (const [id, { fromLeft, fromRight }] of a) {
+    const other = b.get(id);
+    if (!other) return false;
+    if (Math.abs(other.fromLeft - fromLeft) > 0.5) return false;
+    if (Math.abs(other.fromRight - fromRight) > 0.5) return false;
   }
   return true;
 }

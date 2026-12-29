@@ -332,6 +332,7 @@ describe("useTandemSettings — updateSettings write path", () => {
     sidecarRetryStrategy: "exponential",
     marginView: false,
     hideMarginWithRightPanel: true,
+    marginLineReach: "hover",
     showComments: true,
     showHighlights: true,
     showNotes: true,

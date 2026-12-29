@@ -63,6 +63,7 @@ export const THEMES: readonly ThemePreference[] = ["light", "dark", "warm", "con
  * is unaffected — a dark OS appearance always resolves to `"dark"`.
  */
 export type SystemLightVariant = "light" | "warm";
+export type MarginLineReach = "hover" | "always";
 export type SidecarRetryStrategy = "exponential" | "constant-2s";
 
 /**
@@ -216,6 +217,8 @@ export interface TandemSettings extends TextSizeSettings {
   // #649: opt-in Word-style margin view; the next field hides it while the right panel is PINNED.
   marginView: boolean;
   hideMarginWithRightPanel: boolean;
+  /** When a margin card's line runs on under the text to the words it is about. */
+  marginLineReach: MarginLineReach;
   // #596 → 1.13: per-annotation-type display toggles (split from the old single
   // showAnnotationDecorations). When false, suppresses that type's inline marks
   // in the editor; side-panel cards stay. Display-only — `showNotes:false` hides
@@ -337,7 +340,7 @@ function prefersReducedMotion(): boolean {
 const DEFAULTS: TandemSettings = {
   leftPanelVisible: false,
   rightPanelVisible: true,
-  schemaVersion: 22,
+  schemaVersion: 23,
   primaryTab: "annotations",
   panelOrder: "chat-editor-annotations",
   editorMeasure: "comfortable",
@@ -363,6 +366,7 @@ const DEFAULTS: TandemSettings = {
   sidecarRetryStrategy: "exponential",
   marginView: false,
   hideMarginWithRightPanel: true,
+  marginLineReach: "hover",
   showComments: true,
   showHighlights: true,
   showNotes: true,
@@ -605,10 +609,11 @@ function parseFontByExtension(raw: unknown): Partial<Record<string, EditorFont>>
  *   `chatNotifications: true`, `chatNotificationContent: "document"`,
  *   `chatAttentionFlash: true`, `chatSound: "chime"`, `chatSoundVolume: 60`,
  *   `chatSeenWhenVisible: false` — in one combined bump.
- * v21→v22: introduce `hideMarginWithRightPanel: true`. Both pure bumps — do NOT set fields
- *   here; `normalizeKnownFields` fills each missing default and keeps explicit values.
+ * v21→v22: introduce `hideMarginWithRightPanel: true`.
+ * v22→v23: introduce `marginLineReach: "hover"`. All pure bumps — do NOT set fields here;
+ *   `normalizeKnownFields` fills each missing default and keeps explicit values.
  */
-export const CURRENT_SCHEMA_VERSION = 22;
+export const CURRENT_SCHEMA_VERSION = 23;
 
 /**
  * Closed string-enum fields whose unknown value from a newer client is coerced
@@ -718,6 +723,7 @@ function normalizeKnownFields(parsed: Record<string, unknown>): TandemSettings {
         : DEFAULTS.sidecarRetryStrategy,
     marginView: parsed.marginView === true,
     hideMarginWithRightPanel: parsed.hideMarginWithRightPanel !== false, // absent → true
+    marginLineReach: parsed.marginLineReach === "always" ? "always" : DEFAULTS.marginLineReach,
     showComments: parsed.showComments === false ? false : DEFAULTS.showComments,
     showHighlights: parsed.showHighlights === false ? false : DEFAULTS.showHighlights,
     showNotes: parsed.showNotes === false ? false : DEFAULTS.showNotes,
@@ -981,8 +987,8 @@ export function loadSettings(): TandemSettings {
         parsed = next;
       }
       if ([20, 21].includes(parsed.schemaVersion as number)) {
-        // v20→v21 (#2168) + v21→v22: pure bumps, in one step for the complexity ceiling.
-        parsed = { ...parsed, schemaVersion: 22 };
+        // v20→v21 (#2168) to v22→v23: pure bumps, in one step for the complexity ceiling.
+        parsed = { ...parsed, schemaVersion: 23 };
       }
       // Forward-compat: an on-disk version newer than what we can migrate
       // is loaded defensively and never written back. `_readOnly: true`

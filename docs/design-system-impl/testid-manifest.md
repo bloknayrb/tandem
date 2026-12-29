@@ -244,6 +244,8 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   `annotation-import-byline-{*}`, `annotation-select-checkbox-{*}`, `annotation-pick-checkbox-{*}`
 - Margin column: `margin-column-{*}`, `margin-bubble-{*}`, `margin-anchor-dot`
   (the leader line's dot, beside the row of text it belongs to),
+  `margin-leader-run` (the part of a resting line under the text, with the setting at
+  "All the time"), `margin-leader-lit` (the line of the card pointed at),
   `margin-leaders-{*}`, `margin-pin-btn-{*}` (pin a crowd-minimized card open;
   lives on the bubble wrapper, not in the card header, so it never appears in
   the side rail)
@@ -417,6 +419,8 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   Panels & annotations, inside `settings-margin-annotations`),
   `settings-modal-margin-hide-with-panel-{toggle,hint}` (hide both margins while the
   right panel is pinned open; greyed while margin view is off),
+  `margin-line-reach-{hover,always}-btn` (when a card's line runs on to its words;
+  greyed the same way),
   `settings-modal-open-integration-wizard`,
   `settings-modal-working-directory-ignored` (#1822 item 4a — the last launch
   could not use the saved folder, outside home or no longer there, so it ran in

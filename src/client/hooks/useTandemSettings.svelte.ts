@@ -10,6 +10,7 @@ import { loadSettings, mergeAndClampSettings } from "./useTandemSettings.js";
 export type {
   Density,
   EditorFont,
+  MarginLineReach,
   ModelProvider,
   ModelRegistryEntry,
   PanelOrder,

@@ -37,6 +37,7 @@ function mountPositions() {
       getLayerEl: () => layer,
       getEnabled: () => true,
       getTextVisibility: () => null,
+      getReachIds: () => null,
     });
   });
   flushSync();

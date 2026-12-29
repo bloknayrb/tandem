@@ -82,6 +82,7 @@ import { createFirstRunNeeded } from "./hooks/useFirstRunNeeded.svelte";
 import { createHeadings } from "./hooks/useHeadings.svelte";
 import { createHighContrast } from "./hooks/useHighContrast.svelte";
 import { licenseStore } from "./hooks/useLicense.svelte";
+import { createLitLeader } from "./hooks/useLitLeader.svelte";
 import { createMarginPositions } from "./hooks/useMarginPositions.svelte";
 import { createModels } from "./hooks/useModels.svelte";
 import { createNotifications } from "./hooks/useNotifications.svelte";
@@ -1650,6 +1651,12 @@ const marginPositions = createMarginPositions({
       settings.fontByExtension,
     ];
   },
+  getReachIds: () => (settingsState.settings.marginLineReach === "always" ? "all" : litLeader.id),
+});
+const litLeader = createLitLeader({
+  getAnnotations: () => [...marginNotes, ...marginComments],
+  getActiveId: () => railContent.activeAnnotationId,
+  idAt: marginPositions.idAt,
 });
 let sectionIndex = $state(-1);
 const headingsState = createHeadings({ getEditor: () => editor });
@@ -2176,6 +2183,9 @@ const tutorial = createTutorial(
         {annotations}
         positions={marginPositions.byId}
         rowYs={marginPositions.rowYById}
+        lit={litLeader}
+        reachById={marginPositions.reachById}
+        lineReach={settingsState.settings.marginLineReach}
         width={geom.column}
         edgeInset={geom.inset}
         gap={geom.gap}
@@ -2266,7 +2276,14 @@ const tutorial = createTutorial(
            tracks land in row 2, BELOW the content, dumping every bubble at the
            bottom of the stage. `grid-row: 1` on all three keeps the single-row
            layout the bubble-offset math assumes. Don't drop it. -->
-      <div class="editor-content-track" style="grid-column: 3; grid-row: 1;">
+      <div
+        class="editor-content-track"
+        style="grid-column: 3; grid-row: 1;"
+        role="presentation"
+        onpointerover={litLeader.overText}
+        onpointerdown={litLeader.leaveText}
+        onpointerleave={litLeader.leaveText}
+      >
         {#if activeTab}
           {#key activeTab.id}
             {@render editorContent()}

@@ -442,6 +442,82 @@ test("a leader line starts level with the underline of its text", async ({ page 
   await expect.poll(gap, { timeout: 5_000 }).toBeLessThan(4);
 });
 
+test("pointing at a card or its text runs the leader line on to the words", async ({ page }) => {
+  await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample.md") });
+  const made = (await mcp.callTool("tandem_comment", {
+    from: TITLE_FROM,
+    to: TITLE_FROM + 4,
+    text: "About one word",
+    textSnapshot: TITLE_TEXT.slice(0, 4),
+  })) as { data: { annotationId: string } };
+  await openWideWithMargins(page);
+  const card = marginCard(page, made.data.annotationId);
+  const mark = page.locator(".tiptap [data-annotation-id]").first();
+  const lit = page.getByTestId("margin-leader-lit");
+  await expect(card).toBeVisible({ timeout: 5_000 });
+  await page.mouse.move(5, 5);
+  await expect(lit).toHaveCount(0);
+
+  /** From where the line starts to the end of the commented word, in px. */
+  const miss = async () => {
+    const line = await lit.boundingBox();
+    const word = await mark.boundingBox();
+    return line && word ? Math.abs(line.x - (word.x + word.width)) : null;
+  };
+  await card.hover();
+  await expect(lit).toHaveAttribute("data-reaches", "true");
+  expect(await miss()).toBeLessThan(4);
+
+  await page.mouse.move(5, 5);
+  await expect(lit).toHaveCount(0);
+  await mark.hover();
+  await expect(lit).toHaveAttribute("data-reaches", "true");
+  expect(await miss()).toBeLessThan(4);
+
+  // Pressing on the text is the start of a selection.
+  await page.mouse.down();
+  await expect(lit).toHaveCount(0);
+  await page.mouse.up();
+});
+
+test("the setting runs every line on to its words all the time", async ({ page }) => {
+  await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample.md") });
+  await mcp.callTool("tandem_comment", {
+    from: TITLE_FROM,
+    to: TITLE_FROM + 4,
+    text: "About one word",
+    textSnapshot: TITLE_TEXT.slice(0, 4),
+  });
+  await openWideWithMargins(page);
+  const run = page.getByTestId("margin-leader-run");
+  await expect(page.getByTestId("margin-anchor-dot")).toHaveCount(1, { timeout: 5_000 });
+  await expect(run).toHaveCount(0);
+
+  await openSettingsViaBrandMenu(page);
+  await page.getByTestId("settings-modal-tab-collaboration").click();
+  await page.getByTestId("margin-line-reach-always-btn").click();
+  await page.keyboard.press("Escape");
+  await expect(run).toHaveCount(1);
+  await expect(page.getByTestId("margin-leader-lit")).toHaveCount(0);
+
+  /** From where the line starts to the end of the commented word, in px. */
+  const miss = async () => {
+    const start = await run.evaluate((el) => {
+      const line = el as SVGLineElement;
+      return new DOMPoint(line.x1.baseVal.value, 0).matrixTransform(line.getScreenCTM()!).x;
+    });
+    const word = await page.locator(".tiptap [data-annotation-id]").first().boundingBox();
+    return word ? Math.abs(start - (word.x + word.width)) : null;
+  };
+  expect(await miss()).toBeLessThan(4);
+
+  // Typing before the word moves it, and the line follows.
+  await page.locator(".tiptap h1").click();
+  await page.keyboard.press("Home");
+  await page.keyboard.type("Longer ");
+  await expect.poll(miss).toBeLessThan(4);
+});
+
 test("C-3: per-author stroke color (Claude on right) + anchor dot count matches bubbles", async ({
   page,
 }) => {
