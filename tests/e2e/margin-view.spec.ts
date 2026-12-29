@@ -267,10 +267,10 @@ function extractStartEndY(d: string): { startY: number; endY: number } | null {
 
 test("PR3 (C-3): bezier leaders render and slope with collision adjustment", async ({ page }) => {
   // Two adjacent comments on the same line force a collision: the lower
-  // bubble's `adjTop > rawTop`, so its leader connects raw editor anchor
-  // to pushed-down bubble (visibly tall bezier). The upper bubble is
-  // uncollided, so its leader's `endY - startY === LEADER_BUBBLE_INSET_PX`
-  // (12) exactly.
+  // bubble's `adjTop > rawTop`, so its leader runs from the row down to a
+  // pushed-down bubble (visibly tall bezier). The upper bubble is uncollided,
+  // so its leader ends LEADER_BUBBLE_INSET_PX (21) below the bubble's top and
+  // starts just under the row.
   //
   // We extract startY/endY from the SVG `<path>` `d` attribute — these are
   // the values the component wrote, untainted by viewport scroll or device
@@ -301,8 +301,8 @@ test("PR3 (C-3): bezier leaders render and slope with collision adjustment", asy
   await expect(leaders).toHaveCount(2, { timeout: 5_000 });
 
   // Poll until the collision sweep has produced a visibly tall lower leader.
-  // The `> 12` predicate proves `adjTop > rawTop` (a real push), not just
-  // the constant LEADER_BUBBLE_INSET_PX offset.
+  // The row's own height is under 60px, so more than that is a real push
+  // (`adjTop > rawTop`), not the offsets at the two ends.
   await expect
     .poll(
       async () => {
@@ -311,23 +311,135 @@ test("PR3 (C-3): bezier leaders render and slope with collision adjustment", asy
           .map(extractStartEndY)
           .filter((v): v is { startY: number; endY: number } => v !== null);
         if (ys.length !== 2) return null;
-        const sorted = [...ys].sort((a, b) => a.startY - b.startY);
+        const sorted = [...ys].sort((a, b) => a.endY - b.endY);
         return sorted[1].endY - sorted[1].startY;
       },
-      { timeout: 5_000, message: "lower leader must span > 12px (collision push, not just inset)" },
+      { timeout: 5_000, message: "lower leader must span a collision push, not just the insets" },
     )
-    .toBeGreaterThan(12);
+    .toBeGreaterThan(60);
 
-  // Snapshot once and verify both leaders independently. Upper leader is
-  // uncollided — `endY - startY === LEADER_BUBBLE_INSET_PX` (12) within 1px
-  // tolerance for the 1dp rounding in `bezierLeaderPath`.
+  // The upper leader is uncollided: it meets its own card 21px down, within 1px
+  // for the 1dp rounding in `bezierLeaderPath`.
   const ds = await leaders.evaluateAll((els) => els.map((el) => el.getAttribute("d") ?? ""));
   const ys = ds
     .map(extractStartEndY)
     .filter((v): v is { startY: number; endY: number } => v !== null);
-  const [upper, lower] = [...ys].sort((a, b) => a.startY - b.startY);
-  expect(Math.abs(upper.endY - upper.startY - 12)).toBeLessThan(1);
-  expect(lower.endY - lower.startY).toBeGreaterThan(12);
+  const upper = [...ys].sort((a, b) => a.endY - b.endY)[0];
+  const tops = await page
+    .locator("[data-testid='margin-column-right'] > .margin-bubble")
+    .evaluateAll((els) => els.map((el) => Number.parseFloat((el as HTMLElement).style.top)));
+  expect(Math.abs(upper.endY - Math.min(...tops) - 21)).toBeLessThan(1);
+});
+
+/**
+ * How far the nearest pixel around a point is from a color (0 is the same). What is
+ * read is the screen, not an attribute: every leader line below 150px was once
+ * present, correct and clipped away.
+ */
+async function colorDistanceNear(page: Page, x: number, y: number, color: string) {
+  const shot = await page.screenshot({ clip: { x: x - 4, y: y - 4, width: 8, height: 8 } });
+  return page.evaluate(
+    async ([src, wanted]) => {
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      const ctx = Object.assign(document.createElement("canvas"), {
+        width: img.width,
+        height: img.height,
+      }).getContext("2d");
+      if (!ctx) throw new Error("no canvas");
+      ctx.drawImage(img, 0, 0);
+      const shown = ctx.getImageData(0, 0, img.width, img.height).data;
+      ctx.fillStyle = wanted;
+      ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+      let best = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < shown.length; i += 4)
+        best = Math.min(best, Math.hypot(shown[i] - r, shown[i + 1] - g, shown[i + 2] - b));
+      return best;
+    },
+    [`data:image/png;base64,${shot.toString("base64")}`, color] as const,
+  );
+}
+
+test("leader lines are painted far down a document, and to a card pushed past its end", async ({
+  page,
+}) => {
+  const paragraphs = Array.from({ length: 24 }, (_, i) => `Paragraph number ${i + 1} of the page.`);
+  fs.writeFileSync(path.join(tmpDir, "long.md"), `${paragraphs.join("\n\n")}\n`);
+  await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "long.md") });
+  const last = paragraphs.slice(0, -1).join("\n").length + 1;
+  for (const [from, to] of [
+    [0, 9],
+    [10, 16],
+    [17, 19],
+    [20, 22],
+  ]) {
+    await mcp.callTool("tandem_comment", {
+      from: last + from,
+      to: last + to,
+      text: `about ${from}`,
+      textSnapshot: paragraphs[23].slice(from, to),
+    });
+  }
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto("/");
+  await expect(page.locator(".tandem-editor")).toContainText("Paragraph number 24", {
+    timeout: 10_000,
+  });
+  await setMarginView(page, true);
+  const dots = page.locator("[data-testid='margin-leaders-right'] circle");
+  await expect(dots).toHaveCount(4, { timeout: 5_000 });
+  await dots.first().evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await nextFrames(page, 3);
+
+  const at = await page.locator("[data-testid='margin-leaders-right']").evaluate((svg) => {
+    const box = svg.getBoundingClientRect();
+    const paths = [...svg.querySelectorAll("path")];
+    const end = (p: SVGPathElement) => p.getPointAtLength(p.getTotalLength());
+    const lowest = paths.reduce((a, b) => (end(a).y > end(b).y ? a : b));
+    const dot = svg.querySelector("circle") as SVGCircleElement;
+    const tail = lowest.getPointAtLength(lowest.getTotalLength() - 8);
+    return {
+      color: getComputedStyle(dot).fill,
+      dot: { x: box.left + dot.cx.baseVal.value, y: box.top + dot.cy.baseVal.value },
+      dotDown: dot.cy.baseVal.value,
+      tail: { x: box.left + tail.x, y: box.top + tail.y },
+      pastEnd: end(lowest).y - box.height,
+      heightGap: Math.abs(box.height - (svg.parentElement?.clientHeight ?? 0)),
+    };
+  });
+  // The fixture has to reach both places the lines went missing.
+  expect(at.dotDown).toBeGreaterThan(300);
+  expect(at.pastEnd).toBeGreaterThan(20);
+  expect(at.heightGap).toBeLessThan(1);
+  expect(await colorDistanceNear(page, at.dot.x, at.dot.y, at.color)).toBeLessThan(12);
+  expect(await colorDistanceNear(page, at.tail.x, at.tail.y, at.color)).toBeLessThan(90);
+});
+
+test("a leader line starts level with the underline of its text", async ({ page }) => {
+  await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample.md") });
+  await mcp.callTool("tandem_comment", {
+    from: TITLE_FROM,
+    to: TITLE_TO,
+    text: "Level with the title",
+    textSnapshot: TITLE_TEXT,
+  });
+  await openWideWithMargins(page);
+  const gap = () =>
+    page.evaluate(() => {
+      const dot = document.querySelector("[data-testid='margin-anchor-dot']");
+      const mark = document.querySelector(".tiptap [data-annotation-id]");
+      if (!dot || !mark) return null;
+      const d = dot.getBoundingClientRect();
+      return Math.abs((d.top + d.bottom) / 2 - mark.getBoundingClientRect().bottom);
+    });
+  await expect.poll(gap, { timeout: 5_000 }).toBeLessThan(4);
+  // Larger text moves the row without a transaction.
+  await page.keyboard.press("Control+Shift+Period");
+  await page.keyboard.press("Control+Shift+Period");
+  await nextFrames(page, 3);
+  await expect.poll(gap, { timeout: 5_000 }).toBeLessThan(4);
 });
 
 test("C-3: per-author stroke color (Claude on right) + anchor dot count matches bubbles", async ({

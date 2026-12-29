@@ -1641,7 +1641,15 @@ const marginPositions = createMarginPositions({
   getAnnotations: () => [...marginNotes, ...marginComments],
   getLayerEl: () => marginLayerEl,
   getEnabled: () => editorStage.effectivelyOn,
-  getTextVisibility: () => settingsState.settings.showRawMarkdown,
+  getTextVisibility: () => {
+    const { settings } = settingsState;
+    return [
+      settings.showRawMarkdown,
+      textPx(settings),
+      settings.editorFont,
+      settings.fontByExtension,
+    ];
+  },
 });
 let sectionIndex = $state(-1);
 const headingsState = createHeadings({ getEditor: () => editor });
@@ -2167,6 +2175,7 @@ const tutorial = createTutorial(
         {side}
         {annotations}
         positions={marginPositions.byId}
+        rowYs={marginPositions.rowYById}
         width={geom.column}
         edgeInset={geom.inset}
         gap={geom.gap}

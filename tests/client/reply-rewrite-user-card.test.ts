@@ -383,6 +383,7 @@ describe("the panels wire Accept onto a user card", () => {
       annotations: [userComment({ textSnapshot: "world" })],
       isTargetLost: () => false,
       positions: new Map<string, number>([[PARENT_ID, 100]]),
+      rowYs: new Map(),
       side: "right",
       mode: "full",
       width: 240,

@@ -26,7 +26,7 @@ import {
 } from "./annotation-context-menu-host";
 import { cardDensity } from "./cardDensity";
 import { cardFlyToMargin } from "./cardMotion";
-import { pruneMissing, resolveCollisions, spreadPips } from "./marginCollision";
+import { PIP_HEIGHT_PX, pruneMissing, resolveCollisions, spreadPips } from "./marginCollision";
 import { bezierLeaderPath, leaderColorForAuthor } from "./marginLeaderGeometry";
 import { type CardModel, resolveCrowding } from "./marginPressure";
 
@@ -35,6 +35,9 @@ interface Props {
   annotations: readonly Annotation[];
   /** Computed top offset in pixels (relative to the positioning layer), keyed by annotation id. */
   positions: ReadonlyMap<string, number>;
+  /** Where each leader line meets the text, same origin and keys as `positions`.
+   *  Drawing only: never an input to crowding or the collision sweep. */
+  rowYs: ReadonlyMap<string, number>;
   side: "left" | "right";
   /** Resolved track mode for this side (`full` | `narrow` | `stub`). The width
    *  continuum. A column only mounts when its side is visible, so `off` never
@@ -84,6 +87,7 @@ interface Props {
 let {
   annotations,
   positions,
+  rowYs,
   side,
   // C-2: drives per-bubble density (`cardDensity`) for both the collision input
   // and the rendered card. `off` never reaches here (the column unmounts when a
@@ -107,13 +111,13 @@ let {
   reduceMotion = false,
 }: Props = $props();
 
-// Vertical inset from the bubble's top edge to its padded content row.
-// Mirrors `--tandem-space-3` (AnnotationCard's `padding` token) at the default
-// `cozy` density. Compact (10px) and spacious (16px) density modes shift the
-// title row by ±2-4px from this constant; matching exactly would require
-// reading `getComputedStyle(...).getPropertyValue("--tandem-space-3")` per
-// render — accepted as a known minor misalignment for now.
-const LEADER_BUBBLE_INSET_PX = 12;
+// Where a leader line meets its card, from the card's top: just under the title
+// row, clear of the rounded corner, which leaves a card level with its text an
+// almost straight line. A pip is one short dot, so there it is the middle.
+const LEADER_BUBBLE_INSET_PX = 21;
+const leaderCardInset = $derived(mode === "stub" ? PIP_HEIGHT_PX / 2 : LEADER_BUBBLE_INSET_PX);
+// Clear of a letter that ends right at the text's edge.
+const LEADER_TEXT_GAP_PX = 4;
 
 // Component-level $derived values for the leader SVG. `side`, `edgeInset`,
 // `gap`, `width` come from $props() and are themselves reactive, so these
@@ -123,7 +127,7 @@ const LEADER_BUBBLE_INSET_PX = 12;
 // `leaderColorForAuthor` — the SVG root no longer carries an inherited color
 // (side ≠ author after Stage C-3: imports render distinct from Claude even
 // though both sit on the right side).
-const editorX = $derived(side === "right" ? 0 : gap);
+const editorX = $derived(side === "right" ? LEADER_TEXT_GAP_PX : gap - LEADER_TEXT_GAP_PX);
 const columnX = $derived(side === "right" ? gap : 0);
 // The column lives in a `.margin-track` grid cell, so percentage geometry
 // resolves against the track and the elastic `clamp()` in `stageLayerStyle`
@@ -132,8 +136,10 @@ const columnX = $derived(side === "right" ? gap : 0);
 // to `inset + column` but independent of the elastic column width, which only
 // CSS knows.
 const leaderInset = $derived(`calc(100% - ${gap}px)`);
+// `height: 100%`, not `bottom: 0`: an <svg> is a replaced element, so top + bottom
+// does not stretch it. It stays 150px tall and cuts off every leader below that.
 const leaderStyle = $derived(
-  `position: absolute; top: 0; bottom: 0; ${side}: ${leaderInset}; width: ${gap}px; pointer-events: none;`,
+  `position: absolute; top: 0; height: 100%; overflow: visible; ${side}: ${leaderInset}; width: ${gap}px; pointer-events: none;`,
 );
 // Column occupies the track minus the outer inset and the inner leader gap.
 const columnWidth = $derived(`calc(100% - ${edgeInset + gap}px)`);
@@ -406,16 +412,17 @@ $effect(() => subscribeAnnotationActions());
 </script>
 
 <!-- Leader SVG sits in the gap zone between the editor's text edge and the
-     column's near edge. Top/bottom stretch covers the full layer height so
+     column's near edge. It is as tall as the layer, so
      absolute Y coords (relative to the margin layer) line up with
      `useMarginPositions` output. SVG default user units = pixels (no viewBox),
      so we render at computed Y offsets directly. Decorative only:
      pointer-events: none, aria-hidden.
 
      Stroke + dot fill are PER-AUTHOR (ADR-026), not per-side: matches the C4
-     bundle (MarginFrame.svelte:135-137 — claude / user / fg-subtle). Active
-     review target ramps opacity + width so the focused annotation's connector
-     reads as the dominant line on the page.
+     bundle (MarginFrame.svelte:135-137 — claude / user / fg-subtle). The active
+     review target's line is wider, never less transparent: at full strength the
+     author colours are only about 3:1 on the page, so any alpha would take a
+     line under what WCAG 1.4.11 asks of a graphic.
 
      `adjTop ?? rawTop` fallback handles a one-frame race where `placeable`
      updates (annotation added) before `adjustedPositions` `$derived.by`
@@ -428,7 +435,8 @@ $effect(() => subscribeAnnotationActions());
     {#if rawTop !== undefined}
       {@const isActive = ann.id === activeAnnotationId}
       {@const adjTop = adjTopRaw ?? rawTop}
-      {@const endY = adjTop + LEADER_BUBBLE_INSET_PX}
+      {@const rowY = rowYs.get(ann.id) ?? rawTop}
+      {@const endY = adjTop + leaderCardInset}
       <!-- The leader points AT a card that says "From: <reviewer>", so a
            promoted import keeps the muted import stroke (#1714) — otherwise the
            line and the bubble it lands on disagree about whose comment it is. -->
@@ -436,7 +444,7 @@ $effect(() => subscribeAnnotationActions());
       {@const color = leaderColorForAuthor(displayAuthor, ann.agentIdentity)}
       {@const d = bezierLeaderPath({
         startX: editorX,
-        startY: rawTop,
+        startY: rowY,
         endX: columnX,
         endY,
       })}
@@ -445,8 +453,7 @@ $effect(() => subscribeAnnotationActions());
         data-tandem-author={displayAuthor}
         {d}
         stroke={color}
-        stroke-width={isActive ? 1.8 : 1.1}
-        stroke-opacity={isActive ? 0.82 : 0.38}
+        stroke-width={isActive ? 2.25 : 1.5}
         stroke-linecap="round"
         fill="none"
       />
@@ -455,10 +462,9 @@ $effect(() => subscribeAnnotationActions());
         data-annotation-id={ann.id}
         data-tandem-author={displayAuthor}
         cx={editorX}
-        cy={rawTop}
-        r={isActive ? 3 : 2}
+        cy={rowY}
+        r={isActive ? 3.5 : 2.75}
         fill={color}
-        fill-opacity={isActive ? 0.72 : 0.42}
       />
     {/if}
   {/each}

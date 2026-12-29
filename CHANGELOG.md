@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The lines from margin comments to the text are drawn all the way down the document.** Only the lines near the top of a document were showing: the layer they are drawn on was 150 pixels tall and cut off everything below. The lines are also stronger, and each now meets the text level with the underline of the words it belongs to, instead of the top of the row. In Solo mode they fade with their cards.
+
 ## [1.5.0] - 2026-12-29
 
 ### What's New

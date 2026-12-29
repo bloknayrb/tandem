@@ -224,6 +224,7 @@ function mountMarginColumn(annotations: Annotation[]) {
       annotations,
       isTargetLost: () => false,
       positions: new Map(annotations.map((a, i) => [a.id, 100 + i * 120])),
+      rowYs: new Map(),
       side: "right",
       mode: "full",
       width: 240,

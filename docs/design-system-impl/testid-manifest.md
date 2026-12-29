@@ -243,7 +243,7 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   characters, so the comparison is partial),
   `annotation-import-byline-{*}`, `annotation-select-checkbox-{*}`, `annotation-pick-checkbox-{*}`
 - Margin column: `margin-column-{*}`, `margin-bubble-{*}`, `margin-anchor-dot`
-  (the leader line's anchor dot),
+  (the leader line's dot, beside the row of text it belongs to),
   `margin-leaders-{*}`, `margin-pin-btn-{*}` (pin a crowd-minimized card open;
   lives on the bubble wrapper, not in the card header, so it never appears in
   the side rail)
