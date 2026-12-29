@@ -133,8 +133,7 @@ export function snapshotSearchPrefix(ann: SnapshotBearing): string {
  * above: both truncated branches converge on `base`, and this runs on both.
  *
  * **The one-sided test is CORRECT here and must not be "fixed" into
- * `splitsSurrogatePair`.** `src/shared/` cannot import `src/server/positions.ts`
- * — and the question is different anyway. Critical Rule 4's paired predicate
+ * `splitsSurrogatePair`.** The question is different. Critical Rule 4's paired predicate
  * asks whether an OFFSET falls between two halves, which needs the following
  * unit; this asks whether the LAST UNIT OF A STRING is a high surrogate, which
  * is unpaired by construction because nothing follows it. `splitsSurrogatePair`

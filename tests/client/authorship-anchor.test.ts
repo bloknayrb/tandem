@@ -298,3 +298,21 @@ describe("client stamps are CRDT-anchored", () => {
     ).toEqual(["AAA", "BBB"]);
   });
 });
+
+describe("an emoji stored with a range that ends inside it", () => {
+  it.each([
+    ["starts", 5, 6],
+    ["ends", 4, 5],
+  ])("is drawn whole when a stored range %s in the middle", (_name, from, to) => {
+    const { ydoc, editor } = boundEditor("one **\u{1f600}** two\n");
+    const relRange = anchorFlatRange(ydoc, off(from), off(to));
+    ydoc.getMap(Y_MAP_AUTHORSHIP).set("half", {
+      id: "half",
+      author: "claude",
+      range: { from, to },
+      ...(relRange && { relRange }),
+      timestamp: 0,
+    });
+    expect(decoratedTextByAuthor(ydoc, editor)).toEqual({ claude: ["\u{1f600}"] });
+  });
+});
