@@ -2395,6 +2395,23 @@ describe("#2145 — supervisor start/restart error paths", () => {
     expect(occurrences("(attempt 3)")).toBe(1);
   });
 
+  it("the backoff-reset timer does not keep the process alive", async () => {
+    // It is never cleared (a late fire is a no-op), so it must be unref'd.
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    try {
+      const { sup } = makeSupervisor({ backoffResetMs: 987_654 });
+      await sup.startFresh(cwdDir);
+      await nthChild(1);
+      const armed = timers.mock.calls.flatMap((call, i) =>
+        call[1] === 987_654 ? [timers.mock.results[i].value as NodeJS.Timeout] : [],
+      );
+      expect(armed).toHaveLength(1);
+      expect(armed[0].hasRef()).toBe(false);
+    } finally {
+      timers.mockRestore();
+    }
+  });
+
   it("the current spawn's own timer still resets the backoff", async () => {
     // Control for the guard above: one that never matched would never reset.
     const { sup } = makeSupervisor({ backoffResetMs: 100 });

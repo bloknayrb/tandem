@@ -364,9 +364,12 @@ async function planAndSpawn(
  * pay the crash loop's backoff on its first crash.
  */
 export function armBackoffReset(sup: SupervisorState, spawned: ChildProcess): void {
-  setTimeout(() => {
+  const timer = setTimeout(() => {
     if (sup.child === spawned) sup.restartIndex = 0;
   }, sup.backoffResetMs);
+  // Never cleared (a late fire is a no-op by the check above), so it must
+  // not be what keeps the process alive.
+  timer.unref?.();
 }
 
 export async function start(sup: SupervisorState): Promise<void> {
