@@ -17,6 +17,7 @@ import {
 } from "../utils/pmd-pages.js";
 import {
   type PmdViewMode,
+  pmdPagesCover,
   pmdPagesMode,
   setPmdPagesBeside,
   setPmdPagesMode,
@@ -56,6 +57,7 @@ let {
   editor,
   tab,
   openPaths,
+  overText = $bindable(null),
 }: {
   documentId: string;
   ydoc: Y.Doc;
@@ -64,6 +66,8 @@ let {
   tab?: Pick<DocListEntry, "fileName" | "filePath" | "source">;
   /** Every open document's path, read at export time: a PDF is never saved over one. */
   openPaths?: () => readonly string[];
+  /** This view's scroller while it covers the text: the document's banners move into it. */
+  overText?: HTMLElement | null;
 } = $props();
 
 // Export as PDF (pmd-render PDF export plan): only a file on this computer.
@@ -102,6 +106,7 @@ async function exportPdf() {
 const BESIDE_WIDTH = 1100;
 
 const mode = $derived(pmdPagesMode(documentId));
+const covering = $derived(pmdPagesCover(documentId));
 
 let host = $state<HTMLDivElement | null>(null);
 let scroller = $state<HTMLDivElement | null>(null);
@@ -283,10 +288,15 @@ $effect(() => {
 $effect(() => {
   const column = host?.parentElement;
   if (!column) return;
+  // Already known on the first frame, so nothing covers the text of a wide column.
+  beside = column.clientWidth >= BESIDE_WIDTH;
+  let first = true;
   const resize = new ResizeObserver(() => {
     const wide = column.clientWidth >= BESIDE_WIDTH;
-    if (beside && !wide && pmdPagesMode(documentId) === "pages") setMode("text");
+    // The first call may find a column still settling: not the user narrowing it.
+    if (!first && beside && !wide && pmdPagesMode(documentId) === "pages") setMode("text");
     beside = wide;
+    first = false;
   });
   resize.observe(column);
   return () => resize.disconnect();
@@ -296,13 +306,23 @@ $effect(() => {
   setPmdPagesBeside(documentId, beside);
 });
 
+$effect(() => {
+  const view = covering ? scroller : null;
+  if (!view) return;
+  overText = view;
+  // The next tab's pages may have set their own already.
+  return () => {
+    if (overText === view) overText = null;
+  };
+});
+
 // The editor underneath must not take the keyboard while Pages cover it.
 $effect(() => {
   const scroll = host?.parentElement?.querySelector<HTMLElement>(
     '[data-testid="editor-scroll-container"]',
   );
   if (!scroll) return;
-  scroll.inert = mode === "pages" && !beside;
+  scroll.inert = covering;
   return () => {
     scroll.inert = false;
   };
@@ -357,8 +377,14 @@ $effect(() => {
   if (!request || !scroller || request === scrolledFor) return;
   scrolledFor = request;
   const page = scroller.querySelector<HTMLElement>(`.pmd-page[data-page="${request.n}"]`);
-  if (page) scroller.scrollTo({ top: Math.max(0, page.offsetTop - 16) });
+  if (page) scroller.scrollTo({ top: Math.max(0, page.offsetTop - 16 - stuckHeight(scroller)) });
 });
+
+/** What the banners that stay at the top of the view take of it: they stick below its padding. */
+function stuckHeight(view: HTMLElement): number {
+  const height = view.querySelector<HTMLElement>(".tandem-sticky-banners")?.offsetHeight ?? 0;
+  return height && height + Number.parseFloat(getComputedStyle(view).paddingTop);
+}
 
 function watch(node: HTMLElement) {
   observer?.observe(node);
@@ -441,11 +467,13 @@ const note = $derived(
 
 async function onKeydown(e: KeyboardEvent): Promise<void> {
   if (e.key !== "Escape") return;
+  // In a banner's field Escape is the field's (an input method uses it too).
+  if (e.target instanceof HTMLInputElement) return;
   e.preventDefault();
-  const covering = !beside;
+  const wasCovering = covering;
   setMode("text");
   // Back in the text, where the keyboard was before Pages covered it.
-  if (covering) {
+  if (wasCovering) {
     await tick();
     editor?.view.focus();
   }
@@ -495,57 +523,59 @@ async function onKeydown(e: KeyboardEvent): Promise<void> {
       bind:this={scroller}
       onkeydown={(e) => void onKeydown(e)}
     >
-      <p class="pmd-pages-note">{note}</p>
-      {#if canExport}
-        <div class="pmd-pages-actions">
-          <button
-            type="button"
-            data-testid="pmd-pdf-export"
-            disabled={exporting}
-            title="Save these pages as a PDF. The file's comments are left out."
-            onclick={() => void exportPdf()}>Export as PDF</button
-          >
-          <span class="pmd-pdf-status" role="status" data-testid="pmd-pdf-status">{exportStatus}</span>
-        </div>
-      {/if}
-      {#if refusal}
-        <p class="pmd-pages-notice" role="status">{REFUSAL_TEXT[refusal]}</p>
-      {:else if loading}
-        <p class="pmd-pages-note" role="status">Laying out pages…</p>
-      {/if}
-      {#each notices as notice (notice)}
-        <p class="pmd-pages-notice" role="status">{notice}</p>
-      {/each}
-      {#if pages}
-        <PmdPagesProblem {pages} {editor} {sure} onGo={() => void goToProblem()} />
-      {/if}
-      {#if pages && shown}
-        {#each { length: shown.pages } as _, n (n)}
-          <!-- A pointer shortcut only: the keyboard reaches the same text through the Text view. -->
-          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-          <div
-            class="pmd-page"
-            class:behind={stale || lastGood || (drawn[n] && drawn[n].key !== pages.key)}
-            class:clickable={pages.hits && !lastGood && sure}
-            data-page={n}
-            style:width={pageWidth}
-            style:aspect-ratio={`${shown.width} / ${shown.height}`}
-            onclick={(e) => void onPageClick(e, n)}
-            use:watch
-          >
-            {#if drawn[n]}
-              <img
-                data-testid="pmd-page"
-                src={drawn[n].url}
-                alt={`Page ${shown.labels[n] ?? n + 1}`}
-                draggable="false"
-              />
-            {:else if lastGood}
-              <p class="pmd-page-missing">This page wasn't drawn before the problem.</p>
-            {/if}
+      <div class="pmd-pages-body">
+        <p class="pmd-pages-note">{note}</p>
+        {#if canExport}
+          <div class="pmd-pages-actions">
+            <button
+              type="button"
+              data-testid="pmd-pdf-export"
+              disabled={exporting}
+              title="Save these pages as a PDF. The file's comments are left out."
+              onclick={() => void exportPdf()}>Export as PDF</button
+            >
+            <span class="pmd-pdf-status" role="status" data-testid="pmd-pdf-status">{exportStatus}</span>
           </div>
+        {/if}
+        {#if refusal}
+          <p class="pmd-pages-notice" role="status">{REFUSAL_TEXT[refusal]}</p>
+        {:else if loading}
+          <p class="pmd-pages-note" role="status">Laying out pages…</p>
+        {/if}
+        {#each notices as notice (notice)}
+          <p class="pmd-pages-notice" role="status">{notice}</p>
         {/each}
-      {/if}
+        {#if pages}
+          <PmdPagesProblem {pages} {editor} {sure} onGo={() => void goToProblem()} />
+        {/if}
+        {#if pages && shown}
+          {#each { length: shown.pages } as _, n (n)}
+            <!-- A pointer shortcut only: the keyboard reaches the same text through the Text view. -->
+            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+            <div
+              class="pmd-page"
+              class:behind={stale || lastGood || (drawn[n] && drawn[n].key !== pages.key)}
+              class:clickable={pages.hits && !lastGood && sure}
+              data-page={n}
+              style:width={pageWidth}
+              style:aspect-ratio={`${shown.width} / ${shown.height}`}
+              onclick={(e) => void onPageClick(e, n)}
+              use:watch
+            >
+              {#if drawn[n]}
+                <img
+                  data-testid="pmd-page"
+                  src={drawn[n].url}
+                  alt={`Page ${shown.labels[n] ?? n + 1}`}
+                  draggable="false"
+                />
+              {:else if lastGood}
+                <p class="pmd-page-missing">This page wasn't drawn before the problem.</p>
+              {/if}
+            </div>
+          {/each}
+        {/if}
+      </div>
     </div>
   {/if}
 </div>
@@ -607,13 +637,20 @@ async function onKeydown(e: KeyboardEvent): Promise<void> {
     inset: 0;
     z-index: 2;
     overflow: auto;
+    padding: max(var(--tandem-space-7), 52px) var(--tandem-space-5) var(--tandem-space-7);
+    background: var(--tandem-surface-sunk);
+    font-family: var(--tandem-ui-font);
+  }
+
+  .pmd-pages :global(.tandem-banner) {
+    margin-bottom: var(--tandem-space-3);
+  }
+
+  .pmd-pages-body {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: var(--tandem-space-5);
-    padding: max(var(--tandem-space-7), 52px) var(--tandem-space-5) var(--tandem-space-7);
-    background: var(--tandem-surface-sunk);
-    font-family: var(--tandem-ui-font);
   }
 
   .pmd-pages.beside {
