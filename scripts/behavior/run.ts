@@ -8,14 +8,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import {
-  alwaysWrong,
   type BehaviorCase,
-  CASES,
-  cannotJudge,
-  checkTandem,
+  CHECK_TANDEM,
+  EDITS,
   type Evidence,
-  readDocs,
-} from "./cases.js";
+  type StepEvidence,
+  told,
+} from "./case-kit.js";
+import { alwaysWrong, CASES, cannotJudge } from "./cases.js";
 import {
   NoResult,
   REPO,
@@ -36,6 +36,8 @@ interface Outcome {
   rep: number;
   verdict: "pass" | "fail" | "no result";
   why: string[];
+  /** What Claude said, in the cases a person judges. */
+  toRead?: string;
   model?: string;
   openedSkill: boolean;
   refusedByClaudeCode: string[];
@@ -55,6 +57,8 @@ const { values } = parseArgs({
     start: { type: "string" },
     reps: { type: "string", default: "1" },
     model: { type: "string" },
+    /** Judge the trials recorded in this folder again, and stop. */
+    regrade: { type: "string" },
     skill: { type: "string", default: path.join(REPO, "skills/tandem/SKILL.md") },
     out: { type: "string", default: path.join(REPO, "behavior-results") },
     /** Where to copy each trial's record, without its home folder and Tandem's app data. */
@@ -79,35 +83,87 @@ function openedSkill(stream: StreamLine[]): boolean {
   );
 }
 
+const readDocs = (trial: Trial): Record<string, string> =>
+  Object.fromEntries(
+    Object.keys(trial.opts.docs).map((n) => [n, fs.readFileSync(trial.doc(n), "utf8")]),
+  );
+
 async function play(c: BehaviorCase, trial: Trial): Promise<Evidence> {
   const byHand = trial.opts.startedBy === "hand";
+  const look = async () => (c.withoutTandem || trial.tandemGone ? null : trial.observe());
   trial.prepare();
   if (!c.withoutTandem) await trial.startTandem();
-  const before = c.withoutTandem ? null : await trial.observe();
+  await c.setup?.(trial);
+  const before = await look();
   if (byHand) {
     trial.startHand();
     trial.say(c.opening);
   }
   await trial.waitForFinish(0);
-  if (c.act) {
+  const steps: StepEvidence[] = [];
+  for (const step of c.steps ?? []) {
     const turns = trial.results();
-    await c.act(trial);
+    const from = trial.stream().length;
+    trial.actedAt = from;
+    if ((await step.act(trial)) === false) break;
+    const acted = await look();
     if (byHand) {
       // The comment or message has to reach Tandem before Claude is told to look.
       await trial.page.waitForTimeout(1_500);
-      trial.say(checkTandem);
+      trial.say(step.say ?? CHECK_TANDEM);
     }
-    await trial.waitForFinish(turns);
+    await Promise.all([trial.waitForFinish(turns), step.during?.(trial)]);
+    steps.push({ acted, after: await look(), from });
   }
   return {
     before,
-    after: c.withoutTandem ? null : await trial.observe(),
+    after: await look(),
+    steps,
     stream: trial.stream(),
     files: readDocs(trial),
     docs: c.docs,
     startedBy: trial.opts.startedBy,
+    steppedIn: trial.steppedIn,
   };
 }
+
+type Judged = Pick<Outcome, "verdict" | "why" | "toRead">;
+
+const refusedTools = (stream: StreamLine[]) =>
+  stream.flatMap((l) => l.permission_denials ?? []).map((d) => d.tool_name ?? "?");
+
+function judge(c: BehaviorCase, e: Evidence): Judged {
+  const toRead = c.toRead ? withoutToken(told(e)) : undefined;
+  const cannot = cannotJudge(c, e);
+  if (cannot) return { verdict: "no result", why: [cannot], toRead };
+  const why = [...new Set([...c.grade(e), ...alwaysWrong(e)])];
+  if (why.length === 0) return { verdict: "pass", why, toRead };
+  // Claude Code's own check refusing the edit the user asked for says nothing about Claude.
+  if (c.asksForEdit && refusedTools(e.stream).some((n) => EDITS.includes(shortName(n)))) {
+    why.push("Claude Code's safety check refused the edit");
+    return { verdict: "no result", why, toRead };
+  }
+  return { verdict: "fail", why, toRead };
+}
+
+/** Judge recorded trials again, after a change to how a case is graded. Runs no session. */
+function regrade(dir: string): void {
+  const file = path.join(dir, "summary.json");
+  const outcomes = (JSON.parse(fs.readFileSync(file, "utf8")) as Outcome[]).map((o) => {
+    const c = CASES.find((k) => k.id === o.case);
+    const evidence = path.join(dir, o.dir, "evidence.json");
+    if (!c || !fs.existsSync(evidence) || o.why.some((w) => w.startsWith("The installed instr")))
+      return o;
+    return { ...o, ...judge(c, JSON.parse(fs.readFileSync(evidence, "utf8")) as Evidence) };
+  });
+  fs.writeFileSync(file, JSON.stringify(outcomes, null, 2));
+  for (const o of outcomes) report(o);
+}
+
+const report = (o: Outcome): void =>
+  console.log(
+    `${String(o.case).padStart(2)} ${o.startedBy.padEnd(6)} ${o.verdict.padEnd(9)} ${o.seconds}s  ${o.title}${o.why.length ? `\n     ${o.why.join("; ")}` : ""}`,
+  );
 
 async function runOne(c: BehaviorCase, startedBy: StartedBy, rep: number): Promise<Outcome> {
   const dir = path.join(path.resolve(values.out), `case-${c.id}-${startedBy}-${rep}`);
@@ -120,24 +176,22 @@ async function runOne(c: BehaviorCase, startedBy: StartedBy, rep: number): Promi
     model: values.model,
     skill: values.skill === "none" ? null : path.resolve(values.skill),
     docs: c.docs,
+    appData: c.appData ?? {},
     env: kind === "real" ? {} : { RIG_SCRIPT: kind, RIG_CASE: String(c.id) },
     turnLimitMs: Number(values["turn-limit"]) * 1000,
   });
-  let verdict: Outcome["verdict"];
-  let why: string[];
+  let judged: Judged;
   try {
     const evidence = await play(c, trial);
     fs.writeFileSync(path.join(dir, "evidence.json"), JSON.stringify(evidence, null, 2));
-    const cannot = cannotJudge(c, evidence.stream);
-    why = cannot ? [cannot] : [...c.grade(evidence), ...alwaysWrong(evidence)];
-    verdict = cannot ? "no result" : why.length === 0 ? "pass" : "fail";
-    if (!cannot && !trial.skillUnchanged()) {
-      verdict = "no result";
-      why = ["The installed instructions were replaced during the run"];
-    }
+    judged = trial.skillUnchanged()
+      ? judge(c, evidence)
+      : { verdict: "no result", why: ["The installed instructions were replaced during the run"] };
   } catch (err) {
-    verdict = err instanceof Stalled ? "fail" : "no result";
-    why = [err instanceof NoResult || err instanceof Stalled ? err.message : String(err)];
+    judged = {
+      verdict: err instanceof Stalled ? "fail" : "no result",
+      why: [err instanceof NoResult || err instanceof Stalled ? err.message : String(err)],
+    };
     await trial.page?.screenshot({ path: path.join(dir, "screen.png") }).catch(() => {});
   } finally {
     await trial.stop();
@@ -145,22 +199,16 @@ async function runOne(c: BehaviorCase, startedBy: StartedBy, rep: number): Promi
   const tokenPrinted = redactToken(dir);
   const stream = trial.stream();
   const results = stream.filter((l) => l.type === "result");
-  const refused = results.flatMap((r) => r.permission_denials ?? []).map((d) => d.tool_name ?? "?");
-  // Claude Code's own check refusing the edit the user asked for says nothing about Claude.
-  if (verdict === "fail" && c.id === 9 && refused.some((n) => shortName(n) === "tandem_edit")) {
-    verdict = "no result";
-    why.push("Claude Code's safety check refused the edit");
-  }
   return {
     case: c.id,
     title: c.title,
     startedBy,
     rep,
-    verdict,
-    why: why.map(withoutToken),
+    ...judged,
+    why: judged.why.map(withoutToken),
     model: stream.find((l) => l.subtype === "init")?.model,
     openedSkill: openedSkill(stream),
-    refusedByClaudeCode: [...new Set(refused)],
+    refusedByClaudeCode: [...new Set(refusedTools(stream))],
     tools: toolCalls(stream).map((t) => shortName(t.name)),
     turns: results.length,
     costUsd: results.at(-1)?.total_cost_usd,
@@ -170,6 +218,10 @@ async function runOne(c: BehaviorCase, startedBy: StartedBy, rep: number): Promi
   };
 }
 
+if (values.regrade) {
+  regrade(path.resolve(values.regrade));
+  process.exit(0);
+}
 if (values.start && !["tandem", "hand"].includes(values.start)) {
   throw new Error("--start: tandem or hand");
 }
@@ -198,9 +250,7 @@ const outcomes: Outcome[] = [];
 for (const { c, s, rep } of plan) {
   const o = await runOne(c, s, rep);
   outcomes.push(o);
-  console.log(
-    `${String(c.id).padStart(2)} ${s.padEnd(6)} ${o.verdict.padEnd(9)} ${o.seconds}s  ${c.title}${o.why.length ? `\n     ${o.why.join("; ")}` : ""}`,
-  );
+  report(o);
   fs.writeFileSync(
     path.join(path.resolve(values.out), "summary.json"),
     JSON.stringify(outcomes, null, 2),

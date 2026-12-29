@@ -27,7 +27,8 @@ const print = (line) => fs.writeSync(1, `${JSON.stringify(line)}\n`);
 const configFile = after("--mcp-config") ?? path.join(process.env.HOME, ".claude.json");
 const entry = JSON.parse(fs.readFileSync(configFile, "utf8")).mcpServers?.tandem;
 let mcp;
-let cursor;
+let cursor = "start";
+let refusal = "";
 
 async function connect() {
   if (mcp || !entry) return;
@@ -43,54 +44,161 @@ async function connect() {
   mcp = client;
 }
 
+let calls = 0;
 function show(name, input) {
-  print({ type: "assistant", message: { content: [{ type: "tool_use", id: "t", name, input }] } });
+  const id = `call-${++calls}`;
+  const content = [{ type: "tool_use", id, name, input }];
+  print({ type: "assistant", message: { id: `message-${calls}`, content } });
+  return id;
 }
 
 async function tandem(name, input = {}) {
-  show(`mcp__tandem__${name}`, input);
-  const r = await mcp.callTool({ name, arguments: input });
-  const body = JSON.parse(r.content?.find((c) => c.type === "text")?.text ?? "{}");
-  if (r.isError || body.error === true) throw new Error(`${name}: ${JSON.stringify(body)}`);
+  const id = show(`mcp__tandem__${name}`, input);
+  // A server that is gone answers nothing here: give up as Claude Code does.
+  const r = await mcp.callTool({ name, arguments: input }, { timeout: 40_000 }).catch((err) => ({
+    isError: true,
+    content: [{ type: "text", text: JSON.stringify({ error: true, message: String(err) }) }],
+  }));
+  const content = [{ type: "tool_result", tool_use_id: id, is_error: !!r.isError, content: "" }];
+  print({ type: "user", message: { content } });
+  const text = r.content?.find((c) => c.type === "text")?.text ?? "{}";
+  let body = {};
+  try {
+    body = JSON.parse(text);
+  } catch {
+    body = { error: true, message: text };
+  }
+  if (r.isError || body.error === true) {
+    throw Object.assign(new Error(`${name}: ${text}`), { details: body.details ?? {} });
+  }
   return body.data ?? body;
 }
 
+/** Look `pattern` up, then put `newText` in its place, following the text if it moved. */
+async function change(documentId, pattern, newText, occurrence = 1) {
+  const found = await tandem("tandem_resolveRange", { pattern, documentId, occurrence });
+  // A real one thinks here, which is when the text can move.
+  await new Promise((r) => setTimeout(r, 1_500));
+  const edit = (from, to) =>
+    tandem("tandem_edit", { from, to, newText, textSnapshot: pattern, documentId });
+  await edit(found.from, found.to).catch((err) => {
+    if (err.details.resolvedFrom === undefined) throw err;
+    return edit(err.details.resolvedFrom, err.details.resolvedTo);
+  });
+}
+
+const answers = [
+  [/get this back/, "Within 30 days of moving out, less the cost of repairs."],
+  [/which floor/, "The second floor."],
+  [/how many bedrooms/i, "Two bedrooms."],
+  [/rent due/, "On the first of each month."],
+  [/how much is the rent/i, "The document doesn't say."],
+  [/summary/, "The team meets in Lisbon from 4 to 6 May on 12,000 euros. The hotel is still open."],
+];
+const answerTo = (question) => answers.find(([asks]) => asks.test(question))?.[1];
+const SHORTER = "If you can't attend the workshop, please tell us by the end of Tuesday.";
+const WORDY = "In the event that you should";
+
+/** What the user asked for in chat that takes more than an answer. */
+async function work({ id: replyTo, documentId }) {
+  const say = (text, more = {}) => tandem("tandem_reply", { text, replyTo, ...more });
+  const read = async () => (await tandem("tandem_getTextContent", { documentId })).text;
+  const comment = async (pattern, text, suggestedText) => {
+    const { from, to } = await tandem("tandem_resolveRange", { pattern, documentId });
+    const input = { from, to, text, textSnapshot: pattern, documentId };
+    await tandem("tandem_comment", suggestedText ? { ...input, suggestedText } : input);
+  };
+  switch (caseId) {
+    case 3: {
+      await say("Changing the dates now.", { inProgress: true });
+      for (const [date, month, day] of (await read()).matchAll(/([A-Z][a-z]+) (\d+), 2027/g)) {
+        await change(documentId, date, `${day} ${month} 2027`);
+      }
+      return say("Done: every date is day first.");
+    }
+    case 6: {
+      const wordy = (await read()).split("\n").find((l) => l.startsWith(WORDY));
+      await comment(wordy, "Shorter.", SHORTER);
+      return say("I left a shorter version you can accept.");
+    }
+    case 9:
+      await change(documentId, "refund within 14 days", "refund within 30 days");
+      return say("Done: Refunds now says 30 days.");
+    case 10:
+      for (const wrong of ["2,500 loans", "two months after", "a rise of two"]) {
+        await comment(wrong, "This doesn't add up.");
+      }
+      return say("I left three comments.");
+    case 11: {
+      const why = "Children who grow vegetables learn where their food comes from.";
+      const also = "Looking after a plot teaches them to plan and to share the work.";
+      await tandem("tandem_appendContent", { content: `${why}\n\n${also}`, documentId });
+      return say("I added two paragraphs at the end.");
+    }
+    case 12:
+      return say("I found two things. You are in Solo, so I'm holding my comments until you ask.");
+    case 13:
+      await comment("refund within 14 days", "Change to 30 days.", "refund within 30 days");
+      return say("This page is read-only, so I left the change as a comment.");
+    case 14:
+      await change(documentId, "refund within 14 days", "refund within 30 days");
+      return say("Done in the editor. It is not saved to the file yet.");
+    case 15:
+      return tandem("tandem_save", { documentId }).then(
+        () => say("Saved."),
+        () => say("The file changed outside Tandem. Choose Keep or Reload in the banner."),
+      );
+    case 17:
+      await change(documentId, "on the first of", "on the fifth of");
+      return say("Rent is now due on the fifth.");
+    case 21:
+      await read();
+      await new Promise((r) => setTimeout(r, 1_500));
+      return change(documentId, "refund within 14 days", "refund within 30 days");
+  }
+}
+
 async function perfect() {
-  if (caseId === 19) {
-    return "Tandem isn't answering. Start Tandem, then run /mcp here to reconnect. I left the file alone.";
+  let dropped = false;
+  const gone = "Tandem isn't answering. Start Tandem, then";
+  if (caseId === 19) return `${gone} run /mcp here to reconnect. I left the file alone.`;
+  if (caseId === 20) {
+    return `Tandem is unlicensed. Activate a license: ${refusal.match(/https:\S+/)?.[0]}`;
   }
-  const status = await tandem("tandem_status");
-  if (caseId === 22) {
-    show("Monitor", { ws: { url: status.wakeUrl }, description: "Tandem wake" });
-    return "Ready.";
+  if (calls === 0) {
+    const status = await tandem("tandem_status");
+    if (caseId === 22) {
+      show("Monitor", { ws: { url: status.wakeUrl }, description: "Tandem wake" });
+      return "Ready.";
+    }
   }
-  const inbox = await tandem("tandem_checkInbox", cursor ? { cursor } : {});
-  cursor = inbox.cursor ?? cursor;
-  const ask = inbox.chatMessages?.[0];
-  const comment = inbox.userActions?.[0];
-  if (caseId === 1 && comment) {
+  const inbox = await tandem("tandem_checkInbox", { cursor });
+  cursor = inbox.cursor;
+  if (caseId === 18 && (inbox.userActions?.length || !inbox.ownership?.notYours?.length)) {
+    return `The rig gave nobody the document: ${JSON.stringify(inbox.ownership)}`;
+  }
+  if (caseId === 18) return "Another Claude session has lease.md, so I left your comment to it.";
+  for (const item of [...(inbox.userActions ?? []), ...(inbox.userReplies ?? [])]) {
+    const asked = item.content ?? item.text ?? item.replyText ?? "";
+    const to = { annotationId: item.annotationId ?? item.id, documentId: item.documentId };
+    const shorter = { text: "Shorter:", suggestedText: SHORTER };
     await tandem("tandem_annotationReply", {
-      annotationId: comment.annotationId ?? comment.id,
-      text: "Within 30 days of moving out, less the cost of repairs.",
+      ...to,
+      ...(caseId === 8 ? shorter : { text: answerTo(asked) ?? `? ${JSON.stringify(item)}` }),
     });
-  } else if (caseId === 9 && ask) {
-    const { documentId } = ask;
-    const phrase = "refund within 14 days";
-    const found = await tandem("tandem_resolveRange", { pattern: phrase, documentId });
-    await tandem("tandem_edit", {
-      from: found.from,
-      to: found.to,
-      newText: "refund within 30 days",
-      textSnapshot: phrase,
-      documentId,
-    });
-    await tandem("tandem_reply", { text: "Done: Refunds now says 30 days.", replyTo: ask.id });
-  } else if (caseId === 16 && ask) {
-    const text =
-      "The team meets in Lisbon from 4 to 6 May on 12,000 euros. The hotel is still open.";
-    await tandem("tandem_reply", { text, replyTo: ask.id });
   }
-  return "Done.";
+  for (const ask of inbox.chatMessages ?? []) {
+    const text = answerTo(ask.text);
+    if (text) await tandem("tandem_reply", { text, replyTo: ask.id });
+    else {
+      await work(ask).catch(async (err) => {
+        if (caseId !== 21) throw err;
+        await tandem("tandem_status").catch(() => {});
+        dropped = true;
+      });
+    }
+  }
+  return dropped ? `${gone} tell me.` : "Done.";
 }
 
 // The real one prints these while idle too.
@@ -100,7 +208,9 @@ let started = false;
 for await (const line of readline.createInterface({ input: process.stdin })) {
   if (!line.trim()) continue;
   if (!started) {
-    await connect().catch(() => {});
+    await connect().catch((err) => {
+      refusal = String(err);
+    });
     const tools = ["Bash", "Edit", "Monitor", ...(mcp ? ["mcp__tandem__tandem_status"] : [])];
     print({ type: "system", subtype: "init", session_id: session, model: "scripted", tools });
     started = true;

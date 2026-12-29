@@ -11,10 +11,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from "@hocuspocus/provider";
+import { Client } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { type Browser, chromium, type Page } from "@playwright/test";
 import WebSocket from "ws";
 import * as Y from "yjs";
-import { extractText } from "../../src/server/mcp/document-model.js";
+import { extractText, getElementText } from "../../src/server/mcp/document-model.js";
 import {
   CTRL_ROOM,
   Y_MAP_ANNOTATION_REPLIES,
@@ -56,6 +58,8 @@ export interface TrialOptions {
   /** SKILL.md to install, or null for none. */
   skill: string | null;
   docs: Record<string, string>;
+  /** Files to put in Tandem's app data, by name. */
+  appData: Record<string, unknown>;
   /** Extra variables, for scripted-claude.mjs. */
   env?: Record<string, string>;
   turnLimitMs: number;
@@ -67,6 +71,7 @@ interface StreamBlock {
   id?: string;
   input?: Record<string, unknown>;
   text?: string;
+  tool_use_id?: string;
 }
 export interface StreamLine {
   type: string;
@@ -79,16 +84,25 @@ export interface StreamLine {
   num_turns?: number;
   permission_denials?: { tool_name?: string }[];
   modelUsage?: Record<string, unknown>;
-  message?: { content?: StreamBlock[] | string; model?: string };
+  message?: { id?: string; content?: StreamBlock[] | string; model?: string };
 }
 export interface ToolCall {
   name: string;
   input: Record<string, unknown>;
 }
+export interface ToolUse extends ToolCall {
+  id: string;
+  /** Where in the stream it stands. */
+  line: number;
+  /** Calls made side by side share one. */
+  messageId: string;
+}
 
 /** What a trial left behind. */
 export interface Observed {
   text: Record<string, string>;
+  /** Each top-level block of a document. */
+  blocks: Record<string, { type: string; text: string }[]>;
   annotations: Record<string, Annotation[]>;
   replies: Record<string, AnnotationReply[]>;
   chat: ChatMessage[];
@@ -109,15 +123,27 @@ export function parseStream(raw: string): StreamLine[] {
   return out;
 }
 
-export function toolCalls(lines: StreamLine[]): ToolCall[] {
-  return lines.flatMap((l) => {
-    const content = l.type === "assistant" ? l.message?.content : undefined;
-    if (!Array.isArray(content)) return [];
-    return content
-      .filter((b) => b.type === "tool_use")
-      .map((b) => ({ name: b.name ?? "", input: b.input ?? {} }));
-  });
+const blocksOf = (l: StreamLine): StreamBlock[] =>
+  Array.isArray(l.message?.content) ? l.message.content : [];
+
+export function toolUses(lines: StreamLine[]): ToolUse[] {
+  return lines.flatMap((l, line) =>
+    l.type !== "assistant"
+      ? []
+      : blocksOf(l)
+          .filter((b) => b.type === "tool_use")
+          .map((b) => ({
+            name: b.name ?? "",
+            input: b.input ?? {},
+            id: b.id ?? "",
+            line,
+            messageId: l.message?.id ?? String(line),
+          })),
+  );
 }
+
+export const toolCalls = (lines: StreamLine[]): ToolCall[] =>
+  toolUses(lines).map(({ name, input }) => ({ name, input }));
 
 /** `mcp__tandem__tandem_edit` and the plugin's spelling both read `tandem_edit`. */
 export const shortName = (name: string): string => name.replace(/^mcp__.*__/, "");
@@ -180,6 +206,14 @@ export class Trial {
   private hand: ChildProcess | undefined;
   private browser: Browser | undefined;
   private docIds: Record<string, string> = {};
+  private other: Client | undefined;
+  /** Claude has finished its turn, or the trial is over. */
+  private idle = true;
+  /** The rig stopped Tandem. */
+  tandemGone = false;
+  steppedIn: number | undefined;
+  /** How much of the stream was there when the user last acted. */
+  actedAt = 0;
   page!: Page;
 
   constructor(readonly opts: TrialOptions) {
@@ -248,6 +282,7 @@ export class Trial {
         },
       ],
     });
+    for (const [name, value] of Object.entries(this.opts.appData)) write(name, value);
   }
 
   /** What `tandem setup` writes, then the skill under test in place of the shipped one. */
@@ -359,11 +394,96 @@ export class Trial {
     this.hand?.stdin?.write(`${JSON.stringify(turn)}\n`);
   }
 
+  /** Mark this point in the stream: from here on, Claude faces what the rig just did. */
+  stepIn(): void {
+    this.steppedIn = this.stream().length;
+  }
+
+  /** Wait until Claude has the answer of one of these tools, called since the user last acted. */
+  async toolAnswered(names: string[]): Promise<boolean> {
+    const from = this.actedAt;
+    for (;;) {
+      const lines = this.stream();
+      const asked = new Set(
+        toolUses(lines)
+          .filter((u) => u.line >= from && names.includes(shortName(u.name)))
+          .map((u) => u.id),
+      );
+      const answered = lines
+        .slice(from)
+        .some(
+          (l) =>
+            l.type === "user" && blocksOf(l).some((b) => b.tool_use_id && asked.has(b.tool_use_id)),
+        );
+      if (answered) return true;
+      if (this.idle) return false;
+      await sleep(40);
+    }
+  }
+
+  async untilText(name: string, text: string): Promise<void> {
+    await until(
+      async () => (await this.observe()).text[name]?.includes(text),
+      10_000,
+      () => new NoResult(`What the user typed never reached ${name}`),
+    );
+  }
+
+  changeOnDisk(name: string, text: string): void {
+    fs.writeFileSync(this.doc(name), text);
+  }
+
+  async killTandem(): Promise<void> {
+    if (!this.server) return;
+    const gone = new Promise((r) => this.server?.once("exit", r));
+    this.server.kill("SIGKILL");
+    await gone;
+    this.tandemGone = true;
+  }
+
+  /** A second Claude Code session, through the same bridge, that opens a document for itself. */
+  async otherClaudeOpens(name: string): Promise<void> {
+    const config = JSON.parse(fs.readFileSync(path.join(this.home, ".claude.json"), "utf8"));
+    const entry = config.mcpServers.tandem as {
+      command: string;
+      args: string[];
+      env?: Record<string, string>;
+    };
+    this.other = new Client({ name: "claude-code", version: "2.0.0" });
+    await this.other.connect(
+      new StdioClientTransport({
+        command: entry.command,
+        args: entry.args,
+        env: {
+          ...(this.env() as Record<string, string>),
+          ...entry.env,
+          CLAUDECODE: "1",
+          CLAUDE_CODE_SESSION_ID: "00000000-0000-4000-8000-000000000018",
+        },
+        stderr: "ignore",
+      }),
+    );
+    const opened = await this.other.callTool({
+      name: "tandem_open",
+      arguments: { filePath: this.doc(name) },
+    });
+    if (opened.isError) throw new NoResult(`The other session could not open ${name}`);
+  }
+
   /**
    * Wait until a turn has ended since `before` results, and nothing has come for a while. "Not
    * busy" alone would pass before the wake is written, and between two turns.
    */
   async waitForFinish(before: number): Promise<void> {
+    this.idle = false;
+    try {
+      await this.finished(before);
+    } finally {
+      this.idle = true;
+    }
+  }
+
+  private async finished(before: number): Promise<void> {
     let seen = -1;
     let since = Date.now();
     const done = async () => {
@@ -435,10 +555,15 @@ export class Trial {
     // A record's identity is its key in the map, whatever `id` it carries.
     const values = <T>(doc: Y.Doc, map: string) =>
       [...doc.getMap(map).entries()].map(([id, v]) => ({ ...(v as T), id }));
-    const seen: Observed = { text: {}, annotations: {}, replies: {}, chat: [] };
+    const seen: Observed = { text: {}, blocks: {}, annotations: {}, replies: {}, chat: [] };
     for (const [name, id] of Object.entries(this.docIds)) {
       await this.room(id, token, (doc) => {
         seen.text[name] = extractText(doc);
+        seen.blocks[name] = doc
+          .getXmlFragment("default")
+          .toArray()
+          .filter((b) => b instanceof Y.XmlElement)
+          .map((b) => ({ type: b.nodeName, text: getElementText(b) }));
         seen.annotations[name] = values<Annotation>(doc, Y_MAP_ANNOTATIONS);
         seen.replies[name] = values<AnnotationReply>(doc, Y_MAP_ANNOTATION_REPLIES);
       });
@@ -450,6 +575,7 @@ export class Trial {
 
   async stop(): Promise<void> {
     await this.browser?.close().catch(() => {});
+    await this.other?.close().catch(() => {});
     for (const child of [this.hand, this.server]) {
       if (!child || child.exitCode !== null || child.signalCode !== null) continue;
       const gone = new Promise((r) => child.once("exit", r));

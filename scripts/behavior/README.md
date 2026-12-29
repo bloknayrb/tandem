@@ -5,13 +5,13 @@ descriptions: does it answer a comment in its thread, change the right phrase, i
 in a document, say what to do when Tandem isn't running, set up its wake watch.
 
 Each trial is a new Tandem with its own app data, a new home folder, one Claude Code session and a
-real editor window that comments and chats as the user does. `cases.ts` holds the cases, and each one
+real editor window that comments and chats as the user does. `cases-*.ts` hold the cases, and each one
 grades itself from the documents, the comments, the chat and the tool calls. No model judges another.
 
 | Result | Meaning |
 |---|---|
 | `pass` / `fail` | Claude ran, and did or did not do the case. Starting and never finishing is a fail. |
-| `no result` | Nothing to judge: Claude Code never ran, hit a usage limit, refused the edit by its own safety check, or offers no Monitor tool (case 22). |
+| `no result` | Nothing to judge: Claude Code never ran, hit a usage limit, refused the edit by its own safety check, or worked too fast or too slow for what the case does to it. |
 
 ## Running it
 
@@ -35,6 +35,13 @@ the container. Results land in `behavior-results/` (or `$RESULTS`): `summary.jso
 stream, the evidence and the logs.
 
 **Run `perfect` and `idle` after changing a case.** A case that `idle` passes tests nothing.
+
+**A failure can be the case's fault.** Read `evidence.json` and the stream before blaming Claude. After
+fixing how a case is graded, `npx tsx scripts/behavior/run.ts --regrade behavior-results` judges the
+recorded trials again without running a session.
+
+Cases 7 and 10 are judgment, so a person reads `toRead` in the summary. They run only for a new model,
+in the session Tandem starts.
 
 ## The sign-in
 
