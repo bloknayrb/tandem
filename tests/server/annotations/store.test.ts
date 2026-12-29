@@ -861,10 +861,11 @@ describe("partially-readable file on load (#1791)", () => {
       .mockRejectedValueOnce(Object.assign(new Error("no space"), { code: "ENOSPC" }));
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      await createStore(HASH_A, { filePath: FILE_A }).load();
+      // Without a copy the file is the only one with those rows, so it isn't loaded.
+      const loading = createStore(HASH_A, { filePath: FILE_A }).load();
+      await expect(loading).rejects.toThrow(/1 unreadable annotation.*no copy was kept/);
       const lines = errorSpy.mock.calls.map((c) => c.map(String).join(" "));
       expect(lines.some((l) => l.includes("a copy of all its rows was kept"))).toBe(false);
-      expect(lines.some((l) => l.includes("NOT preserved"))).toBe(true);
     } finally {
       copySpy.mockRestore();
       errorSpy.mockRestore();

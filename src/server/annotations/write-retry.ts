@@ -15,6 +15,8 @@
  * file produces are those two.
  */
 
+import { isStartupRestoreInProgress } from "../startup-notices.js";
+
 /** Waits before each retry: 3 retries, about 3 s, on top of atomicWrite's own. */
 const DEFAULT_DELAYS_MS: readonly number[] = [250, 750, 2000];
 
@@ -57,6 +59,25 @@ export async function withTransientRetry(
   }
 }
 
+/** Waits all opens of one session restore may add up to, about; past it they try once. */
+const RESTORE_WAIT_MS = 3000;
+let restoreWaited = 0;
+
+/**
+ * The same, for what an open waits on. Session restore opens one tab after
+ * another before the server listens, inside the desktop shell's 30 s limit, and
+ * a folder nobody may read would hold up every one of them.
+ */
+export async function withOpenRetry(task: () => Promise<unknown>, retry = true): Promise<void> {
+  const restoring = isStartupRestoreInProgress();
+  const from = Date.now();
+  try {
+    await withTransientRetry(task, retry && (!restoring || restoreWaited < RESTORE_WAIT_MS));
+  } finally {
+    if (restoring) restoreWaited += Date.now() - from;
+  }
+}
+
 /**
  * Tests only. Turn the retry on or off whatever the platform, and shorten its
  * waits or replace them with a promise the test releases; `undefined` restores
@@ -71,4 +92,5 @@ export function setWriteRetryForTesting(
   enabled = options?.enabled ?? process.platform === "win32";
   delaysMs = options?.delaysMs ?? DEFAULT_DELAYS_MS;
   sleep = options?.sleep ?? realSleep;
+  restoreWaited = 0;
 }

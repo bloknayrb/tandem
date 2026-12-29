@@ -76,6 +76,7 @@ import {
   isStoreReadOnly,
 } from "./store.js";
 import { normalizeReply, quarantineReplies, recordTombstone } from "./sync.js";
+import { withOpenRetry } from "./write-retry.js";
 
 // Envelope filename shape is hoisted to ./doc-hash.ts as ENVELOPE_FILENAME_RE
 // so rename-recovery + session-cleanup share one source of truth (any drift
@@ -141,9 +142,9 @@ async function isVanishedRenameSource(
  *   `normalizeReply` rejects would be dropped by the next snapshot, so the
  *   recovered copy replaces it.
  * - `private` is sticky either way, applied HERE rather than left to the next
- *   `loadAndMerge`, whose fast path (an unreadable file reads as empty) skips
- *   the merge: a winning live copy is stamped private if the recovered one is,
- *   and a recovered copy is stamped if the live one is.
+ *   `loadAndMerge`, which merges nothing when the file can't be read: a winning
+ *   live copy is stamped private if the recovered one is, and a recovered copy
+ *   is stamped if the live one is.
  */
 function recoveredReplyToWrite(
   reply: AnnotationReplyRecordV1,
@@ -189,14 +190,17 @@ async function findRenameSources(
   // be used to build a filesystem path (path-injection + a legacy envelope's
   // `docHash` can disagree with its filename, e.g. `docHash: ""`).
   const candidates: { doc: AnnotationDocV1; file: string }[] = [];
+  let patient = true;
   for (const file of files) {
     if (!ENVELOPE_FILENAME_RE.test(file)) continue;
     if (file === currentFile) continue; // can't be its own source
 
-    let raw: string;
+    let raw = "";
+    const read = async () => (raw = await fs.readFile(path.join(dir, file), "utf-8"));
     try {
-      raw = await fs.readFile(path.join(dir, file), "utf-8");
+      await withOpenRetry(read, patient);
     } catch {
+      patient = false; // one wait a scan: a folder can hold hundreds
       continue; // unreadable — skip, never fail the whole recovery
     }
     const met = /"contentHash":"([a-f0-9]+)"/.exec(raw)?.[1];

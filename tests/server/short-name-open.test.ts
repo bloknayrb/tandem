@@ -1668,8 +1668,8 @@ describe("records saved under the short spelling are moved, per kind, only into 
   });
 
   // The same, with the file readable again by the time the open would rewrite
-  // it: what stops the write is that its records are not in the document, not
-  // that the file still cannot be read.
+  // it: what stops the write is that a document whose load failed has no store,
+  // not that the file still cannot be read.
   it("a moved envelope whose load failed is not rewritten even when it is readable again a moment later", async () => {
     await storeOldPair();
     const before = await fs.readFile(oldEnvelope());
@@ -1681,9 +1681,10 @@ describe("records saved under the short spelling are moved, per kind, only into 
     const readsOfIt = reads.mock.calls.filter((c) => c[0] === newEnvelope()).length;
     restoreReads();
 
-    // The load failed and a later read (the rewrite's own check) succeeded.
+    // Only the load's read failed, and the open did not come back to the file.
     expect(hasComment(opened.documentId)).toBe(false);
-    expect(readsOfIt).toBeGreaterThan(LOAD_READS);
+    expect(getFileSyncContext(opened.documentId)).toBeUndefined();
+    expect(readsOfIt).toBe(LOAD_READS);
     expect((await fs.readFile(newEnvelope())).equals(before)).toBe(true);
     await quiesceForTesting();
     expect((await fs.readFile(newEnvelope())).equals(before)).toBe(true);

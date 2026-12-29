@@ -22,6 +22,7 @@ const RENAME_SEMANTIC_ERROR_CODES = new Set([
   "ALREADY_EXISTS",
   "RENAME_IN_PROGRESS",
   "SAVE_IN_PROGRESS",
+  "COMMENTS_UNREAD",
 ]);
 
 /** Exported for unit testing (cr-2) — pure, no client/server wiring needed. */

@@ -114,8 +114,6 @@ export interface SyncContext {
   /** Output of `docHash(filePath)`. */
   docHash: string;
   meta: SyncMeta;
-  /** The file is there but could not be read, so the document may lack its comments. */
-  unread?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -272,7 +270,7 @@ export function queueSnapshot(ctx: SyncContext): void {
 
 /** `queueSnapshot` for a document about to close, which gets no file for having no comments. */
 export function queueClosingSnapshot(ctx: SyncContext): void {
-  if (!ctx.unread && ctx.ydoc.getMap(Y_MAP_ANNOTATIONS).size > 0) queueSnapshot(ctx);
+  if (ctx.ydoc.getMap(Y_MAP_ANNOTATIONS).size > 0) queueSnapshot(ctx);
 }
 
 // ---------------------------------------------------------------------------
@@ -492,9 +490,11 @@ function mergeMap<T extends { rev: number; editedAt?: number }>(
  *
  * Algorithm (see the Phase 1 plan §"Merge rules" for background):
  *
- *   1. `store.load()` returns a migrated empty envelope on fresh-install or
- *      read error. `parseAnnotationDoc` has already quarantined corrupt
- *      files and parked future-schema files at `.future` by this point.
+ *   1. `store.load()` returns a migrated empty envelope on fresh-install.
+ *      `parseAnnotationDoc` has already quarantined corrupt files and parked
+ *      future-schema files at `.future` by this point. A file whose rows stay
+ *      behind rejects instead (`unread-envelope.ts`), and so does this, before
+ *      an observer exists that could write over it.
  *
  *   2. Fast path: if the file is empty AND the Y.Map already has annotations
  *      (first-upgrade case — pre-plan session state hitting post-plan code),
@@ -539,7 +539,6 @@ export async function loadAndMerge(
 ): Promise<ObserverCleanup> {
   const { ydoc, store, docHash, meta } = ctx;
   const file = await store.load();
-  ctx.unread = file.unread === true;
 
   // Rename only (#1040, window a2): fold the oldHash tombstone ledger forward
   // into `docHash` AFTER the `store.load()` read resolves but BEFORE the seed +
@@ -557,8 +556,7 @@ export async function loadAndMerge(
 
   const fileEmpty =
     file.annotations.length === 0 && file.replies.length === 0 && file.tombstones.length === 0;
-  // A file that could not be read may hold comments the Y.Maps lack, so it is not written over.
-  const ymapHasNews = !ctx.unread && annMap.size + repMap.size > 0;
+  const ymapHasAnything = annMap.size > 0 || repMap.size > 0;
 
   // Seed tombstones from the file first so the observer (registered below)
   // picks them up on its first snapshot. Highest rev wins on duplicate ids
@@ -617,7 +615,7 @@ export async function loadAndMerge(
     // Y.Maps currently hold. No merge work needed. A rowless file is
     // rewritten only to drop a marker (flag off): with the Y.Maps empty there
     // is nothing stripped, and a marker alone is not worth creating a file.
-    if (ymapHasNews || (rewrite && fileTrusted)) {
+    if (ymapHasAnything || (rewrite && fileTrusted)) {
       store.queueWrite(() => snapshot(ydoc, docHash, meta));
     }
     // Both sides empty (and no migrated-forward tombstone) — nothing to merge.

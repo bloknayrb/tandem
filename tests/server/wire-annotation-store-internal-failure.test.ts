@@ -212,6 +212,32 @@ describe("wireAnnotationStore — internal-failure signalling (#1057)", () => {
   });
 });
 
+describe("a document whose comments were read but not merged", () => {
+  it("is not renamed, which would delete the only file that has them", async () => {
+    const { docId, filePath, doc } = await openFileDoc("unmerged.md", "body", { wire: false });
+    const store = createStore(docHash(filePath), { filePath });
+    store.queueWrite(() => ({
+      schemaVersion: 1,
+      docHash: docHash(filePath),
+      meta: { filePath, lastUpdated: 0 },
+      annotations: [makeAnnotation("a")] as never,
+      tombstones: [],
+      replies: [],
+    }));
+    await store.flush();
+    syncOverride.loadAndMergeImpl = () => {
+      throw new Error("simulated merge failure");
+    };
+    await wireAnnotationStore(docId, doc, filePath, { allowRecovery: false });
+    expect(await renameDocument(docId, "other.md")).toMatchObject({ errorCode: "COMMENTS_UNREAD" });
+    expect(await fileExists(envelopePath(docHash(filePath)))).toBe(true);
+
+    syncOverride.loadAndMergeImpl = null;
+    await wireAnnotationStore(docId, doc, filePath, { allowRecovery: false });
+    expect(await renameDocument(docId, "other.md")).toMatchObject({ status: "renamed" });
+  });
+});
+
 describe("renameDocument — internal re-wire failure disposes the stale observer (#1057)", () => {
   // The gap #1057 closes: an INTERNAL loadAndMerge throw during the Phase-3
   // re-wire. wireAnnotationStore swallows it (so the committed rename stays

@@ -51,13 +51,15 @@ import {
   parseAnnotationDoc,
   SCHEMA_VERSION,
 } from "./schema.js";
-import { setWriteRetryForTesting, withTransientRetry } from "./write-retry.js";
+import { resetUnreadForTesting } from "./unread-envelope.js";
+import { setWriteRetryForTesting, withOpenRetry, withTransientRetry } from "./write-retry.js";
 
 // ---------------------------------------------------------------------------
 // Public types
 // ---------------------------------------------------------------------------
 
 export interface DocStore {
+  /** Rejects when the file's rows stay behind on disk (`unread-envelope.ts`). */
   load(): Promise<AnnotationDocV1>;
   /**
    * Enqueue a debounced write. The `snapshot` thunk is invoked at
@@ -727,17 +729,13 @@ async function loadOne(docHash: string, filePath: string): Promise<AnnotationDoc
   // Read after the queued writes, so a reload never merges a file one then replaces (#2623).
   await diskWrites.get(docHash); // tails never reject
   const target = filePathFor(docHash);
-  let raw: string;
+  let raw = "";
   try {
-    raw = await fs.readFile(target, "utf-8");
+    // A scanner or a sync client can hold the file for a moment, as for a write (#2623).
+    await withOpenRetry(async () => (raw = await fs.readFile(target, "utf-8")));
   } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    if (code === "ENOENT") return emptyDoc(docHash, filePath);
-    // Hard read error — fall back to empty and log; don't crash the server.
-    console.error(
-      `[ANNOTATION-STORE] Failed to read ${target}: ${(err as Error).message}. Returning empty doc.`,
-    );
-    return { ...emptyDoc(docHash, filePath), unread: true };
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return emptyDoc(docHash, filePath);
+    throw new Error(`could not read ${target}`, { cause: err });
   }
 
   const result = parseAnnotationDoc(raw);
@@ -757,15 +755,11 @@ async function loadOne(docHash: string, filePath: string): Promise<AnnotationDoc
       // fixes it. Hashing the raw bytes gives both: identical content
       // re-opens to EEXIST (one copy), different content parks its own.
       const partialPath = await preservePartialEnvelope(target, raw);
-      // Only claim the copy exists when it does: this line is the partial
-      // branch's one surface, and a reader who believes the rows are safe on
-      // disk lets the next snapshot clobber the only copy (#1791 review).
+      const had = `${target} had ${result.skipped.annotations} unreadable annotation(s) and ${result.skipped.replies} unreadable reply(ies)`;
+      // Without a copy this file is the only one with those rows (#1791 review).
+      if (partialPath === null) throw new Error(`${had}, and no copy was kept`);
       console.error(
-        `[ANNOTATION-STORE] ${target} had ${result.skipped.annotations} unreadable annotation(s) and ${result.skipped.replies} unreadable reply(ies); ${
-          partialPath === null
-            ? "those rows were NOT preserved and the next write will drop them."
-            : `a copy of all its rows was kept at ${partialPath}.`
-        }`,
+        `[ANNOTATION-STORE] ${had}; a copy of all its rows was kept at ${partialPath}.`,
       );
     }
     return result.doc;
@@ -774,11 +768,9 @@ async function loadOne(docHash: string, filePath: string): Promise<AnnotationDoc
   if (result.error === "corrupt") {
     const quarantinePath = `${target}.corrupt.${Date.now()}`;
     try {
-      await fs.rename(target, quarantinePath);
+      await withOpenRetry(() => fs.rename(target, quarantinePath));
     } catch (renameErr) {
-      console.error(
-        `[ANNOTATION-STORE] Failed to quarantine corrupt file ${target}: ${(renameErr as Error).message}`,
-      );
+      throw new Error(`could not quarantine corrupt file ${target}`, { cause: renameErr });
     }
     // Throttled toast so a corrupt-on-boot doesn't silently swallow data.
     notifyFailure(
@@ -803,11 +795,9 @@ async function loadOne(docHash: string, filePath: string): Promise<AnnotationDoc
     // name — `annotation-store-scan.ts` and `doctor.ts` both read it.
     const archivePath = `${futurePath}.${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
     await fs.rename(futurePath, archivePath).catch(() => {});
-    await fs.rename(target, futurePath);
+    await withOpenRetry(() => fs.rename(target, futurePath));
   } catch (renameErr) {
-    console.error(
-      `[ANNOTATION-STORE] Failed to park future-schema file ${target}: ${(renameErr as Error).message}`,
-    );
+    throw new Error(`could not park future-schema file ${target}`, { cause: renameErr });
   }
   console.error(
     `[ANNOTATION-STORE] Annotation file ${target} has future schemaVersion=${schemaVersion}; moved to .future.`,
@@ -978,6 +968,7 @@ export function resetForTesting(): void {
   readOnly = false;
   reclaimInFlight = null;
   lockHeld = false;
+  resetUnreadForTesting();
 }
 
 const QUIESCE_CAP_MS = 5000;

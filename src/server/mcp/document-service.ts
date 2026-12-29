@@ -57,6 +57,7 @@ import {
   isWritableOnDisk,
   noteFileWritable,
 } from "../documents/read-only-file.js";
+import { renameBlocked } from "../documents/rename-blocked.js";
 import { leavesEditsBehind, settleFailedRestore } from "../documents/restore-failure.js";
 import { partitionByRestoreWindow, RESTORE_WINDOW_MS } from "../documents/restore-window.js";
 import { restoreScratchpads } from "../documents/scratchpad-session.js";
@@ -1177,14 +1178,9 @@ export async function renameDocument(docId: string, newName: string): Promise<Re
   }
 
   // Share the per-doc save lock so auto-save / tandem_save can't race the rename.
-  if (savingDocs.has(docId)) {
-    return {
-      status: "error",
-      reason: "A save is in progress; try again.",
-      errorCode: "RENAME_IN_PROGRESS",
-    };
-  }
   const oldHash = docHash(oldPath);
+  const blocked = renameBlocked(savingDocs.has(docId), oldHash);
+  if (blocked) return blocked;
   const newHash = docHash(newPath);
   const format = docState.format;
 
@@ -1699,7 +1695,7 @@ export async function closeDocumentById(
   // registered the context under, so flushing it first is correct; it is a
   // harmless no-op for ephemeral docs that have no store.
   try {
-    await closeAnnotationStore(closingDoc, docState.filePath, !isDirty(safeId));
+    await closeAnnotationStore(safeId, closingDoc, docState.filePath, !isDirty(safeId));
   } catch (err) {
     console.error("[Tandem] closeDocumentById: closeStore failed for %s:", safeId, err);
   }
