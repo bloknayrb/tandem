@@ -102,7 +102,9 @@ export function assertOwnershipSeamsWired(): void {
  * fault is in the build, the same at every start whatever is open: start-up's
  * failure handler must not count it against the files it reopened.
  */
-export class OwnershipWiringError extends Error {}
+export class OwnershipWiringError extends Error {
+  override name = "OwnershipWiringError";
+}
 
 /**
  * The write half of {@link setOwnSpawnSource}, kept beside the two variables
