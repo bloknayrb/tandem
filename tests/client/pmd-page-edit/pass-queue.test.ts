@@ -32,7 +32,11 @@ vi.mock("../../../src/client/editor/pmd-page-edit/probes", () => ({ probeScale: 
 
 import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensions";
 import { modelsFor, topBlocks } from "../../../src/client/editor/pmd-page-edit/layout-decorations";
-import { PassQueue, scrollToSelection } from "../../../src/client/editor/pmd-page-edit/pass-queue";
+import {
+  PASS_MOVED,
+  PassQueue,
+  scrollToSelection,
+} from "../../../src/client/editor/pmd-page-edit/pass-queue";
 import {
   type PageEditMeta,
   pmdPageEditKey,
@@ -194,11 +198,56 @@ describe("PassQueue", () => {
       () => ({ top: 120 + shift, bottom: 200 + shift }) as DOMRect,
     );
     const view = { dom, isDestroyed: false } as unknown as EditorView;
-    const q = new PassQueue(view, () => (shift = 30), false);
+    const q = new PassQueue(
+      view,
+      () => {
+        shift = 30;
+        return false;
+      },
+      false,
+    );
     q.ask();
     await tick();
     expect(scroller.scrollTop).toBe(30);
     scroller.remove();
+  });
+
+  it("still scrolls to the selection it held when cancelled (its view made again)", async () => {
+    const scroll = vi.fn();
+    const view = {
+      dom: document.createElement("div"),
+      isDestroyed: false,
+      scrollToSelection: scroll,
+    } as unknown as EditorView;
+    const q = new PassQueue(view, () => false);
+    q.ask();
+    expect(q.holdScroll()).toBe(true);
+    q.cancel();
+    await tick();
+    await tick();
+    expect(scroll).toHaveBeenCalledTimes(1);
+  });
+
+  it("has plugin views update again after a pass that moved text, and only then", async () => {
+    const dispatch = vi.fn();
+    const tr = { setMeta: vi.fn(() => tr) };
+    const view = {
+      dom: document.createElement("div"),
+      isDestroyed: false,
+      state: { tr },
+      dispatch,
+    } as unknown as EditorView;
+    let moved = false;
+    const q = new PassQueue(view, () => moved);
+    q.ask();
+    await tick();
+    expect(dispatch).not.toHaveBeenCalled();
+    moved = true;
+    q.ask();
+    await tick();
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(tr.setMeta).toHaveBeenCalledWith(PASS_MOVED, true);
+    expect(tr.setMeta).toHaveBeenCalledWith("addToHistory", false);
   });
 
   it("reaches ProseMirror's own scroll to the selection", () => {

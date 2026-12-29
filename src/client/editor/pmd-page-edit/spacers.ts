@@ -19,6 +19,8 @@ import { PE_BREAK } from "./decoration-specs.js";
 export class Spacers {
   private readonly heights = new Map<string, number>();
   private readonly els = new Map<string, HTMLElement>();
+  /** How many heights `set` changed, ever: the view compares it across a pass. */
+  writes = 0;
 
   /** A spacer's element, as its widget makes it: given its current height. */
   adopt(id: string, el: HTMLElement): void {
@@ -42,6 +44,7 @@ export class Spacers {
   set(id: string, height: number): void {
     if (this.heights.get(id) === height) return;
     this.heights.set(id, height);
+    this.writes++;
     const el = this.els.get(id);
     if (el) write(el, height);
   }

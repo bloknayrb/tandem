@@ -56,7 +56,9 @@ export function ours<T>(name: string, fn: () => T, at: number | null = null): T 
   } finally {
     depth = 0;
     stop();
-    if (at !== null) serial = Math.max(was, at);
+    // A serial opened inside (an entry reached through `foreign`) stays
+    // counted, or the next keystroke would reuse it.
+    if (at !== null) serial = Math.max(serial, was, at);
   }
 }
 

@@ -19,8 +19,10 @@
  *   of our decorations cannot hide; both wall times run to the microtask
  *   after the dispatch, where the page pass runs.
  *
- * It fails when a key causes more than one Layout (ours, PR 4.6): a second
- * means a DOM write after our pass that someone else made the browser lay out.
+ * It fails when more than one key in five causes more than one Layout (ours,
+ * PR 4.6): a second means a DOM write after our pass that someone else made
+ * the browser lay out. One in five is allowed for a page drawing landing
+ * mid-run, which also lays the document out.
  */
 import { type CDPSession, expect, type Page, test } from "@playwright/test";
 import { copyLongSample } from "./far-pages-helpers";

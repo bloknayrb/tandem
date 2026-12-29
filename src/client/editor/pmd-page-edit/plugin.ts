@@ -77,11 +77,14 @@ function breaksHidden(tr: Transaction, st: PageEditState, doc: PmNode): boolean 
 }
 
 const sheetTexts = new WeakMap<CSSStyleSheet, string>();
+/** How many sheets `put` replaced, ever: the view compares it across a pass. */
+let sheetWrites = 0;
 /** A sheet replaced only when its text changed: each replace restyles the whole editor. */
 function put(sheet: CSSStyleSheet, text: string): void {
   if (sheetTexts.get(sheet) === text) return;
   sheet.replaceSync(text);
   sheetTexts.set(sheet, text);
+  sheetWrites++;
 }
 
 export { MODE_CSS, type PageEditApply, type PageEditMeta, PE_ON, pmdPageEditKey };
@@ -538,16 +541,20 @@ class PageEditView {
   /**
    * The pass, if the state still asks for the one `update` recorded (the
    * queued pass runs here, after the task). Not passed: the next update must
-   * pass, though its decorations may be these.
+   * pass, though its decorations may be these. True when the pass moved
+   * text (a spacer or sheet written), which plugin views that updated
+   * before it did not see.
    */
-  private passNow(): void {
+  private passNow(): boolean {
     const view = this.view;
     const st = pmdPageEditKey.getState(view.state);
     const u = st?.layout?.underlay;
     const snapZoom = this.opts.zoom();
     const live = st?.layout && !view.composing && !st.mapped && st.decos === this.last;
+    const was = this.spacers.writes + sheetWrites;
     if (live && u && snapZoom !== null) this.pass(view, st, u, snapZoom);
     else this.last = null;
+    return this.spacers.writes + sheetWrites !== was;
   }
 
   /** Every paired block read back and written at the window's scale; any miss ends the mode. */
@@ -734,7 +741,10 @@ class PageEditView {
 
   private detach(): void {
     const mine = this.mine();
-    document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => !mine.has(s));
+    // Assigned only when one of ours is there: any assignment restyles the
+    // whole document, and a cleared layout can reach here twice.
+    if (document.adoptedStyleSheets.some((s) => mine.has(s)))
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => !mine.has(s));
     this.pages.clear();
     this.colours.clear();
     this.known.clear();

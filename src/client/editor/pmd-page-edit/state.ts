@@ -452,6 +452,34 @@ function applied(doc: PmNode, layout: PageEditApply, spacers: Spacers): PageEdit
   };
 }
 
+const keysMemo = new WeakMap<
+  object,
+  {
+    doc: PmNode;
+    paired: readonly PairedBlock[];
+    collapsed: readonly (number | null)[];
+    keys: ReturnType<typeof blockKeys>;
+  }
+>();
+/**
+ * `blockKeys`, once per state: the keys a transaction builds for its new
+ * state are the old keys of the next one, found again by the same flowing
+ * map, pairing, collapsed list and document.
+ */
+function keysOf(
+  doc: PmNode,
+  paired: readonly PairedBlock[],
+  flowing: ReadonlyMap<string, number | null>,
+  collapsed: (number | null)[],
+): ReturnType<typeof blockKeys> {
+  const hit = keysMemo.get(flowing);
+  if (hit && hit.doc === doc && hit.paired === paired && hit.collapsed === collapsed)
+    return hit.keys;
+  const keys = blockKeys(doc, paired, flowing, collapsed);
+  keysMemo.set(flowing, { doc, paired, collapsed, keys });
+  return keys;
+}
+
 /**
  * The old set mapped, with only the blocks the edit can have changed built
  * again (`changedStarts`), less `composed` (the block an input method owns
@@ -473,13 +501,13 @@ function incremental(
 ): { decos: DecorationSet; pages: ReadonlySet<number> } {
   const layout = old.layout as PageEditApply;
   // The old keys are the old state's: its document, pairing and kept starts.
-  const oldKeys = blockKeys(
+  const oldKeys = keysOf(
     tr.before,
     pairedBlocks(tr.before, layout.applied),
     old.flowing,
     old.collapsed,
   );
-  const newKeys = blockKeys(tr.doc, next.paired, next.flowing, next.collapsed);
+  const newKeys = keysOf(tr.doc, next.paired, next.flowing, next.collapsed);
   const changed = changedStarts(tr.doc, through, touchedRanges(through, steps), oldKeys, newKeys);
   const set = old.decos.map(through, tr.doc);
   if (composed !== undefined && stillMarked(set, tr.doc, composed)) changed.starts.delete(composed);

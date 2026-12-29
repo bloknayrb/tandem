@@ -81,12 +81,15 @@ export function samePairing(tr: Transaction, applied: AppliedLayout): Middle | n
 function touchedIndices(doc: PmNode, x: number, y: number): [number, number] {
   let lo = doc.childCount;
   let hi = -1;
-  doc.forEach((node, pos, i) => {
-    if (pos <= y && pos + node.nodeSize >= x) {
+  // Stops at the first child past `y`: a key near the top reads few.
+  for (let i = 0, pos = 0; i < doc.childCount && pos <= y; i++) {
+    const size = doc.child(i).nodeSize;
+    if (pos + size >= x) {
       if (i < lo) lo = i;
       hi = i;
     }
-  });
+    pos += size;
+  }
   return [lo, hi];
 }
 
