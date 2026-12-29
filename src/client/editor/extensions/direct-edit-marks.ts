@@ -2,6 +2,7 @@ import { Extension } from "@tiptap/core";
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { wholeCharacters } from "../../positions";
 
 /**
  * Marks the AI's direct edits that wait for the user (Settings, "Review the
@@ -37,9 +38,11 @@ export const setEditMarks = (
 ): Transaction => tr.setMeta(directEditMarksKey, { marks, waiting } satisfies MarksMeta);
 
 function draw(doc: PmNode, marks: readonly EditMark[]): DecorationSet {
+  const whole = wholeCharacters(doc);
   return DecorationSet.create(
     doc,
-    marks.map(({ from, to, current }) => {
+    marks.map(({ current, ...range }) => {
+      const { from, to } = whole(range);
       const name = `tandem-direct-edit${current ? " tandem-direct-edit-current" : ""}`;
       if (from < to) return Decoration.inline(from, to, { class: name });
       // Something was removed here: a mark with no width, since there is no text to tint.

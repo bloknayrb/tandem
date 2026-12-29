@@ -9,8 +9,7 @@ import { AUTHORSHIP_TOGGLE_KEY, Y_MAP_AUTHORSHIP } from "../../../shared/constan
 import { withBrowser } from "../../../shared/origins";
 import { type DocumentRange, type PmPos, toPmPos } from "../../../shared/positions/types";
 import { anchorFlatRange } from "../../../shared/positions/ydoc";
-import type { AuthorshipRange } from "../../../shared/types";
-import { isAuthorshipAuthor } from "../../../shared/types";
+import { type AuthorshipRange, isAuthorshipAuthor } from "../../../shared/types";
 import { generateAuthorshipId, pieceId } from "../../../shared/utils";
 import {
   flatOffsetToPmPos,
@@ -19,6 +18,7 @@ import {
   pmPosToFlatOffset,
   pmSelectionToFlat,
   relRangeToPmPositions,
+  wholeCharacters,
 } from "../../positions";
 import { afterYjsTransaction } from "./after-yjs-transaction";
 
@@ -803,9 +803,9 @@ export function buildAuthorshipDecorations(
   const maxPos = doc.content.size;
 
   // Single pass: build inline spans and collect resolved ranges for the block gutter pass.
-  type ResolvedEntry = { author: AuthorshipRange["author"]; from: number; to: number };
-  const resolvedRanges: ResolvedEntry[] = [];
+  const resolvedRanges: { author: AuthorshipRange["author"]; from: number; to: number }[] = [];
   const lookup = pmAnchorLookup(ydoc, doc);
+  const whole = wholeCharacters(doc);
   authorshipMap.forEach((value) => {
     const entry = value as AuthorshipRange;
     if (!isAuthorshipAuthor(entry.author) || !entry.range) return;
@@ -813,7 +813,7 @@ export function buildAuthorshipDecorations(
     const r = resolveAuthorshipRange(entry, doc, ydoc, lookup);
     if (!r) return;
 
-    const { from, to } = r;
+    const { from, to } = whole(r);
     if (from >= to || from < 0 || to > maxPos) return;
 
     try {

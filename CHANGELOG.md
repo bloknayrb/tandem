@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Tandem runs any Codex from 0.165 on, new versions included.** When you choose Codex as the assistant Tandem runs, Tandem used to start only 0.179 and 0.180, the versions it was tested with. It now asks the Codex you have what it can do, turns everything off that Tandem doesn't use, and starts it. It still doesn't start a Codex when a setting on your computer turns one of those things back on.
 
+### Fixed
+
+- **Changing the text size keeps your place.** Making the text larger or smaller part way through a long document used to scroll you away from what you were reading. The same text now stays at the top.
+- **Delete no longer cuts an emoji in half.** An emoji typed by another program, such as an automation tool, could leave a "�" behind when you deleted it. Emoji already in your documents are covered too, but a "�" that is already in the text stays.
+
 ## [1.5.0] - 2026-12-29
 
 ### What's New

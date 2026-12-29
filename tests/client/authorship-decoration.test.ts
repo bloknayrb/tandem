@@ -55,6 +55,8 @@ vi.mock("@tiptap/core", () => ({
 vi.mock(import("../../src/client/positions"), () => ({
   // The build makes one per pass and hands it to the doubled resolver, which ignores it.
   pmAnchorLookup: () => () => null,
+  // The doubled documents hold no emoji.
+  wholeCharacters: () => (range) => range,
   relRangeToPmPositions: () => null,
   // `PmPos` is a branded number; the double hands back a plain one.
   flatOffsetToPmPos: (_doc: unknown, offset: { value: number } | number) =>
