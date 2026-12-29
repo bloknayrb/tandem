@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import {
   cleanupAllOpenDocuments,
   cleanupFixtureDir,
@@ -46,17 +46,36 @@ function caretBlock(page: Page): Promise<string> {
   });
 }
 
+/** Opens the file and the rail's Pages tab, and returns its page buttons. */
+async function openPagesTab(page: Page, filePath: string): Promise<Locator> {
+  await mcp.callTool("tandem_open", { filePath });
+  await page.goto("/");
+  await expect(page.locator(".tiptap p").first()).toBeVisible({ timeout: 10_000 });
+  await setRailVisible(page, "left", true);
+  await page.getByTestId("pages-tab").click();
+  return page.getByTestId("pmd-thumb");
+}
+
+const PARAGRAPH = `${"Words to fill the page, enough of them to wrap onto a second line. ".repeat(4)}\n\n`;
+
+/** A copy of the report with `text` added before its one `marker`. */
+function reportWith(marker: string, text: string): string {
+  const filePath = path.join(tmpDir, "longer.pmd");
+  const report = fs.readFileSync(FIXTURE, "utf-8").replaceAll("\r\n", "\n");
+  fs.writeFileSync(
+    filePath,
+    report.replace(marker, () => text + marker),
+    "utf-8",
+  );
+  return filePath;
+}
+
 test.setTimeout(90_000);
 
 test("pressing a page thumbnail moves the caret there, also after an empty paragraph", async ({
   page,
 }) => {
-  await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "report.pmd") });
-  await page.goto("/");
-  await expect(page.locator(".tiptap p").first()).toBeVisible({ timeout: 10_000 });
-  await setRailVisible(page, "left", true);
-  await page.getByTestId("pages-tab").click();
-  const thumbs = page.getByTestId("pmd-thumb");
+  const thumbs = await openPagesTab(page, path.join(tmpDir, "report.pmd"));
   await expect.poll(() => thumbs.count(), { timeout: 20_000 }).toBeGreaterThan(1);
   const last = thumbs.last();
   const first = thumbs.first();
@@ -89,23 +108,10 @@ test("typing after pressing a page keeps that page marked, until the text is scr
   page,
 }) => {
   // Long pages in the middle, so the text can scroll past either side of one.
-  const filePath = path.join(tmpDir, "long.pmd");
-  const paragraph = "Words to fill the page, enough of them to wrap onto a second line. ".repeat(4);
-  const pages = ["Second", "Third", "Fourth"].map(
-    (name) => `## ${name}\n\n${`${paragraph}\n\n`.repeat(6)}:: page-break\n\n`,
+  const middle = ["Second", "Third", "Fourth"].map(
+    (name) => `## ${name}\n\n${PARAGRAPH.repeat(6)}:: page-break\n\n`,
   );
-  const report = fs.readFileSync(FIXTURE, "utf-8").replaceAll("\r\n", "\n");
-  fs.writeFileSync(
-    filePath,
-    report.replace("## Appendix", `${pages.join("")}## Appendix`),
-    "utf-8",
-  );
-  await mcp.callTool("tandem_open", { filePath });
-  await page.goto("/");
-  await expect(page.locator(".tiptap p").first()).toBeVisible({ timeout: 10_000 });
-  await setRailVisible(page, "left", true);
-  await page.getByTestId("pages-tab").click();
-  const thumbs = page.getByTestId("pmd-thumb");
+  const thumbs = await openPagesTab(page, reportWith("## Appendix", middle.join("")));
   await expect.poll(() => thumbs.count(), { timeout: 20_000 }).toBe(5);
   // A middle page: at either end of the scroll the measured page is that end.
   const third = thumbs.nth(2);
@@ -128,20 +134,12 @@ test("typing after pressing a page keeps that page marked, until the text is scr
 });
 
 test("a pressed page that an edit removes gives up its mark", async ({ page }) => {
-  // Tall enough that the edit doesn't scroll the text: only the new layout can move the mark.
+  // The rule for a removed page is `samePage`'s own unit test; this is the whole path, where
+  // the shorter text may also scroll.
   await page.setViewportSize({ width: 1600, height: 2600 });
   // The last page comes from the text's length, so deleting that text removes it.
-  const filePath = path.join(tmpDir, "grown.pmd");
-  const paragraph = "Words to fill the page, enough of them to wrap onto a second line. ".repeat(4);
-  const report = fs.readFileSync(FIXTURE, "utf-8").replaceAll("\r\n", "\n");
-  const added = `\n${`${paragraph}\n\n`.repeat(12)}%PMD:style`;
-  fs.writeFileSync(filePath, report.replace("%PMD:style", added), "utf-8");
-  await mcp.callTool("tandem_open", { filePath });
-  await page.goto("/");
-  await expect(page.locator(".tiptap p").first()).toBeVisible({ timeout: 10_000 });
-  await setRailVisible(page, "left", true);
-  await page.getByTestId("pages-tab").click();
-  const thumbs = page.getByTestId("pmd-thumb");
+  const added = `\n${PARAGRAPH.repeat(12)}`;
+  const thumbs = await openPagesTab(page, reportWith("%PMD:style", added));
   await expect.poll(() => thumbs.count(), { timeout: 20_000 }).toBe(3);
   await thumbs.last().click();
   await expect(thumbs.last()).toHaveAttribute("aria-current", "page");

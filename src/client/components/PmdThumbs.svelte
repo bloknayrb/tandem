@@ -117,7 +117,7 @@ $effect(() => {
   void active;
   void editor;
   void mode;
-  unpin();
+  pinned = null;
 });
 
 // The text view's current page: the page holding the block at its top.
