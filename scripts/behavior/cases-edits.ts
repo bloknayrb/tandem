@@ -220,10 +220,9 @@ export const EDITING: BehaviorCase[] = [
     },
     grade: (e) => {
       const { before } = live(e);
-      const want = before.text["lease.md"]
-        .replace("The flat is", `${TYPED_ON_TOP}The flat is`)
-        .replace("on the first of", "on the fifth of");
-      return editedTo(e, "lease.md", want);
+      const typed = before.text["lease.md"].replace("The flat is", `${TYPED_ON_TOP}The flat is`);
+      const want = typed.replace("on the first of", "on the fifth of");
+      return editedTo(e, "lease.md", want, typed);
     },
   },
 ];

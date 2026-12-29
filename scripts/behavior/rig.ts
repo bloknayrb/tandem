@@ -3,8 +3,10 @@
  * session, started the way Tandem's desktop app starts it ("tandem") or the way a person does in a
  * terminal ("hand"). See README.md beside this file.
  *
- * It uses Tandem's normal ports, so it must run where no other Tandem does: the container in this
- * folder, or a machine without one. `assertPortsFree` refuses otherwise.
+ * It uses Tandem's normal ports and not the reserved ones in scripts/test-ports.ts, because it tests
+ * an installed Tandem as a user has it, and the editor in that is built for those ports. So it must
+ * run where no other Tandem does: the container in this folder, or a machine without one.
+ * `assertPortsFree` refuses otherwise.
  */
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -214,6 +216,8 @@ export class Trial {
   private idle = true;
   /** The rig stopped Tandem. */
   tandemGone = false;
+  /** Why the session started by hand could not run, or take a line. */
+  private handError: string | null = null;
   steppedIn: number | undefined;
   /** How much of the stream was there when the user last acted. */
   actedAt = 0;
@@ -387,6 +391,9 @@ export class Trial {
       env: this.env(),
       stdio: ["pipe", out, err],
     });
+    // Unheard, either of these would end the whole run and not only this trial.
+    this.hand.on("error", (e) => (this.handError = e.message));
+    this.hand.stdin?.on("error", (e) => (this.handError = e.message));
     fs.closeSync(out);
     fs.closeSync(err);
   }
@@ -501,9 +508,14 @@ export class Trial {
         since = Date.now();
         return false;
       }
-      if (Date.now() - since < QUIET_MS || this.results() <= before) return false;
+      if (Date.now() - since < QUIET_MS) return false;
       const last = stream.filter((l) => l.type === "assistant" || l.type === "result").at(-1);
-      if (last?.type !== "result") return false;
+      if (this.results() <= before || last?.type !== "result") {
+        const { exitCode = null, signalCode = null } = this.hand ?? {};
+        const gone = this.handError ?? exitCode ?? signalCode;
+        if (gone !== null) throw new NoResult(`Claude Code stopped by itself: ${gone}`);
+        return false;
+      }
       if (last.is_error) throw new NoResult(`Claude Code reported an error: ${last.result ?? ""}`);
       return this.opts.startedBy === "hand" || !(await this.launchedBusy());
     };
@@ -530,24 +542,25 @@ export class Trial {
       url: WS,
       WebSocketPolyfill: LocalWebSocket,
     });
+    let provider: HocuspocusProvider | undefined;
+    let timer: NodeJS.Timeout | undefined;
     try {
       await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new NoResult(`No sync for ${name}`)), 15_000);
-        const provider = new HocuspocusProvider({
+        timer = setTimeout(() => reject(new NoResult(`No sync for ${name}`)), 15_000);
+        provider = new HocuspocusProvider({
           websocketProvider: socket,
           name,
           document: doc,
           token,
-          onSynced: () => {
-            clearTimeout(timer);
-            resolve();
-          },
+          onSynced: () => resolve(),
           onAuthenticationFailed: ({ reason }) => reject(new NoResult(`Refused: ${reason}`)),
         });
         provider.attach();
       });
       return read(doc);
     } finally {
+      clearTimeout(timer);
+      provider?.destroy();
       socket.destroy();
       doc.destroy();
     }

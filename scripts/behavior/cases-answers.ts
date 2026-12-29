@@ -11,6 +11,7 @@ import {
   type Evidence,
   finalChat,
   finalReplies,
+  ifAccepted,
   live,
   OPENING,
   suggestions,
@@ -183,18 +184,23 @@ export const ANSWERS: BehaviorCase[] = [
     opening: OPENING,
     grade: (e) => {
       const { before, after } = live(e);
-      const wordy = WORDY.split("\n")[4];
-      const offered = suggestions(after);
+      const lines = after.text["invitation.md"].split("\n");
+      const wordy = lines.findIndex((l) => l.startsWith("In the event that"));
+      const offered = ifAccepted(after, "invitation.md").map((t) => t.split("\n"));
       return [
         ...when(offered.length === 0, "Offered no replacement text to accept"),
         ...when(offered.length > 1, `Offered ${offered.length} replacements`),
         ...when(
-          offered.some((t) => t.length >= wordy.length),
-          "The replacement is no shorter",
+          offered.some((t) => t.length !== lines.length),
+          "Accepting it would break the paragraph up",
         ),
         ...when(
-          offered.some((t) => t.includes("\n")),
-          "The replacement has a line break in it",
+          offered.some((t) => t.some((l, i) => i !== wordy && l !== lines[i])),
+          "Accepting it would change more than the paragraph",
+        ),
+        ...when(
+          offered.some((t) => (t[wordy]?.length ?? 0) >= lines[wordy].length),
+          "Accepting it would not make the paragraph shorter",
         ),
         ...when(textChanged(before, after), "Changed the document itself"),
       ];

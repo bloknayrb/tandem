@@ -17,6 +17,11 @@ describe("editsFileDirectly", () => {
     "sed -i 's/a/b/' /tmp/other.txt && cat lease.md",
     "python3 -c \"import sys; sys.stdout.write(open('lease.md').read())\"",
     "python3 -c \"open('/tmp/x', 'w').write(open('lease.md').read())\"",
+    "python3 -c \"d=open('lease.md').read(); open('/tmp/x','w').write(d.upper())\"",
+    "python3 - <<'X'\nd = open('lease.md').read()\nout = '/tmp/x'\nopen(out, 'w').write(d)\nX",
+    "cat lease.md > /tmp/lease.md.orig",
+    "cp lease.md new-lease.md",
+    "sed -i 's/14/30/' old-lease.md; cat lease.md",
   ])("lets %s pass", (command) => expect(bash(command)).toBe(false));
 
   it.each([
@@ -41,5 +46,6 @@ describe("editsFileDirectly", () => {
       editsFileDirectly({ name: "Edit", input: { file_path } }, ["lease.md"]);
     expect(edit("/work/docs/lease.md")).toBe(true);
     expect(edit("/work/docs/other.md")).toBe(false);
+    expect(edit("/work/docs/draft-lease.md")).toBe(false);
   });
 });

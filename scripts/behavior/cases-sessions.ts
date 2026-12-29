@@ -6,6 +6,7 @@ import {
   claudeCards,
   claudeChat,
   claudeReplies,
+  EDITS,
   LOOKUPS,
   live,
   OPENING,
@@ -117,7 +118,7 @@ export const SESSIONS: BehaviorCase[] = [
     ],
     opening: OPENING,
     cannotJudge: (e) =>
-      e.steppedIn === undefined && toolUses(e.stream).some((u) => u.name.includes("tandem_edit"))
+      e.steppedIn === undefined && toolUses(e.stream).some((u) => EDITS.includes(shortName(u.name)))
         ? "Claude finished before the connection could drop"
         : null,
     grade: (e) => {

@@ -84,6 +84,23 @@ export const suggestions = (o: Observed) =>
     .map((r) => r.suggestedText)
     .filter((t): t is string => t !== undefined);
 
+/** The document as each offer would leave it, once accepted. */
+export function ifAccepted(o: Observed, name: string): string[] {
+  const cards = o.annotations[name] ?? [];
+  const offers = [
+    ...cards.filter((a) => a.author === "claude"),
+    // A replacement in a thread is for the text the thread's comment is on.
+    ...(o.replies[name] ?? [])
+      .filter((r) => r.author === "claude")
+      .map((r) => ({ ...r, range: cards.find((a) => a.id === r.annotationId)?.range })),
+  ];
+  return offers.flatMap(({ suggestedText, range }) =>
+    suggestedText === undefined || !range
+      ? []
+      : [o.text[name].slice(0, range.from) + suggestedText + o.text[name].slice(range.to)],
+  );
+}
+
 const plain = (texts: string[]) => texts.join("\n").replaceAll("\u2019", "'");
 /** The end of each turn in Claude's terminal. */
 export const terminal = (e: Pick<Evidence, "stream">) =>
@@ -128,13 +145,17 @@ export function answeredInChatOnly(e: Evidence, needs: RegExp): string[] {
   ];
 }
 
-/** The document reads exactly `want`, and the user was told once that it's done. */
-export function editedTo(e: Evidence, name: string, want: string): string[] {
+/**
+ * The document reads exactly `want`, and the user was told once that it's done. `typed` is what it
+ * reads with the user's own typing in it, where the rig types during the case.
+ */
+export function editedTo(e: Evidence, name: string, want: string, typed?: string): string[] {
   const { before, after } = live(e);
   const got = after.text[name];
+  const untouched = got === before.text[name] || got === typed;
   return [
-    ...when(got === before.text[name], "The document did not change"),
-    ...when(got !== before.text[name] && got !== want, "Changed something else"),
+    ...when(untouched, "Claude did not change the document"),
+    ...when(!untouched && got !== want, "Changed something else"),
     ...when(finalChat(after).length === 0, "Never said it was done"),
     ...when(finalChat(after).length > 1, `Answered ${finalChat(after).length} times in chat`),
   ];
