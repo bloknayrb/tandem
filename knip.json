@@ -3,6 +3,7 @@
   "entry": [
     "src/server/index.ts",
     "src/server/file-io/md-parse-worker.ts",
+    "tests/helpers/bounded-worker-child.ts",
     "src/cli/index.ts",
     "src/channel/index.ts",
     "src/stdio-bridge/index.ts",
