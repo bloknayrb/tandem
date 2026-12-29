@@ -37,6 +37,13 @@ describe("estimateHeightPx — model-derived, never measured", () => {
     expect(estimateHeightPx(m, "full")).toBeGreaterThan(estimateHeightPx(m, "compact"));
   });
 
+  it("the line saying the text is gone counts at either density", () => {
+    for (const density of ["full", "compact"] as const) {
+      const gone = estimateHeightPx(model({ textGone: true }), density);
+      expect(gone, density).toBeGreaterThan(estimateHeightPx(model({}), density));
+    }
+  });
+
   it("compact keeps the action row, so dropping actions makes it shorter", () => {
     // The action row is what distinguishes `compact` from the narrow-band
     // `clamped` variant, so its contribution to the estimate must be real.

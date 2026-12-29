@@ -7,6 +7,7 @@ import type { MarginMode } from "../layout/editor-stage.svelte";
 import { isTauriRuntime } from "../tauri/runtime";
 import { setsEqual } from "../utils/sets";
 import AnnotationCard from "./AnnotationCard.svelte";
+import { isTextGone } from "./anchor-gone";
 import { getDisplayAuthor } from "./annotation-card-helpers";
 import {
   canAccept,
@@ -16,6 +17,7 @@ import {
   canReply,
   canResolve,
   canSendToClaude,
+  isAcceptBlocked,
 } from "./annotation-context-menu";
 import {
   openAnnotationContextMenu,
@@ -228,6 +230,8 @@ function toCardModel(a: Annotation): CardModel {
     hasSnippet: Boolean(a.textSnapshot),
     hasSuggestion: a.suggestedText !== undefined,
     replyCount: getVisibleReplies(a, repliesById.get(a.id)).length,
+    // As the card decides it.
+    textGone: isTextGone(a) && !(canAccept(a) && isAcceptBlocked(a, isTargetLost(a.id))),
     hasActions: canAccept(a) || canDismiss(a) || canRemove(a),
   };
 }
