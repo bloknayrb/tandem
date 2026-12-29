@@ -237,7 +237,7 @@ describe("a new layout's pass", () => {
     expect(calls).toHaveLength(2);
     expect(calls[1].known).not.toContain(before[2]);
     expect(calls[1].known).toContain(before[0]);
-    expect(calls[1].judged).toBe(false);
+    expect(calls[1].judged).toBe(true);
     expect(calls[1].dirty).toContain(2);
   });
 

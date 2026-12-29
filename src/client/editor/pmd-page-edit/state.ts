@@ -281,7 +281,20 @@ export function applyTr(
     mapped,
     log: old.log,
     gen: logged(old, pages),
+    ...carryRelaid(old, pages),
   };
+}
+
+/**
+ * A re-layout's diff carried across an edit before its first pass, with the
+ * edit's pages added; dropped (every page read) when the edit changed all.
+ */
+function carryRelaid(
+  old: PageEditState,
+  pages: ReadonlySet<number> | null,
+): Pick<PageEditState, "relaid"> {
+  const r = old.relaid;
+  return r && pages ? { relaid: { from: r.from, pages: new Set([...r.pages, ...pages]) } } : {};
 }
 
 /** The state a layout meta (or no layout, or no edit) makes, or undefined for an edit's own. */
@@ -301,6 +314,8 @@ function metaState(
   if (old.layout && meta && "rebuild" in meta && old.mapped)
     return {
       ...old,
+      // Every page is logged: a diff kept would read too few.
+      relaid: undefined,
       decos: build(tr.doc, old.layout, old.flowing, old.collapsed, old.runs, spacers),
       mapped: false,
       gen: logged(old, null),
@@ -346,6 +361,7 @@ function carried(
     mapped: false,
     log: old.log,
     gen: logged(old, middlePages(m, paired)),
+    ...carryRelaid(old, middlePages(m, paired)),
   };
   const was = disturbersMemo.get(old);
   if (was) disturbersMemo.set(next, disturbersAcross(m, tr.doc, was, paired, new Set(collapsed)));

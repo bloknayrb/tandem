@@ -32,11 +32,12 @@ import { clickOnLine } from "./click-line.js";
 import { blockDescs, keptCheck, LazyBlock } from "./descs.js";
 import { flowSets } from "./flow-sets.js";
 import {
-  deletesTail,
   deletesUndrawn,
   enterAtTail,
+  forwardIntoTail,
   guardSelection,
   guardTail,
+  hasTail,
   joinsHidden,
   keepsHidden,
   lineEdge,
@@ -264,17 +265,6 @@ function othersHandle(view: EditorView, call: (p: Plugin) => boolean | void): bo
     if (foreign(() => call(p))) return true;
   }
   return false;
-}
-
-/** Whether any block of the layout has a hidden tail (most have none, so the guards skip the walk). */
-function hasTail(applied: AppliedLayout): boolean {
-  for (const m of applied.models.values()) if (m && m.drawn < m.length) return true;
-  return false;
-}
-
-/** Whether a forward delete from the caret would take a character of a hidden `{#id}`. */
-function forwardIntoTail(state: EditorState, applied: AppliedLayout): boolean {
-  return hasTail(applied) && deletesTail(state, pairedBlocks(state.doc, applied));
 }
 
 /** The x a run of vertical moves keeps, while the caret is where the last one put it. */
@@ -606,17 +596,21 @@ class PageEditView {
         );
       let res = run(dirty, relaid);
       if (res.stale.length > 0) {
-        // R7: a kept block that no longer starts where it was placed is
-        // measured afresh, once; a miss after that ends the mode below. The
-        // first run's fresh starts are kept, not read again, so its worst
-        // counts too; its pages are read again, so every baseline is judged.
-        const first = res.worstStart;
+        // R7: a stale kept block is measured afresh, once; a miss or a block
+        // still stale after that ends the mode. Run 1's readings are not all
+        // taken again (fresh blocks kept, chain may differ): its worst counts.
+        const first = res;
         this.known = res.lengths;
         for (const prefix of res.stale) this.drop(prefix);
         const again =
           base && dirty ? relaidPages(new Set([...base, ...dirty]), paired, this.known) : null;
-        res = run(again, false);
-        res = { ...res, worstStart: Math.max(first, res.worstStart) };
+        res = run(again, true);
+        if (res.stale.length > 0) throw new Error("page pass left the text off its record");
+        res = {
+          ...res,
+          worstStart: Math.max(first.worstStart, res.worstStart),
+          worstBaseline: Math.max(first.worstBaseline, res.worstBaseline),
+        };
       }
       this.passed = { log: st.log, gen: st.gen };
       this.rewrite.clear();
@@ -698,8 +692,10 @@ class PageEditView {
     const diffed =
       relaid && caughtUp && this.measuredAt === scale && st.relaid?.from === this.measuredLayout;
     const base = diffed ? (st.relaid?.pages ?? null) : null;
-    if (this.measuredAt !== scale) this.forget();
-    else if (relaid) this.relaid(applied, base !== null);
+    if (this.measuredAt !== scale) {
+      this.forget();
+      this.spacers.keepOnly(new Set(idsOf(applied).keys.keys()));
+    } else if (relaid) this.relaid(applied, base !== null);
     this.measuredAt = scale;
     this.measuredLayout = applied;
     return { relaid, base };
@@ -723,7 +719,12 @@ class PageEditView {
       ...idsOf(applied).keys.keys(),
       ...(before ? idsOf(before).keys.keys() : []),
     ]);
-    for (const prefix of [...this.known.keys()]) if (!live.has(prefix)) this.known.delete(prefix);
+    // A dead block's rules leave its page's sheet: the next pass rebuilds it.
+    for (const [prefix, l] of [...this.known])
+      if (!live.has(prefix)) {
+        this.known.delete(prefix);
+        this.rewrite.add(l.page);
+      }
     this.spacers.keepOnly(live);
   }
 
@@ -773,6 +774,8 @@ class PageEditView {
   private detach(): void {
     this.sheets.detach();
     this.known.clear();
+    this.unchecked.clear();
+    this.rewrite.clear();
     this.spacers.reset();
     this.layer.remove();
     if (this.held === this.shown) this.held = null;
