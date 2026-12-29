@@ -1,0 +1,78 @@
+// @vitest-environment happy-dom
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { holdReadingPlace } from "../../src/client/editor/reading-place.js";
+
+/** A scroller at y=100 over blocks whose heights `grow` multiplies. */
+function page(html: string, height: number, scrollTop: number) {
+  document.body.innerHTML = `<div id="s"><div class="ProseMirror">${html}</div></div>`;
+  const scroller = document.getElementById("s") as HTMLElement;
+  let scale = 1;
+  scroller.scrollTop = scrollTop;
+  const leaves = [...scroller.querySelectorAll("p")];
+  const rect = (top: number, bottom: number) =>
+    ({ top, bottom, left: 0, right: 10, width: 10, height: bottom - top }) as DOMRect;
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    if (this === scroller) return rect(100, 500);
+    const mine = leaves.flatMap((p, i) => (this.contains(p) ? [i] : []));
+    const h = height * scale;
+    const y = 100 - scroller.scrollTop;
+    return rect(y + mine[0] * h, y + (mine[mine.length - 1] + 1) * h);
+  });
+  return {
+    scroller,
+    grow: (by: number) => {
+      scale = by;
+    },
+  };
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("holdReadingPlace", () => {
+  const ten = "<p>x</p>".repeat(10);
+
+  it("keeps the same share of the cut paragraph above the edge", () => {
+    const { scroller, grow } = page(ten, 100, 450);
+    holdReadingPlace(scroller, () => grow(1.5));
+    expect(scroller.scrollTop).toBe(675);
+    holdReadingPlace(scroller, () => grow(0.5));
+    expect(scroller.scrollTop).toBe(225);
+  });
+
+  it("measures the item, not the whole list, when one block holds everything", () => {
+    const { scroller, grow } = page(`<p>x</p><ul>${"<li><p>x</p></li>".repeat(9)}</ul>`, 100, 400);
+    const items = scroller.querySelectorAll("li p");
+    holdReadingPlace(scroller, () => grow(2));
+    expect(items[3].getBoundingClientRect().top).toBe(100);
+  });
+
+  it("stays at the very top", () => {
+    const { scroller, grow } = page(ten, 100, 0);
+    holdReadingPlace(scroller, () => grow(2));
+    expect(scroller.scrollTop).toBe(0);
+  });
+
+  it("holds a block with no height of its own", () => {
+    const { scroller, grow } = page(ten, 100, 400);
+    const flat = scroller.querySelectorAll("p")[4];
+    const rect = (top: number) => ({ top, bottom: top + 0.001, left: 0, right: 10, height: 0 });
+    flat.getBoundingClientRect = () => rect(500 * flatScale - scroller.scrollTop) as DOMRect;
+    let flatScale = 1;
+    holdReadingPlace(scroller, () => {
+      grow(2);
+      flatScale = 2;
+    });
+    expect(scroller.scrollTop).toBe(900);
+  });
+
+  it("still makes the change with no editor on screen", () => {
+    const change = vi.fn();
+    holdReadingPlace(null, change);
+    document.body.innerHTML = '<div id="s"><textarea></textarea></div>';
+    const source = document.getElementById("s") as HTMLElement;
+    source.scrollTop = 50;
+    holdReadingPlace(source, change);
+    expect(change).toHaveBeenCalledTimes(2);
+  });
+});

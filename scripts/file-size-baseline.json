@@ -186,7 +186,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/positions.ts": {
-      "lines": 1037,
+      "lines": 1002,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/session/manager.ts": {

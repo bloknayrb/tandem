@@ -19,6 +19,7 @@ import {
   flatTextForPmRange,
   pmAnchorLookup,
   pmDocFlatText,
+  wholeCharacters,
 } from "../../positions";
 import { agentColor } from "../../utils/agent-color";
 import { agentBylineLabel, CLAUDE_AGENT_LABEL } from "../../utils/agentLabel";
@@ -143,6 +144,7 @@ function buildDecorations(
   // One lookup for the whole build: `doc` and `ydoc` do not change inside it.
   const lookup = ydoc ? pmAnchorLookup(ydoc, doc) : undefined;
   const isDrawable = drawableRanges(doc);
+  const whole = wholeCharacters(doc);
 
   annotationsMap.forEach((value, key) => {
     if (key === "") return;
@@ -170,7 +172,7 @@ function buildDecorations(
       );
     }
 
-    const { from, to } = resolved;
+    const { from, to } = whole(resolved);
 
     if (!isDrawable(ann, resolved)) return;
 

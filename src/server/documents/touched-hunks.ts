@@ -2,6 +2,7 @@ import { cutsWord } from "../../shared/cuts-word.js";
 import { isDetached } from "../../shared/detached.js";
 import { type DocumentRange, toFlatOffset } from "../../shared/positions/types.js";
 import { isSnapshotTruncated } from "../../shared/snapshot.js";
+import { splitsSurrogatePair } from "../../shared/surrogates.js";
 import type { Annotation } from "../../shared/types.js";
 
 /** One changed region: old `[oldFrom, oldTo)` became new `[newFrom, newTo)`. */
@@ -11,8 +12,6 @@ export interface Hunk {
   newFrom: number;
   newTo: number;
 }
-
-const LOW_SURROGATE = /[\uDC00-\uDFFF]/;
 
 /** Is `range` a point for a record that has text: its text is gone from there? */
 export const lostText = (ann: Annotation, range: DocumentRange): boolean =>
@@ -29,7 +28,7 @@ export function atWordEdge(h: Hunk, within: Hunk, oldText: string, newText: stri
   if (!deletion && h.oldFrom !== h.oldTo) return h;
   const [text, from, to] = deletion ? [oldText, h.oldFrom, h.oldTo] : [newText, h.newFrom, h.newTo];
   const cuts = (a: number, b: number) =>
-    cutsWord(text, a, b) || LOW_SURROGATE.test(text.charAt(a) + text.charAt(b));
+    cutsWord(text, a, b) || splitsSurrogatePair(text, a) || splitsSurrogatePair(text, b);
   const room = h.oldFrom - within.oldFrom;
   let back = 0;
   while (cuts(from - back, to - back)) {
