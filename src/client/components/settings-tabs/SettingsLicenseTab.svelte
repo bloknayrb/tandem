@@ -96,6 +96,15 @@ const removeConsequence = $derived(
     darkFileUnverifiable: gateDark && status?.licenseFileUnverifiable === true,
   }),
 );
+// Someone without a license: the way to buy is the page's main button, above the
+// key form, because that is the section every "AI is off" link and the trial
+// banner land on. Never beside a license file that fails its check (that reader
+// most likely paid), which the reason code covers, a trial included.
+const offerPurchase = $derived(
+  status?.gateActive === true &&
+    (status.status === "trial" || status.status === "restricted") &&
+    !(status.licenseUnverifiable || status.licenseFileUnverifiable),
+);
 let removeConfirming = $state(false);
 let removing = $state(false);
 let removeError = $state<string | null>(null);
@@ -129,6 +138,16 @@ async function confirmRemove(): Promise<void> {
   ctx.notify("info", (result.removed ? "License removed." : "No license was installed.") + stale);
 }
 </script>
+
+{#snippet betaOffer()}
+  Beta tester who sent feedback? Email
+  <a
+    data-testid="license-beta-link"
+    href="mailto:{TANDEM_SUPPORT_EMAIL}"
+    target="_blank"
+    rel="noopener noreferrer">{TANDEM_SUPPORT_EMAIL}</a
+  > for your free license.
+{/snippet}
 
 <div data-testid="license-settings-section" class="license-sections">
 <SettingsSection id="license-status">
@@ -212,7 +231,23 @@ async function confirmRemove(): Promise<void> {
 </SettingsSection>
 
 <SettingsSection id="activate-license">
-  <LicenseActivateForm {onActivated} />
+  {#if offerPurchase}
+    <div class="license-offer">
+      <a
+        class="settings-action license-buy"
+        data-testid="license-buy-link"
+        href={TANDEM_PURCHASE_URL}
+        target="_blank"
+        rel="noopener noreferrer">Buy a license</a
+      >
+      <div class="settings-hint">
+        You pay once. A license runs forever and includes all future updates.
+        {@render betaOffer()}
+      </div>
+    </div>
+    <div class="settings-section-label">Already have a key?</div>
+  {/if}
+  <LicenseActivateForm {onActivated} quiet={offerPurchase} />
   <!-- The CLI clause is browser/npm only (#1789). The desktop bundle ships no
        `tandem` binary — `bundle.resources` carries no `dist/cli` and
        `externalBin` is the two sidecars — and a separately installed npm CLI is
@@ -229,8 +264,8 @@ async function confirmRemove(): Promise<void> {
        whose sidecar somehow resolved the npm root anyway. -->
   <div class="settings-hint" style="margin-top: var(--tandem-space-1);">
     Paste a license key you received by email{#if !isDesktop && cliActivateEffective}, or run
-      <code>tandem activate &lt;file&gt;</code> from the command line{/if}. A valid license runs
-    forever and includes all future updates.
+      <code>tandem activate &lt;file&gt;</code> from the command line{/if}.{#if !offerPurchase}
+      A valid license runs forever and includes all future updates.{/if}
   </div>
   <!-- The buy link hides from anyone holding an unverifiable licence file, a
        trial included (#1521, ADR-040 decision 8). `ui.aiNotice` is null during
@@ -242,7 +277,7 @@ async function confirmRemove(): Promise<void> {
        that failed) the reason code is not known either, so the link waits for
        it: an unverifiable holder saw it for ~10 s at launch (#2204 finding 1). -->
   <div class="settings-hint" style="margin-top: var(--tandem-space-2);">
-    {#if status != null && !(status.licenseUnverifiable || status.licenseFileUnverifiable)}
+    {#if status != null && !offerPurchase && !(status.licenseUnverifiable || status.licenseFileUnverifiable)}
       Don't have one yet?
       <a
         data-testid="license-buy-link"
@@ -253,13 +288,7 @@ async function confirmRemove(): Promise<void> {
       <!-- The beta offer is for someone without a working key: never beside a
            licence that verifies, armed or dark. -->
       {#if !(darkInstalled || status?.status === "licensed")}
-        Beta tester who sent feedback? Email
-        <a
-          data-testid="license-beta-link"
-          href="mailto:{TANDEM_SUPPORT_EMAIL}"
-          target="_blank"
-          rel="noopener noreferrer">{TANDEM_SUPPORT_EMAIL}</a
-        > for your free license.
+        {@render betaOffer()}
       {/if}
     {/if}
     <!-- Every mailto here opens in a new window: the desktop WebView has no
@@ -380,6 +409,33 @@ async function confirmRemove(): Promise<void> {
 /* The browser's own link blue is unreadable on the dark theme. */
 .license-sections a {
   color: var(--tandem-accent-fg-strong);
+}
+
+.license-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tandem-space-2) var(--tandem-space-3);
+  /* Room for the focus ring a jump puts on the heading above. */
+  margin: var(--tandem-space-2) 0 var(--tandem-space-4);
+}
+.license-offer .settings-hint {
+  flex: 1 1 220px;
+}
+/* The element name is needed to outrank the link color above. */
+.license-sections a.license-buy {
+  padding: var(--tandem-space-2) var(--tandem-space-5);
+  font-weight: 600;
+  color: var(--tandem-accent-fg);
+  background: var(--tandem-accent);
+  border-color: var(--tandem-accent);
+}
+.license-sections a.license-buy:hover {
+  background: var(--tandem-accent-hover);
+  border-color: var(--tandem-accent-hover);
+}
+.license-sections a.license-buy:focus-visible {
+  outline-offset: 2px;
 }
 
 .license-sections .license-warning a {

@@ -16,8 +16,12 @@
 import { render } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TandemSettings } from "../../src/client/hooks/useTandemSettings.svelte";
-import type { LicenseStatusResponse } from "../../src/client/utils/license-ui";
-import { TANDEM_SITE_URL, TANDEM_SUPPORT_EMAIL } from "../../src/shared/constants";
+import { aiOffSection, type LicenseStatusResponse } from "../../src/client/utils/license-ui";
+import {
+  TANDEM_PURCHASE_URL,
+  TANDEM_SITE_URL,
+  TANDEM_SUPPORT_EMAIL,
+} from "../../src/shared/constants";
 
 // Set BEFORE mount — the tab captures it once at init, which is the point of
 // the fix (the runtime never changes under a live component).
@@ -342,6 +346,67 @@ describe("Settings → License — no purchase link for an unverifiable licence 
       `mailto:${TANDEM_SUPPORT_EMAIL}`,
     );
     expect(flat(container)).toContain("Trouble activating?");
+    unmount();
+  });
+});
+
+/**
+ * Bryan, 2026-12-29: the way to buy was "a little hard to find" here. Without a
+ * license it is the section's main button, above the key form, in the section
+ * the trial banner's notice and every "AI is off" link jump to.
+ */
+describe("Settings → License — Buy is the main button without a license", () => {
+  const RESTRICTED: LicenseStatusResponse = {
+    gateActive: true,
+    status: "restricted",
+    updateWindowCurrent: false,
+  };
+  const quiet = (container: HTMLElement) =>
+    byTestId(container, "license-activate-submit")?.classList.contains("quiet");
+
+  it.each([
+    ["trial", TRIAL],
+    ["restricted", RESTRICTED],
+  ] as const)(
+    "%s ⇒ one buy button, before the key box, in the section links land on",
+    (_l, state) => {
+      licenseStore.set(state);
+      const { container, unmount } = render(SettingsLicenseTab, { props: makeProps() });
+      const section = container.querySelector<HTMLElement>(
+        `[data-settings-section='${aiOffSection("unlicensed")}']`,
+      );
+      const buys = container.querySelectorAll<HTMLAnchorElement>(
+        "[data-testid='license-buy-link']",
+      );
+      expect(buys).toHaveLength(1);
+      expect(buys[0].classList.contains("license-buy")).toBe(true);
+      expect(buys[0].getAttribute("href")).toBe(TANDEM_PURCHASE_URL);
+      expect(section?.contains(buys[0])).toBe(true);
+      const input = byTestId(container, "license-activate-input");
+      expect(input).toBeTruthy();
+      expect(
+        buys[0].compareDocumentPosition(input as HTMLElement) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(quiet(container)).toBe(true);
+      expect(container.querySelectorAll("[data-testid='license-beta-link']")).toHaveLength(1);
+      expect(flat(container).match(/runs forever/g)).toHaveLength(1);
+      unmount();
+    },
+  );
+
+  it.each([
+    ["licensed", { gateActive: true, status: "licensed", updateWindowCurrent: true }],
+    ["trial + unverifiable", { ...TRIAL, licenseUnverifiable: "MALFORMED" }],
+    ["restricted + unverifiable", { ...RESTRICTED, licenseUnverifiable: "BAD_SIGNATURE" }],
+    ["grace", { gateActive: true, status: "grace", updateWindowCurrent: false }],
+    ["dark build", { gateActive: false, updateWindowCurrent: false, licenseInstalled: false }],
+  ] as const)("%s ⇒ no buy button, and Activate stays the main one", (_l, state) => {
+    licenseStore.set(state as LicenseStatusResponse);
+    const { container, unmount } = render(SettingsLicenseTab, { props: makeProps() });
+    expect(container.querySelector(".license-buy")).toBeNull();
+    expect(flat(container)).not.toContain("Already have a key?");
+    expect(quiet(container)).toBe(false);
+    expect(flat(container).match(/runs forever/g)).toHaveLength(1);
     unmount();
   });
 });
