@@ -30,6 +30,14 @@ const unverifiable = $derived(licenseStore.status?.licenseUnverifiable !== undef
 
 let reminder = $state(readStorage(TRIAL_REMINDER_KEY));
 
+/**
+ * The pressed button is about to go, which would drop focus to the page's start.
+ * The banner's host stays, so the next Tab carries on from here.
+ */
+function keepPlace(e: MouseEvent & { currentTarget: HTMLElement }): void {
+  e.currentTarget.closest<HTMLElement>("[tabindex='-1']")?.focus({ preventScroll: true });
+}
+
 /** False when the browser refused to store it: it then holds until a reload. */
 function saveReminder(value: string): boolean {
   reminder = value;
@@ -58,7 +66,7 @@ const snoozeDays = $derived(trialSnoozeDays(ui.trialDaysRemaining));
      the text here in the very first commit — no mutation, nothing to announce.
      That case is unreachable by any wrapper; the wrapper fixes every trial that
      becomes known while the app is already up. -->
-<LiveRegion data-testid="license-banner-live">
+<LiveRegion data-testid="license-banner-live" tabindex="-1" style="outline: none">
   {#if visible}
     <div class="license-trial-banner tandem-banner--warning" data-testid="license-trial-banner">
       <span class="license-trial-banner__text">
@@ -104,7 +112,10 @@ const snoozeDays = $derived(trialSnoozeDays(ui.trialDaysRemaining));
               type="button"
               class="tandem-banner__cta"
               data-testid="license-trial-snooze"
-              onclick={() => saveReminder(String(trialSnoozeUntil(snoozeDays, Date.now())))}
+              onclick={(e) => {
+                keepPlace(e);
+                saveReminder(String(trialSnoozeUntil(snoozeDays, Date.now())));
+              }}
             >
               {snoozeDays === 1 ? "Remind me tomorrow" : `Remind me in ${snoozeDays} days`}
             </button>
@@ -113,7 +124,10 @@ const snoozeDays = $derived(trialSnoozeDays(ui.trialDaysRemaining));
             type="button"
             class="tandem-banner__cta"
             data-testid="license-trial-never"
-            onclick={() => onRemindersOff(saveReminder(TRIAL_REMINDER_NEVER))}
+            onclick={(e) => {
+              keepPlace(e);
+              onRemindersOff(saveReminder(TRIAL_REMINDER_NEVER));
+            }}
           >
             Don't show this again
           </button>

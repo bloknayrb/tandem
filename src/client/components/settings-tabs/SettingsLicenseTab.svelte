@@ -245,9 +245,9 @@ async function confirmRemove(): Promise<void> {
         {@render betaOffer()}
       </div>
     </div>
-    <div class="settings-section-label">Already have a key?</div>
+    <div class="settings-section-label" id="license-have-key">Already have a key?</div>
   {/if}
-  <LicenseActivateForm {onActivated} quiet={offerPurchase} />
+  <LicenseActivateForm {onActivated} quiet={offerPurchase} describedBy={offerPurchase ? "license-have-key" : undefined} />
   <!-- The CLI clause is browser/npm only (#1789). The desktop bundle ships no
        `tandem` binary — `bundle.resources` carries no `dist/cli` and
        `externalBin` is the two sidecars — and a separately installed npm CLI is

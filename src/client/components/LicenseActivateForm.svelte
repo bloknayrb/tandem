@@ -9,8 +9,10 @@ interface Props {
   onActivated?: () => void;
   /** Draw the button outlined, where the page has another main button (Buy a license). */
   quiet?: boolean;
+  /** Id of text above the key box that belongs to it. */
+  describedBy?: string;
 }
-const { onActivated, quiet = false }: Props = $props();
+const { onActivated, quiet = false, describedBy }: Props = $props();
 
 let licenseInput = $state("");
 let error = $state<string | null>(null);
@@ -42,6 +44,8 @@ async function submit(): Promise<void> {
     class="license-activate__input"
     bind:value={licenseInput}
     placeholder="Paste your license key"
+    aria-label="License key"
+    aria-describedby={describedBy}
     rows={4}
     disabled={submitting}
     spellcheck="false"

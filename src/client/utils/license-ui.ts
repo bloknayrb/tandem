@@ -221,12 +221,13 @@ const HOUR_MS = 3_600_000;
 
 /**
  * How long "Remind me" waits, or `null` on the last day, when there is nothing
- * left to remind about. `daysRemaining` is rounded UP, so "4" can be 3 days and
+ * left to remind about, or when the count is unknown, which could be that day.
+ * `daysRemaining` is rounded UP, so "4" can be 3 days and
  * a minute: three days is offered only from 5, which leaves over a day of trial
  * when the banner comes back.
  */
 export function trialSnoozeDays(daysRemaining: number | null): SnoozeDays | null {
-  if (daysRemaining === null) return 1;
+  if (daysRemaining === null) return null;
   if (daysRemaining >= 5) return 3;
   return daysRemaining >= 2 ? 1 : null;
 }

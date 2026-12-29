@@ -25,7 +25,7 @@ describe("trialSnoozeDays", () => {
     [2, 1],
     [1, null],
     [0, null],
-    [null, 1],
+    [null, null],
   ])("%s days left -> %s", (left, days) => {
     expect(trialSnoozeDays(left)).toBe(days);
   });
@@ -129,6 +129,18 @@ describe("LicenseBanner: putting the trial reminder away", () => {
     expect(getByTestId("license-trial-banner")).not.toBeNull();
     expect(getByTestId("license-banner-live")).toBe(host);
   });
+
+  it.each(["license-trial-snooze", "license-trial-never"])(
+    "%s keeps the keyboard's place: focus moves to the banner's host, not the page's start",
+    async (id) => {
+      const { getByTestId } = mount();
+      const button = getByTestId(id);
+      button.focus();
+      await fireEvent.click(button);
+      expect(button.isConnected).toBe(false);
+      expect(document.activeElement).toBe(getByTestId("license-banner-live"));
+    },
+  );
 
   it("the label says how long it waits, and the last day offers no reminder", async () => {
     const { getByTestId, queryByTestId } = mount();

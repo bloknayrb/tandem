@@ -388,6 +388,8 @@ describe("Settings → License — Buy is the main button without a license", ()
         buys[0].compareDocumentPosition(input as HTMLElement) & Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
       expect(quiet(container)).toBe(true);
+      const described = input?.getAttribute("aria-describedby");
+      expect(container.querySelector(`#${described}`)?.textContent).toBe("Already have a key?");
       expect(container.querySelectorAll("[data-testid='license-beta-link']")).toHaveLength(1);
       expect(flat(container).match(/runs forever/g)).toHaveLength(1);
       unmount();
