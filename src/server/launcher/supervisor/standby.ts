@@ -421,8 +421,11 @@ async function startAfterAcp(sup: SupervisorState): Promise<void> {
   if (sup.breakerTripped || sup.lastError === "stop-failed") return; // the old one may still be running
   if (sup.shuttingDown || sup.userStopped || isAlive(sup) || startHeld(sup)) return;
   if (settings.startMode === "auto") {
-    await startInternal(sup, sup.stopEpoch, settings, "boot").catch((err) =>
-      onRestartFailed(sup, err, sup.stopEpoch),
+    // Read before the start, as the restart timer does: read in the catch,
+    // it could never differ from the epoch the handler compares it with.
+    const epoch = sup.stopEpoch;
+    await startInternal(sup, epoch, settings, "boot").catch((err) =>
+      onRestartFailed(sup, err, epoch),
     );
   } else if (settings.startMode === "on-click") {
     setStandby(sup, "awaiting-start");

@@ -480,7 +480,7 @@ seven routes Surface B gated is called from `src/client/` and nowhere else — `
 `editor/toolbar/highlight-remover.ts` (the highlight toggle-off and eraser), `apply-changes` from
 `ApplyChangesButton.svelte`, `scratchpad` from `actions/builtin.svelte.ts`, `backups/restore` from `utils/backups.ts` (the Version history),
 `document/reload` from `editor/SourceView.svelte`, `external-conflict/resolve` from
-`ExternalConflictBanner.svelte`; and `POST /api/open` with `force: true` from
+`hooks/useExternalConflict.svelte.ts` (the changed-on-disk banner and its Compare window); and `POST /api/open` with `force: true` from
 `client/utils/server-paths.ts`. They are the **browser's** write path, twins of an MCP tool only in
 that both end at the same Y.Doc. Keyless editing is granted, so #1521 deleted their gates outright.
 The genuinely AI-facing `/api` surface is the `/api/channel-*` family plus `/api/events` and

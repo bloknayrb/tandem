@@ -96,6 +96,7 @@ let {
   docModals: Pick<
     ReturnType<typeof createDocumentModals>,
     | "compareDocId"
+    | "compareTab"
     | "versionHistoryDocId"
     | "commentsExport"
     | "fileName"
@@ -164,6 +165,8 @@ let {
 <CompareModal
   documentId={docModals.compareDocId}
   fileName={docModals.fileName}
+  tab={docModals.compareTab}
+  activeDocumentId={yjsSync.activeTabId}
   onClose={docModals.close}
 />
 

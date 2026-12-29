@@ -1,26 +1,43 @@
 <script lang="ts">
 import { type CompareResult, comparisonLabel } from "../utils/backups.js";
-import { buildDiffRows } from "../utils/compare.js";
+import { buildDiffRows, buildSideRows } from "../utils/compare.js";
+import DiffTable from "./DiffTable.svelte";
 import LiveRegion from "./LiveRegion.svelte";
 import { SR_ONLY_STYLE } from "./live-region";
 
 /**
- * A read-only unified diff of another version of a document against the
+ * A read-only diff of another version of a document against the
  * document as it is now (ADR-057, PR 4), with the fetch's loading and error
  * states, so both compare views (Version history, and the conflict banner's
  * Compare) show them alike. The caller fetches (`compareDocument`); `result`
- * is null while it runs.
+ * is null while it runs. One column, or two with `sideBySide`.
  */
 
 interface Props {
   result: CompareResult | null;
+  sideBySide?: boolean;
 }
 
-const { result }: Props = $props();
+const { result, sideBySide = false }: Props = $props();
+
+function once<T>(make: () => T): () => T {
+  let made: { value: T } | undefined;
+  return () => (made ??= { value: make() }).value;
+}
 
 const comparison = $derived(result?.ok ? result.comparison : null);
 const otherLabel = $derived(comparison ? comparisonLabel(comparison.otherLabel) : "");
-const rows = $derived(comparison ? buildDiffRows(comparison.other, comparison.current) : null);
+/** Each layout is worked out once per comparison: a resize across the two must not diff again. */
+const oneColumn = $derived(
+  comparison && once(() => buildDiffRows(comparison.other, comparison.current)),
+);
+const twoColumns = $derived(
+  comparison && once(() => buildSideRows(comparison.other, comparison.current)),
+);
+const rows = $derived(sideBySide ? null : (oneColumn?.() ?? null));
+const sideRows = $derived(sideBySide ? (twoColumns?.() ?? null) : null);
+/** How many rows the layout in use has; null when the diff gave up. */
+const rowCount = $derived((sideBySide ? sideRows : rows)?.length ?? null);
 
 /**
  * What the screen reader hears. Announced here, where the outcome is known: an
@@ -31,9 +48,9 @@ const status = $derived(
     ? "Comparing…"
     : !result.ok
       ? result.message
-      : rows === null
+      : rowCount === null
         ? "These versions are too different to compare here."
-        : rows.length === 0
+        : rowCount === 0
           ? result.comparison.truncated
             ? "No differences in the part compared."
             : "No differences."
@@ -49,10 +66,14 @@ const status = $derived(
   <p class="note note--error" data-testid="compare-error">{result.message}</p>
 {:else}
 <div class="diff-view" data-testid="diff-view">
-  <p class="legend">
-    <span class="legend-remove">− {otherLabel}</span>
-    <span class="legend-add">+ The document now, as saving would write it</span>
-  </p>
+  {#if sideBySide}
+    <p class="note">Your document is shown as saving would write it.</p>
+  {:else}
+    <p class="legend">
+      <span class="legend-remove">− {otherLabel}</span>
+      <span class="legend-add">+ The document now, as saving would write it</span>
+    </p>
+  {/if}
   {#if result.comparison.format === "md"}
     <p class="note" data-testid="diff-md-note">
       Some differences can be formatting only (such as <code>*</code> or <code>-</code> bullets):
@@ -65,13 +86,15 @@ const status = $derived(
       end of the compared part may only be where the cut fell.
     </p>
   {/if}
-  {#if rows === null}
+  {#if rowCount === null}
     <p class="note" data-testid="diff-too-large">These versions are too different to compare here.</p>
-  {:else if rows.length === 0}
+  {:else if rowCount === 0}
     <p class="note" data-testid="diff-none">
       {result.comparison.truncated ? "No differences in the part compared." : "No differences."}
     </p>
-  {:else}
+  {:else if sideRows}
+    <DiffTable rows={sideRows} {otherLabel} />
+  {:else if rows}
     <div class="lines" role="list">
       {#each rows as row, i (i)}
         {#if row.kind === "gap"}
