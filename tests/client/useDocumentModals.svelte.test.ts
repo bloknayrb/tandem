@@ -53,6 +53,16 @@ describe("createDocumentModals", () => {
     expect(modals.fileName).toBe("a.md");
   });
 
+  it("never opens Compare over source view, whose stale draft would undo its Reload", () => {
+    const { state, modals } = setup();
+    state.source = true;
+    modals.openCompare("a");
+    expect(modals.anyOpen).toBe(false);
+    state.source = false;
+    modals.openCompare("a");
+    expect(modals.compareTab?.id).toBe("a");
+  });
+
   it("exports only the active document, which is the one it reads", () => {
     const { state, modals, captureComments } = setup();
     state.tabs = [tab("a"), tab("b")];

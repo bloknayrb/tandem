@@ -312,6 +312,24 @@ describe("Keep keeps the version on disk first", () => {
     expect(disk).toContain("the external version\n");
   });
 
+  it("does not claim to keep the edits while a Reload of the document is still running", async () => {
+    const { id, doc } = await conflicted("keep-during-reload.md");
+    const watcher = await import("../../src/server/documents/watcher.js");
+    expect(watcher.acquireReloadGuard(id)).toBe(true);
+    try {
+      expect(await resolveExternalConflict(id, "keep")).toEqual({});
+    } finally {
+      watcher.releaseReloadGuard(id);
+    }
+    expect(doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_EXTERNAL_CONFLICT)).toBeDefined();
+    expect(pushNotificationMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        dedupKey: `reload-skipped:${id}`,
+        message: expect.stringContaining("Keep my edits did not run"),
+      }),
+    );
+  });
+
   it("falls back to a baseline taken before the snapshot when the stat failed (a transient lock)", async () => {
     const { id, doc } = await conflicted("keep-lock.md");
     const spy = vi
