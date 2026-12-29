@@ -440,6 +440,37 @@ export function savePmdInWorker(
 }
 
 /**
+ * Write a `.pmd` on disk and the edited document out as comparable text, in the
+ * worker (a stranger's file sets the cost). Resolves with `PmdComparePayload`
+ * as JSON, or null when `wanted`, asked as its turn comes, says no.
+ */
+export function comparePmdInWorker(
+  diskText: string,
+  editedJson: string,
+  {
+    maxBlocks,
+    maxSideChars,
+    wanted,
+  }: { maxBlocks: number; maxSideChars: number; wanted: () => boolean },
+  limits: Partial<ParseLimits> = {},
+): Promise<string | null> {
+  const merged = { ...DEFAULT_LIMITS, ...limits };
+  return enqueue<string | null>(
+    diskText.length + editedJson.length,
+    merged,
+    (limits, budgetCut) => {
+      if (!wanted()) return Promise.resolve(null);
+      return runInWorker(
+        { kind: "pmd-compare", diskText, editedJson, maxBlocks, maxSideChars, ...wire(limits) },
+        limits,
+        budgetCut,
+        "Portable Markdown file",
+      );
+    },
+  );
+}
+
+/**
  * A session can hold an over-limit document, so its text needs more heap and
  * time than a file under `MAX_FILE_SIZE` does. Measured: a 50 MB document of
  * 100-character paragraphs (74 MB of state) took 1.7 GB and 18 s.

@@ -149,7 +149,7 @@ Right-clicking empty app chrome — rails, panel padding, the status bar — del
 
 ### Scroll Pill
 
-The editor replaces the usual scrollbar with a slim pill in the right gutter. It fades in as your pointer approaches and flashes briefly whenever you scroll, so it stays out of the way while reading. Drag it to scrub through the document; it isn't a click-to-jump target, and it hides entirely when the document fits on screen. Turn it off in **Settings → Editor → Use the slim scrollbar** to get the system scrollbar back.
+The editor replaces the usual scrollbar with a slim pill in the right gutter. It fades in as your pointer approaches and flashes briefly whenever you scroll, so it stays out of the way while reading. Drag it to scrub through the document; it isn't a click-to-jump target, and it hides entirely when the document fits on screen. Turn it off in **Settings → Editor → Use the slim scrollbar** to get the system scrollbar back. A `.pmd`'s Pages view has one too, and when its pages are beside the text each side has its own.
 
 ### Outline Panel (left)
 
@@ -400,7 +400,7 @@ If you *do* have unsaved edits, Tandem won't choose for you. A banner at the top
 
 - **Keep my edits** — keep what's in the editor. Your next save overwrites the changes on disk, so Tandem first keeps the version on disk as a backup, which you can bring back from Version history (command palette: "Version history: restore a backup…").
 - **Reload from file** — load the version on disk. For a `.md`, `.txt` or `.pmd` file you can edit, your unsaved edits are kept as a backup first, in Version history; if they can't be kept (the backup folder is full or can't be written), nothing is reloaded and the banner offers **Reload anyway**, which discards them. For other files, reloading discards your unsaved edits, and the banner says so.
-- **Compare** — for a `.md` or `.txt` file, see the file on disk and your document side by side, with the changed lines level and the changed words marked, and choose **Keep my edits** or **Reload from file** right there. In a narrow window the two are shown in one column. If the file changes again while you are looking, Tandem asks you to press **Refresh** before you choose.
+- **Compare** — for a `.md`, `.txt` or `.pmd` file, see the file on disk and your document side by side, with the changed lines level and the changed words marked, and choose **Keep my edits** or **Reload from file** right there. In a narrow window the two are shown in one column. If the file changes again while you are looking, Tandem asks you to press **Refresh** before you choose. For a `.pmd` only the text is compared, written as Markdown; its pictures, title, styles, comments, form answers and settings may have changed too, and **Keep my edits** and **Reload from file** both leave you with the ones in the file now.
 
 ![A banner across the top of the document saying the file changed on disk while you have unsaved edits, with Keep my edits, Reload from file and Compare buttons](screenshots/18-external-conflict-banner.png)
 

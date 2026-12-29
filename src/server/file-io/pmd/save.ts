@@ -749,7 +749,8 @@ function directiveDepth(value: string): number {
   return net;
 }
 
-export function mergeBody(diskBody: string, editedIn: Root): SaveBodyResult {
+/** The edited tree in the form a save compares and writes it in. */
+export function normalizedEdit(diskBody: string, editedIn: Root) {
   const before = diskReads(parseBody(diskBody));
   const { root: closed, count: rawClosed } = closeRawDirectives(editedIn, diskBody);
   const edited = typedDefinitions(closed, before);
@@ -757,8 +758,16 @@ export function mergeBody(diskBody: string, editedIn: Root): SaveBodyResult {
   const refs = treeRefs(edited.children);
   const reads = savedReads(diskBody, refs, before);
   const normal = normalizeForPmd(edited, diskRaw, refs, reads);
-  if (usesRemovedDefinition(normal.root.children, refs, before)) throw new PmdSaveError(true);
   const { root: closedRoot, count: htmlClosed } = closeRawHtml(normal.root, diskRaw);
+  return { before, edited, refs, reads, normal, closedRoot, rawClosed, htmlClosed };
+}
+
+export function mergeBody(diskBody: string, editedIn: Root): SaveBodyResult {
+  const { before, edited, refs, reads, normal, closedRoot, rawClosed, htmlClosed } = normalizedEdit(
+    diskBody,
+    editedIn,
+  );
+  if (usesRemovedDefinition(normal.root.children, refs, before)) throw new PmdSaveError(true);
   const editedCanon = canonicalize(closedRoot.children);
   let reshaped = false;
   let found = firstMatching(diskBody, editedCanon, editedCanon.map(keyOf), reads);

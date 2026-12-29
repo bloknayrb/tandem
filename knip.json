@@ -12,7 +12,8 @@
     "tests/**/*.{test,spec}.ts",
     "tests/e2e/**/*.spec.ts",
     "tests/pmd-edit/playwright.config.ts",
-    "tests/pmd-edit/global-setup.ts"
+    "tests/pmd-edit/global-setup.ts",
+    "tests/pmd-edit/*.bench.ts"
   ],
   "project": ["src/**/*.{ts,svelte,svelte.ts}", "scripts/**/*.{ts,mjs,js}", "tests/**/*.ts"],
   "ignore": [

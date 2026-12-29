@@ -94,6 +94,8 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   opacity clears `HIT_TEST_MIN_OPACITY`. Gated on the `scrollPill` setting and
   hidden in source view, so an E2E selector must assert on the thumb's
   `display`, not merely on the track's presence
+- `pmd-pages-scroll-pill` — the track of a `.pmd`'s Pages view. Its thumb is
+  `editor-scroll-pill-thumb` too, so look for it inside this track
 - `title-bar`, `titlebar-brand-menu`, `titlebar-brand-menu-popover`,
   `titlebar-default-model`, `titlebar-update-available-dot`,
   `brand-menu-{settings,shortcuts,theme-{*}}`
@@ -359,7 +361,7 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   `comments-export-nothing-selected`, `comments-export-copy`, `comments-export-save`,
   `comments-export-status`, `comments-export-live` (Export comments)
 - `diff-view`, `diff-line` (`data-kind` add/remove/same/gap), `diff-none`, `diff-truncated`,
-  `diff-too-large`, `diff-more`, `compare-modal`, `compare-close`, `compare-error`, `compare-refresh`, `compare-keep`, `compare-reload`, `compare-reload-anyway`, `compare-choice-message`, `compare-choice-live`, `diff-table`, `diff-row`, `diff-cell`, `compare-live`, `diff-md-note`,
+  `diff-too-large`, `diff-more`, `compare-modal`, `compare-close`, `compare-error`, `compare-refresh`, `compare-keep`, `compare-reload`, `compare-reload-anyway`, `compare-choice-message`, `compare-choice-live`, `diff-table`, `diff-row`, `diff-cell`, `compare-live`, `diff-md-note`, `diff-pmd-note`,
   `external-conflict-compare-btn` (ADR-057 PR 4 — the compare view)
 - `wake-stall-banner` (Track D-5 — "Your AI hasn't picked this up for N
   minutes"). No dismiss selector, deliberately:

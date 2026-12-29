@@ -24,16 +24,12 @@ import { effectiveBindingLabels, isCustomShortcut } from "./actions/keybindings.
 import { scrollFade } from "./actions/scrollFade.svelte.js";
 import { buildOverrides } from "./actions/shortcut-conflicts.js";
 import AiOffNotice from "./components/AiOffNotice.svelte";
+import DocumentBanners from "./components/DocumentBanners.svelte";
 import EmptyState from "./components/EmptyState.svelte";
-import ExternalConflictBanner from "./components/ExternalConflictBanner.svelte";
-import KeptEditsBanner from "./components/KeptEditsBanner.svelte";
 import PanelSlot from "./components/PanelSlot.svelte";
-import PmdCommentsBanner from "./components/PmdCommentsBanner.svelte";
 import PmdThumbs from "./components/PmdThumbs.svelte";
 import RailTab from "./components/RailTab.svelte";
 import RailTabs from "./components/RailTabs.svelte";
-import ReadOnlyFileBanner from "./components/ReadOnlyFileBanner.svelte";
-import WakeStallBanner from "./components/WakeStallBanner.svelte";
 import { themedMenu } from "./context-menu/themed-menu.svelte";
 import DirectEditsBar from "./editor/direct-edits/DirectEditsBar.svelte";
 import Editor from "./editor/Editor.svelte";
@@ -1336,6 +1332,8 @@ const documentWorkspace = createDocumentWorkspace({
   // eviction and App owns the cache (#1055).
   onTabClosed: (tabId) => scrollMemory.delete(tabId),
 });
+/** A `.pmd`'s pages while they lie over the text, which is then inert: its banners move to them. */
+let pagesOverText = $state<HTMLElement | null>(null);
 /**
  * Tab stop on the scroll container, but ONLY when nothing else in it can take
  * focus and scroll it.
@@ -1746,7 +1744,7 @@ const tutorial = createTutorial(
       onNotify={(n) => notifications.push(n)}
     />
 
-    {#if settingsState.settings.formattingBarVisible && !(pmdView.pmdPagesCover(activeTab?.id) && !documentWorkspace.inSourceView)}
+    {#if settingsState.settings.formattingBarVisible && !pagesOverText}
       <FormattingBar
         {editor}
         ydoc={activeTab?.ydoc ?? null}
@@ -2101,7 +2099,7 @@ const tutorial = createTutorial(
       <ConsoleReadout {editor} headings={headingsState.headings} index={sectionIndex} />
     {/if}
     {#if activeTab?.format === "pmd" && !documentWorkspace.inSourceView}
-      {#key activeTab.id}<PmdPages documentId={activeTab.id} ydoc={activeTab.ydoc} {editor} tab={activeTab} openPaths={() => yjsSync.tabs.map((t) => t.filePath)} />{/key}
+      {#key activeTab.id}<PmdPages documentId={activeTab.id} ydoc={activeTab.ydoc} {editor} tab={activeTab} openPaths={() => yjsSync.tabs.map((t) => t.filePath)} bind:overText={pagesOverText} scrollPill={scrollPillEnabled} reduceMotion={settingsState.settings.reduceMotion} />{/key}
     {/if}
     <!-- `role="main"`, not `region`: the document being edited is the page's main
          content (as a region, axe's `page-has-main` / `landmark-one-main` fired,
@@ -2125,68 +2123,12 @@ const tutorial = createTutorial(
       ondragleave={fileDrop.handleEditorDragLeave}
       ondrop={fileDrop.handleEditorDrop}
     >
-    <!-- Every format (#1238): an external change while the
-         document holds unsaved edits raises the same keep-vs-reload choice
-         whatever the format, so this banner must be mountable for all of them.
-         It renders nothing unless the server has flagged a conflict.
-
-         `{#key activeTab.id}` for the same reason SourceView has one: this is a
-         SINGLE instance whose ydoc prop would otherwise swap on every tab
-         switch, and `resolve()` writes `error`/`pending` AFTER an await — so an
-         in-flight resolve for tab A would land its failure text on tab B's
-         banner and re-enable B's buttons mid-request. Remounting per tab makes
-         that structurally impossible. (`resolve()` also pins its own document,
-         so the component is correct standalone; this is the outer guard.)
-
-         NOT in source view: the raw-markdown textarea is served from a
-         `documentId`-keyed fetch that never re-runs when the server replaces
-         the Y.Doc, so "Reload from file" would appear to work and then be
-         silently undone by the next commit posting the stale draft. Leaving the
-         conflict unsurfaced there is not a dead end — exiting source view shows
-         the banner, and the source-view commit route refuses while a conflict
-         is pending, surfacing the reason inline. -->
-    {#if activeTab && !documentWorkspace.inSourceView}
-      {#key activeTab.id}
-        <ExternalConflictBanner
-          ydoc={activeTab.ydoc}
-          documentId={activeTab.id}
-          fileName={activeTab.fileName}
-          format={activeTab.format}
-          source={activeTab.source}
-          readOnly={isReadOnly}
-          onCompare={docModals.openCompare}
-        />
-      {/key}
-    {/if}
-    <!-- #2273. Per-tab remount for the same in-flight reason as the conflict
-         banner above. Shown in source view too: neither reloads content, and a
-         source-view commit is itself a save that can raise them. -->
-    {#if activeTab}
-      {@const { ydoc, id: documentId, fileName } = activeTab}
-      {#key documentId}
-        <ReadOnlyFileBanner {ydoc} {documentId} {fileName} />
-        <PmdCommentsBanner {ydoc} {documentId} {fileName} />
-      {/key}
-    {/if}
-    <!-- ADR-057 PR 2: Claude kept this document's unsaved edits. Per-tab remount
-         like the banners above. Shown in source view too: its Version history
-         button leads to a restore, which `openVersionHistory` refuses there. -->
-    {#if activeTab}
-      {#key activeTab.id}
-        <KeptEditsBanner
-          documentId={activeTab.id}
-          fileName={activeTab.fileName}
-          onOpenHistory={docModals.openVersionHistory}
-        />
-      {/key}
-    {/if}
-    <!-- D-5: a projection, not an event. Document-independent (`/health`
-         reports one aggregate: flag off one process-global round, flag on the
-         oldest of the rounds keyed by document and by message), so it sits
-         outside the per-tab guards above. -->
-    <WakeStallBanner
-      stalledMs={aiReadiness.deliveryStalledMs}
-      keyed={aiReadiness.deliveryKeyed}
+    <DocumentBanners
+      tab={activeTab}
+      over={pagesOverText}
+      inSourceView={documentWorkspace.inSourceView}
+      readOnly={isReadOnly}
+      {docModals} {aiReadiness}
     />
     {#snippet editorContent()}
       <Editor
@@ -2377,8 +2319,9 @@ const tutorial = createTutorial(
          The two bars decide for themselves whether they show. -->
     <ScrollPill
       scrollEl={editorScrollEl}
-      enabled={scrollPillEnabled}
+      enabled={scrollPillEnabled && !pagesOverText}
       reduceMotion={settingsState.settings.reduceMotion}
+      data-testid="editor-scroll-pill"
     />
     <DirectEditsBar {editor} />
     <FindReplaceBar

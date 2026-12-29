@@ -1,6 +1,7 @@
 <script lang="ts">
 /**
- * Proximity-faded scroll thumb for the editor scroll container.
+ * Proximity-faded scroll thumb for the editor scroll container, and for a
+ * `.pmd`'s Pages view, which scrolls by itself (`PmdPages.svelte`).
  *
  * Replaces the native scrollbar, which `scroll-fade.css` hides on this element.
  * The thumb has no track behind it and its opacity is a function of how close
@@ -19,7 +20,9 @@
  * context (pinned rail = 1, hover-floated rail = `--tandem-z-rail-float` = 5).
  * A 6px thumb painting over the floating annotations panel is the failure mode.
  * As a positioned LATER sibling of `.editor-scroll` the pill already paints
- * above the document by DOM order, which is all it needs.
+ * above the document by DOM order, which is all it needs. The one exception is
+ * the Pages view, whose pages paint after it: its pill has their level or one
+ * above (styled in `PmdPages.svelte`), still under a floated rail.
  *
  * REACTIVITY — this component holds zero `$state` and one `$effect`. Every
  * per-frame value is written straight to the DOM. That is not a shortcut around
@@ -47,7 +50,7 @@
 import { attachScrollPill } from "./scroll-pill-controller.js";
 
 interface Props {
-  /** The `.editor-scroll` element. Null until `bind:this` resolves. */
+  /** The scroller this pill stands for. Null until `bind:this` resolves. */
   scrollEl: HTMLElement | null;
   /**
    * Pre-narrowed to a plain boolean by the parent. Do NOT inline an expression
@@ -58,9 +61,11 @@ interface Props {
    */
   enabled: boolean;
   reduceMotion: boolean;
+  /** The track's own; written out at each call site, where the test-id scan reads it. */
+  "data-testid": string;
 }
 
-let { scrollEl, enabled, reduceMotion }: Props = $props();
+let { scrollEl, enabled, reduceMotion, ...rest }: Props = $props();
 
 // Plain `let`, NOT `$state`: these are read inside the effect that also creates
 // the listeners. As `$state` that read would re-trigger the effect on bind,
@@ -86,7 +91,7 @@ $effect(() => {
 });
 </script>
 
-<div bind:this={trackEl} class="scroll-pill-track" data-testid="editor-scroll-pill" aria-hidden="true">
+<div bind:this={trackEl} class="scroll-pill-track" {...rest} aria-hidden="true">
   <div bind:this={thumbEl} class="scroll-pill-thumb" data-testid="editor-scroll-pill-thumb"></div>
 </div>
 
@@ -119,6 +124,13 @@ $effect(() => {
     /* No background, no border, no shadow: the pill is a thumb, not a
        scrollbar. Referencing `--tandem-scrollbar-track` here would invite a
        future "restore the track" that the design explicitly rejects. */
+  }
+
+  /* A `.pmd`'s pages beside the text take the column's right half, so the
+     text's pill goes to the text's own edge. Theirs is not a direct child. */
+  :global(.editor-column-wrap:has(.pmd-pages.beside)) > .scroll-pill-track {
+    /* 2px: the two sides' borders make the text's a little over half. */
+    right: calc(50% + var(--tandem-space-2) - 2px);
   }
 
   .scroll-pill-thumb {

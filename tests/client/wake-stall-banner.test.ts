@@ -69,11 +69,14 @@ describe("WakeStallBanner wording", () => {
     expect(container.querySelector("[data-testid='wake-stall-banner']")).toBeNull();
   });
 
-  it("App.svelte passes the hook's keyed fact (nothing mounts App in tests, so read from source)", () => {
-    const app = readFileSync(join(process.cwd(), "src/client/App.svelte"), "utf8");
-    const mount = app.match(/<WakeStallBanner\b[^>]*\/>/s)?.[0] ?? "";
-    expect(mount).toMatch(/stalledMs=\{aiReadiness\.deliveryStalledMs\}/);
-    expect(mount).toMatch(/keyed=\{aiReadiness\.deliveryKeyed\}/);
+  it("App passes the hook's keyed fact on (nothing mounts App in tests, so read from source)", () => {
+    const read = (file: string) => readFileSync(join(process.cwd(), "src/client", file), "utf8");
+    const mount = (source: string, name: string) =>
+      source.match(new RegExp(`<${name}\\b[^>]*/>`, "s"))?.[0] ?? "";
+    expect(mount(read("App.svelte"), "DocumentBanners")).toMatch(/\{aiReadiness\}/);
+    const banner = mount(read("components/DocumentBanners.svelte"), "WakeStallBanner");
+    expect(banner).toMatch(/stalledMs=\{aiReadiness\.deliveryStalledMs\}/);
+    expect(banner).toMatch(/keyed=\{aiReadiness\.deliveryKeyed\}/);
   });
 
   it("follows the flag across a re-render in the same region", async () => {
