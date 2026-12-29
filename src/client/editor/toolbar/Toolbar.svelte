@@ -410,8 +410,8 @@ function updateSelectionAffordance(ed: TiptapEditor, tr?: Transaction) {
     // puts it in the last section, which may be collapsed, hence `drawnBox`. That
     // also detects an un-measured view (throws → retry below).
     const headBox = drawnBox(ed.view, ed.state.selection.head);
-    caretAnchorX = headBox?.left ?? 0;
-    caretAnchorY = headBox?.bottom ?? 0;
+    caretAnchorX = headBox.left;
+    caretAnchorY = headBox.bottom;
     const nextPosition = computeSelectionToolbarPosition({
       // Cursor-origin unroll (#798): anchor at the latched cursor point once the
       // entrance has begun; before that the popup is hidden, so the live caret

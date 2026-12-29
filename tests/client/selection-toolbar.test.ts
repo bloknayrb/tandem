@@ -110,6 +110,19 @@ describe("selection toolbar position", () => {
     expect(tallPopup.bottom).toBe(shortPopup.bottom);
   });
 
+  it("stays on screen when the cursor is far below the window", () => {
+    const { placement, bottom } = computeSelectionToolbarPosition({
+      anchorX: 100,
+      anchorY: 5000,
+      toolbarHeight: 240,
+      toolbarWidth: 300,
+      viewportHeight: 900,
+      viewportWidth: 1200,
+    });
+    expect(placement).toBe("above");
+    expect(bottom).toBe(8);
+  });
+
   it("left-anchors the popup at the cursor X so the pills unroll rightward (#798)", () => {
     // Cursor-origin unroll: the popup's LEFT edge sits at `anchorX` (the user's
     // cursor), not centered. A cursor well to the right of the viewport's middle

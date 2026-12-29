@@ -115,30 +115,53 @@ test("a collapsed section's comments wait beside its heading, with a half-typed 
   await expect.poll(() => offset(bubble, fee)).toBeLessThan(12);
 });
 
-test("a card follows its text when raw Markdown is hidden", async ({ page }) => {
-  const filePath = path.join(tmpDir, "raw.md");
-  fs.writeFileSync(filePath, "# Title\n\n[^1]: A footnote.\n\nThe end.\n", "utf-8");
-  await mcp.callTool("tandem_open", { filePath });
-  const found = (await mcp.callTool("tandem_search", { query: "The end" })) as {
-    data: { matches: Array<{ from: number; to: number }> };
-  };
-  const { from, to } = found.data.matches[0];
-  await mcp.callTool("tandem_comment", { from, to, text: "Really?", textSnapshot: "The end" });
-  await openWithMargin(page);
-  const bubble = card(page, "Really?");
-  const end = page.locator(".tiptap p", { hasText: "The end." });
-  await expect(bubble).toHaveCount(1, { timeout: 15_000 });
-  await expect.poll(() => offset(bubble, end)).toBeLessThan(12);
-  const before = (await end.boundingBox())?.y ?? 0;
-
+/** Turn "Show raw Markdown" off, which hides footnotes, raw HTML and the like. */
+async function hideRawMarkdown(page: Page): Promise<void> {
   await openSettingsViaBrandMenu(page);
   await page.getByTestId("settings-modal-tab-editor").click();
   const shown = page.locator("[data-testid='appearance-show-raw-markdown'] input");
   await shown.click();
   await expect(shown).not.toBeChecked();
   await page.keyboard.press("Escape");
+}
+
+test("cards follow the text when raw Markdown is hidden", async ({ page }) => {
+  const filePath = path.join(tmpDir, "raw.md");
+  const words = Array.from({ length: 300 }, (_, i) => `word${i}`).join(" ");
+  const text = ["[^1]: A footnote.", `Some **bold** ${words} last[^1]`, "The end."];
+  fs.writeFileSync(filePath, text.join("\n\n"), "utf-8");
+  await mcp.callTool("tandem_open", { filePath });
+  const found = (await mcp.callTool("tandem_search", { query: "[^1]" })) as {
+    data: { matches: Array<{ from: number; to: number }> };
+  };
+  const [note, reference] = found.data.matches;
+  for (const [{ from, to }, text] of [
+    [note, "Which source?"],
+    [reference, "Before?"],
+  ] as const) {
+    await mcp.callTool("tandem_comment", { from, to, text, textSnapshot: "[^1]" });
+  }
+  await openWithMargin(page);
+  const end = page.locator(".tiptap p", { hasText: "The end." });
+  const first = card(page, "Which source?");
+  await expect(first).toHaveCount(1, { timeout: 15_000 });
+  await first.locator('[data-testid^="reply-btn-"]').click();
+  await first.locator('[data-testid^="reply-input-"]').fill("The one");
+  const before = (await end.boundingBox())?.y ?? 0;
+
+  await hideRawMarkdown(page);
   await expect.poll(async () => (await end.boundingBox())?.y ?? before).toBeLessThan(before - 20);
-  await expect.poll(() => offset(bubble, end)).toBeLessThan(12);
+  await expect(first.locator('[data-testid^="reply-input-"]')).toHaveValue("The one");
+  const lastLine = async () => {
+    const paragraph = page.locator(".tiptap p", { hasText: "Some bold" });
+    const [a, b] = await Promise.all([
+      card(page, "Before?").boundingBox(),
+      paragraph.boundingBox(),
+    ]);
+    return a && b ? b.y + b.height - a.y : null;
+  };
+  await expect.poll(lastLine).toBeGreaterThan(0);
+  await expect.poll(lastLine).toBeLessThan(40);
 });
 
 test("select all with the last section collapsed opens the popup by its heading", async ({

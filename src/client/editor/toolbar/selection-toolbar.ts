@@ -174,8 +174,12 @@ export function computeSelectionToolbarPosition({
 
   // Height-independent above-anchor: pin the popup's bottom edge a gap above the
   // cursor. Independent of `toolbarHeight`, so an above-placed popup grows upward
-  // during the morph without any reposition.
-  const bottom = viewportHeight - (anchorY - SELECTION_TOOLBAR_CURSOR_GAP);
+  // during the morph without any reposition. Kept on screen as `top` is: select all
+  // puts the cursor at the document's end, which can be far below the window.
+  const bottom = Math.max(
+    viewportHeight - (anchorY - SELECTION_TOOLBAR_CURSOR_GAP),
+    SELECTION_TOOLBAR_EDGE_GAP,
+  );
 
   return {
     left: Math.min(Math.max(anchorX, minLeft), maxLeft),

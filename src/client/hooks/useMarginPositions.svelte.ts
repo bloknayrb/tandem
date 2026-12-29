@@ -16,6 +16,11 @@ export interface CreateMarginPositionsOpts {
   getLayerEl: () => HTMLElement | null;
   /** When false, the composable parks itself: no listeners, no recompute. */
   getEnabled: () => boolean;
+  /**
+   * Settings that show or hide text by CSS alone. That sends no transaction, and
+   * a document shorter than the window doesn't resize the layer either.
+   */
+  getTextVisibility: () => unknown;
 }
 
 export interface ComputeResult {
@@ -36,8 +41,6 @@ export interface ComputeResult {
  *   as attempted — they're not anchor-staleness signals).
  * - `topOf` throws on stale/mid-transaction positions → counted as
  *   `thrown` so the caller can detect systemic failure (e.g. detached view).
- * - A null top (nothing drawn at or before the range, see `drawnBox`) is
- *   skipped.
  * - A non-finite top (NaN/Infinity from degenerate layout) is skipped — it
  *   would render as `top: NaNpx` and defeat the `mapsEqual` tolerance check
  *   (NaN-vs-anything is always "unequal", causing per-frame re-render storms).
@@ -55,7 +58,7 @@ export interface ComputeResult {
 export function _computeNextPositionsForTesting(
   annotations: readonly Annotation[],
   resolveRange: (ann: Annotation) => { from: number; to: number } | null,
-  topOf: (range: { from: number; to: number }) => number | null,
+  topOf: (range: { from: number; to: number }) => number,
   getLayerTop: () => number,
 ): ComputeResult {
   const positions = new Map<string, number>();
@@ -67,7 +70,7 @@ export function _computeNextPositionsForTesting(
     attempted++;
     try {
       const top = topOf(range);
-      if (top === null || !Number.isFinite(top)) continue;
+      if (!Number.isFinite(top)) continue;
       positions.set(ann.id, top - getLayerTop());
     } catch {
       thrown++;
@@ -145,11 +148,11 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
     // walk per endpoint cost seconds per keystroke on a large document.
     const pmDoc = editor.state.doc;
     const lookup = pmAnchorLookup(ydoc, pmDoc);
-    const seen = new Map<Element, DrawnBox | null>();
+    const seen = new Map<Element, DrawnBox>();
     const { positions, attempted, thrown } = _computeNextPositionsForTesting(
       annotations,
       (ann) => annotationToPmRange(ann, pmDoc, ydoc, lookup),
-      ({ from, to }) => drawnBox(editor.view, from, to, seen)?.top ?? null,
+      ({ from, to }) => drawnBox(editor.view, from, to, seen).top,
       () => layer.getBoundingClientRect().top,
     );
 
@@ -187,9 +190,11 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
     };
   });
 
-  // Recompute when the annotation set changes (additions, deletions, edits).
+  // Recompute when the annotation set changes (additions, deletions, edits), or
+  // when a setting shows or hides text.
   $effect(() => {
     void opts.getAnnotations();
+    void opts.getTextVisibility();
     scheduler.schedule();
   });
 

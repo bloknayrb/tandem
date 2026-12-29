@@ -162,18 +162,6 @@ describe("useMarginPositions / computeNextPositions", () => {
     expect(layerCall).toBe(2); // only the two placed annotations consumed a read
   });
 
-  it("skips a range with nothing drawn, without calling it a stale anchor", () => {
-    const r = computeNextPositions(
-      [ann("a")],
-      () => ({ from: 0, to: 0 }),
-      () => null,
-      () => 50,
-    );
-    expect(r.positions.has("a")).toBe(false);
-    expect(r.attempted).toBe(1);
-    expect(r.thrown).toBe(0);
-  });
-
   it("skips annotations where the top is NaN (would defeat mapsEqual tolerance)", () => {
     const r = computeNextPositions(
       [ann("a")],
