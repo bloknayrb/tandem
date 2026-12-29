@@ -32,6 +32,7 @@ import { keyColumnReserve } from "../../shell/key-column.js";
 import { onOutsideEvent } from "../../utils/dismiss-outside";
 import { escapeIsClaimed, modalDialogOpen } from "../../utils/escape-owner";
 import { AI_OFF_TITLE } from "../../utils/license-ui";
+import { drawnBox } from "../drawn-box";
 import {
   type AnnotationComposerIntent,
   composerSendHint,
@@ -361,7 +362,7 @@ const primaryAnnotationIntent = $derived(defaultAnnotationIntent(annotationInten
 let lastPlacement: SelectionToolbarPlacement | undefined;
 
 let pendingAffordanceFrame = 0;
-// Bounded retry counter: prevents a 60Hz infinite-rAF loop if `coordsAtPos`
+// Bounded retry counter: prevents a 60Hz infinite-rAF loop if a position lookup
 // keeps throwing (e.g. editor mounted in a detached / display:none subtree).
 // Reset on every non-throwing path; capped at MAX_AFFORDANCE_RETRIES.
 let affordanceRetryCount = 0;
@@ -403,15 +404,14 @@ function updateSelectionAffordance(ed: TiptapEditor, tr?: Transaction) {
   }
 
   try {
-    // Keyboard-selection origin: the caret (selection head) X and bottom. Captured
-    // every pass so it's current when beginEntrance latches it (pointer selections
-    // override this with the pointerup X/Y). `head` is the moving end of a
-    // shift+arrow range. The coordsAtPos call also detects an un-measured view
-    // (throws → retry below). `from`/`to` aren't needed for positioning anymore —
-    // the popup is anchored at the cursor point, not the selection box.
-    const headCoords = ed.view.coordsAtPos(ed.state.selection.head);
-    caretAnchorX = headCoords.left;
-    caretAnchorY = headCoords.bottom;
+    // Keyboard-selection origin: the X and bottom of the caret, the moving end of a
+    // shift+arrow range. Captured every pass so it's current when beginEntrance
+    // latches it (pointer selections override this with the pointerup X/Y). `Ctrl+A`
+    // puts it in the last section, which may be collapsed, hence `drawnBox`. That
+    // also detects an un-measured view (throws → retry below).
+    const headBox = drawnBox(ed.view, ed.state.selection.head);
+    caretAnchorX = headBox.left;
+    caretAnchorY = headBox.bottom;
     const nextPosition = computeSelectionToolbarPosition({
       // Cursor-origin unroll (#798): anchor at the latched cursor point once the
       // entrance has begun; before that the popup is hidden, so the live caret
