@@ -63,7 +63,7 @@
     "src/server/annotations/arbiter-merge.ts|Function 'mergePatch'": 19,
     "src/server/documents/open.ts|Async function 'maybeRestoreSession'": 25,
     "src/server/documents/open.ts|Async function 'openResolved'": 47,
-    "src/server/documents/reload-family.ts|Async function 'resolveExternalConflict'": 33,
+    "src/server/documents/reload-family.ts|Async function 'resolveExternalConflict'": 32,
     "src/server/documents/reload-remap.ts|Function 'remapOne'": 24,
     "src/server/documents/reload-remap.ts|Function 'uniqueMovedMatch'": 18,
     "src/server/events/delivery-state.ts|Function 'getKeyedDeliveryState'": 18,

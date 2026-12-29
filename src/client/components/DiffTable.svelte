@@ -6,7 +6,8 @@ import { SR_ONLY_STYLE } from "./live-region";
  * Two versions beside each other, one row per line: the other version left,
  * the document now right. A real table, so a screen reader reads each cell
  * with its column's name; "Changed" and "Only here" are said as text because
- * the colour alone does not reach everyone.
+ * the colour alone does not reach everyone. "Changed" only for a pair known to be
+ * one line edited (it has word marks): others sit level by position alone.
  */
 
 interface Props {
@@ -30,10 +31,10 @@ const lines = (n: number) => (n === 1 ? "line" : "lines");
   {/if}
 {/snippet}
 
-{#snippet side(cell: SideCell | undefined, alone: boolean, kind: "remove" | "add")}
+{#snippet side(cell: SideCell | undefined, kind: "remove" | "add")}
   {#if cell}
     <td class="cell cell--{kind}" data-testid="diff-cell" data-kind={kind}>
-      <span style={SR_ONLY_STYLE}>{alone ? "Only here:" : "Changed:"}</span>
+      <span style={SR_ONLY_STYLE}>{cell.segments ? "Changed:" : "Only here:"}</span>
       {@render line(cell)}
     </td>
   {:else}
@@ -64,8 +65,8 @@ const lines = (n: number) => (n === 1 ? "line" : "lines");
             <td class="cell">{@render line(row)}</td>
             <td class="cell">{@render line(row)}</td>
           {:else}
-            {@render side(row.other, row.current === undefined, "remove")}
-            {@render side(row.current, row.other === undefined, "add")}
+            {@render side(row.other, "remove")}
+            {@render side(row.current, "add")}
           {/if}
         </tr>
       {/each}

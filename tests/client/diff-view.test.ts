@@ -84,6 +84,19 @@ describe("DiffView", () => {
     expect(reads).toHaveBeenCalledTimes(once);
   });
 
+  it("calls two level lines a change only when one is known to be the other edited", () => {
+    const table = (other: string, current: string) => {
+      const { container, unmount } = render(DiffView, {
+        props: { ...props(other, current).props, sideBySide: true },
+      });
+      const text = container.querySelector("[data-testid='diff-table']")?.textContent ?? "";
+      unmount();
+      return text;
+    };
+    expect(table("a line\n", "a longer line\n")).toContain("Changed:");
+    expect(table("a line\n", "one\ntwo\nthree\n")).not.toContain("Changed:");
+  });
+
   it("announces the outcome it draws", () => {
     const { container } = render(DiffView, props("same\n", "same\n"));
     expect(container.querySelector("[data-testid='compare-live']")?.textContent).toBe(
@@ -99,7 +112,7 @@ describe("DiffView", () => {
     const rows = [...container.querySelectorAll("[data-testid='diff-row']")];
     expect(rows.map((r) => r.getAttribute("data-kind"))).toEqual(["same", "change", "change"]);
     const said = (r: Element) => r.textContent?.replace(/\s+/g, " ").trim();
-    expect(said(rows[1])).toBe("Changed: old Changed: new");
+    expect(said(rows[1])).toBe("Only here: old Only here: new");
     expect(said(rows[2])).toBe("Only here: gone");
     expect(rows[2].querySelectorAll("td")).toHaveLength(2);
     expect(container.querySelector("[data-testid='diff-line']")).toBeNull();

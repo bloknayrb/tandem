@@ -101,7 +101,9 @@ $effect(() => {
  * The file changed again after this comparison was asked for. As far as the
  * file watcher has told us: it reports half a second late, and on some network
  * folders not at all. Keep still backs up what is on disk, and Reload still
- * loads the newest, so a late report costs a trip to Version history.
+ * loads the newest, so a late report costs a trip to Version history. An edit
+ * to the document meanwhile (Claude's, say) does not count: Keep keeps the
+ * document as it is, and Reload keeps those edits in Version history too.
  */
 const stale = $derived(question.conflict !== null && question.conflict.detectedAt !== shownFor);
 /** A choice belongs to a comparison the user has seen, so none while there isn't one. */
