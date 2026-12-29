@@ -556,8 +556,6 @@ describe("registration", () => {
       path.join(__dirname, "../../src/server/mcp/api-routes.ts"),
       "utf-8",
     );
-    expect(src).toMatch(
-      /app\.get\(API_DOCUMENT_COMPARE, mw, makeCompareHandler\(ownWindow\)\)/,
-    );
+    expect(src).toMatch(/app\.get\(API_DOCUMENT_COMPARE, mw, makeCompareHandler\(ownWindow\)\)/);
   });
 });
