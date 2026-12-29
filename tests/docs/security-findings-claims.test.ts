@@ -344,6 +344,8 @@ describe("open security-findings claims (CLAUDE.md vs docs/security.md)", () => 
 const CLOSED_NOT_IN_CLAUDE_MD = [
   { issue: 1829, why: "tracker for #1745/#1746: FIXED AND VERIFIED by execution; not counted" },
   { issue: 1292, why: "the last HIGH: FIXED and CLOSED 2026-09-08; entry kept for the mechanism" },
+  // Not closed: an open tracker that #1654's entry cites. The last test below stops this row from
+  // excusing an entry of its own.
   { issue: 1671, why: "the revisit issue of accepted #1654, which the bullet does carry" },
   // Retained under the closed-findings heading because the mechanism is load-bearing for the
   // entry above it; closed findings are deliberately not carried in CLAUDE.md's bullet at all.
@@ -395,6 +397,12 @@ describe("the register does not outgrow CLAUDE.md's enumeration", () => {
         "the enumeration (and move the count word), or add a row to CLOSED_NOT_IN_CLAUDE_MD " +
         "with a written reason if the finding is closed.",
     ).toEqual([]);
+  });
+
+  it("the #1671 exemption covers a citation, never an entry of its own", () => {
+    const heads = entryOpenings().map((opening) => issueRefsAtTopLevel(opening)[0]);
+    expect(heads, "control: read the entries' own issues").toContain(1654);
+    expect(heads).not.toContain(1671);
   });
 });
 

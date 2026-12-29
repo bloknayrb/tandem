@@ -23,7 +23,7 @@ Breaking one of these usually raises no type error. The mechanism is in the fold
 4. **Make ranges with `validateRange()` + `anchoredRange()`, never raw offsets**, because only the pair keeps the flat offset and the CRDT anchor in step. (`src/server/CLAUDE.md`)
 5. **`tandem_getTextContent` uses `extractText()`, never `extractMarkdown()`**, even for `.md`: markdown shifts every offset annotations are stored in. For real markdown, `tandem_save` and read the file. (`src/server/CLAUDE.md`)
 6. **An edit or a suggestion never spans a heading prefix** (`## `), because applying it deletes the heading. A plain comment may. (`src/server/CLAUDE.md`)
-7. **`data-testid` selectors are a contract**: add freely, never remove one, and update `testid-coverage.test.ts`'s snapshot in the same PR when you add or deliberately rename one. (`src/client/CLAUDE.md`)
+7. **`data-testid` selectors are a contract**: add freely, never remove one, never rename one without regenerating `testid-coverage.test.ts`'s snapshot, and update that snapshot in the same PR when you add one. (`src/client/CLAUDE.md`)
 8. **CORS denies by absence, never by `null`.** `null` is what a sandboxed iframe on any page sends, so answering it grants access (#1291). (`src/server/CLAUDE.md`)
 9. **A new way for an AI to get in must consult `aiRefusal()`; a browser or editor write never does (#1521).** Without a licence Tandem is a fully editable editor with no AI, so never gate saving, editing or a single tool. A new mutating `/api` route needs a reasoned row in the licence table. (`src/server/CLAUDE.md`)
 
@@ -107,6 +107,7 @@ small tangents, note larger ones and finish the current task first.
 - **Claude never reads, edits, resolves, removes or replies to a note (ADR-027).** Notes are the user's own.
 - **Call `tandem_checkInbox` between tasks, passing back its `cursor`**; pull is authoritative over every push. In Solo mode, hold annotations.
 - **E2E and perf use the reserved ports in `scripts/test-ports.ts`, never 3478/3479**, so a test run cannot drive the user's real Tandem. Never renumber them onto a port a doc tells users to occupy.
+- **`vitest.config.ts` keeps test runs out of the user's real app data**: the root `test.env` plus `tests/setup/app-data-isolation.ts` in both project blocks. Keep both halves. (`tests/CLAUDE.md`)
 - **Per-module coverage floors block a merge** (`scripts/ci/coverage-policy.json`), and neither a floor nor a `v8 ignore` shows deleted behaviour.
 - **Biome fails locally with only CRLF errors while CI passes**: the tree is CRLF-stale (`git ls-files --eol`). Fix it with `git add --renormalize .` in its own PR, never `core.autocrlf=false`. `.husky/pre-commit` needs its `#!/usr/bin/env sh` line.
 - **`skills/tandem/SKILL.md` ships to users.** A stale rule there is a product bug. Bump its frontmatter `version` with any change, or a running install never picks it up.

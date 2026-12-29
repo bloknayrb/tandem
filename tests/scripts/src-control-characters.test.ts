@@ -93,8 +93,10 @@ describe("src/ and tests/ carry no raw control characters", () => {
   });
 
   it("finds every offender in the CLAUDE.md files, which SRC_FILES leaves out", () => {
+    // Strict, as SRC_FILES is: a badly encoded file throws instead of reading as U+FFFD.
+    const strict = new TextDecoder("utf-8", { fatal: true });
     const files = new Map(
-      claudeMdFiles().map((rel) => [rel, readFileSync(path.join(ROOT, rel), "utf8")]),
+      claudeMdFiles().map((rel) => [rel, strict.decode(readFileSync(path.join(ROOT, rel)))]),
     );
     expect(files.has("src/CLAUDE.md")).toBe(true);
     expect(offendersIn(files)).toStrictEqual([]);

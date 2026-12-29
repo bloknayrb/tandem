@@ -390,7 +390,7 @@ export function registerIntegrationsRoutes(
  * What this is and is not:
  *
  * - It is **not** the protection. The loopback bind plus Bearer auth is; see
- *   CLAUDE.md's Security section. `assertOriginAllowlisted`, its usual partner,
+ *   src/server/CLAUDE.md, "Routes and gates". `assertOriginAllowlisted`, its usual partner,
  *   reads a forgeable header and is a CSRF control, not an authorization one.
  * - It **is** the layer that stops a caller who holds the token but is not on
  *   this machine — the one case the other two do not cover.
