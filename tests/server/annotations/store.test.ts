@@ -938,6 +938,29 @@ describe("repeated future-schema parks (#1791)", () => {
   });
 });
 
+describe("a previous .future that can't be archived", () => {
+  it("stays, and so does the file that would have replaced it", async () => {
+    const annotationsDir = getAnnotationsDir();
+    await fs.mkdir(annotationsDir, { recursive: true });
+    const target = path.join(annotationsDir, `${HASH_A}.json`);
+    const newer = (marker: string) => JSON.stringify({ schemaVersion: 2, marker });
+    await fs.writeFile(`${target}.future`, newer("CYCLE-1"));
+    await fs.writeFile(target, newer("CYCLE-2"));
+    const rename = fs.rename.bind(fs);
+    const spy = vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+      if (from === `${target}.future`) throw Object.assign(new Error("EACCES"), { code: "EACCES" });
+      return rename(from, to);
+    });
+    try {
+      await expect(createStore(HASH_A, { filePath: FILE_A }).load()).rejects.toThrow("park");
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await fs.readFile(`${target}.future`, "utf-8")).toBe(newer("CYCLE-1"));
+    expect(await fs.readFile(target, "utf-8")).toBe(newer("CYCLE-2"));
+  });
+});
+
 // ---------------------------------------------------------------------------
 // #2266 — owner-only store: `annotations/` at 0700, envelopes and lock at 0600
 // ---------------------------------------------------------------------------

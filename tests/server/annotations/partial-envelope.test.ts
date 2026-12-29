@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { preservePartialEnvelope } from "../../../src/server/annotations/partial-envelope.js";
+import { setWriteRetryForTesting } from "../../../src/server/annotations/write-retry.js";
 
 let dir: string;
 let file: string;
@@ -59,6 +60,20 @@ describe("preservePartialEnvelope", () => {
     // The next run copies afresh instead of trusting the torn one.
     const again = await preservePartialEnvelope(file, RAW);
     expect(await fs.readFile(again as string, "utf-8")).toBe(RAW);
+  });
+
+  it("is tried again when the file is only held for a moment", async () => {
+    setWriteRetryForTesting({ enabled: true, sleep: async () => {} });
+    vi.spyOn(fs, "copyFile").mockImplementationOnce(async (_src, dest) => {
+      await fs.writeFile(dest as string, RAW.slice(0, 5));
+      throw Object.assign(new Error("held"), { code: "EBUSY" });
+    });
+    try {
+      const kept = await preservePartialEnvelope(file, RAW);
+      expect(await fs.readFile(kept as string, "utf-8")).toBe(RAW);
+    } finally {
+      setWriteRetryForTesting(undefined);
+    }
   });
 
   it("keeps a whole copy whose flush failed: an unflushed copy is better than none", async () => {

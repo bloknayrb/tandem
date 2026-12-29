@@ -546,6 +546,42 @@ describe("an annotation file that can't be used", () => {
     }
   });
 
+  it("still gets its wait at the start after many slow reads that worked", async () => {
+    const sleep = vi.fn(async () => {});
+    vi.useFakeTimers({ toFake: ["Date"] });
+    setWriteRetryForTesting({ enabled: true, sleep });
+    beginStartupRestore();
+    try {
+      await withOpenRetry(async () => vi.setSystemTime(Date.now() + 60_000));
+      await withOpenRetry(async () => {
+        if (sleep.mock.calls.length === 0) throw busy();
+      });
+      expect(sleep).toHaveBeenCalledTimes(1);
+    } finally {
+      endStartupRestore();
+      setWriteRetryForTesting(undefined);
+      vi.useRealTimers();
+    }
+  });
+
+  it("holds up only the first open of other documents when it can never be read", async () => {
+    await savedOnce();
+    const sleep = vi.fn(async () => {});
+    setWriteRetryForTesting({ enabled: true, sleep });
+    try {
+      await unreadable(async () => {
+        for (let i = 0; i < 3; i++) {
+          const other = path.join(path.dirname(file), `other-${count++}.md`);
+          await fs.writeFile(other, `Another one, ${i}.\n`);
+          await closeDocumentById((await openFromDisk(other)).documentId);
+        }
+      });
+    } finally {
+      setWriteRetryForTesting(undefined);
+    }
+    expect(sleep).toHaveBeenCalledTimes(3); // one wait, in its three parts
+  });
+
   it("is waited for when it is only held for a moment", async () => {
     await savedOnce();
     const sleep = vi.fn(async () => {});

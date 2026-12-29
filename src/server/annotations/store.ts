@@ -583,7 +583,7 @@ async function performWrite(
   // write or a clear() waits behind it, so none can land out of order.
   await withTransientRetry(
     () => atomicWrite(target, JSON.stringify(doc), { maxMode: PRIVATE_FILE_MODE }),
-    retry,
+    () => retry,
   );
   // Success — clear transient failure state but LEAVE `lastNotifiedAt` in
   // place so a brief recovery + re-failure within 60s doesn't re-spam the
@@ -786,15 +786,15 @@ async function loadOne(docHash: string, filePath: string): Promise<AnnotationDoc
   const schemaVersion = result.schemaVersion;
   const futurePath = `${target}.future`;
   try {
-    // #1791(b): rename is not idempotent, so an existing `.future` from a
-    // PRIOR downgrade is in the way. It used to be unlinked — but `.future` is
-    // the sole surviving copy of that cycle's annotations, so upgrade →
-    // downgrade → upgrade → downgrade destroyed cycle 1 outright. Archive it
-    // under a unique suffix instead (the shape `atomicWrite` already uses;
-    // millisecond resolution alone can collide). `.future` stays the primary
-    // name — `annotation-store-scan.ts` and `doctor.ts` both read it.
+    // #1791(b): an existing `.future` from a PRIOR downgrade is the sole copy of
+    // that cycle's annotations. Archive it under a unique suffix (the shape
+    // `atomicWrite` already uses; millisecond resolution alone can collide).
+    // `.future` stays the primary name — `annotation-store-scan.ts` and `doctor.ts`
+    // read it — and one that can't be archived stops the park, which would replace it.
     const archivePath = `${futurePath}.${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
-    await fs.rename(futurePath, archivePath).catch(() => {});
+    await withOpenRetry(() => fs.rename(futurePath, archivePath)).catch((err) => {
+      if (err.code !== "ENOENT") throw err;
+    });
     await withOpenRetry(() => fs.rename(target, futurePath));
   } catch (renameErr) {
     throw new Error(`could not park future-schema file ${target}`, { cause: renameErr });

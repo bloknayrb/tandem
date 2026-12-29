@@ -140,6 +140,22 @@ export function closeAnnotationStore(
   return closeStore(docHash(filePath));
 }
 
+/** The store is wired and saving by now, so what fails here must not say it isn't. */
+function afterWiring(
+  id: string,
+  doc: Y.Doc,
+  filePath: string,
+  placed: RemappedRecords | undefined,
+): void {
+  try {
+    // After the merge, so the notes already here and the removals are known.
+    syncFileComments(id, filePath);
+    notifyDetached(id, doc, placed);
+  } catch (err) {
+    console.error("[Tandem] After wiring the comments of %s (%s):", id, filePath, err);
+  }
+}
+
 const wireNoticeKey = (id: string) => `annotation-wire:${id}`;
 
 /**
@@ -227,9 +243,7 @@ export async function wireAnnotationStore(
     setFileSyncContext(id, ctx, cleanup);
     noteEnvelopeUnread(hash, false);
     removeStartupNotice(wireNoticeKey(id));
-    // After the merge, so the notes already here and the removals are known.
-    syncFileComments(id, filePath);
-    notifyDetached(id, doc, placed);
+    afterWiring(id, doc, filePath, placed);
     return { wired: true };
   } catch (err) {
     // Annotations are additive durability — never block a doc open. But a

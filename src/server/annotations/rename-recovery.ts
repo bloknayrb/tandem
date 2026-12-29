@@ -179,6 +179,13 @@ interface RenameScan {
   seen: Set<string>;
 }
 
+/**
+ * Files a scan could not read. A scan that meets one again does not wait: every
+ * open of a document without comments runs one or more, and a file nobody may read
+ * would hold up each of them.
+ */
+const unreadable = new Set<string>();
+
 /** The orphaned envelopes stored against `wantHash`: content-hash match + old path vanished. */
 async function findRenameSources(
   { dir, files, currentFile, currentFilePath, seen }: RenameScan,
@@ -190,7 +197,7 @@ async function findRenameSources(
   // be used to build a filesystem path (path-injection + a legacy envelope's
   // `docHash` can disagree with its filename, e.g. `docHash: ""`).
   const candidates: { doc: AnnotationDocV1; file: string }[] = [];
-  let patient = true;
+  let patient = !files.some((file) => unreadable.has(path.join(dir, file)));
   for (const file of files) {
     if (!ENVELOPE_FILENAME_RE.test(file)) continue;
     if (file === currentFile) continue; // can't be its own source
@@ -198,11 +205,13 @@ async function findRenameSources(
     let raw = "";
     const read = async () => (raw = await fs.readFile(path.join(dir, file), "utf-8"));
     try {
-      await withOpenRetry(read, patient);
+      await (patient ? withOpenRetry(read) : read());
     } catch {
       patient = false; // one wait a scan: a folder can hold hundreds
-      continue; // unreadable — skip, never fail the whole recovery
+      unreadable.add(path.join(dir, file));
+      continue; // skip, never fail the whole recovery
     }
+    unreadable.delete(path.join(dir, file));
     const met = /"contentHash":"([a-f0-9]+)"/.exec(raw)?.[1];
     if (met) seen.add(met);
     // Perf: short-circuit on hash mismatch before the Zod parse. The store
