@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The setup window speaks for every app it connects.** It is now called **Connect your AI to Tandem** and names Claude Code, Claude Desktop, OpenCode, and Codex, and "AI not connected" no longer tells you to start Claude Code if you use another app.
+
 ## [1.5.0] - 2026-12-29
 
 ### What's New

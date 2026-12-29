@@ -263,7 +263,7 @@ const ROWS: Row[] = [
     today: { state: "stopped", sessionCount: 3 },
     todayLabel: "AI not connected",
     todayState: "not-connected",
-    todayTitle: "No AI is connected. Start Claude Code and run /mcp to connect.",
+    todayTitle: "No AI is connected. Start your AI app. In Claude Code, run /mcp to connect.",
     todayAriaLabel: "No AI is connected",
     todayTone: "not-connected",
     counts: false,

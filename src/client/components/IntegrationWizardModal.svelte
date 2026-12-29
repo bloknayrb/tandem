@@ -193,15 +193,14 @@ const showInstalledNotOnPath = $derived(cliStatus.presence === "INSTALLED_NOT_ON
 // === 0` — i.e. "no target config file/dir has ever been written" — which is a
 // claim about whether Claude has been RUN, not whether it is INSTALLED. A user
 // who installed Claude Code but never ran it (INSTALLED_ON_PATH) or has it only
-// off PATH (INSTALLED_NOT_ON_PATH) landed on "We couldn't find Claude on this
-// computer" with "Claude Code is installed…" two lines below it. Key the
-// headline on CLI presence instead: null (still probing) reads the same as
+// off PATH (INSTALLED_NOT_ON_PATH) landed on a "we couldn't find Claude" headline
+// with "Claude Code is installed…" two lines below it. Key the headline on CLI presence instead: null (still probing) reads the same as
 // NOT_INSTALLED — the safe default until the GET resolves, matching
 // `showInstallCta`'s own loading behavior above.
 const emptyStateFoundInstall = $derived(
   cliStatus.presence === "INSTALLED_ON_PATH" || cliStatus.presence === "INSTALLED_NOT_ON_PATH",
 );
-// Rendered OUTSIDE the "we couldn't find Claude" empty state, unlike the two
+// Rendered OUTSIDE the "couldn't find an AI app" empty state, unlike the two
 // flags above. The affected user — a Windows npm-global install — has almost
 // always run `claude` from a terminal once (cmd/PowerShell honor PATHEXT, so
 // the shim works there), which writes the config `detectTargets` keys on. They
@@ -316,7 +315,7 @@ const pointsAtSettings = $derived(wizard.picked.some((p) => p.config.kind === "c
  *
  * Honest limit, recorded rather than hacked around: `wizard.detecting` is
  * `$state(true)` at construction and the wizard is a fresh instance per open,
- * so the FIRST "Looking for Claude…" is still present in the region's opening
+ * so the FIRST "Looking for AI apps…" is still present in the region's opening
  * commit and cannot announce. Every later occurrence can — `begin()` sets
  * `detecting = true` again on "Check again" — and buying that one first string
  * would take a frame-crossing timer in a shared primitive that no test here
@@ -324,7 +323,7 @@ const pointsAtSettings = $derived(wizard.picked.some((p) => p.config.kind === "c
  */
 const progressAnnouncement = $derived.by(() => {
   if (wizard.step === "connect") {
-    if (wizard.detecting) return "Looking for Claude on your computer…";
+    if (wizard.detecting) return "Looking for AI apps on your computer…";
     return cliStatus.installing ? "Installing Claude Code…" : "";
   }
   if (wizard.step === "applying") return `Connecting ${doneName}…`;
@@ -750,7 +749,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Integration Setup Wizard"
+      aria-labelledby="iw-title"
       tabindex="-1"
       bind:this={dialogEl}
       class="iw-dialog"
@@ -772,13 +771,13 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
     >
       <header class="iw-header">
         <div class="iw-header-text">
-          <h2 class="iw-title">Connect Claude to Tandem</h2>
+          <h2 class="iw-title" id="iw-title">Connect your AI to Tandem</h2>
           {#if wizard.step === "connect" && walkthrough}
             <p class="iw-subtitle" data-testid="integration-wizard-walkthrough-intro">
               Tandem 1.0: check how Tandem connects to your AI, then keep it or change it.
             </p>
           {:else if wizard.step === "connect"}
-            <p class="iw-subtitle">Connect your AI assistant.</p>
+            <p class="iw-subtitle">Works with Claude Code, Claude Desktop, OpenCode, and Codex.</p>
           {/if}
         </div>
         <button
@@ -826,13 +825,13 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
               </div>
             {/if}
             {#if wizard.detecting}
-              {@render loadingDots("Looking for Claude on your computer…")}
+              {@render loadingDots("Looking for AI apps on your computer…")}
             {:else if wizard.existing.length === 0}
               <div class="iw-empty" data-testid="integration-wizard-empty">
                 <p class="iw-empty-title">
                   {emptyStateFoundInstall
                     ? "Claude Code is installed, but hasn't connected to Tandem yet."
-                    : "We couldn't find Claude on this computer."}
+                    : "We couldn't find an AI app that's ready to connect."}
                 </p>
                 {#if showInstallCta}
                   <p class="iw-hint-text">
@@ -1207,8 +1206,8 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                 <span>
                   <span class="iw-autostart-title">Start Tandem at login</span>
                   <span class="iw-autostart-sub">
-                    So Tandem is already running when you ask Claude to open a document — if it
-                    isn't, Claude starts with no Tandem tools at all. Starts minimized to the
+                    So Tandem is already running when you ask your AI to open a document. If it
+                    isn't, your AI starts with no Tandem tools at all. Starts minimized to the
                     tray; your AI assistant isn't launched until you open the window.
                   </span>
                 </span>

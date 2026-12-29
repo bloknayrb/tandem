@@ -41,7 +41,9 @@ describe("StatusBar AI action indicator", () => {
 
     const indicator = getByTestId("status-ai-indicator");
     expect(indicator.tagName).toBe("BUTTON");
-    expect(indicator.getAttribute("aria-label")).toBe("AI isn't set up. Connect Claude Code.");
+    expect(indicator.getAttribute("aria-label")).toBe(
+      "AI not connected. Connect AI, or open your AI app.",
+    );
     expect(indicator.getAttribute("data-ai-action")).toBe("connect");
     await fireEvent.click(indicator);
     expect(onConnectAi).toHaveBeenCalledOnce();
