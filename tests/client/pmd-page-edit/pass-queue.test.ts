@@ -212,6 +212,44 @@ describe("PassQueue", () => {
     scroller.remove();
   });
 
+  it("finds the first visible block by a binary search, past hidden ones", async () => {
+    const scroller = document.createElement("div");
+    scroller.style.overflowY = "auto";
+    const dom = document.createElement("div");
+    const blocks = [...Array(64).keys()].map(() => document.createElement("p"));
+    dom.append(...blocks);
+    scroller.append(dom);
+    document.body.append(scroller);
+    vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue({ top: 1000 } as DOMRect);
+    let reads = 0;
+    let shift = 0;
+    const hidden = new Set([39, 40, 41]);
+    blocks.forEach((p, i) =>
+      vi.spyOn(p, "getBoundingClientRect").mockImplementation(() => {
+        reads++;
+        // 30 px blocks from 0; a hidden one has an empty box at 0.
+        if (hidden.has(i)) return { top: 0, bottom: 0, left: 0, right: 0 } as DOMRect;
+        const top = i * 30 + (i >= 33 ? shift : 0);
+        return { top, bottom: top + 30, left: 0, right: 10 } as DOMRect;
+      }),
+    );
+    const view = { dom, isDestroyed: false } as unknown as EditorView;
+    // Block 33 (990 to 1020) is the first reaching below the scroller's top.
+    const q = new PassQueue(
+      view,
+      () => {
+        shift = 12;
+        return false;
+      },
+      false,
+    );
+    q.ask();
+    await tick();
+    expect(scroller.scrollTop).toBe(12);
+    expect(reads).toBeLessThan(20);
+    scroller.remove();
+  });
+
   it("still scrolls to the selection it held when cancelled (its view made again)", async () => {
     const scroll = vi.fn();
     const view = {

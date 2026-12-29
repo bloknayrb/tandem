@@ -21,10 +21,10 @@
 import type { EditorView } from "@tiptap/pm/view";
 import { currentSerial, foreign, ours } from "./work.js";
 
-/** Whether the engine keeps the scroll position across a change above it by itself. */
 /** Meta of the transaction dispatched after a queued pass that moved text. */
 export const PASS_MOVED = "pmdPagePassMoved";
 
+/** Whether the engine keeps the scroll position across a change above it by itself. */
 const ANCHORS =
   typeof CSS !== "undefined" && typeof CSS.supports === "function"
     ? CSS.supports("overflow-anchor", "auto")
@@ -88,7 +88,9 @@ export class PassQueue {
     // Plugin views updated before the pass read the old geometry (the slash
     // menu places itself by coordsAtPos): a transaction with no change has
     // them update again. Only when the pass moved text, so steady typing
-    // dispatches nothing.
+    // dispatches nothing. `addToHistory: false` keeps it out of any history;
+    // y-tiptap reads that meta only from a transaction that changes the
+    // document (its undo group is never closed by this one).
     if (moved && !this.view.isDestroyed)
       foreign(() =>
         this.view.dispatch(
@@ -115,16 +117,32 @@ interface Anchor {
 /**
  * The first top-level block whose box reaches below the scroller's top, and
  * where it is. The document's own scrolling element has its top at the
- * viewport's.
+ * viewport's. Blocks stand in document order down the page, so a binary
+ * search finds it in a few rects (one forced layout, then cached geometry).
  */
 function anchorOf(view: EditorView, scroller: Element | null): Anchor | null {
   if (!scroller) return null;
   const edge = scroller === document.scrollingElement ? 0 : scroller.getBoundingClientRect().top;
-  for (const block of view.dom.children) {
-    const r = block.getBoundingClientRect();
-    if (r.bottom > edge) return { scroller, block, top: r.top };
+  const blocks = view.dom.children;
+  // A hidden block (a collapsed marker line) has an empty box: the next shown
+  // one stands in for it, so the order holds.
+  const shown = (i: number): { i: number; r: DOMRect } | null => {
+    for (let j = i; j < blocks.length; j++) {
+      const r = blocks[j].getBoundingClientRect();
+      if (r.bottom !== r.top || r.right !== r.left) return { i: j, r };
+    }
+    return null;
+  };
+  let lo = 0;
+  let hi = blocks.length;
+  while (lo < hi) {
+    const at = shown((lo + hi) >> 1);
+    if (!at || at.i >= hi) hi = (lo + hi) >> 1;
+    else if (at.r.bottom > edge) hi = at.i;
+    else lo = at.i + 1;
   }
-  return null;
+  const at = shown(lo);
+  return at && at.r.bottom > edge ? { scroller, block: blocks[at.i], top: at.r.top } : null;
 }
 
 function restore(a: Anchor): void {

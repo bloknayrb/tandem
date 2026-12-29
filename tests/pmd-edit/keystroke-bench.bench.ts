@@ -1,7 +1,8 @@
 /**
  * The keystroke bench for page editing (PR 4.6, ADR-063 rule 7's 8 ms at 75
  * pages, the layout a keystroke causes counted). Not part of the 6b proof: it
- * prints figures and asserts nothing, since machines differ. Run it with
+ * prints the timings and asserts none, since machines differ; it asserts only
+ * the count of layouts per key (below). Run it with
  *
  *   PMD_EDIT_BENCH=1 PMD_EDIT_LEG=msedge npx playwright test \
  *     -c tests/pmd-edit/playwright.config.ts --trace off
