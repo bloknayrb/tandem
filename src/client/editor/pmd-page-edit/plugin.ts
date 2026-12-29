@@ -596,21 +596,16 @@ class PageEditView {
         );
       let res = run(dirty, relaid);
       if (res.stale.length > 0) {
-        // R7: a stale kept block is measured afresh, once; a miss or a block
-        // still stale after that ends the mode. Run 1's readings are not all
-        // taken again (fresh blocks kept, chain may differ): its worst counts.
-        const first = res;
+        // R7: a stale kept block is measured afresh, once, reading every
+        // page (so run 2 judges every baseline; rare); a miss or a block still
+        // stale after that ends the mode. Run 1's fresh starts are kept, not
+        // measured again, so its worst start counts too.
+        const first = res.worstStart;
         this.known = res.lengths;
         for (const prefix of res.stale) this.drop(prefix);
-        const again =
-          base && dirty ? relaidPages(new Set([...base, ...dirty]), paired, this.known) : null;
-        res = run(again, true);
+        res = run(null, true);
         if (res.stale.length > 0) throw new Error("page pass left the text off its record");
-        res = {
-          ...res,
-          worstStart: Math.max(first.worstStart, res.worstStart),
-          worstBaseline: Math.max(first.worstBaseline, res.worstBaseline),
-        };
+        res = { ...res, worstStart: Math.max(first, res.worstStart) };
       }
       this.passed = { log: st.log, gen: st.gen };
       this.rewrite.clear();

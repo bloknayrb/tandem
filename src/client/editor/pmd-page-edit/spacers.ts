@@ -56,9 +56,10 @@ export class Spacers {
   }
 
   /**
-   * Every height forgotten (a new layout or scale: each is set again before
-   * it is read); the elements are kept, since ProseMirror made this state's
-   * widgets before the pass that sets them.
+   * Every height forgotten (a new scale: each is set again before it is
+   * read; a new layout at the same scale keeps them, and `keepOnly` trims
+   * dead blocks'); the elements are kept, since ProseMirror made this
+   * state's widgets before the pass that sets them.
    */
   clear(): void {
     this.heights.clear();
