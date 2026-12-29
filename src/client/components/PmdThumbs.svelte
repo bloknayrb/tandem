@@ -64,6 +64,8 @@ const mode = $derived(pmdPagesMode(documentId));
 const lastGood = $derived(mode === "edit" ? null : (session?.lastGood ?? null));
 const shown = $derived(lastGood ?? pages);
 const problem = $derived(pages ? pagesProblem(pages) : null);
+/** Announced here only when the Pages view, which says the same, isn't showing. */
+const reasonRole = $derived(mode === "pages" ? undefined : "status");
 const count = $derived(shown?.pages ?? 0);
 const asList = $derived(count > THUMB_LIMIT);
 /** The one button Tab reaches, even after the page count shrinks under it. */
@@ -84,7 +86,7 @@ $effect(() => {
 
 /** Each page's span in the text, while the layout matches the editor's blocks. */
 function spans() {
-  if (!editor || !pages || lastGood || session?.stale) return null;
+  if (!editor || !pages || lastGood || session?.stale || !session?.confirmed) return null;
   return pageSpans(editor.state.doc, pages);
 }
 
@@ -113,6 +115,7 @@ $effect(() => {
   // Measured again whenever a new layout arrives, not only on scroll.
   void pages;
   void session?.stale;
+  void session?.confirmed;
   const scroll = document.querySelector<HTMLElement>('[data-testid="editor-scroll-container"]');
   if (!scroll) return;
   let frame = 0;
@@ -281,7 +284,7 @@ const unplaced = $derived(lastGood !== null && mode !== "pages");
   {:else if !pages}
     <p class="pmd-thumbs-note" role="status">Laying out pages…</p>
   {:else if count === 0}
-    {#if problem}<p class="pmd-thumbs-note" role="status">{problem.sentence}</p>{/if}
+    {#if problem}<p class="pmd-thumbs-note" role={reasonRole}>{problem.sentence}</p>{/if}
     {#each pagesNotices(pages) as notice (notice)}
       <p class="pmd-thumbs-note" role="status">{notice}</p>
     {/each}
@@ -296,7 +299,7 @@ const unplaced = $derived(lastGood !== null && mode !== "pages");
       <p class="pmd-thumbs-note" role="status">{REFUSAL_TEXT[session.refusal]}</p>
     {/if}
     {#if lastGood && problem}
-      <p class="pmd-thumbs-note" role="status">{problem.sentence}</p>
+      <p class="pmd-thumbs-note" role={reasonRole}>{problem.sentence}</p>
       <p class="pmd-thumbs-note">
         {unplaced
           ? "These pages are from before the problem, so they can't be matched to the text."

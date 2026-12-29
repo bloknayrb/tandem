@@ -380,7 +380,7 @@ async function onPageClick(e: MouseEvent, n: number): Promise<void> {
   const page = drawn[n];
   if (!editor || !pages?.hits || !page?.hits || page.key !== pages.key) return;
   // An edit not laid out yet may have moved blocks the picture still shows.
-  if (session?.stale) return;
+  if (!sure) return;
   const map = blockMap(editor.state.doc, pages.kinds);
   if (!map) return;
   const box = (e.currentTarget as HTMLElement).getBoundingClientRect();

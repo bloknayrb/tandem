@@ -104,9 +104,12 @@ function characterIn(message: string): string | null {
 function named(char: string): string {
   const number = `U+${(char.codePointAt(0) as number).toString(16).toUpperCase().padStart(4, "0")}`;
   if (/[\p{Cc}\p{Cf}\p{Z}\uFE00-\uFE0F]/u.test(char)) return `invisible character ${number}`;
-  if (/[\p{C}\p{M}]/u.test(char)) return `character ${number}`;
+  if (!standsAlone(char)) return `character ${number}`;
   return `“\u2068${char}\u2069” (${number})`;
 }
+
+/** Whether `char` can be shown as it is: visible, and nothing that changes the words around it. */
+const standsAlone = (char: string) => !/[\p{C}\p{Z}\p{M}]/u.test(char);
 
 /** Text from the file, safe inside a sentence: no control or direction marks, isolated, and short. */
 function fromFile(text: string, max: number): string {
@@ -144,15 +147,16 @@ export function problemPlace(doc: PmNode, p: PmdPages): ProblemPlace | null {
   if (!block) return null;
   const char = explain(first, p.carriesFonts).char;
   const spot = char && !layoutMakes(char) ? onlyAt(block, char) : null;
-  if (char && spot) {
+  const pos = start + (spot?.offset ?? 0);
+  if (char && spot && standsAlone(char)) {
     const quote = before(spot.before) + char + after(spot.after);
-    return { words: `It is here: “\u2068${quote}\u2069”`, pos: start + spot.offset };
+    return { words: `It is here: “\u2068${quote}\u2069”`, pos };
   }
   const text = clean(block.textBetween(0, block.content.size, " ")).trim();
-  if (!text) return { words: "It is in or near an empty paragraph.", pos: start };
+  if (!text) return { words: "It is in or near a part with no text.", pos };
   return {
     words: `It is in or near the text that starts “${fromFile(text, BLOCK_START)}”`,
-    pos: start,
+    pos,
   };
 }
 
@@ -160,20 +164,16 @@ export function problemPlace(doc: PmNode, p: PmdPages): ProblemPlace | null {
 function before(text: string): string {
   const all = [...clean(text)];
   if (all.length <= AROUND) return all.join("");
-  return `…${all
-    .slice(-AROUND)
-    .join("")
-    .replace(/^\S* (?=.)/u, "")}`;
+  const kept = all.slice(-AROUND).join("");
+  return `…${all.at(-AROUND - 1) === " " ? kept : kept.replace(/^\S* (?=.)/u, "")}`;
 }
 
 /** The first whole words of `text` that fit, marked where they are cut. */
 function after(text: string): string {
   const all = [...clean(text)];
   if (all.length <= AROUND) return all.join("");
-  return `${all
-    .slice(0, AROUND)
-    .join("")
-    .replace(/(?<=.) \S*$/u, "")}…`;
+  const kept = all.slice(0, AROUND).join("");
+  return `${all[AROUND] === " " ? kept : kept.replace(/(?<=.) \S*$/u, "")}…`;
 }
 
 /** Whether the layout itself may have put `char` there: ASCII, or a list's bullet. */

@@ -87,6 +87,8 @@ export class PmdPagesSession {
   private inflight: Promise<void> | null = null;
   private again = false;
   private running = false;
+  /** Counts starts: an answer asked for before the latest one may predate edits no one counted. */
+  private run = 0;
   private disposed = false;
   private stopRunning: (() => void) | null = null;
 
@@ -166,6 +168,7 @@ export class PmdPagesSession {
 
   private start(): void {
     this.running = true;
+    this.run++;
     this.confirmed = false;
     const fragment = this.ydoc.getXmlFragment("default");
     const onChange = () => {
@@ -240,10 +243,12 @@ export class PmdPagesSession {
   private async fetchLayout(): Promise<void> {
     this.clearTimer();
     const since = this.changes;
+    const run = this.run;
     const started = performance.now();
     this.loading = this.pages === null;
     const answer = await fetchPmdPages(this.documentId, Y.encodeStateVector(this.ydoc));
-    if (this.disposed || !this.running) return;
+    // Dropped when stopped meanwhile, even if started again: `start` asked for another.
+    if (this.disposed || !this.running || run !== this.run) return;
     if (answer.ok && "behind" in answer) return this.retryBehind();
     this.behindTries = 0;
     this.loading = false;

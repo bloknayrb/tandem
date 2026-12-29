@@ -80,6 +80,22 @@ describe("problemPlace", () => {
     expect(problemPlace(doc("One."), answer(glyph("😀", "1F600", [1])))).toBeNull();
   });
 
+  it("keeps a whole word that ends exactly where the quote does", () => {
+    // "launch went very ok " and " it all went well ok" are 20 characters each.
+    const d = doc("One.", "The launch went very ok 日 it all went well ok then");
+    const place = problemPlace(d, answer(glyph("日", "65E5", [1])));
+    expect(plain(place?.words)).toBe("It is here: “…launch went very ok 日 it all went well ok…”");
+  });
+
+  it("never quotes a direction mark itself, but still goes to it", () => {
+    const place = problemPlace(
+      doc("One.", "ab\u2069 \u05e9"),
+      answer(glyph("\u2069", "2069", [1])),
+    );
+    expect(place?.words).toBe("It is in or near the text that starts “\u2068ab \u05e9\u2069”");
+    expect(place?.pos).toBe(9);
+  });
+
   it("never cuts a character in half, and drops direction marks", () => {
     const place = problemPlace(
       doc("One.", `${"😁".repeat(30)}\u202e日${"😁".repeat(30)}`),

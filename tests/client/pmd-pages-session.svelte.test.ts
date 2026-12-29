@@ -298,6 +298,23 @@ describe("PmdPagesSession", () => {
       drawn.session.detach(drawn.viewer);
     });
 
+    it("drops an answer asked for before the pages were closed and opened again", async () => {
+      const { session, viewer } = await open([0]);
+      next = broken;
+      const old = session.load();
+      session.need(viewer, null);
+      // An edit no one counts, then open again while the old request is out.
+      session.ydoc.getXmlFragment("default").insert(0, [new Y.XmlElement("paragraph")]);
+      session.need(viewer, "fast");
+      await old;
+      expect(session.confirmed).toBe(false);
+      expect(session.pages?.pages).toBe(2);
+      await wait(20);
+      expect(session.confirmed).toBe(true);
+      expect(session.pages?.pages).toBe(0);
+      session.detach(viewer);
+    });
+
     it("is unsure of places from when the pages are asked for again until an answer", async () => {
       const { session, viewer } = await open([0]);
       expect(session.confirmed).toBe(true);
