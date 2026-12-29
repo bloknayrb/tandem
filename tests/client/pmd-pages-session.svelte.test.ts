@@ -26,6 +26,7 @@ const answer = {
   kinds: [],
 };
 
+let next: Record<string, unknown> = {};
 let pagesCalls = 0;
 let revoked: string[] = [];
 let made = 0;
@@ -33,6 +34,7 @@ let made = 0;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 beforeEach(() => {
+  next = {};
   pagesCalls = 0;
   revoked = [];
   made = 0;
@@ -47,7 +49,7 @@ beforeEach(() => {
       await wait(5);
       if (url.includes(`${API_PMD_PAGES}?`)) {
         pagesCalls++;
-        return new Response(JSON.stringify(answer), { status: 200 });
+        return new Response(JSON.stringify({ ...answer, ...next }), { status: 200 });
       }
       if (url.includes(`${API_PMD_PAGE}?`)) {
         return new Response(JSON.stringify({ svg: "<svg xmlns='http://www.w3.org/2000/svg'/>" }), {
@@ -245,5 +247,83 @@ describe("PmdPagesSession", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe("while a problem in the text leaves no pages", () => {
+    const problem = { line: 3, code: "missing-glyph", message: "m", warning: false };
+    const broken = { key: `${"c".repeat(64)}:${"b".repeat(16)}`, pages: 0, problems: [problem] };
+
+    async function open(show: number[]) {
+      const { session, viewer } = attachPmdPages(`kept-${Math.random()}`, new Y.Doc());
+      session.need(viewer, "fast");
+      await wait(20);
+      for (const n of show) session.setVisible(viewer, n, true);
+      await wait(20);
+      const load = async (answer: Record<string, unknown>) => {
+        next = answer;
+        await session.load();
+      };
+      return { session, viewer, load };
+    }
+
+    it("keeps the pages drawn before it, apart from the answer, until pages come back", async () => {
+      const { session, viewer, load } = await open([0]);
+      await load(broken);
+      expect(session.pages?.pages).toBe(0);
+      expect(session.lastGood?.key).toBe(key);
+      expect(session.drawn[0]?.key).toBe(key);
+      expect(revoked).toEqual([]);
+      // Broken again, by something else: still the last pages that were good.
+      await load({ ...broken, key: `${"d".repeat(64)}:${"b".repeat(16)}` });
+      expect(session.lastGood?.key).toBe(key);
+      await load({});
+      expect(session.lastGood).toBeNull();
+      expect(session.drawn[0]?.key).toBe(key);
+      session.detach(viewer);
+      expect(revoked.length).toBe(made);
+    });
+
+    it("keeps nothing when no page was drawn, or the file has no pages for another reason", async () => {
+      const bare = await open([]);
+      await bare.load(broken);
+      expect(bare.session.lastGood).toBeNull();
+      bare.session.detach(bare.viewer);
+
+      next = {};
+      const drawn = await open([0]);
+      await drawn.load(broken);
+      await drawn.load({ ...broken, key: `${"e".repeat(64)}:${"b".repeat(16)}`, problems: [] });
+      expect(drawn.session.lastGood).toBeNull();
+      expect(drawn.session.drawn).toEqual({});
+      drawn.session.detach(drawn.viewer);
+    });
+
+    it("drops an answer asked for before the pages were closed and opened again", async () => {
+      const { session, viewer } = await open([0]);
+      next = broken;
+      const old = session.load();
+      session.need(viewer, null);
+      // An edit no one counts, then open again while the old request is out.
+      session.ydoc.getXmlFragment("default").insert(0, [new Y.XmlElement("paragraph")]);
+      session.need(viewer, "fast");
+      await old;
+      expect(session.confirmed).toBe(false);
+      expect(session.pages?.pages).toBe(2);
+      await wait(20);
+      expect(session.confirmed).toBe(true);
+      expect(session.pages?.pages).toBe(0);
+      session.detach(viewer);
+    });
+
+    it("is unsure of places from when the pages are asked for again until an answer", async () => {
+      const { session, viewer } = await open([0]);
+      expect(session.confirmed).toBe(true);
+      session.need(viewer, null);
+      session.need(viewer, "fast");
+      expect(session.confirmed).toBe(false);
+      await wait(20);
+      expect(session.confirmed).toBe(true);
+      session.detach(viewer);
+    });
   });
 });

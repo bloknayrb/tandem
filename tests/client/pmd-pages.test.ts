@@ -20,6 +20,7 @@ const base = {
   height: 792,
   labels: ["1", "2"],
   problems: [],
+  carriesFonts: true,
   replacedImages: 0,
   live: false,
   unmerged: false,
@@ -78,14 +79,18 @@ describe("pagesNotices", () => {
     expect(pagesNotices(base)).toEqual([]);
   });
 
-  it("explains a file with no fonts", () => {
-    const n = pagesNotices({
-      ...base,
-      pages: 0,
-      problems: [{ line: 0, code: "no-font", message: "", warning: false }],
-    });
-    expect(n).toHaveLength(1);
-    expect(n[0]).toMatch(/no fonts/);
+  it("leaves why there are no pages to the problem's own words", () => {
+    const problems = [{ line: 0, code: "no-font", message: "", warning: false }];
+    expect(pagesNotices({ ...base, pages: 0, problems })).toEqual([]);
+    expect(pagesNotices({ ...base, pages: 0 })).toEqual(["This file has no pages to show."]);
+  });
+
+  it("keeps a problem's path only when it is one", () => {
+    const x = { line: 1, code: "a", message: "", warning: false };
+    const read = (path: unknown) => readPages({ ...base, problems: [{ ...x, path }] })?.problems[0];
+    expect(read([1, 0])).toEqual({ ...x, path: [1, 0] });
+    expect(read([-1])).toEqual(x);
+    expect(read("1")).toEqual(x);
   });
 
   it("counts replaced images and problems, but not warnings", () => {

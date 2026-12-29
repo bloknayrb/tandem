@@ -21,8 +21,10 @@ import {
   setPmdPagesBeside,
   setPmdPagesMode,
 } from "../utils/pmd-pages-mode.svelte.js";
+import { problemPlace } from "../utils/pmd-pages-problem.js";
 import { attachPmdPages, type PmdPagesSession } from "../utils/pmd-pages-session.svelte.js";
 import { exportPmdPdf } from "../utils/pmd-pdf.js";
+import PmdPagesProblem from "./PmdPagesProblem.svelte";
 import { MAX_EDIT_PAGES, offeredTo } from "./pmd-page-edit/apply-layout.js";
 import {
   cssZoom,
@@ -111,6 +113,9 @@ let topObserver: IntersectionObserver | null = null;
 const session = $derived(attached?.session ?? null);
 const pages = $derived(session?.pages ?? null);
 const drawn = $derived(session?.drawn ?? {});
+/** The pages pictured: the last ones that could be laid out, while the text now can't be. Display only. */
+const lastGood = $derived(session?.lastGood ?? null);
+const shown = $derived(lastGood ?? pages);
 
 // One session per Y.Doc: a reload that swaps the doc under the same id starts
 // a new one, and this view moves to it.
@@ -375,7 +380,7 @@ async function onPageClick(e: MouseEvent, n: number): Promise<void> {
   const page = drawn[n];
   if (!editor || !pages?.hits || !page?.hits || page.key !== pages.key) return;
   // An edit not laid out yet may have moved blocks the picture still shows.
-  if (session?.stale) return;
+  if (!sure) return;
   const map = blockMap(editor.state.doc, pages.kinds);
   if (!map) return;
   const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -388,29 +393,50 @@ async function onPageClick(e: MouseEvent, n: number): Promise<void> {
     setMode("text");
     await tick();
   }
-  const { state, view } = editor;
-  const pos = Math.min(pathPosition(state.doc, path, map), state.doc.content.size);
+  caretAt(editor, pathPosition(editor.state.doc, path, map));
+}
+
+function caretAt(ed: TiptapEditor, at: number): void {
+  const { state, view } = ed;
+  const pos = Math.min(at, state.doc.content.size);
   const caret = TextSelection.near(state.doc.resolve(pos));
   view.dispatch(state.tr.setSelection(caret).scrollIntoView()); // selection-ok: collapsed caret, user click
   view.focus();
+}
+
+/** Put the caret where the problem that left no pages is, as the text stands now. */
+async function goToProblem(): Promise<void> {
+  const answer = pages;
+  if (!editor || !answer || !sure) return;
+  if (!beside) {
+    setMode("text");
+    await tick();
+  }
+  if (editor.isDestroyed) return;
+  const place = problemPlace(editor.state.doc, answer);
+  if (place) caretAt(editor, place.pos);
 }
 
 const notices = $derived(pages ? pagesNotices(pages) : []);
 const refusal = $derived(session?.refusal ?? null);
 const loading = $derived(session?.loading ?? false);
 const stale = $derived(session?.stale ?? false);
+/** The answer is of the text as it stands. */
+const sure = $derived(!stale && (session?.confirmed ?? false));
 /** Points to CSS px: a page is shown at its printed size, or narrower to fit. */
-const pageWidth = $derived(pages ? `min(100%, ${(pages.width * 96) / 72}px)` : "100%");
+const pageWidth = $derived(shown ? `min(100%, ${(shown.width * 96) / 72}px)` : "100%");
 const note = $derived(
-  pages?.unmerged
-    ? "Pages show the file as last saved: your edits can't be laid out until they can be saved."
-    : !pages || !pages.live
-      ? "Pages show the file as last saved."
-      : !unsaved
-        ? "Pages show the file as saved."
-        : session?.slow
-          ? "Pages include your unsaved edits, and catch up when you pause."
-          : "Pages include your unsaved edits.",
+  lastGood
+    ? "These pages are from before the problem, so they don't include your latest edits."
+    : pages?.unmerged
+      ? "Pages show the file as last saved: your edits can't be laid out until they can be saved."
+      : !pages || !pages.live
+        ? "Pages show the file as last saved."
+        : !unsaved
+          ? "Pages show the file as saved."
+          : session?.slow
+            ? "Pages include your unsaved edits, and catch up when you pause."
+            : "Pages include your unsaved edits.",
 );
 
 async function onKeydown(e: KeyboardEvent): Promise<void> {
@@ -491,16 +517,19 @@ async function onKeydown(e: KeyboardEvent): Promise<void> {
         <p class="pmd-pages-notice" role="status">{notice}</p>
       {/each}
       {#if pages}
-        {#each { length: pages.pages } as _, n (n)}
+        <PmdPagesProblem {pages} {editor} {sure} onGo={() => void goToProblem()} />
+      {/if}
+      {#if pages && shown}
+        {#each { length: shown.pages } as _, n (n)}
           <!-- A pointer shortcut only: the keyboard reaches the same text through the Text view. -->
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
           <div
             class="pmd-page"
-            class:behind={stale || (drawn[n] && drawn[n].key !== pages.key)}
-            class:clickable={pages.hits}
+            class:behind={stale || lastGood || (drawn[n] && drawn[n].key !== pages.key)}
+            class:clickable={pages.hits && !lastGood && sure}
             data-page={n}
             style:width={pageWidth}
-            style:aspect-ratio={`${pages.width} / ${pages.height}`}
+            style:aspect-ratio={`${shown.width} / ${shown.height}`}
             onclick={(e) => void onPageClick(e, n)}
             use:watch
           >
@@ -508,9 +537,11 @@ async function onKeydown(e: KeyboardEvent): Promise<void> {
               <img
                 data-testid="pmd-page"
                 src={drawn[n].url}
-                alt={`Page ${pages.labels[n] ?? n + 1}`}
+                alt={`Page ${shown.labels[n] ?? n + 1}`}
                 draggable="false"
               />
+            {:else if lastGood}
+              <p class="pmd-page-missing">This page wasn't drawn before the problem.</p>
             {/if}
           </div>
         {/each}
@@ -689,6 +720,15 @@ async function onKeydown(e: KeyboardEvent): Promise<void> {
 
   .pmd-page.clickable {
     cursor: text;
+  }
+
+  .pmd-page-missing {
+    margin: 0;
+    padding: var(--tandem-space-7);
+    /* On white paper in every theme, so not a theme colour. */
+    color: black;
+    font-size: 13px;
+    text-align: center;
   }
 
   .pmd-page img {

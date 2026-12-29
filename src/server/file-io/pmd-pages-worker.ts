@@ -38,6 +38,7 @@ import {
 } from "./pmd/container.js";
 import { PmdFileError, savePmd } from "./pmd/file.js";
 import {
+  carriesFonts,
   type FontAsset,
   type FontSource,
   type FontsOutcome,
@@ -60,6 +61,7 @@ import {
   type PageRanges,
   pageHits,
   pageRanges,
+  pathOfFileLine,
 } from "./pmd/layout-hits.js";
 import { stripPage } from "./pmd/page-strip.js";
 import { checkPdf } from "./pmd/pdf-check.js";
@@ -128,6 +130,8 @@ export interface LaidOut {
   replacedImages: number;
   /** The editor's top-level block kinds the laid-out body loads as ("?" matches any). */
   kinds: string[];
+  /** The file carries at least one font, so "no font" means one style is missing. */
+  carriesFonts: boolean;
   /** Clicks on these pages can find their block (`PageHits`). */
   hits: boolean;
   /** Each page's first and last block, when `hits` is on and the record reads cleanly. */
@@ -513,7 +517,8 @@ function layOutText(
   keep(key, { layout, hits, paths, ...(fontsWanted ? { fonts: readFonts(parsed) } : {}) });
   const { hadLayout, replacedImages } = prepared;
   const laidOut = {
-    info: layout.info,
+    info: wantHits && parsed.ok ? placed(layout.info, parsed.container, paths) : layout.info,
+    carriesFonts: parsed.ok && carriesFonts(parsed.container),
     hadLayout,
     replacedImages,
     kinds: paths.kinds,
@@ -522,6 +527,15 @@ function layOutText(
     layoutMs,
   };
   return { id, ok: true, laidOut };
+}
+
+/** `info` with the block each problem is in, so the window can show where it is. */
+function placed(info: PmdLayoutInfo, c: PmdContainer, paths: BodyPaths): PmdLayoutInfo {
+  const problems = info.problems.map((p) => {
+    const path = pathOfFileLine(c, paths, p.line);
+    return path ? { ...p, path } : p;
+  });
+  return { ...info, problems };
 }
 
 /** One page's rows, with only the paths they use. */

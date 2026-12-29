@@ -49,6 +49,15 @@ export interface DrawnPage {
 
 export class PmdPagesSession {
   pages = $state<PmdPages | null>(null);
+  /**
+   * The last answer that had pages, while the newest has none because of a
+   * problem in the text. For showing the pictures already drawn, and nothing
+   * else: it is not the text's layout, so no click, page map or editing on
+   * the page may read it.
+   */
+  lastGood = $state<PmdPages | null>(null);
+  /** An answer has come since the pages were last asked for; before it, places may have moved. */
+  confirmed = $state(false);
   refusal = $state<PmdPagesRefusal | null>(null);
   loading = $state(false);
   slow = $state(false);
@@ -78,6 +87,8 @@ export class PmdPagesSession {
   private inflight: Promise<void> | null = null;
   private again = false;
   private running = false;
+  /** Counts starts: an answer asked for before the latest one may predate edits no one counted. */
+  private run = 0;
   private disposed = false;
   private stopRunning: (() => void) | null = null;
 
@@ -157,6 +168,8 @@ export class PmdPagesSession {
 
   private start(): void {
     this.running = true;
+    this.run++;
+    this.confirmed = false;
     const fragment = this.ydoc.getXmlFragment("default");
     const onChange = () => {
       this.changes++;
@@ -192,6 +205,7 @@ export class PmdPagesSession {
     this.stop();
     this.forgetDrawn();
     this.pages = null;
+    this.lastGood = null;
     const held = sessions.get(this.documentId);
     if (held === this) sessions.delete(this.documentId);
   }
@@ -229,10 +243,12 @@ export class PmdPagesSession {
   private async fetchLayout(): Promise<void> {
     this.clearTimer();
     const since = this.changes;
+    const run = this.run;
     const started = performance.now();
     this.loading = this.pages === null;
     const answer = await fetchPmdPages(this.documentId, Y.encodeStateVector(this.ydoc));
-    if (this.disposed || !this.running) return;
+    // Dropped when stopped meanwhile, even if started again: `start` asked for another.
+    if (this.disposed || !this.running || run !== this.run) return;
     if (answer.ok && "behind" in answer) return this.retryBehind();
     this.behindTries = 0;
     this.loading = false;
@@ -240,20 +256,37 @@ export class PmdPagesSession {
     if (!answer.ok) return this.refused(answer.refusal);
     this.unavailableTries = 0;
     this.refusal = null;
-    const changed = this.pages?.key !== answer.pages.key;
-    this.pages = answer.pages;
-    if (changed) syncFacesFor(this.documentId, answer.pages.key, () => !this.disposed);
+    this.confirmed = true;
     this.stale = this.changes !== since;
-    if (changed) {
-      this.forgetDrawn(answer.pages.pages);
-      this.asked.clear();
-    }
+    this.adopt(answer.pages);
     // Every page on screen that this layout has not drawn yet, including one
     // refused as stale just before a reload that answered the same key.
     const shown = new Set<number>();
     for (const set of this.visible.values()) for (const n of set) shown.add(n);
     for (const n of shown) if (this.drawn[n]?.key !== answer.pages.key) void this.draw(n);
     if (this.stale) this.schedule();
+  }
+
+  /** Take `next` as the pages, dropping the pictures it leaves no page for. */
+  private adopt(next: PmdPages): void {
+    const changed = this.pages?.key !== next.key;
+    this.lastGood = this.goodToKeep(next);
+    this.pages = next;
+    if (!changed) return;
+    syncFacesFor(this.documentId, next.key, () => !this.disposed);
+    if (!this.lastGood) this.forgetDrawn(next.pages);
+    this.asked.clear();
+  }
+
+  /**
+   * What `lastGood` is after `next`: the pages shown before a problem in the
+   * text left none, if any of them was drawn (an old layout's pages can no
+   * longer be fetched). Every other answer ends it.
+   */
+  private goodToKeep(next: PmdPages): PmdPages | null {
+    const broken = next.pages === 0 && !next.unmerged && next.problems.some((p) => !p.warning);
+    if (!broken || Object.keys(this.drawn).length === 0) return null;
+    return this.lastGood ?? (this.pages && this.pages.pages > 0 ? this.pages : null);
   }
 
   /**
@@ -271,6 +304,7 @@ export class PmdPagesSession {
     this.forgetDrawn();
     this.asked.clear();
     this.pages = null;
+    this.lastGood = null;
   }
 
   /**

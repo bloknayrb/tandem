@@ -15,6 +15,8 @@ export interface PmdPagesProblem {
   code: string;
   message: string;
   warning: boolean;
+  /** The block it is in (`pathPosition`), when it is in the text and the blocks may be trusted. */
+  path?: number[];
 }
 
 export interface PmdPages {
@@ -25,6 +27,8 @@ export interface PmdPages {
   height: number;
   labels: string[];
   problems: PmdPagesProblem[];
+  /** The file has a font of its own, so "no font" means one style is missing. */
+  carriesFonts: boolean;
   /** Images left out of the pages (an SVG, or one that failed Tandem's checks). */
   replacedImages: number;
   /** Laid out with the unsaved edits merged in. */
@@ -65,6 +69,10 @@ function isProblem(p: unknown): p is PmdPagesProblem {
   );
 }
 
+function readProblem({ line, code, message, warning, path }: PmdPagesProblem): PmdPagesProblem {
+  return { line, code, message, warning, ...(isPath(path) ? { path } : {}) };
+}
+
 /** Read the server's answer, keeping only what has the expected shape. */
 export function readPages(data: unknown): PmdPages | null {
   const d = data as Partial<PmdPages> | null;
@@ -81,7 +89,8 @@ export function readPages(data: unknown): PmdPages | null {
     width: size(d.width) ? (d.width as number) : 0,
     height: size(d.height) ? (d.height as number) : 0,
     labels,
-    problems: Array.isArray(d.problems) ? d.problems.filter(isProblem) : [],
+    problems: Array.isArray(d.problems) ? d.problems.filter(isProblem).map(readProblem) : [],
+    carriesFonts: d.carriesFonts === true,
     replacedImages: Number.isInteger(d.replacedImages) ? (d.replacedImages as number) : 0,
     layoutMs: readLayoutMs(d.layoutMs),
     ...readLive(d),
@@ -126,11 +135,12 @@ const MAX_PATH = 32;
 /** One path or null per page, or null when the list has another shape. */
 function readPaths(v: unknown, pages: number): (number[] | null)[] | null {
   if (!Array.isArray(v) || v.length !== pages) return null;
-  const ok = v.every(
-    (p) =>
-      p === null || (Array.isArray(p) && p.length > 0 && p.length <= MAX_PATH && p.every(isIndex)),
-  );
+  const ok = v.every((p) => p === null || isPath(p));
   return ok ? (v as (number[] | null)[]) : null;
+}
+
+function isPath(p: unknown): p is number[] {
+  return Array.isArray(p) && p.length > 0 && p.length <= MAX_PATH && p.every(isIndex);
 }
 
 const isIndex = (n: unknown) => Number.isInteger(n) && (n as number) >= 0;
@@ -218,17 +228,15 @@ export async function fetchPmdPage(
   }
 }
 
-/** What the banner over the pages says, in order; empty when there is nothing to say. */
+/**
+ * What the banner over the pages says, in order; empty when there is nothing
+ * to say. What left a file with no pages is said by `pagesProblem`
+ * (`pmd-pages-problem.ts`), not here.
+ */
 export function pagesNotices(p: PmdPages): string[] {
   const notes: string[] = [];
-  if (p.pages === 0) {
-    const noFont = p.problems.some((x) => x.code === "no-font");
-    notes.push(
-      noFont
-        ? "This file has no fonts of its own, so it has no pages to show. Portable Markdown lays pages out only with the fonts a file carries."
-        : "This file has no pages to show.",
-    );
-  }
+  const errors = p.problems.filter((x) => !x.warning).length;
+  if (p.pages === 0) return errors === 0 ? ["This file has no pages to show."] : [];
   if (p.replacedImages > 0) {
     notes.push(
       p.replacedImages === 1
@@ -236,7 +244,6 @@ export function pagesNotices(p: PmdPages): string[] {
         : `${p.replacedImages} images are shown as grey boxes: Tandem shows only PNG and JPEG images it has checked.`,
     );
   }
-  const errors = p.problems.filter((x) => !x.warning && x.code !== "no-font").length;
   if (errors > 0) {
     notes.push(
       errors === 1

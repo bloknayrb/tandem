@@ -6,6 +6,7 @@ import type * as Y from "yjs";
 import type { HeadingEntry } from "../utils/headings";
 import { pagesNotices, REFUSAL_TEXT } from "../utils/pmd-pages.js";
 import { pmdPagesMode } from "../utils/pmd-pages-mode.svelte.js";
+import { pagesProblem } from "../utils/pmd-pages-problem.js";
 import { attachPmdPages, type PmdPagesSession } from "../utils/pmd-pages-session.svelte.js";
 import { caretFor, firstHeadings, pageAt, pageSpans } from "../utils/pmd-thumbs.js";
 
@@ -55,7 +56,17 @@ const session = $derived(attached?.session ?? null);
 const pages = $derived(session?.pages ?? null);
 const drawn = $derived(session?.drawn ?? {});
 const mode = $derived(pmdPagesMode(documentId));
-const count = $derived(pages?.pages ?? 0);
+/**
+ * The last pages that could be laid out, while the text now can't be: to look
+ * at, never to place anything in the text by. Not while editing on the page,
+ * which ends on such an answer.
+ */
+const lastGood = $derived(mode === "edit" ? null : (session?.lastGood ?? null));
+const shown = $derived(lastGood ?? pages);
+const problem = $derived(pages ? pagesProblem(pages) : null);
+/** Announced here only when the Pages view, which says the same, isn't showing. */
+const reasonRole = $derived(mode === "pages" ? undefined : "status");
+const count = $derived(shown?.pages ?? 0);
 const asList = $derived(count > THUMB_LIMIT);
 /** The one button Tab reaches, even after the page count shrinks under it. */
 const tabStop = $derived(Math.max(0, Math.min(focusIndex, count - 1)));
@@ -75,12 +86,12 @@ $effect(() => {
 
 /** Each page's span in the text, while the layout matches the editor's blocks. */
 function spans() {
-  if (!editor || !pages || session?.stale) return null;
+  if (!editor || !pages || lastGood || session?.stale || !session?.confirmed) return null;
   return pageSpans(editor.state.doc, pages);
 }
 
 const headingRows = $derived.by(() => {
-  if (!asList || !pages || !editor) return [];
+  if (!asList || !pages || lastGood || !editor) return [];
   const s = pageSpans(editor.state.doc, pages);
   return s ? firstHeadings(s, headings) : [];
 });
@@ -104,6 +115,7 @@ $effect(() => {
   // Measured again whenever a new layout arrives, not only on scroll.
   void pages;
   void session?.stale;
+  void session?.confirmed;
   const scroll = document.querySelector<HTMLElement>('[data-testid="editor-scroll-container"]');
   if (!scroll) return;
   let frame = 0;
@@ -179,7 +191,7 @@ function watch(node: HTMLElement) {
 
 /** Go to page `n`, in whichever view is showing. */
 function go(n: number): void {
-  if (!session || inSourceView) return;
+  if (!session || inSourceView || unplaced) return;
   if (mode === "pages") {
     mark(n);
     session.requestScroll(n);
@@ -255,13 +267,15 @@ function onKeydown(e: KeyboardEvent): void {
   grid?.querySelector<HTMLElement>(`[data-page="${focusIndex}"]`)?.focus();
 }
 
-const label = (n: number) => pages?.labels[n] ?? String(n + 1);
+const label = (n: number) => shown?.labels[n] ?? String(n + 1);
 /** "Page 3 of 9", or "Page ii, 2 of 9" when the file numbers its pages otherwise. */
 function position(n: number): string {
   const own = label(n);
   return own === String(n + 1) ? `Page ${own} of ${count}` : `Page ${own}, ${n + 1} of ${count}`;
 }
 const disabled = $derived(inSourceView);
+/** In the text, an old page has no place to go to. Not `disabled`, which would drop the keyboard's focus. */
+const unplaced = $derived(lastGood !== null && mode !== "pages");
 </script>
 
 <div class="pmd-thumbs" data-testid="pmd-thumbs">
@@ -270,6 +284,7 @@ const disabled = $derived(inSourceView);
   {:else if !pages}
     <p class="pmd-thumbs-note" role="status">Laying out pages…</p>
   {:else if count === 0}
+    {#if problem}<p class="pmd-thumbs-note" role={reasonRole}>{problem.sentence}</p>{/if}
     {#each pagesNotices(pages) as notice (notice)}
       <p class="pmd-thumbs-note" role="status">{notice}</p>
     {/each}
@@ -283,6 +298,14 @@ const disabled = $derived(inSourceView);
       <!-- Passing: the pages drawn so far stay while it is asked again. -->
       <p class="pmd-thumbs-note" role="status">{REFUSAL_TEXT[session.refusal]}</p>
     {/if}
+    {#if lastGood && problem}
+      <p class="pmd-thumbs-note" role={reasonRole}>{problem.sentence}</p>
+      <p class="pmd-thumbs-note">
+        {unplaced
+          ? "These pages are from before the problem, so they can't be matched to the text."
+          : "These pages are from before the problem."}
+      </p>
+    {/if}
     {#if disabled}
       <p class="pmd-thumbs-note">Switch back from the source view to go to a page.</p>
     {/if}
@@ -291,6 +314,7 @@ const disabled = $derived(inSourceView);
     <div
       class="pmd-thumbs-grid"
       class:list={asList}
+      class:behind={lastGood !== null}
       role="group"
       aria-label="Pages"
       bind:this={grid}
@@ -306,6 +330,7 @@ const disabled = $derived(inSourceView);
           aria-current={n === current ? "page" : undefined}
           aria-label={asList ? undefined : `Page ${label(n)}`}
           {disabled}
+          aria-disabled={unplaced || undefined}
           onfocus={() => (focusIndex = n)}
           onclick={() => go(n)}
           use:watch
@@ -314,7 +339,7 @@ const disabled = $derived(inSourceView);
             <span class="pmd-thumb-num">{label(n)}</span>
             <span class="pmd-thumb-heading">{headingRows[n] ?? ""}</span>
           {:else}
-            <span class="pmd-thumb-paper" style:aspect-ratio={`${pages.width} / ${pages.height}`}>
+            <span class="pmd-thumb-paper" style:aspect-ratio={`${shown?.width ?? 1} / ${shown?.height ?? 1}`}>
               {#if drawn[n]}
                 <img src={drawn[n].url} alt="" draggable="false" />
               {/if}
@@ -367,6 +392,15 @@ const disabled = $derived(inSourceView);
     min-height: 0;
     overflow-y: auto;
     padding: var(--tandem-space-1) var(--tandem-space-3) var(--tandem-space-3);
+  }
+
+  .pmd-thumbs-grid.behind .pmd-thumb-paper {
+    opacity: 0.6;
+  }
+
+  .pmd-thumb[aria-disabled="true"],
+  .pmd-thumb-row[aria-disabled="true"] {
+    cursor: default;
   }
 
   .pmd-thumbs-grid.list {
