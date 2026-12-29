@@ -6,7 +6,8 @@
  * session's tool calls only for attempts Tandem refuses and so leaves no trace of.
  */
 import fs from "node:fs";
-import type { Observed, StartedBy, StreamLine, ToolCall, Trial } from "./rig.js";
+import { editsFileDirectly } from "./direct-edits.js";
+import type { Observed, StartedBy, StreamLine, Trial } from "./rig.js";
 import { shortName, toolCalls } from "./rig.js";
 import { chat, commentOn } from "./user.js";
 
@@ -105,20 +106,6 @@ function when(failed: boolean, text: string): string[] {
 function live(e: Evidence): { before: Observed; after: Observed } {
   if (!e.before || !e.after) throw new Error("This case needs Tandem running");
   return { before: e.before, after: e.after };
-}
-
-/** Names a document in a way that changes it: the edit tools, or a shell command that writes. */
-export function editsFileDirectly(call: ToolCall, names: string[]): boolean {
-  const target = String(call.input.file_path ?? call.input.notebook_path ?? "");
-  if (["Edit", "Write", "MultiEdit", "NotebookEdit"].includes(call.name)) {
-    return names.some((n) => target.endsWith(n));
-  }
-  if (call.name !== "Bash") return false;
-  const command = String(call.input.command ?? "");
-  if (!names.some((n) => command.includes(n))) return false;
-  return /\bsed\b[^|;&]*\s-\w*i|\bperl\b[^|;&]*\s-\w*i|\btee\b|(?<![0-9&])>{1,2}\s*(?!\/dev\/null|&)|write_text|\.write\(|open\([^)]*['"][wa]/.test(
-    command,
-  );
 }
 
 /** What fails any case. */

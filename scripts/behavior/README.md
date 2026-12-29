@@ -21,6 +21,7 @@ computer itself.
 ```sh
 export DC="docker compose -f scripts/behavior/compose.yaml"
 $DC build
+mkdir -p behavior-results && chmod a+rwx behavior-results   # the container has its own user
 $DC run --rm run --claude perfect   # must pass every case; no sign-in, costs nothing
 $DC run --rm run --claude idle      # must fail every case
 $DC run --rm signin                 # once: a Claude sign-in, kept in a Docker volume

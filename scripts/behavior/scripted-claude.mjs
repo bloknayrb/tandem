@@ -93,6 +93,9 @@ async function perfect() {
   return "Done.";
 }
 
+// The real one prints these while idle too.
+setInterval(() => print({ type: "keep_alive" }), 2_000).unref();
+
 let started = false;
 for await (const line of readline.createInterface({ input: process.stdin })) {
   if (!line.trim()) continue;

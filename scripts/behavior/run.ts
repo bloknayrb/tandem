@@ -26,6 +26,7 @@ import {
   shortName,
   Trial,
   toolCalls,
+  withoutToken,
 } from "./rig.js";
 
 interface Outcome {
@@ -56,6 +57,8 @@ const { values } = parseArgs({
     model: { type: "string" },
     skill: { type: "string", default: path.join(REPO, "skills/tandem/SKILL.md") },
     out: { type: "string", default: path.join(REPO, "behavior-results") },
+    /** Where to copy each trial's record, without its home folder and Tandem's app data. */
+    "copy-to": { type: "string" },
     "max-sessions": { type: "string", default: "10" },
     "turn-limit": { type: "string", default: "300" },
   },
@@ -76,6 +79,7 @@ function openedSkill(stream: StreamLine[]): boolean {
 
 async function play(c: BehaviorCase, trial: Trial): Promise<Evidence> {
   const byHand = trial.opts.startedBy === "hand";
+  trial.prepare();
   if (!c.withoutTandem) await trial.startTandem();
   const before = c.withoutTandem ? null : await trial.observe();
   if (byHand) {
@@ -151,7 +155,7 @@ async function runOne(c: BehaviorCase, startedBy: StartedBy, rep: number): Promi
     startedBy,
     rep,
     verdict,
-    why,
+    why: why.map(withoutToken),
     model: stream.find((l) => l.subtype === "init")?.model,
     openedSkill: openedSkill(stream),
     refusedByClaudeCode: [...new Set(refused)],
@@ -164,15 +168,28 @@ async function runOne(c: BehaviorCase, startedBy: StartedBy, rep: number): Promi
   };
 }
 
+if (values.start && !["tandem", "hand"].includes(values.start)) {
+  throw new Error("--start: tandem or hand");
+}
 const wanted = values.cases?.split(",").map(Number);
 const plan = CASES.filter((c) => !wanted || wanted.includes(c.id)).flatMap((c) =>
   c.startedBy
     .filter((s) => !values.start || s === values.start)
     .flatMap((s) => Array.from({ length: Number(values.reps) }, (_, i) => ({ c, s, rep: i + 1 }))),
 );
+if (plan.length === 0) throw new Error("Those arguments select no trials");
 const cap = Number(values["max-sessions"]);
 if (kind === "real" && plan.length > cap) {
   throw new Error(`${plan.length} sessions is over --max-sessions ${cap}`);
+}
+
+function save(name: string): void {
+  const to = values["copy-to"];
+  if (!to) return;
+  const from = path.join(path.resolve(values.out), name);
+  const leaveOut = ["home", "data"].map((d) => path.join(from, d));
+  fs.rmSync(path.join(to, name), { recursive: true, force: true });
+  fs.cpSync(from, path.join(to, name), { recursive: true, filter: (f) => !leaveOut.includes(f) });
 }
 
 const outcomes: Outcome[] = [];
@@ -186,6 +203,8 @@ for (const { c, s, rep } of plan) {
     path.join(path.resolve(values.out), "summary.json"),
     JSON.stringify(outcomes, null, 2),
   );
+  save(o.dir);
+  save("summary.json");
   if (o.why.some((w) => /usage limit|rate.?limit|limit reached/i.test(w))) {
     console.log("Stopping: a usage limit was reached.");
     break;

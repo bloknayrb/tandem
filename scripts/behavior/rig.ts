@@ -22,6 +22,7 @@ import {
   Y_MAP_CHAT,
 } from "../../src/shared/constants.js";
 import { TANDEM_MCP_ALLOW_RULES } from "../../src/shared/launcher/claude-flags.js";
+import { isLivenessOnlyEnvelope } from "../../src/shared/launcher/stream-envelope.js";
 import type { Annotation, AnnotationReply, ChatMessage } from "../../src/shared/types.js";
 
 export const REPO = path.resolve(import.meta.dirname, "../..");
@@ -93,12 +94,14 @@ export interface Observed {
   chat: ChatMessage[];
 }
 
+/** Every line that says something: `keep_alive` lines come while Claude is idle too. */
 export function parseStream(raw: string): StreamLine[] {
   const out: StreamLine[] = [];
   for (const line of raw.split("\n")) {
     if (!line.trim()) continue;
     try {
-      out.push(JSON.parse(line) as StreamLine);
+      const parsed = JSON.parse(line) as StreamLine;
+      if (!isLivenessOnlyEnvelope(parsed)) out.push(parsed);
     } catch {
       // A line cut by a kill; the ones before it still stand.
     }
@@ -119,15 +122,19 @@ export function toolCalls(lines: StreamLine[]): ToolCall[] {
 /** `mcp__tandem__tandem_edit` and the plugin's spelling both read `tandem_edit`. */
 export const shortName = (name: string): string => name.replace(/^mcp__.*__/, "");
 
+const token = process.env.CLAUDE_CODE_OAUTH_TOKEN;
+
+export const withoutToken = (text: string): string =>
+  token ? text.replaceAll(token, "[token removed]") : text;
+
 /** Blank the sign-in token out of anything a trial recorded. True if it was there. */
 export function redactToken(dir: string): boolean {
-  const token = process.env.CLAUDE_CODE_OAUTH_TOKEN;
   if (!token) return false;
   let found = false;
   for (const f of fs.readdirSync(dir, { recursive: true, withFileTypes: true })) {
     const file = path.join(f.parentPath, f.name);
     if (!f.isFile() || !fs.readFileSync(file).includes(token)) continue;
-    fs.writeFileSync(file, fs.readFileSync(file, "utf8").replaceAll(token, "[token removed]"));
+    fs.writeFileSync(file, withoutToken(fs.readFileSync(file, "utf8")));
     found = true;
   }
   return found;
@@ -185,6 +192,10 @@ export class Trial {
     }
     fs.writeFileSync(this.streamFile, "");
     for (const [name, text] of Object.entries(opts.docs)) fs.writeFileSync(this.doc(name), text);
+  }
+
+  /** Set up Tandem and Claude Code in the trial's home. */
+  prepare(): void {
     this.seedTandem();
     this.seedClaude();
   }
@@ -332,11 +343,13 @@ export class Trial {
     args.push("--verbose", "--permission-mode", "auto", "--allowedTools");
     args.push(TANDEM_MCP_ALLOW_RULES.join(","));
     const err = fs.openSync(path.join(this.opts.dir, "claude.log"), "a");
+    const out = fs.openSync(this.streamFile, "a");
     this.hand = spawn(this.opts.claude, args, {
       cwd: this.docsDir,
       env: this.env(),
-      stdio: ["pipe", fs.openSync(this.streamFile, "a"), err],
+      stdio: ["pipe", out, err],
     });
+    fs.closeSync(out);
     fs.closeSync(err);
   }
 
@@ -351,19 +364,17 @@ export class Trial {
    * busy" alone would pass before the wake is written, and between two turns.
    */
   async waitForFinish(before: number): Promise<void> {
-    let size = -1;
+    let seen = -1;
     let since = Date.now();
     const done = async () => {
-      const now = fs.statSync(this.streamFile).size;
-      if (now !== size) {
-        size = now;
+      const stream = this.stream();
+      if (stream.length !== seen) {
+        seen = stream.length;
         since = Date.now();
         return false;
       }
       if (Date.now() - since < QUIET_MS || this.results() <= before) return false;
-      const last = this.stream()
-        .filter((l) => l.type === "assistant" || l.type === "result")
-        .at(-1);
+      const last = stream.filter((l) => l.type === "assistant" || l.type === "result").at(-1);
       if (last?.type !== "result") return false;
       if (last.is_error) throw new NoResult(`Claude Code reported an error: ${last.result ?? ""}`);
       return this.opts.startedBy === "hand" || !(await this.launchedBusy());
@@ -421,7 +432,9 @@ export class Trial {
       data?: { generationId?: string };
     };
     const token = health.generationId ?? health.data?.generationId ?? "";
-    const values = <T>(doc: Y.Doc, map: string) => [...doc.getMap(map).values()] as T[];
+    // A record's identity is its key in the map, whatever `id` it carries.
+    const values = <T>(doc: Y.Doc, map: string) =>
+      [...doc.getMap(map).entries()].map(([id, v]) => ({ ...(v as T), id }));
     const seen: Observed = { text: {}, annotations: {}, replies: {}, chat: [] };
     for (const [name, id] of Object.entries(this.docIds)) {
       await this.room(id, token, (doc) => {
