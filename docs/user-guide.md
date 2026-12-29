@@ -722,7 +722,7 @@ Everything lives in one window, opened with `Ctrl+,` or from the brand menu. Its
 | Page | What's there |
 |------|--------------|
 | **Server** | Whether this window is connected to the Tandem server, **Restart server** (desktop app only), the connection details, and an **Advanced settings** section with how long the connection can be down before the [connection warning](#server-unavailable-or-weve-lost-the-connection-to-the-tandem-server) appears, the reconnect strategy and token rotation |
-| **License** | License status, a field to activate a key you've been sent, a **Buy a license** link, the license terms and, once a license is installed, **Remove license**, which asks first and deletes it from this device only |
+| **License** | License status, **Buy a license** (the main button while you have no license), a field to activate a key you've been sent, the license terms and, once a license is installed, **Remove license**, which asks first and deletes it from this device only |
 | **Help & about** | The version and changelog, documentation, the tutorial, diagnostics, and app details: see [Help & about](#help--about) |
 
 Many sections end with a link to a related one on another page. The bottom of the list shows whether this window is in sync with the Tandem server: **Sync connected**, **Sync reconnecting…** or **Sync offline**. It doesn't tell you whether an AI is connected; the status bar does.

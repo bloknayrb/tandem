@@ -170,7 +170,7 @@ import { NOTIFICATION_ACTIVATED_EVENT } from "./tauri/notifications-invoke";
 import { isTauriRuntime } from "./tauri/runtime";
 import { openFileForRuntime } from "./utils/browse-file";
 import { confirmDialog } from "./utils/confirm";
-import { aiOffSection, planLicenseGraceNotice } from "./utils/license-ui";
+import { aiOffSection, planLicenseGraceNotice, trialReminderOffNotice } from "./utils/license-ui";
 import { resolveDefaultModelChip } from "./utils/model-chip";
 import * as pmdView from "./utils/pmd-pages-mode.svelte.js";
 import { addRecentFile, loadRecentFiles, saveRecentFiles } from "./utils/recentFiles";
@@ -1717,7 +1717,7 @@ const tutorial = createTutorial(
       Connecting...
     </div>
   {:else}
-    <BannerStack {yjsSync} {pendingUpdateBanner} {updaterBanner} {connectionBanner} {tutorial} {wizardLifecycle} />
+    <BannerStack {yjsSync} {pendingUpdateBanner} {updaterBanner} {connectionBanner} {tutorial} {wizardLifecycle} onTrialRemindersOff={(saved) => notifications.push(trialReminderOffNotice(saved), { label: "Open", onClick: openLicenseSettings, stay: true })} />
 
     <Toolbar
       {editor}

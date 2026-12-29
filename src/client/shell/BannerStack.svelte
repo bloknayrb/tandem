@@ -27,6 +27,7 @@ let {
   connectionBanner,
   tutorial,
   wizardLifecycle,
+  onTrialRemindersOff,
 }: {
   yjsSync: Pick<YjsSyncState, "serverRestarted" | "reconnect">;
   pendingUpdateBanner: Pick<PendingUpdateBannerState, "showBanner" | "check" | "dismiss">;
@@ -40,6 +41,7 @@ let {
     "tutorialActive" | "reviewed" | "asked" | "edited" | "allDone" | "dismissTutorial"
   >;
   wizardLifecycle: Pick<WizardLifecycle, "show" | "modelPickerOpen">;
+  onTrialRemindersOff: (saved: boolean) => void;
 } = $props();
 </script>
 
@@ -98,7 +100,7 @@ let {
 
   <!-- #1116: trial countdown. Self-gates (renders only during an active trial;
        silent when the gate is dark or a license is active). -->
-  <LicenseBanner />
+  <LicenseBanner onRemindersOff={onTrialRemindersOff} />
 
   {#if tutorial.tutorialActive && !wizardLifecycle.show && !wizardLifecycle.modelPickerOpen}
     <!-- #1711: the getting-started checklist. In normal flow inside the

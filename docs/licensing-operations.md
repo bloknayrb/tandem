@@ -376,7 +376,8 @@ Before flipping, decide and do:
    arrives.
 2. **Banner and wall copy naming the beta offer**, so a grandfathered user
    doesn't read the countdown as a bill. The trial banner (`LicenseBanner.svelte`)
-   and Settings → License, beside its buy link, now name it (#2698). **Decided
+   and Settings → License, beside its buy link, now name it (#2698). The banner can be put away; Settings keeps the offer.
+   **Decided
    2026-12-09 (Bryan):** the "AI features are off" notice a tester sees once the
    trial ends names no beta offer, and that is enough: it points to Settings →
    License, which does.

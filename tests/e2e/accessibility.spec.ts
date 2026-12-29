@@ -298,14 +298,6 @@ const BRAND_MENU_COVER =
 // The launcher's shell and its columns: CI saw the banner text under both
 // `div.nt-morph.open…` and `div.ntl-col.ntl-right`.
 const LAUNCHER_COVER = /^partly covered by <div\.(?:nt-morph\.open|ntl-col)\b[^>]*>$/;
-const PALETTE_AA = '[data-testid="display-menu-trigger"] <span.dm-glyph> "Aa"';
-/** A formatting-bar node behind the open palette, partly under its see-through panel. */
-function paletteSeeThroughWaiver(why: string): IncompleteWaiver {
-  return {
-    reason: `behind the open command palette, partly under its see-through panel ${why}`,
-    expect: /^partly visible under <div\.palette-modal\[data-testid="command-palette"\]>$/,
-  };
-}
 
 const THEMES = ["light", "dark", "warm", "console"] as const;
 type Theme = (typeof THEMES)[number];
@@ -567,16 +559,6 @@ const SURFACES: Surface[] = [
   {
     name: "command palette",
     modal: { scrim: '[data-testid="command-palette-scrim"]' },
-    // Since the banner-stack fix (#2708) the formatting bar sits flush below
-    // the trial banner, 6px lower than before, and the palette's see-through
-    // panel now lies over part of its "Aa" trigger. The trigger is behind the
-    // open modal like every other node here; only the see-through part keeps
-    // the sampler from grading it, so this waiver names exactly that reason.
-    incompleteWaivers: {
-      [PALETTE_AA]: paletteSeeThroughWaiver("since the bar moved below the trial banner (#2708)"),
-    },
-    // Console uses a word label instead of the Aa glyph.
-    themeWaivers: { console: {} },
     open: async (page) => {
       await bootEditor(page);
       await page.keyboard.press("Control+Shift+P");
