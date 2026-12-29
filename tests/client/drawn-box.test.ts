@@ -4,7 +4,7 @@
  */
 import type { EditorView } from "@tiptap/pm/view";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type DrawnBox, drawnBox } from "../../src/client/editor/drawn-box.js";
+import { type DrawnBox, drawnBox, firstRowSpan } from "../../src/client/editor/drawn-box.js";
 
 const ZERO = { top: 0, bottom: 0, left: 0, right: 0 };
 
@@ -131,5 +131,87 @@ describe("drawnBox", () => {
       },
     };
     expect(() => drawnBox(v, 1, 2).top).toThrow("stale");
+  });
+});
+
+describe("firstRowSpan", () => {
+  const ROW = { top: 100, bottom: 120 };
+
+  /** Text is drawn where its nearest `data-rects` says: "left top width; …". */
+  function span(html: string, prepare?: (dom: Element) => void) {
+    const dom = document.createElement("div");
+    dom.innerHTML = html;
+    prepare?.(dom);
+    Range.prototype.getClientRects = function (this: Range) {
+      const at = this.startContainer.parentElement?.closest("[data-rects]");
+      const rects = (at?.getAttribute("data-rects") ?? "").split(";").filter(Boolean);
+      return rects.map((r) => {
+        const [left, top, width] = r.trim().split(" ").map(Number);
+        return new DOMRect(left, top, width, 20);
+      }) as unknown as DOMRectList;
+    };
+    // `data-from`: a place among an element's children, as `domAtPos` can answer.
+    const parent = dom.querySelector("[data-from]");
+    const start = parent ?? dom.querySelector("[data-start]")?.firstChild;
+    const offset = Number(parent?.getAttribute("data-from") ?? 0);
+    const end = dom.querySelector("[data-end]")?.firstChild;
+    if (!start || !end) throw new Error("no start or end");
+    const view = {
+      dom: dom as HTMLElement,
+      domAtPos: (pos: number) =>
+        pos === 0 ? { node: start, offset } : { node: end, offset: end.textContent!.length },
+    };
+    return firstRowSpan(view, 0, 1, ROW);
+  }
+
+  it("joins the pieces on the first row and leaves out the rows below", () => {
+    expect(
+      span(`<p><b data-start data-rects="50 100 30">a</b><i data-rects="80 100 40; 10 130 90">b</i>
+        <b data-end data-rects="10 160 500">c</b></p>`),
+    ).toEqual({ left: 50, right: 120 });
+  });
+
+  it("leaves out what is not the document's text", () => {
+    expect(
+      span(`<p><b data-start data-rects="50 100 30">a</b>
+        <span class="ProseMirror-widget" data-rects="0 100 900">Name</span>
+        <b data-end data-rects="80 100 10">c</b></p>`),
+    ).toEqual({ left: 50, right: 90 });
+  });
+
+  it("leaves out a name flag at its very start", () => {
+    expect(
+      span(
+        `<p data-from="0"><span class="ProseMirror-widget" data-rects="0 100 900">Na<i>me</i></span><b data-end data-rects="80 100 10">c</b></p>`,
+      ),
+    ).toEqual({ left: 80, right: 90 });
+  });
+
+  it("begins after an element whose end it starts at", () => {
+    expect(
+      span(
+        `<p><b data-from="1" data-rects="0 100 50">a</b><b data-end data-rects="80 100 10">c</b></p>`,
+      ),
+    ).toEqual({ left: 80, right: 90 });
+  });
+
+  it("is null when none of it is drawn as text", () => {
+    expect(span(`<p><b data-start data-end data-rects="">a</b></p>`)).toBeNull();
+  });
+
+  it("stops at the edge of a block that scrolls sideways, and is null when scrolled away", () => {
+    const table = (left: number) =>
+      span(
+        `<div id="wrap" style="overflow-x: auto"><b data-start data-end data-rects="${left} 100 300">a</b></div>`,
+        (dom) => {
+          const wrap = dom.querySelector("#wrap") as HTMLElement;
+          document.body.append(dom);
+          Object.defineProperty(wrap, "scrollWidth", { value: 900 });
+          Object.defineProperty(wrap, "clientWidth", { value: 200 });
+          wrap.getBoundingClientRect = () => new DOMRect(40, 90, 200, 60);
+        },
+      );
+    expect(table(60)).toEqual({ left: 60, right: 240 });
+    expect(table(500)).toBeNull();
   });
 });

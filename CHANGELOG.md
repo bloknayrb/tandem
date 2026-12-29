@@ -7,8 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Follow a margin comment's line all the way to its words.** Point at a card, or at the words it is about, and its line grows stronger and runs on under the text to those words. To see every line in full all the time, choose **All the time** in Settings → Panels & annotations → **Full line from a card to its words**.
+
 ### Fixed
 
+- **The lines from margin comments to the text are drawn all the way down the document.** Only the lines near the top of a document were showing: the layer they are drawn on was 150 pixels tall and cut off everything below. The lines are also stronger, and each now meets the text level with the underline of the words it belongs to, instead of the top of the row. In Solo mode they fade with their cards.
 - **Comments stay on their words when you open a file again.** A comment, note, highlight or suggestion could come back on other words, usually a few characters or lines away. It happened when the text before it had changed since the comment was made, in Tandem or in another program, and the file was then closed and opened again. Tandem now keeps a copy of the document's text with its comments, for up to 30 days after they last changed, and moves each one to where its words are now. If the words are gone, the card says so and shows the old text. Comments you wrote yourself were hit hardest, because nothing recorded which words they were on. For a comment made before this version that is still true until its file has been open once, so one that is already on the wrong words stays there.
 - **A file of comments that can't be read is never written over.** Tandem keeps a document's comments in a file of its own. When another program held that file as you opened the document, the old comments could be missing, and the next comment you made replaced them all. Now Tandem tries again for a few seconds on Windows. If the file still can't be read, it says so and leaves the file alone. Once the file can be read, closing the document and opening it again brings the old comments back. Until then nothing you change in the margin is saved, and the document can't be renamed.
 - **The tutorial's examples in `welcome.md` point at the right words again**, also in a copy where they had slipped.

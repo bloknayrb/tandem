@@ -497,6 +497,11 @@ the C4 margin leader lines. A third mechanism would add a live-layout coordinate
 problem to buy a third statement of something already said, and live layout
 coupling is exactly what #917's margin-pressure work exists to avoid.
 
+*Amended 2026-12-29 (Bryan):* the C4 leader line now runs on under the text to the
+words themselves, on mouse over or all the time, as the user chooses in Settings
+(`marginLineReach`). That is C4 extended, not the A6b scene: nothing is animated,
+and it lives in the scrolling layer, so scrolling the document moves nothing.
+
 **A16b — highlight L→R wash: exempt.** Decorative sweep on applying a highlight
 colour. Its sibling half A16a was already dropped because the colour picker
 auto-closes before the animation could be seen; A16b plays into the same closing
