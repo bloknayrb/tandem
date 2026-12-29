@@ -122,6 +122,7 @@ import { annotationsById, repairClonedAnchors, wireAnnotationStore } from "./ann
 import { ensureAutoSave } from "./autosave.js";
 import { restoreAttribution } from "./closed-attribution.js";
 import { flagExternalConflict } from "./conflict.js";
+import { notifyDetached } from "./detached-notice.js";
 import { markDirty, registerDirtyObserver } from "./dirty.js";
 import { isInstalledFile } from "./editable-tier.js";
 import {
@@ -538,15 +539,14 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
           { id: existingId, filePath: resolved, format, readOnly, source: "file" },
           async () => {
             // `clearAndReload` kept the annotation map and remapped every record onto the new
-            // content (#2269). Disk content differing from the in-memory doc is the whole REASON to
-            // force, so "the text moved" is this path's normal case. The merge persists the
-            // remapped map; where the envelope's copy of a record wins instead, that copy holds
-            // pre-reload coordinates and `afterMerge` remaps it too.
+            // content (#2269). The merge persists the remapped map; where the envelope's copy of a
+            // record wins instead, it holds pre-reload coordinates and `afterMerge` remaps it too.
             await wireAnnotationStore(existingId, doc, resolved, {
               afterMerge: (ids) => remapEnvelopeWins(doc, remap, ids),
             });
           },
         );
+        notifyDetached(existingId, doc, remap);
         // A seed skipped earlier for missing text is added once a force reload brings it back.
         injectTutorialSeedsIfWelcome(doc, resolved);
       } catch (err) {

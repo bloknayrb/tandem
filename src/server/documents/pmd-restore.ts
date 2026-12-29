@@ -25,6 +25,7 @@ import { looksLikePmd } from "../file-io/pmd/container.js";
 import { decodePmd } from "../file-io/pmd-adapter.js";
 import { resolveAppDataDir } from "../platform.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
+import { notifyDetached } from "./detached-notice.js";
 import { settle } from "./just-opened.js";
 import {
   captureAtSwap,
@@ -109,7 +110,7 @@ function swapBody(
     // restore's reload. No `rebaseline`: the file is untouched, so the body
     // is now unsaved work and the document stays dirty.
     assertReloadFits(doc, prepared, fileName);
-    swapContent(id, doc, existing.filePath, prepared, swapOpts);
+    notifyDetached(id, doc, swapContent(id, doc, existing.filePath, prepared, swapOpts));
   } finally {
     settle(existing.filePath);
     releaseReloadGuard(id);

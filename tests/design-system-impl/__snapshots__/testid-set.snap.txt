@@ -30,6 +30,7 @@ ai-off-notice
 ai-off-notice-collapse
 ai-off-notice-settings-link
 ai-readiness-harness
+anchor-gone-{*}
 annotation-author-dot-{*}
 annotation-card-{*}
 annotation-held-pill-{*}
