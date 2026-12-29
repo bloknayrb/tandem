@@ -202,6 +202,11 @@ jobs:
           for bin in "$app"/Contents/MacOS/*; do
             test "$(lipo -archs "$bin")" = x86_64
           done
+          test -x "$app/Contents/MacOS/tandem-reaper"
+          # Without it Node dies at start on Apple silicon only (#983), so
+          # starting it below can't show that it is missing.
+          codesign -d --entitlements - "$app/Contents/MacOS/node-sidecar" 2>&1 | strings \
+            | grep com.apple.security.cs.allow-jit
           cd "$GITHUB_WORKSPACE"
           "$app/Contents/MacOS/node-sidecar" scripts/ci/ownership-bundle-probe.mjs --expect on \
             --entry="$app/Contents/Resources/dist/server/index.js"

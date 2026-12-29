@@ -19,6 +19,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 type Step = {
   name?: string;
   uses?: string;
+  with?: Record<string, unknown>;
+  env?: Record<string, string>;
   run?: string;
   if?: unknown;
   "continue-on-error"?: unknown;
@@ -118,18 +120,22 @@ describe("the release's Mac machines", () => {
       "Validate Apple signing material",
       "Decode App Store Connect API key",
     ];
+    // Anything but these exact conditions counts as reaching the Intel leg.
+    const OTHER_LEGS = ["matrix.platform == 'windows-latest'", "matrix.platform == 'ubuntu-22.04'"];
+    // The release adds Rust targets because its machine can be the other kind.
+    const inputs = (s: Step) => ({ ...s.with, targets: undefined });
     const isBuild = (s: Step) => s.uses?.startsWith("tauri-apps/tauri-action@") ?? false;
     const prep = build.steps
       .slice(0, build.steps.findIndex(isBuild))
       .filter((s) => s.name && !NOT_IN_TRIAL.includes(s.name))
-      .filter((s) => s.if === undefined || String(s.if).includes("macos-latest"));
+      .filter((s) => !OTHER_LEGS.includes(String(s.if)));
     const forIntel = (run?: string) =>
       run?.replaceAll("${{ matrix.node-target }}", "x86_64-apple-darwin");
     const at = trial.steps.findIndex((s) => s.name === "Build the app and its disk image");
     expect(at).toBeGreaterThan(0);
     const trialPrep = trial.steps.slice(0, at).filter((s) => s.name);
-    expect(trialPrep.map((s) => [s.name, s.uses, s.run])).toEqual(
-      prep.map((s) => [s.name, s.uses, forIntel(s.run)]),
+    expect(trialPrep.map((s) => [s.name, s.uses, s.run, s.env, inputs(s)])).toEqual(
+      prep.map((s) => [s.name, s.uses, forIntel(s.run), s.env, inputs(s)]),
     );
 
     expect(trial.steps[at].run).toContain(
