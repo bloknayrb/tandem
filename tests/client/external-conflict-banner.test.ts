@@ -325,6 +325,17 @@ describe("ExternalConflictBanner", () => {
     expect(calls).toEqual(["d1"]);
   });
 
+  it("offers Compare for a .pmd, and says what Keep does to its comments", async () => {
+    const ydoc = new Y.Doc();
+    setConflict(ydoc, { kind: "external-edit", diskChanged: true, detectedAt: 9 });
+    const { container } = render(ExternalConflictBanner, {
+      props: { ...baseProps(ydoc, "a.pmd", "pmd").props, onCompare: () => {} },
+    });
+    await tick();
+    expect(container.querySelector("[data-testid='external-conflict-compare-btn']")).toBeTruthy();
+    expect(container.textContent).toContain("comments on text you replaced may lose their place");
+  });
+
   it("offers no Compare for a format without plain text on both sides", async () => {
     const ydoc = new Y.Doc();
     setConflict(ydoc, { kind: "external-edit", diskChanged: true, detectedAt: 9 });

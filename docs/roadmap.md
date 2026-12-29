@@ -29,8 +29,6 @@ moves to the next one. An item without an issue gets one when its work starts.
   paragraphs and headings first, on Windows (#2865). Lists, quotes and tables follow, in 1.5 only if ready.
   macOS gets it only after the fidelity checks pass there (#2866). Not in 1.5: Chromium on
   Linux (#2864), and the Linux desktop app, whose WebKitGTK engine has no fidelity check yet.
-- **Compare for `.pmd` when a file changed on disk.** `.md` and `.txt` files are shown side by side; a `.pmd`
-  joins only if both sides can be read the same way.
 
 ## 1.6: cloud model keys
 

@@ -15,6 +15,7 @@
  *    explicit save. Every caller that reads `adapter.save` as "the file's
  *    bytes" therefore skips a `.pmd` rather than overwrite one with Markdown.
  *  - **`backupText` is standard Markdown**, for the unsaved-edits backup only.
+ *    Compare writes both its sides in the worker instead (`pmd/compare.ts`).
  */
 
 import type * as Y from "yjs";
@@ -35,6 +36,11 @@ export function decodePmd(content: string | Buffer): string {
   } catch {
     throw pmdFormatError("This Portable Markdown file is not valid UTF-8 text.");
   }
+}
+
+/** Most blocks a `.pmd` may hold: more would pass the sync-state limit whatever is in them. */
+export function maxPmdBlocks(): number {
+  return Math.floor(MAX_DOCUMENT_STATE_BYTES / MIN_STATE_BYTES_PER_BLOCK);
 }
 
 /** A refusal to open, under the code an unreadable format gets. */
@@ -84,12 +90,7 @@ export const pmdAdapter: FormatAdapter = {
     const text = decodePmd(content);
     let payload: PmdLoadPayload;
     try {
-      payload = JSON.parse(
-        await loadPmdInWorker(
-          text,
-          Math.floor(MAX_DOCUMENT_STATE_BYTES / MIN_STATE_BYTES_PER_BLOCK),
-        ),
-      ) as PmdLoadPayload;
+      payload = JSON.parse(await loadPmdInWorker(text, maxPmdBlocks())) as PmdLoadPayload;
     } catch (err) {
       if (err instanceof PmdWorkerRefusal && "pmdFile" in err.refusal) {
         throw pmdFormatError(describePmdFileError(err.refusal.pmdFile));

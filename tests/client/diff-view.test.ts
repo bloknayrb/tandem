@@ -52,6 +52,51 @@ describe("DiffView", () => {
     );
   });
 
+  describe("a .pmd", () => {
+    const view = (other: string, current: string, extra = {}, sideBySide = false) =>
+      render(DiffView, {
+        props: {
+          sideBySide,
+          result: {
+            ok: true as const,
+            comparison: {
+              current,
+              other,
+              otherLabel: "disk" as const,
+              truncated: false,
+              format: "pmd",
+              ...extra,
+            },
+          },
+        },
+      }).container;
+    const q = (c: HTMLElement, id: string) =>
+      c.querySelector(`[data-testid='${id}']`)?.textContent?.trim() ?? "";
+
+    it.each([
+      ["a\n", "b\n", {}],
+      ["a\n", "a\n", {}],
+      ["a\n", "a\n", { truncated: true }],
+    ])("always says that only the text is compared, and never 'No differences'", (o, c, extra) => {
+      for (const wide of [false, true]) {
+        const el = view(o, c, extra, wide);
+        expect(q(el, "diff-pmd-note")).toContain("Only the text is compared");
+        expect(q(el, "compare-live")).toContain("Only the text is compared");
+        expect(el.textContent).not.toContain("No differences");
+        expect(el.textContent).not.toContain("as saving would write it");
+        cleanup();
+      }
+    });
+
+    it("says when Tandem could not save into the file on disk", () => {
+      expect(q(view("a\n", "b\n"), "diff-pmd-note")).not.toContain("can't save into");
+      cleanup();
+      const el = view("a\n", "b\n", { diskUnsafe: true });
+      expect(q(el, "diff-pmd-note")).toContain("can't save into the file");
+      expect(q(el, "compare-live")).toContain("can't save into the file");
+    });
+  });
+
   it("shows loading, then a failed fetch's message as text", () => {
     const loading = render(DiffView, { props: { result: null } });
     expect(loading.container.textContent).toContain("Comparing");
