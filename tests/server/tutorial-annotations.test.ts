@@ -117,6 +117,20 @@ describe("a stored seed that is not on its own text", () => {
   });
 });
 
+it("a seed whose text was deleted does not jump to another copy of it", () => {
+  const p = freshWelcomePath();
+  const doc = makeMarkdownDoc(readFileSync(FIXTURE_PATH, "utf8"));
+  injectTutorialAnnotations(doc, p);
+  const map = getAnnotationsMap(doc);
+  const { relRange: _gone, ...seed } = map.get("tutorial-suggest-1") as Annotation;
+  expect(extractText(doc)).toContain(seed.textSnapshot);
+  const detached = { ...seed, range: { from: seed.range.from, to: seed.range.from } };
+  map.set(seed.id, detached);
+  injectTutorialAnnotations(doc, p);
+  expect(map.get(seed.id)).toBe(detached);
+  doc.destroy();
+});
+
 describe("resetTutorialAnnotations: Settings > Replay tutorial (#2605)", () => {
   it("brings back a tombstoned seed at a rev above its tombstone", () => {
     const p = freshWelcomePath();

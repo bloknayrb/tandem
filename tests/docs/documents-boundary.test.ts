@@ -642,6 +642,7 @@ const FAN_OUT = [
   "server/documents/closed-file-anchors.ts -> shared/sanitize.ts (value) x1",
   "server/documents/closed-file-anchors.ts -> shared/types.ts (type) x1",
   "server/documents/stale-session-anchors.ts -> server/annotations/doc-hash.ts (value) x1",
+  "server/documents/stale-session-anchors.ts -> server/annotations/schema.ts (value) x1",
   "server/documents/stale-session-anchors.ts -> server/annotations/store.ts (value) x1",
   "server/documents/stale-session-anchors.ts -> server/file-io/line-endings.ts (value) x1",
   "server/documents/stale-session-anchors.ts -> server/file-io/markdown.ts (value) x1",

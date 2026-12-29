@@ -37,6 +37,8 @@ export const MAX_ANCHOR_TEXT = 2_000_000;
  * Where a record's own anchor points in the text `read` reads, or `null` when it
  * has none or it is dead. A point when both ends met: its text was deleted, and if
  * the same words stand at its stored range now, they are another copy that slid there.
+ * No editor command that keeps the text looks like that
+ * (`tests/client/comment-anchor-block-structure.test.ts`): a rebuilt block leaves dead ends.
  */
 export function anchoredPlace(ann: Annotation, read: RangeRead): DocumentRange | null {
   if (!ann.relRange) return null;

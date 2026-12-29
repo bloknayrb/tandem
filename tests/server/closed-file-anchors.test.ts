@@ -237,6 +237,18 @@ describe("changed by another program while the file was closed", () => {
   });
 });
 
+it("the words kept for a comment on two paragraphs say that their line end was a block's", async () => {
+  await open("First.\n\nOne here.\n\nTwo here.\n\nLast.\n");
+  annotate("c", "One here.\nTwo here.");
+  await closeDocumentById(id());
+  await open("First.\n\nLast.\n");
+  // Not a paragraph end, which is no longer known: putting the words back is refused.
+  expect(records().get("c")).toMatchObject({
+    textSnapshot: "One here.\nTwo here.",
+    textSnapshotBreaks: [{ at: 9, kind: "block-opaque" }],
+  });
+});
+
 describe("edited in Tandem, then closed", () => {
   it.each<[string, () => void, string]>([
     ["above", () => typeParagraph(1, "Typed."), "brown fox"],
@@ -387,6 +399,23 @@ describe("the annotation file is not made worse", () => {
     expect(on("c")).toBe("brown fox");
   });
 
+  /** Run `during` while the annotation file cannot be read, and expect it untouched. */
+  async function unreadable(during: () => Promise<void>): Promise<void> {
+    const target = envelopePath();
+    const before = await fs.readFile(target, "utf-8");
+    const read = fs.readFile;
+    const spy = vi.spyOn(fs, "readFile").mockImplementation((async (...args: unknown[]) => {
+      if (args[0] === target) throw Object.assign(new Error("EBUSY"), { code: "EBUSY" });
+      return (read as (...a: unknown[]) => unknown)(...args);
+    }) as typeof fs.readFile);
+    try {
+      await during();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await fs.readFile(target, "utf-8")).toBe(before);
+  }
+
   it("a file that could not be read is not replaced when the document closes", async () => {
     file = path.join(dir, `tutorial-${count++}`, "sample", "welcome.md");
     await fs.mkdir(path.dirname(file), { recursive: true });
@@ -394,23 +423,26 @@ describe("the annotation file is not made worse", () => {
     annotate("c", "Tandem", { type: "note", audience: "private" });
     await closeDocumentById(id());
     removeDocument(id());
-    const before = await fs.readFile(envelopePath(), "utf-8");
-
-    const target = envelopePath();
-    const read = fs.readFile;
-    const spy = vi.spyOn(fs, "readFile").mockImplementation((async (...args: unknown[]) => {
-      if (args[0] === target) throw Object.assign(new Error("EBUSY"), { code: "EBUSY" });
-      return (read as (...a: unknown[]) => unknown)(...args);
-    }) as typeof fs.readFile);
-    try {
+    await unreadable(async () => {
       await open();
       expect(records().size).toBeGreaterThan(0);
       expect(records().has("c")).toBe(false);
       await closeDocumentById(id());
-    } finally {
-      spy.mockRestore();
-    }
-    expect(await fs.readFile(target, "utf-8")).toBe(before);
+    });
+  });
+
+  it("nor by the comments of a session that is older than it", async () => {
+    await open(TEXT);
+    annotate("c", "brown fox");
+    await quit();
+    const stored = await envelope();
+    stored.annotations.push({ ...stored.annotations[0], id: "newer" });
+    await fs.writeFile(envelopePath(), JSON.stringify(stored));
+    await unreadable(async () => {
+      await open();
+      expect([...records().keys()]).toEqual(["c"]);
+      await closeStore(docHash(file));
+    });
   });
 });
 

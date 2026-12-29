@@ -24,6 +24,7 @@ import { withInternal } from "../../shared/origins.js";
 import type { SessionData } from "../../shared/types.js";
 import { contentHash, docHash } from "../annotations/doc-hash.js";
 import type { OlderHash } from "../annotations/rename-recovery.js";
+import { StoredAnchorsSchema } from "../annotations/schema.js";
 import { getAnnotationsDir } from "../annotations/store.js";
 import { stripBom, toLf } from "../file-io/line-endings.js";
 import { loadMarkdownTree } from "../file-io/markdown.js";
@@ -175,8 +176,12 @@ async function storedContentHash(filePath: string): Promise<string | undefined> 
       "utf-8",
     );
     if (raw.includes('"annotations":[]')) return undefined;
-    // In a comment's own words the quotes would be escaped.
-    if (raw.includes('"anchors":')) return "has its text";
+    // A damaged one is read as none (`schema.ts`), so it must not count here either.
+    if (
+      raw.includes('"anchors":') &&
+      StoredAnchorsSchema.safeParse(JSON.parse(raw).anchors).success
+    )
+      return "has its text";
     return /"contentHash":"([a-f0-9]+)"/.exec(raw)?.[1];
   } catch {
     return undefined;

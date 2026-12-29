@@ -2,6 +2,7 @@ import path from "path";
 import * as Y from "yjs";
 
 import { TUTORIAL_ANNOTATION_PREFIX, Y_MAP_ANNOTATIONS } from "../../shared/constants.js";
+import { isDetached } from "../../shared/detached.js";
 import { withInternal } from "../../shared/origins.js";
 import { type RawAnnotation, sanitizeAnnotation } from "../../shared/sanitize.js";
 import type { Annotation, AnnotationType, HighlightColor } from "../../shared/types.js";
@@ -267,7 +268,8 @@ export function resetTutorialAnnotations(doc: Y.Doc, filePath: string): string[]
 function isStraySeed(read: RangeRead, def: TutorialAnnotationDef, stored: unknown): boolean {
   if (!isSeedRecord(stored, def)) return false;
   const seed = stored as Annotation;
-  if (seed.status !== "pending" || !seed.range) return false;
+  // One whose text was deleted stays where that was, whatever copies of it there are.
+  if (seed.status !== "pending" || !seed.range || isDetached(seed)) return false;
   return read(seed).kind === "degraded";
 }
 

@@ -557,7 +557,8 @@ export async function loadAndMerge(
 
   const fileEmpty =
     file.annotations.length === 0 && file.replies.length === 0 && file.tombstones.length === 0;
-  const ymapHasState = annMap.size > 0 || repMap.size > 0;
+  // A file that could not be read may hold comments the Y.Maps lack, so it is not written over.
+  const ymapHasNews = !ctx.unread && annMap.size + repMap.size > 0;
 
   // Seed tombstones from the file first so the observer (registered below)
   // picks them up on its first snapshot. Highest rev wins on duplicate ids
@@ -616,7 +617,7 @@ export async function loadAndMerge(
     // Y.Maps currently hold. No merge work needed. A rowless file is
     // rewritten only to drop a marker (flag off): with the Y.Maps empty there
     // is nothing stripped, and a marker alone is not worth creating a file.
-    if (ymapHasState || (rewrite && fileTrusted)) {
+    if (ymapHasNews || (rewrite && fileTrusted)) {
       store.queueWrite(() => snapshot(ydoc, docHash, meta));
     }
     // Both sides empty (and no migrated-forward tombstone) — nothing to merge.

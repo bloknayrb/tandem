@@ -43,7 +43,12 @@ function storedText(anchors: StoredAnchors, waiting: Waiting, filePath: string):
     const trusted = !lostText(record.ann, oldRange);
     entries.set(id, { id, ...record, oldRange, trusted });
   }
-  return { oldText: anchors.text, oldBreaks: [], entries, filePath };
+  // Which line ends were block ends is not kept, so none is put back as a soft one.
+  const oldBreaks = [...anchors.text.matchAll(/\n/g)].map(({ index }) => ({
+    at: index,
+    kind: "block-opaque" as const,
+  }));
+  return { oldText: anchors.text, oldBreaks, entries, filePath };
 }
 
 /** Is record `id` the one `old` held, with an anchor that was alive there? */
