@@ -9,11 +9,11 @@
  * browser has no `textSnapshot` to notice that with, so it would be pinned to
  * the wrong words.
  *
- * The old text comes from the dropped session. A file that was closed at the
- * upgrade has none, so there it is read from the file as the older versions did,
- * and used only if it is the very text the envelope was written against. The
- * records are then moved by the same line diff every content-replacing reload
- * uses (`reload-remap.ts`).
+ * This finds the old text; `closed-file-anchors.ts` moves the records by it. It
+ * comes from the dropped session. A file that was closed at the upgrade has
+ * none, so there it is read from the file as the older versions did, and used
+ * only if it is the very text the envelope was written against. A session dropped
+ * because the file changed is an old text too, for the records alive in it.
  */
 
 import { readFile } from "node:fs/promises";
@@ -30,12 +30,22 @@ import { loadMarkdownTree } from "../file-io/markdown.js";
 import { parseMarkdownTree } from "../file-io/md-parse.js";
 import { extractText } from "../mcp/document-model.js";
 import { decodeSessionToScratchDoc } from "../session/manager.js";
-import { captureRemapInput, remapEnvelopeWins } from "./reload-remap.js";
+import { captureRemapInput } from "./reload-remap.js";
 import type { Hunk } from "./touched-hunks.js";
+
+/** An older text, as `reload-remap.ts` takes it. */
+export type OldText = ReturnType<typeof captureRemapInput>;
+
+/** An older text of the file, and whether it also speaks for records not alive in it. */
+export interface OlderText {
+  /** `undefined` when it could not be read (logged). Decoded once, when first asked for. */
+  read: () => OldText | undefined;
+  forAll: boolean;
+}
 
 /** What `wireAnnotationStore` needs to place comments that were stored against older text. */
 export interface StaleAnchors {
-  afterMerge: (ids: ReadonlySet<string>) => boolean;
+  older: readonly OlderText[];
   /** The older text's content hash, for a file that was also renamed. */
   olderHash?: OlderHash;
 }
@@ -85,9 +95,6 @@ export function addedBlankLines(oldText: string, newText: string): Hunk[] | null
   return hunks;
 }
 
-/** An older text, as `reload-remap.ts` takes it. */
-type OldText = ReturnType<typeof captureRemapInput>;
-
 const reason = (err: unknown): unknown => (err instanceof Error ? err.message : err);
 
 /** Read what the remap needs from a scratch document, and free it. */
@@ -103,42 +110,36 @@ function capture(scratch: Y.Doc, filePath: string): OldText {
   }
 }
 
+/** A dropped session's text, decoded only once there are records to move. */
+function sessionText(session: SessionData, filePath: string, forAll: boolean): OlderText {
+  let decoded: { old?: OldText } | undefined;
+  const decode = (): { old?: OldText } => {
+    try {
+      return { old: capture(decodeSessionToScratchDoc(session), filePath) };
+    } catch (err) {
+      console.error("[Tandem] Could not read the outdated text:", reason(err));
+      return {};
+    }
+  };
+  return { read: () => (decoded ??= decode()).old, forAll };
+}
+
 /**
- * For an open that read the file again, or `undefined` when the stored positions
- * already fit. A dropped session is decoded only once there are records to move.
- * When the old text cannot be read the records keep their stored offsets.
+ * The older texts for an open that read the file again, or `undefined` when its
+ * session was restored, anchors and all.
  */
-export async function moveStaleAnchors(
+export async function findStaleText(
   doc: Y.Doc,
-  { restored, staleSession }: { restored: boolean; staleSession?: SessionData },
+  opened: { restored: boolean; staleSession?: SessionData; changedSession?: SessionData },
   filePath: string,
   format: string,
 ): Promise<StaleAnchors | undefined> {
+  const { restored, staleSession, changedSession } = opened;
   if (restored) return undefined;
-  const move = (ids: ReadonlySet<string>, readOld: () => OldText | undefined): boolean => {
-    try {
-      const old = readOld();
-      if (!old) return false;
-      const newText = extractText(doc);
-      // `hunks: null` makes the remap diff the old text against the live document.
-      return remapEnvelopeWins(
-        doc,
-        { ...old, newText, hunks: addedBlankLines(old.oldText, newText) },
-        ids,
-      );
-    } catch (err) {
-      console.error(
-        "[Tandem] Could not read the outdated text; comments keep their stored positions:",
-        reason(err),
-      );
-      return false;
-    }
-  };
-  if (staleSession) {
-    const decode = () => capture(decodeSessionToScratchDoc(staleSession), filePath);
-    return { afterMerge: (ids) => move(ids, decode) };
-  }
-  if (format !== "md") return undefined;
+  if (staleSession) return { older: [sessionText(staleSession, filePath, true)] };
+  const session = changedSession ? [sessionText(changedSession, filePath, false)] : [];
+  const onlySession = { older: session };
+  if (format !== "md") return onlySession;
 
   // Asked now if this file's stored comments were placed in other text, or later
   // if a renamed file's are looked for.
@@ -153,16 +154,18 @@ export async function moveStaleAnchors(
     return undefined;
   };
   const stored = await storedContentHash(filePath);
+  if (stored === "has its text") return onlySession;
   if (stored) {
-    if (stored === contentHash(extractText(doc))) return undefined;
-    if (!(await olderHash((hash) => hash === stored))) return undefined;
+    if (stored === contentHash(extractText(doc))) return onlySession;
+    if (!(await olderHash((hash) => hash === stored))) return onlySession;
   }
-  return { afterMerge: (ids) => move(ids, () => old), olderHash };
+  return { older: [...session, { read: () => old, forAll: true }], olderHash };
 }
 
 /**
  * The text the file's stored comments were placed in, by hash, or `undefined`
- * when it has none. A plain look at the file: `store.load()` would move a
+ * when it has none. `"has its text"` when the file keeps that text itself, which
+ * is used first, so that the readings need not be made. A plain look at the file: `store.load()` would move a
  * damaged one aside, which is for the merge to do.
  */
 async function storedContentHash(filePath: string): Promise<string | undefined> {
@@ -172,6 +175,8 @@ async function storedContentHash(filePath: string): Promise<string | undefined> 
       "utf-8",
     );
     if (raw.includes('"annotations":[]')) return undefined;
+    // In a comment's own words the quotes would be escaped.
+    if (raw.includes('"anchors":')) return "has its text";
     return /"contentHash":"([a-f0-9]+)"/.exec(raw)?.[1];
   } catch {
     return undefined;

@@ -1,4 +1,5 @@
 import { cutsWord } from "../../shared/cuts-word.js";
+import { isDetached } from "../../shared/detached.js";
 import { type DocumentRange, toFlatOffset } from "../../shared/positions/types.js";
 import { isSnapshotTruncated } from "../../shared/snapshot.js";
 import type { Annotation } from "../../shared/types.js";
@@ -9,6 +10,38 @@ export interface Hunk {
   oldTo: number;
   newFrom: number;
   newTo: number;
+}
+
+const LOW_SURROGATE = /[\uDC00-\uDFFF]/;
+
+/** Is `range` a point for a record that has text: its text is gone from there? */
+export const lostText = (ann: Annotation, range: DocumentRange): boolean =>
+  isDetached({ ...ann, range, relRange: undefined });
+
+/**
+ * An insertion or deletion whose edges cut words, moved back to where they do
+ * not, if the same change can be said that way: "brown bread" losing "brown " and
+ * losing "own br" are one text, but a comment on "brown" is gone in the first and
+ * on the "br" of "bread" in the second. `within` is the hunk it was narrowed from.
+ */
+export function atWordEdge(h: Hunk, within: Hunk, oldText: string, newText: string): Hunk {
+  const deletion = h.newFrom === h.newTo;
+  if (!deletion && h.oldFrom !== h.oldTo) return h;
+  const [text, from, to] = deletion ? [oldText, h.oldFrom, h.oldTo] : [newText, h.newFrom, h.newTo];
+  const cuts = (a: number, b: number) =>
+    cutsWord(text, a, b) || LOW_SURROGATE.test(text.charAt(a) + text.charAt(b));
+  const room = h.oldFrom - within.oldFrom;
+  let back = 0;
+  while (cuts(from - back, to - back)) {
+    back++;
+    if (back > room || text[from - back] !== text[to - back]) return h;
+  }
+  return {
+    oldFrom: h.oldFrom - back,
+    oldTo: h.oldTo - back,
+    newFrom: h.newFrom - back,
+    newTo: h.newTo - back,
+  };
 }
 
 /**
@@ -67,4 +100,21 @@ export function detachedPlace(
   const at = next(Math.max(0, newFrom - text.length + 1));
   if (at === -1 || next(at + 1) !== -1 || cutsWord(newText, at, at + text.length)) return stay;
   return { from: toFlatOffset(at), to: toFlatOffset(at + text.length) };
+}
+
+/**
+ * A detached record back on its text, as it was before. A person's own comment
+ * is made without a `textSnapshot`; the detach gave it one, and kept, it would
+ * let Claude's later rewrite in the thread be accepted over the comment. The few
+ * made with one lose it too, which only refuses such an Accept.
+ */
+export function returned(ann: Annotation): Annotation {
+  if (ann.author !== "user") return ann;
+  const {
+    textSnapshot: _text,
+    textSnapshotTruncated: _truncated,
+    textSnapshotBreaks: _breaks,
+    ...rest
+  } = ann;
+  return rest as Annotation;
 }

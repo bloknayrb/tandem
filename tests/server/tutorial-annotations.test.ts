@@ -79,6 +79,44 @@ describe("tutorial-annotations tombstone guard (#1696)", () => {
   });
 });
 
+describe("a stored seed that is not on its own text", () => {
+  const at = (doc: Parameters<typeof getAnnotationsMap>[0], id: string) => {
+    const { range } = getAnnotationsMap(doc).get(id) as Annotation;
+    return extractText(doc).slice(range.from, range.to);
+  };
+  /** The welcome text with a seed placed as an older text had it. */
+  function withStray(id: string, extra: Partial<Annotation> = {}) {
+    const p = freshWelcomePath();
+    const doc = makeMarkdownDoc(readFileSync(FIXTURE_PATH, "utf8"));
+    injectTutorialAnnotations(doc, p);
+    const map = getAnnotationsMap(doc);
+    const { relRange: _dead, ...seed } = map.get(id) as Annotation;
+    const range = { from: seed.range.from + 12, to: seed.range.to + 12 };
+    map.set(id, { ...seed, range, content: "Mine now", ...extra } as Annotation);
+    return { doc, p };
+  }
+
+  it.each(TUTORIAL_ANNOTATIONS.map((d) => [d.id, d.targetText]))("%s is put back", (id, text) => {
+    const { doc, p } = withStray(id);
+    expect(at(doc, id)).not.toBe(text);
+    injectTutorialAnnotations(doc, p);
+    expect(at(doc, id)).toBe(text);
+    expect(getAnnotationsMap(doc).get(id)).toMatchObject({ content: "Mine now" });
+    doc.destroy();
+  });
+
+  it.each<[string, Partial<Annotation>]>([
+    ["an answered one", { status: "dismissed" }],
+    ["another's record under its id", { author: "import" }],
+  ])("not %s", (_name, extra) => {
+    const { doc, p } = withStray("tutorial-suggest-1", extra);
+    const before = getAnnotationsMap(doc).get("tutorial-suggest-1");
+    injectTutorialAnnotations(doc, p);
+    expect(getAnnotationsMap(doc).get("tutorial-suggest-1")).toBe(before);
+    doc.destroy();
+  });
+});
+
 describe("resetTutorialAnnotations: Settings > Replay tutorial (#2605)", () => {
   it("brings back a tombstoned seed at a rev above its tombstone", () => {
     const p = freshWelcomePath();

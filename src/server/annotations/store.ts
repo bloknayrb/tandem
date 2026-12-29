@@ -737,7 +737,7 @@ async function loadOne(docHash: string, filePath: string): Promise<AnnotationDoc
     console.error(
       `[ANNOTATION-STORE] Failed to read ${target}: ${(err as Error).message}. Returning empty doc.`,
     );
-    return emptyDoc(docHash, filePath);
+    return { ...emptyDoc(docHash, filePath), unread: true };
   }
 
   const result = parseAnnotationDoc(raw);

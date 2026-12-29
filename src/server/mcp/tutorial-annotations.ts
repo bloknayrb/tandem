@@ -9,7 +9,7 @@ import { toFlatOffset } from "../../shared/types.js";
 import { docHash } from "../annotations/doc-hash.js";
 import { finiteRev } from "../annotations/schema.js";
 import { getTombstones } from "../annotations/sync.js";
-import { anchoredRange, describeRangeFailure } from "../positions.js";
+import { anchoredRange, describeRangeFailure, type RangeRead, rangeReader } from "../positions.js";
 import { extractText } from "./document-model.js";
 
 interface TutorialAnnotationDef {
@@ -88,6 +88,10 @@ export function isWelcomeDocPath(filePath: string): boolean {
  * observer detached, since the observer tombstones deletes from every origin and
  * would otherwise suppress every seed a clear removed.
  *
+ * A pending seed that points at other words than its own is put back on its
+ * target text. An annotation file from before the anchor text was kept can hold
+ * such seeds, counted in a welcome text that an update has since changed.
+ *
  * A seed still in the map survives a reload (it is remapped like any record),
  * and on a file-backed document the post-reload merge then persists it as a
  * map-only record — so it is durable from then on, despite the `withInternal`
@@ -109,9 +113,18 @@ export function injectTutorialAnnotations(doc: Y.Doc, filePath: string): void {
 
   const deleted = new Set(getTombstones(docHash(filePath)).map((t) => t.id));
   let injected = 0;
+  const read = rangeReader(doc, fullText);
   withInternal(doc, () => {
     for (const def of TUTORIAL_ANNOTATIONS) {
-      if (map.has(def.id) || deleted.has(def.id)) continue;
+      const stored = map.get(def.id);
+      if (stored !== undefined) {
+        const moved = isStraySeed(read, def, stored)
+          ? reanchored(doc, def, stored as Annotation, fullText)
+          : undefined;
+        if (moved) map.set(def.id, moved);
+        continue;
+      }
+      if (deleted.has(def.id)) continue;
       const annotation = mintSeed(doc, def, fullText, 1);
       if (annotation === undefined) continue;
       map.set(def.id, annotation);
@@ -250,8 +263,15 @@ export function resetTutorialAnnotations(doc: Y.Doc, filePath: string): string[]
   return reset;
 }
 
-/** Whether a stored record is the seed `def` describes: same author and type. */
-/** A kept user seed with its range (and anchor) moved onto its target text, or undefined. */
+/** Is this the pending seed `def` describes, and is its text not where it points? */
+function isStraySeed(read: RangeRead, def: TutorialAnnotationDef, stored: unknown): boolean {
+  if (!isSeedRecord(stored, def)) return false;
+  const seed = stored as Annotation;
+  if (seed.status !== "pending" || !seed.range) return false;
+  return read(seed).kind === "degraded";
+}
+
+/** A stored seed with its range (and anchor) moved onto its target text, or undefined. */
 function reanchored(
   doc: Y.Doc,
   def: TutorialAnnotationDef,
@@ -289,6 +309,7 @@ function isLegacyClaudeHighlight(stored: unknown): boolean {
   return isSeedRecord(stored, { author: "claude", type: "highlight" } as TutorialAnnotationDef);
 }
 
+/** Whether a stored record is the seed `def` describes: same author and type. */
 function isSeedRecord(stored: unknown, def: TutorialAnnotationDef): boolean {
   if (typeof stored !== "object" || stored === null) return false;
   // Sanitized, as every reader sees it: an older install's record may still carry a legacy type

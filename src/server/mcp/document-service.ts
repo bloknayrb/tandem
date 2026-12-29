@@ -29,7 +29,7 @@ import {
   persistSnapshot,
 } from "../annotations/sync.js";
 import { carryThreadFieldsTrustOnRename } from "../annotations/thread-answers-trust.js";
-import { wireAnnotationStore } from "../documents/annotation-wiring.js";
+import { closeAnnotationStore, wireAnnotationStore } from "../documents/annotation-wiring.js";
 import { forgetClosed, rememberOnClose } from "../documents/closed-attribution.js";
 import { changedOnDiskSince, readPendingConflict } from "../documents/conflict.js";
 import {
@@ -1699,7 +1699,7 @@ export async function closeDocumentById(
   // registered the context under, so flushing it first is correct; it is a
   // harmless no-op for ephemeral docs that have no store.
   try {
-    await closeStore(docHash(docState.filePath));
+    await closeAnnotationStore(closingDoc, docState.filePath, !isDirty(safeId));
   } catch (err) {
     console.error("[Tandem] closeDocumentById: closeStore failed for %s:", safeId, err);
   }

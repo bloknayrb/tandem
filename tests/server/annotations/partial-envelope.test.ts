@@ -30,6 +30,23 @@ describe("preservePartialEnvelope", () => {
     expect(await copies()).toHaveLength(1);
   });
 
+  it("leaves the document's text out of the copy, and moves the rows to where it had them", async () => {
+    const rows = [
+      { id: "a", range: { from: 1, to: 2 } },
+      { id: "b", range: { from: 3, to: 4 } },
+      7,
+    ];
+    const anchors = { text: "All of the document.", places: [["a", 7, 10]] };
+    const raw = JSON.stringify({ schemaVersion: 1, annotations: rows, anchors });
+    const copy = (await preservePartialEnvelope(file, raw)) as string;
+    expect(JSON.parse(await fs.readFile(copy, "utf-8"))).toEqual({
+      schemaVersion: 1,
+      annotations: [{ id: "a", range: { from: 7, to: 10 } }, rows[1], 7],
+    });
+    if (process.platform !== "win32") expect((await fs.stat(copy)).mode & 0o777).toBe(0o600);
+    expect(await preservePartialEnvelope(file, raw)).toBe(copy);
+  });
+
   it("removes a copy that stopped partway, so a later run cannot report it as preserved", async () => {
     vi.spyOn(fs, "copyFile").mockImplementationOnce(async (_src, dest) => {
       await fs.writeFile(dest as string, RAW.slice(0, 5));
