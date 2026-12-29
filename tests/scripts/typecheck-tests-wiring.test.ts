@@ -408,8 +408,8 @@ describe("the test configs check as hard as they appear to", () => {
     // guts everything -- but `tsconfig.server.json` and `tsconfig.client.json`
     // can each set it locally, and nothing here reads their options. The `src/`
     // block below resolves their file NAMES only, so `Typecheck (server)` could
-    // go soft over src/server, src/shared, src/channel and src/monitor with all
-    // of this green.
+    // go soft over src/server, src/shared and src/channel with all of this
+    // green.
     for (const config of ["tsconfig.json", "tsconfig.server.json", "tsconfig.client.json"]) {
       expect(resolvedOptions(config).strict, `${config} is not strict`).toBe(true);
     }

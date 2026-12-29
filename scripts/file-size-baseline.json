@@ -194,7 +194,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/shared/sse-consumer.ts": {
-      "lines": 946,
+      "lines": 822,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/shared/types.ts": {

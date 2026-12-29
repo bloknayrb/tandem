@@ -112,11 +112,11 @@ export const ToolErrorCodeSchema = z.enum([
 ]);
 export type ToolErrorCode = z.infer<typeof ToolErrorCodeSchema>;
 
-/** Closed set of error codes POSTed to `/api/channel-error` on terminal failure. */
+/** Closed set of error codes POSTed to `/api/channel-error`.
+ *  `MONITOR_CONNECT_FAILED` comes only from a pre-1.3 plugin's own pinned monitor. */
 export const ChannelErrorCodeSchema = z.enum(["CHANNEL_CONNECT_FAILED", "MONITOR_CONNECT_FAILED"]);
 export type ChannelErrorCode = z.infer<typeof ChannelErrorCodeSchema>;
 export const CHANNEL_CONNECT_FAILED: ChannelErrorCode = "CHANNEL_CONNECT_FAILED";
-export const MONITOR_CONNECT_FAILED: ChannelErrorCode = "MONITOR_CONNECT_FAILED";
 
 // --- Derived TypeScript types ---
 export type AnnotationType = z.infer<typeof AnnotationTypeSchema>;

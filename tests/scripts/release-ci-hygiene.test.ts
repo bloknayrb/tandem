@@ -211,7 +211,7 @@ describe("#1830 updater signatures are verified before a release is published", 
  *    `releases/latest` to the newest non-prerelease release, while `npm publish`
  *    with no `--tag` stamps `latest`.
  * 2. `Test` ran before `Build`, so `tests/build/version-baked.test.ts` skipped
- *    and `tests/monitor/build-artifact.test.ts` PASSED with zero assertions on
+ *    and the since-removed monitor's artifact test PASSED with zero assertions on
  *    every CI run since it was written.
  *
  * Item 3 (NPM_TOKEN expiry) was resolved by #1878 — `publish.yml` has no

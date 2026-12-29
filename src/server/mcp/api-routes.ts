@@ -180,7 +180,7 @@ export const apiMiddleware: Handler = createApiMiddleware();
 /**
  * The only `/api` paths a non-loopback caller may reach with a non-GET method.
  *
- * The channel shim (`src/channel/`) and the plugin monitor (`src/monitor/`) are
+ * The channel shim (`src/channel/`) and a pre-1.3 plugin's own monitor are
  * documented to run against a non-loopback `TANDEM_URL` — that is how Cowork
  * reaches a Tandem running elsewhere — so gating them would break that
  * transport, not harden it. While ADR-056's `LAN_BIND_ENABLED` is false the

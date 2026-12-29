@@ -152,7 +152,6 @@ export default defineConfig([
     },
   },
   sidecarBundle("channel"),
-  sidecarBundle("monitor"),
   // The `tandem` stdio entry's script, kept out of `dist/cli` because that
   // bundle is deliberately NOT self-contained (see the CLI block below) and so
   // cannot run from a Tauri resource dir, which ships no `node_modules`.

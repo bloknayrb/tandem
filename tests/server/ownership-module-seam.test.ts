@@ -117,11 +117,7 @@ describe("ownership flag module seam", () => {
   it("no define-less bundle, and nothing in src/shared or src/client, reaches it", () => {
     const sidecars = sidecarEntries(readFileSync(path.join(ROOT, "tsup.config.ts"), "utf-8"));
     expect(sidecars).toEqual(
-      expect.arrayContaining([
-        "src/channel/index.ts",
-        "src/monitor/index.ts",
-        "src/stdio-bridge/index.ts",
-      ]),
+      expect.arrayContaining(["src/channel/index.ts", "src/stdio-bridge/index.ts"]),
     );
     for (const root of [...sidecars, "src/cli/mcp-stdio.ts", "src/shared/sse-consumer.ts"]) {
       const reach = closure(root);

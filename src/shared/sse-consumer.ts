@@ -1,16 +1,14 @@
 /**
- * Shared SSE consumer for the Tandem channel shim and plugin monitor.
+ * The SSE consumer the Tandem channel shim runs on: retry, frame parsing,
+ * awareness and the mode cache.
  *
- * Extracted in #282 to deduplicate ~140 lines of retry / frame-parse /
- * awareness / mode-cache logic that used to be copy-pasted between
- * `src/channel/event-bridge.ts` and `src/monitor/index.ts`.
+ * Extracted in #282 when the plugin monitor ran on it too (that command was
+ * removed in 1.5; ADR-049's amendment of 2026-12-28).
  *
- * Callers inject their per-event delivery mechanism via the `onEvent`
- * callback. The shared module never touches the MCP SDK or stdout — that
- * preserves the MCP-free constraint and keeps the channel shim and monitor
- * free to evolve their delivery surfaces independently.
+ * The caller injects its per-event delivery mechanism via the `onEvent`
+ * callback. This module never touches the MCP SDK or stdout.
  *
- * Per-request timeouts (#364) mirror the original monitor pattern: every
+ * Per-request timeouts (#364): every
  * outbound fetch has a bounded deadline, the SSE body has an inactivity
  * watchdog, and the parse buffer is capped so a malformed upstream can't
  * OOM us. Without these, a half-open Tandem server wedges the consumer
@@ -24,24 +22,15 @@
  * for ALL failure paths, including the startup warm-up / first-fetch path:
  * a failure after a successful fetch can never downgrade a known mode.
  * The hardcoded `TANDEM_MODE_DEFAULT` is used ONLY on a genuine cold start —
- * a failure before any successful fetch has ever landed. The channel and
- * monitor previously diverged here (channel failed open to "tandem", monitor
- * failed closed to "solo"); both flipped the mode to a default on a hiccup.
- * Neither honored the user directive that mode must not change unless the
- * user changes it — stale-preserving does.
+ * a failure before any successful fetch has ever landed.
  *
- * Retry policy: exponential backoff with stable-uptime reset (monitor's
- * pattern). The channel previously reset retries on every successful event
- * — bringing exponential backoff + stable uptime gives the channel the
- * same robustness guarantees.
+ * Retry policy: exponential backoff, reset by stable uptime rather than by
+ * every delivered event.
  *
  * Frame-skip policy: advance `lastEventId` past malformed-JSON and
- * failed-validation frames (channel's "advance past garbage" pattern). The
- * monitor previously did NOT advance on these — its catch / `!event`
- * branches just `continue`d, so a permanently-unparseable frame would be
- * replayed from `Last-Event-ID` on every reconnect forever (an infinite
- * parse-fail loop). Unifying on the channel's semantics fixes that latent
- * infinite re-delivery bug. An oversize frame (one that outgrows
+ * failed-validation frames. Otherwise a permanently-unparseable frame would be
+ * replayed from `Last-Event-ID` on every reconnect forever, which is an
+ * infinite parse-fail loop. An oversize frame (one that outgrows
  * `CHANNEL_MAX_SSE_BUFFER_BYTES` without terminating) is the third case: its
  * `id:` line is read off the head of the buffer and advanced past before the
  * stream is torn down, because with no retry cap (#1804) a frame that could
@@ -184,7 +173,7 @@ const RETRY_MAX_DELAY_MS = 30_000; // Exponential backoff cap
 export interface EventConsumerOptions {
   /** Base URL of the Tandem server (no trailing slash). */
   tandemUrl: string;
-  /** Log prefix used in stderr lines (e.g. `[Channel]` or `[Monitor]`). */
+  /** Log prefix used in stderr lines (e.g. `[Channel]`). */
   logPrefix: string;
   /** Error code POSTed to /api/channel-error on retry exhaustion. */
   errorCode: ChannelErrorCode;
@@ -196,35 +185,10 @@ export interface EventConsumerOptions {
    */
   onEvent: (event: TandemEvent, eventId: string | undefined) => Promise<void> | void;
   /**
-   * Optional hook called after the retry-exhaustion error POST returns —
-   * once per outage, not once per failed attempt. The monitor uses it to
-   * write its visible stdout notice. Default is a noop.
-   *
-   * **Nothing exits here.** This used to run immediately before
-   * `process.exit(1)`; since #1804 the loop keeps reconnecting at the
-   * `RETRY_MAX_DELAY_MS` cap indefinitely, because neither of this module's
-   * two hosts respawns the process it killed — exiting turned a temporary
-   * outage into a push path gone for the rest of the session. A consumer
-   * wired here must not assume the process is about to terminate; the
-   * `reportedExhaustion` latch, cleared on the next stable connection, is
-   * what keeps this to one call per outage.
-   *
-   * `everConnected` distinguishes "we had a stream and lost it" from "Tandem
-   * was never running". The monitor stays silent in the second case — a
-   * never-connected run lost nothing, and any `tandem_*` tool call reports
-   * the real problem better; see the long note at its `onExhaustion`.
-   *
-   * A never-connected report does not use up the outage budget: the first
-   * successful handshake of the run resets the retry counter and the latch, so
-   * the first *real* stream loss afterwards is reported as one — even when the
-   * stream died before it could survive `STABLE_CONNECTION_MS`.
-   */
-  onExhaustion?: (info: { everConnected: boolean }) => void;
-  /**
    * Called once per refused stretch when the server refuses the stream because
    * Tandem is unlicensed (#1521), with the server's refusal message. Cleared by
-   * the next successful handshake. The plugin monitor prints it on stdout so
-   * the model learns why its wakes stopped. Default is a noop.
+   * the next successful handshake. The shim relays it so the model learns why
+   * its wakes stopped. Default is a noop.
    */
   onLicenseRefused?: (message: string) => void;
   /**
@@ -240,31 +204,25 @@ export interface EventConsumerOptions {
 
 // --- Module-level state ---
 //
-// Kept at module scope (not function-local) so `flushFinalAwareness` (called
-// from the monitor's signal handler) can drain in-flight awareness POSTs
-// and send the shutdown clear. `_resetSseConsumerStateForTests` clears
-// every byte of state below in one call.
+// Kept at module scope (not function-local) so `_resetSseConsumerStateForTests`
+// clears every byte of state below in one call.
 
-const shutdownTimers: {
-  awarenessTimer: ReturnType<typeof setTimeout> | null;
-  clearAwarenessTimer: ReturnType<typeof setTimeout> | null;
-  lastDocumentId: string | null;
-} = { awarenessTimer: null, clearAwarenessTimer: null, lastDocumentId: null };
-
-/** Outstanding awareness POSTs — drained on shutdown so the server's last
- *  seen awareness is the shutdown "active:false", not a racing update. */
-const outstandingAwareness = new Set<Promise<unknown>>();
-function trackAwareness(p: Promise<unknown>): void {
-  outstandingAwareness.add(p);
-  p.finally(() => outstandingAwareness.delete(p));
-}
+const awarenessTimers: {
+  flush: ReturnType<typeof setTimeout> | null;
+  clear: ReturnType<typeof setTimeout> | null;
+} = { flush: null, clear: null };
 
 let cachedMode: TandemMode = TANDEM_MODE_DEFAULT;
 let cachedModeAt = 0;
 let cachedModeFailedAt = 0;
 let _modeRefreshInFlight: Promise<void> | null = null;
 
-/** True once an SSE handshake has succeeded this run. See `onExhaustion`. */
+/**
+ * True once an SSE handshake has succeeded this run. It separates "we had a
+ * stream and lost it" from "Tandem was never running": the first handshake
+ * resets the retry counter and the report latch, so the first real loss is
+ * reported as one.
+ */
 let everConnected = false;
 
 /**
@@ -272,16 +230,15 @@ let everConnected = false;
  * `STABLE_CONNECTION_MS` of continuous uptime — or by the run's FIRST
  * successful handshake, which is not an outage ending but a baseline arriving.
  *
- * The consumer retries forever (#1804) — neither host is ever respawned, so a
+ * The consumer retries forever (#1804) — the shim is never respawned, so a
  * process that gives up kills the push path for the whole session — and this
  * latch is what keeps that from becoming a report and two stderr lines every
  * 30 s until the session ends.
  *
  * The first-handshake clear matters because a latch set while Tandem was never
- * running (its report swallowed by the monitor's `everConnected` guard) would
- * otherwise silence the first real stream loss: with `retries` still at the
+ * running would otherwise silence the first real stream loss: with `retries` still at the
  * threshold and the latch still set, a server that came up and died inside
- * `STABLE_CONNECTION_MS` produced no report, no notice and no stderr line.
+ * `STABLE_CONNECTION_MS` produced no report and no stderr line.
  */
 let reportedExhaustion = false;
 
@@ -293,11 +250,10 @@ let reportedExhaustion = false;
  * backoff on failure. **It never exits and never stops retrying.**
  *
  * After `CHANNEL_MAX_RETRIES` consecutive failures it reports `opts.errorCode`
- * to `/api/channel-error` and calls `opts.onExhaustion` — once per outage —
- * and keeps going at the capped backoff. Both hosts (the plugin monitor and
- * the channel shim) are launched once per Claude Code session and are never
- * respawned, so exiting here permanently killed the push path for that session
- * and the remedy printed with it named the wrong process (#1804).
+ * to `/api/channel-error`, once per outage, and keeps going at the capped
+ * backoff. The channel shim is launched once per Claude Code session and is
+ * never respawned, so exiting here permanently killed the push path for that
+ * session (#1804).
  */
 export async function runEventConsumer(opts: EventConsumerOptions): Promise<void> {
   // Warm the mode cache before the first event so we don't default-suppress
@@ -339,9 +295,8 @@ export async function runEventConsumer(opts: EventConsumerOptions): Promise<void
           retries = 0;
           // Clearing here, and NOT on the `everConnected` handshake line: that
           // one runs on every connect, so a connect-then-die flap would re-arm
-          // the report and the host's stdout notice on every cycle — and on CC
-          // 2.1.226 each stdout write is a model turn. The cost is a
-          // "restored" line up to STABLE_CONNECTION_MS late.
+          // the report on every cycle. The cost is a "restored" line up to
+          // STABLE_CONNECTION_MS late.
           if (reportedExhaustion) {
             reportedExhaustion = false;
             console.error(`${opts.logPrefix} SSE connection restored`);
@@ -350,8 +305,7 @@ export async function runEventConsumer(opts: EventConsumerOptions): Promise<void
       });
     } catch (err) {
       // Licence refusal (#1521): not an outage. Skips the retry counter, the
-      // exhaustion report, the `channel-error` POST and `onExhaustion`; logs
-      // once; waits long and flat; tries again, so activation is picked up.
+      // exhaustion report and its `channel-error` POST; logs once; waits long and flat; tries again, so activation is picked up.
       if (err instanceof LicenseRefusedStreamError) {
         if (!licenceRefused) {
           licenceRefused = true;
@@ -396,7 +350,6 @@ export async function runEventConsumer(opts: EventConsumerOptions): Promise<void
             describeFetchError(reportErr, API_CHANNEL_ERROR, CHANNEL_ERROR_REPORT_TIMEOUT_MS),
           );
         }
-        opts.onExhaustion?.({ everConnected });
       }
 
       // Exponential backoff: 2s, 4s, 8s, 16s, 30s (capped).
@@ -463,7 +416,7 @@ export async function connectAndStreamOnce(
   if (!res.body) throw new Error("SSE endpoint returned no body");
   cb.onHandshake?.();
 
-  // Latched at the first successful handshake — see `onExhaustion`. Set here,
+  // Latched at the first successful handshake — see `everConnected`. Set here,
   // not on first event: a stream that connects and stays quiet IS connected,
   // and losing it later is worth reporting. The transition is observed by the
   // caller (retry-counter and report-latch reset); the latch itself never
@@ -497,7 +450,7 @@ export async function connectAndStreamOnce(
   let pendingAwareness: TandemEvent | null = null;
 
   function clearAwarenessNow(documentId?: string) {
-    const p = fetchWithTimeout(
+    void fetchWithTimeout(
       `${opts.tandemUrl}${API_CHANNEL_AWARENESS}`,
       {
         method: "POST",
@@ -519,18 +472,13 @@ export async function connectAndStreamOnce(
         ),
       );
     });
-    trackAwareness(p);
   }
 
   function flushAwareness() {
     if (!pendingAwareness) return;
     const event = pendingAwareness;
     pendingAwareness = null;
-    // Only update when the event has a real documentId. A doc-less event
-    // (e.g. chat:message) must NOT wipe the last-known docId —
-    // flushFinalAwareness needs a non-null id to send the shutdown clear.
-    if (event.documentId) shutdownTimers.lastDocumentId = event.documentId;
-    const p = fetchWithTimeout(
+    void fetchWithTimeout(
       `${opts.tandemUrl}${API_CHANNEL_AWARENESS}`,
       {
         method: "POST",
@@ -552,11 +500,10 @@ export async function connectAndStreamOnce(
         ),
       );
     });
-    trackAwareness(p);
 
     // Auto-clear after timeout so the indicator doesn't stick.
-    if (shutdownTimers.clearAwarenessTimer) clearTimeout(shutdownTimers.clearAwarenessTimer);
-    shutdownTimers.clearAwarenessTimer = setTimeout(
+    if (awarenessTimers.clear) clearTimeout(awarenessTimers.clear);
+    awarenessTimers.clear = setTimeout(
       () => clearAwarenessNow(event.documentId),
       AWARENESS_CLEAR_MS,
     );
@@ -564,8 +511,8 @@ export async function connectAndStreamOnce(
 
   function scheduleAwareness(event: TandemEvent) {
     pendingAwareness = event;
-    if (shutdownTimers.awarenessTimer) clearTimeout(shutdownTimers.awarenessTimer);
-    shutdownTimers.awarenessTimer = setTimeout(flushAwareness, AWARENESS_DEBOUNCE_MS);
+    if (awarenessTimers.flush) clearTimeout(awarenessTimers.flush);
+    awarenessTimers.flush = setTimeout(flushAwareness, AWARENESS_DEBOUNCE_MS);
   }
 
   try {
@@ -656,13 +603,13 @@ export async function connectAndStreamOnce(
         // And the drops are permanent rather than deferred: `onEventId` advances
         // past each one, so no reconnect replays it.
         //
-        // It stays anyway, and not as vague defense in depth. The monitor and
-        // channel shim are version-pinned per release in `.claude-plugin/plugin.json`
+        // It stays anyway, and not as vague defense in depth. The channel
+        // shim is version-pinned per release in `.claude-plugin/plugin.json`
         // while the desktop server updates on the Tauri updater's own track, and
         // neither side does a version handshake. A NEW consumer running against an
         // OLDER, un-gated server is therefore routine — and on that pairing this
         // gate is the only thing standing between Solo and a silent privacy leak
-        // with no user-visible symptom. Retire it when monitor and server can no
+        // with no user-visible symptom. Retire it when shim and server can no
         // longer skew (same-artifact shipping, or a hard minimum-server-version
         // refusal), NOT merely once the server gate looks old enough. See #1213.
         //
@@ -733,10 +680,10 @@ export async function connectAndStreamOnce(
     // timers can't leak across reconnects.
     clearTimeout(stableTimer);
     clearInterval(watchdog);
-    if (shutdownTimers.awarenessTimer) clearTimeout(shutdownTimers.awarenessTimer);
-    if (shutdownTimers.clearAwarenessTimer) clearTimeout(shutdownTimers.clearAwarenessTimer);
-    shutdownTimers.awarenessTimer = null;
-    shutdownTimers.clearAwarenessTimer = null;
+    if (awarenessTimers.flush) clearTimeout(awarenessTimers.flush);
+    if (awarenessTimers.clear) clearTimeout(awarenessTimers.clear);
+    awarenessTimers.flush = null;
+    awarenessTimers.clear = null;
     pendingAwareness = null;
   }
 }
@@ -859,59 +806,6 @@ function refreshMode(tandemUrl: string, logPrefix: string): void {
   });
 }
 
-// --- Shutdown drain (used by the monitor's signal handler) ---
-
-/**
- * Drain any in-flight awareness POSTs and send a final shutdown
- * "active: false" so the server's last-observed awareness state is clean.
- *
- * Returns true on success (or no-op when no docId was ever scheduled),
- * false when the shutdown POST itself fails.
- */
-export async function flushFinalAwareness(
-  tandemUrl: string,
-  logPrefix = "[Tandem]",
-): Promise<boolean> {
-  if (shutdownTimers.awarenessTimer) clearTimeout(shutdownTimers.awarenessTimer);
-  if (shutdownTimers.clearAwarenessTimer) clearTimeout(shutdownTimers.clearAwarenessTimer);
-  if (outstandingAwareness.size > 0) {
-    await Promise.allSettled(outstandingAwareness);
-  }
-  // If no awareness was ever scheduled for a document, skip the POST —
-  // sending {documentId: null} is ambiguous and the server may reject it.
-  if (shutdownTimers.lastDocumentId === null) return true;
-  try {
-    const res = await fetchWithTimeout(
-      `${tandemUrl}${API_CHANNEL_AWARENESS}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          documentId: shutdownTimers.lastDocumentId,
-          status: "idle",
-          active: false,
-        }),
-      },
-      CHANNEL_AWARENESS_FETCH_TIMEOUT_MS,
-    );
-    if (!res.ok) {
-      console.error(`${logPrefix} Shutdown awareness clear returned ${res.status}`);
-      return false;
-    }
-    return true;
-  } catch (err) {
-    console.error(
-      `${logPrefix} Shutdown awareness clear failed:`,
-      describeFetchError(
-        err,
-        `${API_CHANNEL_AWARENESS} shutdown`,
-        CHANNEL_AWARENESS_FETCH_TIMEOUT_MS,
-      ),
-    );
-    return false;
-  }
-}
-
 // --- Test-only helpers ---
 
 /** Testing-only. Resets module-level state so tests within a single file
@@ -921,26 +815,8 @@ export function _resetSseConsumerStateForTests(): void {
   cachedModeAt = 0;
   cachedModeFailedAt = 0;
   _modeRefreshInFlight = null;
-  shutdownTimers.awarenessTimer = null;
-  shutdownTimers.clearAwarenessTimer = null;
-  shutdownTimers.lastDocumentId = null;
-  outstandingAwareness.clear();
+  awarenessTimers.flush = null;
+  awarenessTimers.clear = null;
   everConnected = false;
   reportedExhaustion = false;
-}
-
-/** Testing-only — seeds the lastDocumentId that shutdown reads. */
-export function _setLastDocumentIdForTests(id: string | null): void {
-  shutdownTimers.lastDocumentId = id;
-}
-
-/** Testing-only — reads the last document id that shutdown would send. */
-export function _getLastDocumentIdForTests(): string | null {
-  return shutdownTimers.lastDocumentId;
-}
-
-/** Testing-only — seeds an outstanding awareness POST so the shutdown test
- *  can assert the drain-before-exit behavior. */
-export function _addOutstandingAwarenessForTests(p: Promise<unknown>): void {
-  trackAwareness(p);
 }

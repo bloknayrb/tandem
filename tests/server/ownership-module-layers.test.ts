@@ -82,6 +82,7 @@ const OUTSIDE_IMPORTS: Record<string, readonly string[]> = {
     "undoClientChatWrites",
   ],
   "src/server/index.ts <- seams": [
+    "assertOwnershipSeamsWired",
     "setDeliveryRoundOpener",
     "setOldestWaitingProbe",
     "setOpenDocumentIdsSource",
@@ -167,6 +168,7 @@ const OUTSIDE_IMPORTS: Record<string, readonly string[]> = {
  * directory that is neither here nor in `OUTSIDE_IMPORTS` is for sibling files.
  */
 const TEST_ONLY_NAMES: readonly string[] = [
+  "BOOT_SEAMS",
   "CHANGE_CAUSES",
   "CLAUDE_CODE_CLIENT_NAME",
   "ChatMessageFacts",

@@ -1,0 +1,135 @@
+/**
+ * The DOM halves of `drawnBox`; a real browser's zero box for hidden text is
+ * covered by `tests/e2e/margin-hidden-anchor.spec.ts`.
+ */
+import type { EditorView } from "@tiptap/pm/view";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { type DrawnBox, drawnBox } from "../../src/client/editor/drawn-box.js";
+
+const ZERO = { top: 0, bottom: 0, left: 0, right: 0 };
+
+/** An editor of `html`; an element is drawn at its `data-top`, 20px high. */
+function view(html: string, coords = ZERO, rects: DOMRect[] = [], before: DOMRect[] = []) {
+  const dom = document.createElement("div");
+  dom.innerHTML = html;
+  for (const el of [dom, ...dom.querySelectorAll("*")]) {
+    const top = Number(el.getAttribute("data-top") ?? 0);
+    const box = new DOMRect(0, top, 100, el.hasAttribute("data-top") || el === dom ? 20 : 0);
+    vi.spyOn(el, "getBoundingClientRect").mockReturnValue(box);
+  }
+  // The range asked about starts at 1, and its paragraph's text before it at 0.
+  let asked = 0;
+  Range.prototype.getClientRects = () => (asked++ === 0 ? rects : before) as unknown as DOMRectList;
+  const at = dom.querySelector("[data-at]");
+  if (!at) throw new Error("no data-at");
+  return {
+    dom,
+    coordsAtPos: () => coords,
+    domAtPos: () => ({ node: at.firstChild ?? at, offset: 0 }),
+    state: {
+      doc: { resolve: () => ({ parent: { isTextblock: true }, start: () => 0 }) },
+    } as unknown as EditorView["state"],
+  };
+}
+
+const original = Range.prototype.getClientRects;
+afterEach(() => {
+  Range.prototype.getClientRects = original;
+  vi.restoreAllMocks();
+});
+
+describe("drawnBox", () => {
+  it("is the start's top when the start is drawn, even at the window's edge", () => {
+    const html = `<p data-top="70" data-at>x</p>`;
+    expect(drawnBox(view(html, { top: 40, bottom: 60, left: 5, right: 5 }), 1, 2).top).toBe(40);
+    expect(drawnBox(view(html, { top: 0, bottom: 20, left: 5, right: 5 }), 1, 2).top).toBe(0);
+  });
+
+  it("is the first drawn part of the range when its start is hidden", () => {
+    const v = view(`<p data-top="70"><span data-at>:mark[</span>x</p>`, ZERO, [
+      new DOMRect(0, 0, 0, 0),
+      new DOMRect(0, 130, 40, 20),
+      new DOMRect(0, 150, 40, 20),
+    ]);
+    expect(drawnBox(v, 1, 2).top).toBe(130);
+  });
+
+  it("is the block's own top when the whole range is hidden in a drawn block", () => {
+    const v = view(`<p data-top="30">a</p><p data-top="70"><span data-at>::: </span></p>`);
+    expect(drawnBox(v, 1, 2).top).toBe(70);
+  });
+
+  it("is the nearest thing drawn before a hidden block, however deep", () => {
+    const v = view(
+      `<p data-top="10">a</p><h2 data-top="50">b</h2><p>c</p><ul><li>d</li><li><p data-at>e</p></li></ul>`,
+    );
+    expect(drawnBox(v, 1, 2).top).toBe(50);
+  });
+
+  it("is the last line of a long block before it, not that block's top", () => {
+    const v = view(`<p data-top="50">long</p><p data-at>[^1]: A note.</p>`);
+    let asked = 0;
+    const lines = [new DOMRect(0, 50, 90, 20), new DOMRect(0, 850, 40, 20)];
+    Range.prototype.getClientRects = () => (asked++ < 2 ? [] : lines) as unknown as DOMRectList;
+    expect(drawnBox(v, 1, 2).top).toBe(850);
+  });
+
+  it("keeps a block's start and its last line apart, whichever is asked for first", () => {
+    const html = `<p data-top="50"><span class="in">x</span></p><p class="after">y</p>`;
+    const v = view(html.replace('class="in"', 'class="in" data-at'));
+    const node = (name: string) => v.dom.querySelector(`.${name}`)?.firstChild as Node;
+    const at = (name: string) => ({ ...v, domAtPos: () => ({ node: node(name), offset: 0 }) });
+    const top = (name: string, seen: Map<Element, DrawnBox>) => {
+      let asked = 0;
+      const last = [new DOMRect(0, 850, 40, 20)];
+      Range.prototype.getClientRects = () => (asked++ < 2 ? [] : last) as unknown as DOMRectList;
+      return drawnBox(at(name), 1, 2, seen).top;
+    };
+    for (const order of [
+      ["in", "after"],
+      ["after", "in"],
+    ]) {
+      const seen = new Map<Element, DrawnBox>();
+      const tops = Object.fromEntries(order.map((name) => [name, top(name, seen)]));
+      expect(tops).toEqual({ in: 50, after: 850 });
+    }
+  });
+
+  it("starts from the last block at the document's end, where select all puts the caret", () => {
+    const v = view(`<h2 data-top="50">b</h2><p data-at>c</p>`);
+    const end = { ...v, domAtPos: () => ({ node: v.dom, offset: v.dom.childNodes.length }) };
+    expect(drawnBox(end, 1, 2).top).toBe(50);
+  });
+
+  it("walks a hidden section once for all its comments", () => {
+    const v = view(`<h2 data-top="50">b</h2><p>c</p><p>d</p><p data-at>e</p>`);
+    const seen = new Map<Element, DrawnBox>();
+    expect(drawnBox(v, 1, 2, seen).top).toBe(50);
+    const measured = [...v.dom.children].map((el) => vi.mocked(el.getBoundingClientRect));
+    for (const m of measured) m.mockClear();
+    expect(drawnBox(v, 1, 2, seen).top).toBe(50);
+    for (const m of measured) expect(m).not.toHaveBeenCalled();
+  });
+
+  it("is the end of the text before it, for a hidden marker late in a paragraph", () => {
+    const html = `<p data-top="70">a <b data-top="70">b</b> c<span data-at>[^1]</span></p>`;
+    const text = [new DOMRect(10, 70, 200, 20), new DOMRect(10, 110, 45, 20)];
+    expect(drawnBox(view(html, ZERO, [], text), 1, 2)).toEqual({ top: 110, bottom: 130, left: 55 });
+  });
+
+  it("is the editor's top when nothing at or before it is drawn", () => {
+    const v = view(`<p data-at>a</p><p data-top="50">b</p>`);
+    vi.mocked(v.dom.getBoundingClientRect).mockReturnValue(new DOMRect(5, 30, 100, 400));
+    expect(drawnBox(v, 1, 2)).toEqual({ top: 30, bottom: 30, left: 5 });
+  });
+
+  it("throws as coordsAtPos does, for a stale position", () => {
+    const v = {
+      ...view(`<p data-at>a</p>`),
+      coordsAtPos: () => {
+        throw new RangeError("stale");
+      },
+    };
+    expect(() => drawnBox(v, 1, 2).top).toThrow("stale");
+  });
+});

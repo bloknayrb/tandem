@@ -1103,14 +1103,14 @@ jobs:
         run: node scripts/ci/stdio-smoke.mjs
         timeout-minutes: 2
 
-      - name: Monitor subcommand smoke test
-        run: node scripts/ci/monitor-smoke.mjs
+      - name: Channel subcommand smoke test
+        run: node scripts/ci/channel-smoke.mjs
         timeout-minutes: 1
 
       # Everything above ran on the desktop app's Node. The npm install
       # promises `engines.node` (22.12.0), so start the bundles just built on
       # exactly that version: the server (the ownership probe boots it and makes
-      # MCP calls), stdio mode through the CLI, and the monitor. Last, because it
+      # MCP calls), stdio mode through the CLI, and the channel shim. Last, because it
       # changes `node` for the rest of the job. Steps here rather than a job of
       # their own, because this one has the build and `check` already needs it.
       # tests/scripts/node-ci-lines-wiring.test.ts pins the version and commands.
@@ -1123,7 +1123,7 @@ jobs:
         run: |
           node scripts/ci/ownership-bundle-probe.mjs --expect on
           node scripts/ci/stdio-smoke.mjs
-          node scripts/ci/monitor-smoke.mjs
+          node scripts/ci/channel-smoke.mjs
         timeout-minutes: 4
 
   # The vitest suite, half per shard. Its file list is split by path, so each

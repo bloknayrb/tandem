@@ -10,7 +10,7 @@ import path from "node:path";
 import { expect, it } from "vitest";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
-const DIRS = ["src/server", "src/channel", "src/monitor", "src/cli"];
+const DIRS = ["src/server", "src/channel", "src/cli"];
 
 it("only the files that record and keep direct edits can read them", () => {
   const readers = DIRS.flatMap((dir) =>

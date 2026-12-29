@@ -7,8 +7,8 @@ import { connect as netConnect } from "node:net";
  * the child environment that turns Node's environment proxy on, and
  * the control that proves the proxy does see a bare global `fetch`.
  *
- * Used by `tests/cli/loopback-no-proxy.test.ts` (the bridge, the shim, the
- * monitor, the licence commands) and
+ * Used by `tests/cli/loopback-no-proxy.test.ts` (the bridge, the shim,
+ * the licence commands) and
  * `tests/server/local-model/loopback-no-proxy.test.ts` (the local-model client
  * and the start-up instance probe). The proxy variables must be set on the
  * CHILD: Node fixes its dispatcher at start-up, so setting them in the test
@@ -128,7 +128,7 @@ export async function makeTunnel(reg: Pick<Registry, "servers">) {
 export function childEnv(extra: Record<string, string | undefined>): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
   for (const k of [
-    // The monitor's entry skips its auto-run under vitest.
+    // An entry can behave differently under vitest; the child is the real program.
     "VITEST",
     "NODE_USE_ENV_PROXY",
     "NODE_OPTIONS",

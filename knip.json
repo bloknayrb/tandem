@@ -5,7 +5,6 @@
     "src/server/file-io/md-parse-worker.ts",
     "src/cli/index.ts",
     "src/channel/index.ts",
-    "src/monitor/index.ts",
     "src/stdio-bridge/index.ts",
     "src/client/main.ts",
     "scripts/*.{ts,mjs,js}",
