@@ -95,6 +95,24 @@ function walkBack(root: Element, start: DomPoint, seen: Map<Element, DrawnBox>):
   return found;
 }
 
+/** The text of a range from `first` on, less what ProseMirror draws for itself. */
+function* textIn(root: Node, range: Range, first: Node): Generator<Text> {
+  const walker = document.createTreeWalker(
+    root,
+    NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+    (node) =>
+      node instanceof Element && node.classList.contains("ProseMirror-widget")
+        ? NodeFilter.FILTER_REJECT
+        : NodeFilter.FILTER_ACCEPT,
+  );
+  walker.currentNode = first;
+  let node: Node | null = first;
+  while (node && range.intersectsNode(node)) {
+    if (node instanceof Text) yield node;
+    node = walker.nextNode();
+  }
+}
+
 /**
  * How far the text of a range reaches sideways on its first row, given the
  * `drawnBox` of its start, or null when none of that is on screen. Only text
@@ -111,48 +129,43 @@ export function firstRowSpan(
   to: number,
   row: Pick<DrawnBox, "top" | "bottom">,
   [range, text]: readonly [Range, Range] = [document.createRange(), document.createRange()],
-): { left: number; right: number } | null {
+): Span | null {
   const start = view.domAtPos(from);
   const end = view.domAtPos(to);
   range.setStart(start.node, start.offset);
   range.setEnd(end.node, end.offset);
-  const walker = document.createTreeWalker(
-    view.dom,
-    NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
-    (node) =>
-      node instanceof Element && node.classList.contains("ProseMirror-widget")
-        ? NodeFilter.FILTER_REJECT
-        : NodeFilter.FILTER_ACCEPT,
-  );
   const first = start.node.childNodes[start.offset] ?? start.node;
-  walker.currentNode = first;
   let left = Number.POSITIVE_INFINITY;
   let right = Number.NEGATIVE_INFINITY;
-  let scroller: Element | null | undefined;
-  for (
-    let node: Node | null = first;
-    node && range.intersectsNode(node);
-    node = walker.nextNode()
-  ) {
-    if (!(node instanceof Text)) continue;
+  let onRow: Text | undefined;
+  for (const node of textIn(view.dom, range, first)) {
     text.setStart(node, node === start.node ? start.offset : 0);
     text.setEnd(node, node === end.node ? end.offset : node.length);
     const rects = drawnRects(text);
     for (const rect of rects) {
-      const middle = (rect.top + rect.bottom) / 2;
-      if (rect.width === 0 || middle < row.top || middle > row.bottom) continue;
+      if (!isOnRow(rect, row)) continue;
       left = Math.min(left, rect.left);
       right = Math.max(right, rect.right);
-      if (scroller === undefined) scroller = sidewaysScroller(node, view.dom);
+      onRow ??= node;
     }
     // The rows below can go on for pages.
     if ((rects.at(-1)?.top ?? row.top) >= row.bottom) break;
   }
-  if (scroller) {
-    const shown = scroller.getBoundingClientRect();
-    left = Math.max(left, shown.left);
-    right = Math.min(right, shown.right);
-  }
+  if (!onRow) return null;
+  const shown = sidewaysScroller(onRow, view.dom);
+  return shown ? overlap({ left, right }, shown.getBoundingClientRect()) : { left, right };
+}
+
+function isOnRow(rect: DOMRect, row: Pick<DrawnBox, "top" | "bottom">): boolean {
+  const middle = (rect.top + rect.bottom) / 2;
+  return rect.width > 0 && middle >= row.top && middle <= row.bottom;
+}
+
+type Span = Pick<DOMRect, "left" | "right">;
+
+function overlap(a: Span, b: Span): Span | null {
+  const left = Math.max(a.left, b.left);
+  const right = Math.min(a.right, b.right);
   return right > left ? { left, right } : null;
 }
 

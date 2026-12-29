@@ -99,6 +99,9 @@ function isOneOf<T extends string>(values: readonly T[], value: unknown): value 
   return typeof value === "string" && (values as readonly string[]).includes(value);
 }
 
+const parseLineReach = (value: unknown): MarginLineReach =>
+  isOneOf(MARGIN_LINE_REACHES, value) ? value : DEFAULTS.marginLineReach;
+
 function clampVolume(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value)
     ? Math.max(0, Math.min(100, Math.round(value)))
@@ -711,9 +714,7 @@ function normalizeKnownFields(parsed: Record<string, unknown>): TandemSettings {
         : DEFAULTS.sidecarRetryStrategy,
     marginView: parsed.marginView === true,
     hideMarginWithRightPanel: parsed.hideMarginWithRightPanel !== false, // absent → true
-    marginLineReach: isOneOf(MARGIN_LINE_REACHES, parsed.marginLineReach)
-      ? parsed.marginLineReach
-      : DEFAULTS.marginLineReach,
+    marginLineReach: parseLineReach(parsed.marginLineReach),
     showComments: parsed.showComments === false ? false : DEFAULTS.showComments,
     showHighlights: parsed.showHighlights === false ? false : DEFAULTS.showHighlights,
     showNotes: parsed.showNotes === false ? false : DEFAULTS.showNotes,
@@ -1096,9 +1097,7 @@ export function mergeAndClampSettings(
     editorMeasure: isOneOf(EDITOR_MEASURES, merged.editorMeasure)
       ? merged.editorMeasure
       : DEFAULTS.editorMeasure,
-    marginLineReach: isOneOf(MARGIN_LINE_REACHES, merged.marginLineReach)
-      ? merged.marginLineReach
-      : DEFAULTS.marginLineReach,
+    marginLineReach: parseLineReach(merged.marginLineReach),
     degradedBannerDelayMs: Math.max(5000, Math.min(120000, merged.degradedBannerDelayMs)),
     chatNotificationContent: isOneOf(CHAT_NOTIFICATION_CONTENTS, merged.chatNotificationContent)
       ? merged.chatNotificationContent
