@@ -8,7 +8,7 @@ import { pagesNotices, REFUSAL_TEXT } from "../utils/pmd-pages.js";
 import { pmdPagesMode } from "../utils/pmd-pages-mode.svelte.js";
 import { pagesProblem } from "../utils/pmd-pages-problem.js";
 import { attachPmdPages, type PmdPagesSession } from "../utils/pmd-pages-session.svelte.js";
-import { caretFor, firstHeadings, pageAt, pageSpans } from "../utils/pmd-thumbs.js";
+import { caretFor, firstHeadings, pageAt, pageSpans, samePage } from "../utils/pmd-thumbs.js";
 
 /**
  * The left rail's Pages tab for an open `.pmd` (pmd-render pages-tab plan,
@@ -40,6 +40,8 @@ let {
 } = $props();
 
 const THUMB_LIMIT = 300;
+/** How far under the visible top a pressed page's first block lands, in pixels. */
+const TOP_GAP = 16;
 
 let attached = $state<{ session: PmdPagesSession; viewer: symbol } | null>(null);
 let grid = $state<HTMLDivElement | null>(null);
@@ -49,6 +51,8 @@ let focusIndex = $state(0);
 let textTop = $state(0);
 /** The page last pressed, marked current until the user scrolls. */
 let pinned = $state<number | null>(null);
+/** Where the text put the caret for it (null: pressed in the Pages view). */
+let pinnedAt: number | null = null;
 let pinnedUntil = 0;
 let observer: IntersectionObserver | null = null;
 
@@ -108,6 +112,14 @@ $effect(() => {
   });
 });
 
+// Opening the tab, or a different view or editor, is a new place to look from.
+$effect(() => {
+  void active;
+  void editor;
+  void mode;
+  unpin();
+});
+
 // The text view's current page: the page holding the block at its top.
 $effect(() => {
   if (!active || !editor || mode === "pages") return;
@@ -121,9 +133,11 @@ $effect(() => {
   let frame = 0;
   const measure = () => {
     frame = 0;
-    if (performance.now() > pinnedUntil) pinned = null;
     const s = spans();
     if (!s) return; // An edit not laid out yet: the last answer holds.
+    // A new layout alone doesn't unpin the pressed page, unless that page is
+    // gone or now starts somewhere else.
+    if (pinned !== null && !samePage(s, pinned, pinnedAt)) pinned = null;
     // At either end of the scroll the answer is the first or last page,
     // whatever margin lies under the measuring point.
     if (scroll.scrollTop <= 1) {
@@ -134,20 +148,25 @@ $effect(() => {
       textTop = s.starts.length - 1;
       return;
     }
-    // Just below whatever covers the scroller's top, in the text's column.
+    // Just below whatever covers the scroller's top, in the text's column, and
+    // inside the first block of a page just pressed, not in the gap over it.
     const text = ed.view.dom.getBoundingClientRect();
     const at = ed.view.posAtCoords({
       left: text.left + text.width / 2,
-      top: Math.max(visibleTop(scroll), text.top) + 8,
+      top: Math.max(visibleTop(scroll), text.top) + TOP_GAP + 4,
     });
     if (at) textTop = pageAt(s, at.pos);
   };
-  const onScroll = () => {
+  const queue = () => {
     if (!frame) frame = requestAnimationFrame(measure);
+  };
+  const onScroll = () => {
+    unpin();
+    queue();
   };
   scroll.addEventListener("scroll", onScroll, { passive: true });
   window.addEventListener("resize", onScroll);
-  onScroll();
+  queue();
   return () => {
     if (frame) cancelAnimationFrame(frame);
     scroll.removeEventListener("scroll", onScroll);
@@ -158,7 +177,7 @@ $effect(() => {
 // In the Pages view a scroll there unpins the pressed page.
 $effect(() => {
   void session?.viewTop;
-  if (mode === "pages" && performance.now() > pinnedUntil) pinned = null;
+  if (mode === "pages") unpin();
 });
 
 $effect(() => {
@@ -193,21 +212,21 @@ function watch(node: HTMLElement) {
 function go(n: number): void {
   if (!session || inSourceView || unplaced) return;
   if (mode === "pages") {
-    mark(n);
+    mark(n, null);
     session.requestScroll(n);
     return;
   }
   const s = spans();
   const pos = s ? caretFor(s, n) : null;
   if (!editor || pos === null) return;
-  mark(n);
+  mark(n, pos);
   const { state, view } = editor;
   const at = Math.min(pos, state.doc.content.size);
   view.dispatch(state.tr.setSelection(TextSelection.near(state.doc.resolve(at)))); // selection-ok: collapsed caret, user pressed a page
   const block = view.nodeDOM(Math.max(0, at - 1));
   const scroll = document.querySelector<HTMLElement>('[data-testid="editor-scroll-container"]');
   if (block instanceof HTMLElement && scroll) {
-    scroll.scrollTop += block.getBoundingClientRect().top - visibleTop(scroll) - 16;
+    scroll.scrollTop += block.getBoundingClientRect().top - visibleTop(scroll) - TOP_GAP;
   }
   view.focus();
 }
@@ -237,10 +256,15 @@ function revealInRail(el: HTMLElement): void {
   else if (inner.bottom > outer.bottom) box.scrollTop += inner.bottom - outer.bottom;
 }
 
-function mark(n: number): void {
+function mark(n: number, at: number | null): void {
   pinned = n;
+  pinnedAt = at;
   // The scroll this press causes must not unpin it.
   pinnedUntil = performance.now() + 500;
+}
+
+function unpin(): void {
+  if (performance.now() > pinnedUntil) pinned = null;
 }
 
 /** Columns the grid lays out now, for Up and Down. */

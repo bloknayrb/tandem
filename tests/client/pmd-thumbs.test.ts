@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { BlockTree, PmdPages } from "../../src/client/utils/pmd-pages.js";
-import { caretFor, firstHeadings, pageAt, pageSpans } from "../../src/client/utils/pmd-thumbs.js";
+import {
+  caretFor,
+  firstHeadings,
+  pageAt,
+  pageSpans,
+  samePage,
+} from "../../src/client/utils/pmd-thumbs.js";
 
 /** The left rail's Pages tab: where pages sit in the text (pmd-render pages-tab plan, items 6-7). */
 
@@ -91,6 +97,21 @@ describe("caretFor", () => {
     expect(caretFor(spans, 1)).toBe(1);
     expect(caretFor(spans, 2)).toBe(21);
     expect(caretFor({ starts: [null], ends: [null] }, 0)).toBeNull();
+  });
+});
+
+describe("samePage", () => {
+  it("holds a pressed page only while it exists and starts where it did", () => {
+    const pressed = { starts: [1, 11, 21], ends: [9, 19, 29] };
+    const at = caretFor(pressed, 2);
+    // Typing on the page moves its end, not its start.
+    expect(samePage({ starts: [1, 11, 21], ends: [9, 19, 41] }, 2, at)).toBe(true);
+    // The page was deleted.
+    expect(samePage({ starts: [1, 11], ends: [9, 19] }, 2, at)).toBe(false);
+    // A page break before it was deleted: the third page is now the old fourth.
+    expect(samePage({ starts: [1, 11, 31], ends: [9, 29, 39] }, 2, at)).toBe(false);
+    // Pressed in the Pages view, which places nothing in the text.
+    expect(samePage(pressed, 2, null)).toBe(false);
   });
 });
 

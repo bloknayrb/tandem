@@ -63,6 +63,15 @@ export function caretFor(spans: PageSpans, n: number): number | null {
   return null;
 }
 
+/**
+ * Whether page `n`, pressed when its caret position was `at`, is still that
+ * page in a new layout: it exists and its text starts where it did. `at` is
+ * null for a press in the Pages view, which places nothing in the text.
+ */
+export function samePage(spans: PageSpans, n: number, at: number | null): boolean {
+  return at !== null && n < spans.starts.length && caretFor(spans, n) === at;
+}
+
 /** A heading's text and position, as the editor holds them. */
 export interface HeadingAt {
   pos: number;

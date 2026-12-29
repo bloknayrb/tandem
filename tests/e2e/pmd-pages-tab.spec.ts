@@ -84,3 +84,73 @@ test("pressing a page thumbnail moves the caret there, also after an empty parag
   expect(after.atLast).toBe(before.atLast);
   expect(after.atFirst).toBe(before.atFirst);
 });
+
+test("typing after pressing a page keeps that page marked, until the text is scrolled", async ({
+  page,
+}) => {
+  // Long pages in the middle, so the text can scroll past either side of one.
+  const filePath = path.join(tmpDir, "long.pmd");
+  const paragraph = "Words to fill the page, enough of them to wrap onto a second line. ".repeat(4);
+  const pages = ["Second", "Third", "Fourth"].map(
+    (name) => `## ${name}\n\n${`${paragraph}\n\n`.repeat(6)}:: page-break\n\n`,
+  );
+  const report = fs.readFileSync(FIXTURE, "utf-8").replaceAll("\r\n", "\n");
+  fs.writeFileSync(
+    filePath,
+    report.replace("## Appendix", `${pages.join("")}## Appendix`),
+    "utf-8",
+  );
+  await mcp.callTool("tandem_open", { filePath });
+  await page.goto("/");
+  await expect(page.locator(".tiptap p").first()).toBeVisible({ timeout: 10_000 });
+  await setRailVisible(page, "left", true);
+  await page.getByTestId("pages-tab").click();
+  const thumbs = page.getByTestId("pmd-thumb");
+  await expect.poll(() => thumbs.count(), { timeout: 20_000 }).toBe(5);
+  // A middle page: at either end of the scroll the measured page is that end.
+  const third = thumbs.nth(2);
+  const drawing = third.locator("img");
+  await expect(drawing).toBeVisible({ timeout: 20_000 });
+  await third.click();
+  await expect(third).toHaveAttribute("aria-current", "page");
+
+  // The typed text's own layout is what used to drop the mark, so wait for it.
+  const drawnBefore = await drawing.getAttribute("src");
+  await page.keyboard.type("Typed words ");
+  await expect(drawing).not.toHaveAttribute("src", drawnBefore ?? "", { timeout: 20_000 });
+  await page.waitForTimeout(1_000);
+  await expect(third).toHaveAttribute("aria-current", "page");
+
+  await page.getByTestId("editor-scroll-container").evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await expect(thumbs.first()).toHaveAttribute("aria-current", "page");
+});
+
+test("a pressed page that an edit removes gives up its mark", async ({ page }) => {
+  // Tall enough that the edit doesn't scroll the text: only the new layout can move the mark.
+  await page.setViewportSize({ width: 1600, height: 2600 });
+  // The last page comes from the text's length, so deleting that text removes it.
+  const filePath = path.join(tmpDir, "grown.pmd");
+  const paragraph = "Words to fill the page, enough of them to wrap onto a second line. ".repeat(4);
+  const report = fs.readFileSync(FIXTURE, "utf-8").replaceAll("\r\n", "\n");
+  const added = `\n${`${paragraph}\n\n`.repeat(12)}%PMD:style`;
+  fs.writeFileSync(filePath, report.replace("%PMD:style", added), "utf-8");
+  await mcp.callTool("tandem_open", { filePath });
+  await page.goto("/");
+  await expect(page.locator(".tiptap p").first()).toBeVisible({ timeout: 10_000 });
+  await setRailVisible(page, "left", true);
+  await page.getByTestId("pages-tab").click();
+  const thumbs = page.getByTestId("pmd-thumb");
+  await expect.poll(() => thumbs.count(), { timeout: 20_000 }).toBe(3);
+  await thumbs.last().click();
+  await expect(thumbs.last()).toHaveAttribute("aria-current", "page");
+  // Past the moment after a press in which its own scroll is ignored.
+  await page.waitForTimeout(600);
+
+  await page.keyboard.press("Control+Shift+End");
+  await page.keyboard.press("Delete");
+  await expect.poll(() => thumbs.count(), { timeout: 20_000 }).toBe(2);
+  // One of the pages left is marked, not none.
+  await expect(page.locator('[data-testid="pmd-thumb"][aria-current="page"]')).toHaveCount(1);
+});
