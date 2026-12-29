@@ -27,6 +27,7 @@ const pages = (over: Partial<PmdPages>): PmdPages => ({
   height: 1,
   labels: ["1", "2", "3"],
   problems: [],
+  carriesFonts: true,
   replacedImages: 0,
   live: true,
   unmerged: false,

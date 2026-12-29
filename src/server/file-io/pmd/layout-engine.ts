@@ -58,6 +58,8 @@ export interface PmdLayoutProblem {
   code: string;
   message: string;
   warning: boolean;
+  /** The body block it is in, as a path into the editor (added by the pages worker, never the engine). */
+  path?: number[];
 }
 
 export interface PmdLayoutInfo {
