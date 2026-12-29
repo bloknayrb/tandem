@@ -23,7 +23,12 @@ type Job = {
   "timeout-minutes"?: unknown;
   "continue-on-error"?: unknown;
   name?: unknown;
-  strategy?: { matrix?: { os?: string[] } };
+  strategy?: {
+    matrix?: {
+      os?: string[];
+      include?: { platform: string; args: string; "node-target": string }[];
+    };
+  };
   steps: Step[];
 };
 const ci = parse(readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8")) as {
@@ -69,6 +74,39 @@ describe("CI's Mac machines", () => {
       ci.jobs[id].steps.find((s) => s.name === "Create stubs for tauri_build resource checks")?.run;
     expect(stubs("rust-test")).toContain("touch");
     expect(stubs("macos-arm64")).toBe(stubs("rust-test"));
+  });
+});
+
+describe("the release's Mac machines", () => {
+  const load = (file: string) =>
+    parse(readFileSync(path.join(ROOT, ".github/workflows", file), "utf8")) as {
+      jobs: Record<string, Job>;
+    };
+  const build = load("tauri-release.yml").jobs["build-tauri"];
+  const INTEL = "macos-26-intel";
+
+  it("builds the Intel app on an Intel Mac and keeps both legs named macos-latest", () => {
+    // The Apple signing and checking steps key on `matrix.platform`, so moving
+    // the leg by renaming its platform would ship it unsigned and green.
+    expect(build["runs-on"]).toBe(
+      `\${{ matrix.node-target == 'x86_64-apple-darwin' && '${INTEL}' || matrix.platform }}`,
+    );
+    const legs = build.strategy?.matrix?.include?.filter((l) => l["node-target"].includes("apple"));
+    expect(legs?.map((l) => [l.platform, l["node-target"], l.args])).toEqual([
+      ["macos-latest", "aarch64-apple-darwin", "--target aarch64-apple-darwin"],
+      ["macos-latest", "x86_64-apple-darwin", "--target x86_64-apple-darwin"],
+    ]);
+    expect(build["timeout-minutes"], "a frozen machine would hold the release").toBe(75);
+  });
+
+  it("a pull request that changes the build tries it on the same machine", () => {
+    const trial = load("release-trial.yml").jobs["intel-mac"];
+    expect(trial["runs-on"]).toBe(INTEL);
+    expect(trial.if).toBeUndefined();
+    expect(trial["continue-on-error"]).toBeUndefined();
+    const run = trial.steps.map((s) => s.run ?? "").join("\n");
+    expect(run).toContain("npx --no-install tauri build --target x86_64-apple-darwin\n");
+    expect(run).toContain('node-sidecar" scripts/ci/ownership-bundle-probe.mjs --expect on');
   });
 });
 

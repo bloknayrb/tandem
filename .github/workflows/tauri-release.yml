@@ -198,7 +198,18 @@ jobs:
             args: ""
             node-target: x86_64-pc-windows-msvc
 
-    runs-on: ${{ matrix.platform }}
+    # The Intel Mac app is built on an Intel Mac. `macos-latest` is Apple silicon,
+    # which GitHub often has none of: for v1.5.0 that leg was cancelled six times
+    # after about 15 minutes without a machine. Only `runs-on` is mapped.
+    # `matrix.platform` must stay `macos-latest` on both Mac legs: every Apple
+    # signing and checking step below keys on it, and would skip silently.
+    # Not `macos-15-intel`, which ci.yml uses: it links the macOS 15 SDK, and this
+    # image has the same macOS and default Xcode as `macos-latest`.
+    # Pinned by tests/scripts/mac-runners-wiring.test.ts.
+    runs-on: ${{ matrix.node-target == 'x86_64-apple-darwin' && 'macos-26-intel' || matrix.platform }}
+    # Legs take 10 to 16 minutes. A machine that freezes would otherwise hold the
+    # release for GitHub's default of six hours.
+    timeout-minutes: 75
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -783,9 +794,9 @@ jobs:
       #
       # Scoped to the aarch64 leg: macos-latest runners are Apple Silicon, so
       # the native arm64 binary execs directly — and arm64 is exactly where #983
-      # lived. The x86_64 bundle would need Rosetta to run here; rather than take
-      # a Rosetta-availability flake on a release-blocking gate, the x86_64 leg
-      # keeps the codesign + stapler gate above and skips the runtime boot.
+      # lived. The x86_64 leg keeps the codesign + stapler gate above and skips
+      # the runtime boot; release-trial.yml starts that build's bundled Node on
+      # an Intel Mac, on a pull request that changes how it is built.
       #
       # We exec the sidecar binary directly rather than `open` the .app: the
       # kernel enforces the same hardened-runtime flags on any exec, so the #983
