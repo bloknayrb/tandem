@@ -76,6 +76,25 @@ describe("preservePartialEnvelope", () => {
     }
   });
 
+  it("does not report a copy that stopped partway and could not be removed", async () => {
+    const torn = await preservePartialEnvelope(file, RAW);
+    await fs.writeFile(torn as string, RAW.slice(0, 5));
+    setWriteRetryForTesting({ enabled: true, sleep: async () => {} });
+    const held = Object.assign(new Error("held"), { code: "EBUSY" });
+    const rm = vi.spyOn(fs, "rm").mockRejectedValue(held);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await preservePartialEnvelope(file, RAW)).toBeNull();
+      expect(error).toHaveBeenCalledOnce();
+      // Once it can be removed, it is copied afresh.
+      rm.mockRestore();
+      expect(await preservePartialEnvelope(file, RAW)).toBe(torn);
+      expect(await fs.readFile(torn as string, "utf-8")).toBe(RAW);
+    } finally {
+      setWriteRetryForTesting(undefined);
+    }
+  });
+
   it("keeps a whole copy whose flush failed: an unflushed copy is better than none", async () => {
     const realOpen = fs.open.bind(fs);
     vi.spyOn(fs, "open").mockImplementationOnce(async (...args: Parameters<typeof fs.open>) => {

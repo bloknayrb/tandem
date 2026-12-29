@@ -20,6 +20,14 @@ export function isEnvelopeUnread(docHash: string): boolean {
   return unread.has(docHash);
 }
 
+/**
+ * Files of the annotations folder that the rename recovery could not read. It
+ * waits for a held file once: every open of a document without comments scans the
+ * folder, and a file nobody may read would hold up each of them.
+ */
+export const unreadableFiles = new Set<string>();
+
 export function resetUnreadForTesting(): void {
+  unreadableFiles.clear();
   unread.clear();
 }
