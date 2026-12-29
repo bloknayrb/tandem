@@ -223,7 +223,8 @@ more lines in `__snapshots__/testid-set.snap.txt`.
 - Actions: `accept-btn-{*}`, `dismiss-btn-{*}`, `archive-btn-{*}`,
   `remove-btn-{*}`, `send-to-claude-btn-{*}`, `undo-btn`,
   `accept-blocked-{*}` (#1632 — the reason beside a disabled Accept whose
-  suggestion's target text is gone)
+  suggestion's target text is gone),
+  `anchor-gone-{*}` (the line on a card whose text has changed or been removed)
 - Edit form: `edit-btn-{*}`, `edit-{newtext,reason,text}-{*}`,
   `edit-{save,cancel}-btn-{*}`
 - Replies + threads: `reply-{btn,input,send-btn,cancel-btn}-{*}`,

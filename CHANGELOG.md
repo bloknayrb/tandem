@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **See and reset the zoom.** In the desktop app the status bar shows the zoom whenever it isn't 100%, and clicking it goes back to 100%. The **Display** menu (`Aa`) has Zoom in, Zoom out and Reset, and the command palette has **Reset zoom to 100%**.
 - **Change the editor's text size a step at a time.** `Ctrl+Shift+.` makes the text larger and `Ctrl+Shift+,` smaller, from 12 to 28 px. **Larger** and **Smaller** are also in the **Display** menu (`Aa`), in Settings → Editor beside Small, Medium and Large, and in the command palette, and the two shortcuts can be changed in Settings → Shortcuts. Where there is room, lines widen with text larger than Medium, so each still holds about as many characters. On a French (AZERTY) keyboard these are the keys that superscript and `Ctrl+/` for Help used; `?` still opens Help, and changing the text size shortcuts gives superscript its keys back.
+- **Tandem tells you when a comment's text changed on disk.** When a file is reloaded and the text a comment, note, highlight or suggestion was on has changed or gone, a notice says how many there are and each card says so, still showing the old text. Clicking such a card no longer jumps to whatever stands in that place now, and a comment whose text only moved takes you to it. If the file changes again and the same text comes back in that place, the comment is attached to it again, unless the passage is long (over 200 characters) or a large part of the file changed with it. For a file that changed while it was closed in Tandem there is no notice, and the card may say nothing.
 
 ### Changed
 
@@ -26,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The raw Markdown view says when Tandem's server isn't answering.** It showed only "Failed to fetch". It also no longer reports a failed load after your edits were applied.
 - **The chat badge stops counting permission requests of an agent that is gone.** After OpenCode or Codex was switched off while it waited for a permission, the badge on the collapsed chat rail kept its count, a screen reader heard "pending null permission requests", and the old request could show again for a moment when the agent came back.
 - **An update put off because the server stopped also mentions unapplied raw Markdown edits**, which would have held back the next try.
+- **A `.pmd` that can't be laid out says why, and keeps its last pages.** One character the file's fonts don't have, such as an emoji, or a word made bold in a file with no bold font, emptied the Pages view and said only that there was "one problem", or that the file had no fonts at all. The view now names the character, style or script, quotes the text around it, and has a **Show me** button that goes there. The pages drawn before it stay, dimmed, until the text can be laid out again.
 
 ## [1.4.0] - 2026-12-27
 

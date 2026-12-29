@@ -1932,3 +1932,33 @@ test("elastic width: a wide viewport with rails closed grows the margin track pa
     .toBeLessThan(grown[3]);
   expect((await tracks())[3]).toBeGreaterThanOrEqual(272);
 });
+
+test("a bubble says when a reload took its text away", async ({ page }) => {
+  const filePath = path.join(tmpDir, "sample.md");
+  await mcp.callTool("tandem_open", { filePath });
+  await mcp.callTool("tandem_comment", {
+    from: TITLE_FROM,
+    to: TITLE_TO,
+    text: "About the title",
+    textSnapshot: TITLE_TEXT,
+  });
+  await page.goto("/");
+  await expect(page.locator(".tiptap")).toContainText(TITLE_TEXT, { timeout: 10_000 });
+  await setMarginView(page, true);
+  const bubble = page.locator(
+    "[data-testid='margin-column-right'] [data-testid^='margin-bubble-']",
+  );
+  await expect(bubble).toHaveCount(1);
+  await expect(bubble.getByTestId(/^anchor-gone-/)).toHaveCount(0);
+
+  const text = fs.readFileSync(filePath, "utf-8");
+  fs.writeFileSync(filePath, text.replace(TITLE_TEXT, "Another name"));
+  await expect(page.locator(".tiptap")).toContainText("Another name", { timeout: 10_000 });
+  await expect(bubble.getByTestId(/^anchor-gone-/)).toBeVisible();
+
+  // A dot in the narrowest band, like any other.
+  await page.setViewportSize({ width: 750, height: 800 });
+  await expect(bubble.locator(".is-density-stub")).toBeVisible();
+  await expect(bubble.getByTestId(/^anchor-gone-/)).toHaveCount(1);
+  await expect(bubble.getByTestId(/^anchor-gone-/)).toBeHidden();
+});

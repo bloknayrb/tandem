@@ -72,6 +72,8 @@ const ACTION_ROW_PX = 30;
 const REPLY_TOGGLE_PX = 22;
 /** Extra box a suggestion's word-level diff renders above its reason text. */
 const SUGGESTION_DIFF_PX = 44;
+/** The "text has changed" line: two lines of small text and its margin. */
+const GONE_LINE_PX = 38;
 /** Body line box at 13px / 1.45 leading. */
 const BODY_LINE_PX = 19;
 /** Approximate glyph advance for the 13px card body font. */
@@ -91,6 +93,8 @@ export interface CardModel {
   hasSuggestion: boolean;
   /** Count of ADR-027-visible replies. */
   replyCount: number;
+  /** Whether the card says its text is gone (`anchor-gone.ts`). */
+  textGone?: boolean;
   /** Whether the card will render an action row (accept/dismiss/remove). */
   hasActions: boolean;
 }
@@ -151,6 +155,7 @@ export function estimateHeightPx(
   columnWidthPx: number = DEFAULT_COLUMN_PX,
 ): number {
   let h = CARD_CHROME_PX + HEADER_ROW_PX;
+  if (model.textGone) h += GONE_LINE_PX;
 
   if (density === "compact") {
     // Body clamped to one line, snippet + replies hidden, action row KEPT —

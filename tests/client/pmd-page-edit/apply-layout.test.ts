@@ -24,6 +24,7 @@ describe("editOffered", () => {
     height: 792,
     labels: ["1", "2"],
     problems: [],
+    carriesFonts: true,
     replacedImages: 0,
     live: true,
     unmerged: false,
