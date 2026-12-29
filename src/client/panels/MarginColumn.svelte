@@ -280,10 +280,9 @@ const adjustedPositions = $derived.by(() => {
 // `positions.has`, and `positions` empties WHOLESALE whenever `getEnabled()` is
 // false or editor/layer/ydoc is null (every Y.Doc swap, generation-gate provider
 // rebuild, source-view toggle) and drops individual ids on a transient
-// `coordsAtPos` throw or a non-finite top (which heading-section collapse
-// produces). A pruned height is harmless — the bubble remounts and
-// `bind:clientHeight` re-measures it — but a pruned pin is destroyed user intent
-// with nothing to re-read from. The column does NOT unmount in those cases
+// `coordsAtPos` throw or when nothing at or before the range is drawn. A pruned
+// height is harmless — the bubble remounts and `bind:clientHeight` re-measures
+// it — but a pruned pin is destroyed user intent with nothing to re-read from. The column does NOT unmount in those cases
 // either, because presence-collapse reads the ungated `has-pending` inputs, so
 // `pinnedIds` survives and would then be wiped here.
 //

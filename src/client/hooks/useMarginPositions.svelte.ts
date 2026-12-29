@@ -1,6 +1,7 @@
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import type * as Y from "yjs";
 import type { Annotation } from "../../shared/types.js";
+import { type DrawnBox, drawnBox } from "../editor/drawn-box.js";
 import { annotationToPmRange, pmAnchorLookup } from "../positions.js";
 
 export interface MarginPositions {
@@ -21,7 +22,7 @@ export interface ComputeResult {
   positions: Map<string, number>;
   /** Annotations whose range resolved (i.e. we tried to read coords). */
   attempted: number;
-  /** Of those attempted, how many threw from coordsAtPos. */
+  /** Of those attempted, how many threw from the position lookup. */
   thrown: number;
 }
 
@@ -33,27 +34,28 @@ export interface ComputeResult {
  *
  * - Annotations whose range fails to resolve are silently skipped (not counted
  *   as attempted — they're not anchor-staleness signals).
- * - `coordsAtPos` throws on stale/mid-transaction positions → counted as
+ * - `topOf` throws on stale/mid-transaction positions → counted as
  *   `thrown` so the caller can detect systemic failure (e.g. detached view).
- * - Non-finite `coords.top` (NaN/Infinity from degenerate layout, e.g.
- *   `display: none` ancestor) is skipped — it would render as `top: NaNpx`
- *   and defeat the `mapsEqual` tolerance check (NaN-vs-anything is always
- *   "unequal", causing per-frame re-render storms).
+ * - A null top (nothing drawn at or before the range, see `drawnBox`) is
+ *   skipped.
+ * - A non-finite top (NaN/Infinity from degenerate layout) is skipped — it
+ *   would render as `top: NaNpx` and defeat the `mapsEqual` tolerance check
+ *   (NaN-vs-anything is always "unequal", causing per-frame re-render storms).
  *
  * `getLayerTop` is read per iteration (not once before the loop) so the layer
- * rect and each annotation's `coordsAtPos` read always observe the same layout.
+ * rect and each annotation's `topOf` read always observe the same layout.
  * Today this is defensive, not load-bearing: the loop is synchronous (JS
- * run-to-completion) and `coordsAtPos` is a read-only call (it may force a
+ * run-to-completion) and `topOf` is a read-only call (it may force a
  * layout reflow, but writes nothing), so nothing invalidates layout mid-loop
  * and a read-once `layerTop` would be identical. The per-call read future-proofs
  * the invariant against a DOM write ever being introduced *between* iterations
- * (it does not guard a write placed before `coordsAtPos` within one iteration),
+ * (it does not guard a write placed before `topOf` within one iteration),
  * and makes the read-consistency contract explicit.
  */
 export function _computeNextPositionsForTesting(
   annotations: readonly Annotation[],
   resolveRange: (ann: Annotation) => { from: number; to: number } | null,
-  coordsAtPos: (pos: number) => { top: number },
+  topOf: (range: { from: number; to: number }) => number | null,
   getLayerTop: () => number,
 ): ComputeResult {
   const positions = new Map<string, number>();
@@ -64,9 +66,9 @@ export function _computeNextPositionsForTesting(
     if (!range) continue;
     attempted++;
     try {
-      const coords = coordsAtPos(range.from);
-      if (!Number.isFinite(coords.top)) continue;
-      positions.set(ann.id, coords.top - getLayerTop());
+      const top = topOf(range);
+      if (top === null || !Number.isFinite(top)) continue;
+      positions.set(ann.id, top - getLayerTop());
     } catch {
       thrown++;
     }
@@ -143,10 +145,11 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
     // walk per endpoint cost seconds per keystroke on a large document.
     const pmDoc = editor.state.doc;
     const lookup = pmAnchorLookup(ydoc, pmDoc);
+    const seen = new Map<Element, DrawnBox | null>();
     const { positions, attempted, thrown } = _computeNextPositionsForTesting(
       annotations,
       (ann) => annotationToPmRange(ann, pmDoc, ydoc, lookup),
-      (pos) => editor.view.coordsAtPos(pos),
+      ({ from, to }) => drawnBox(editor.view, from, to, seen)?.top ?? null,
       () => layer.getBoundingClientRect().top,
     );
 

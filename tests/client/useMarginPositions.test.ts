@@ -79,7 +79,7 @@ describe("useMarginPositions / computeNextPositions", () => {
     const r = computeNextPositions(
       [],
       () => ({ from: 0, to: 0 }),
-      () => ({ top: 0 }),
+      () => 0,
       () => 0,
     );
     expect(r.positions.size).toBe(0);
@@ -91,7 +91,7 @@ describe("useMarginPositions / computeNextPositions", () => {
     const r = computeNextPositions(
       [ann("a"), ann("b"), ann("c")],
       () => null,
-      () => ({ top: 0 }),
+      () => 0,
       () => 0,
     );
     expect(r.positions.size).toBe(0);
@@ -103,7 +103,7 @@ describe("useMarginPositions / computeNextPositions", () => {
     const r = computeNextPositions(
       [ann("a")],
       () => ({ from: 5, to: 10 }),
-      () => ({ top: 150 }),
+      () => 150,
       () => 50,
     );
     expect(r.positions.get("a")).toBe(100);
@@ -112,9 +112,9 @@ describe("useMarginPositions / computeNextPositions", () => {
   });
 
   it("reads getLayerTop per iteration, not once before the loop (read-consistency contract)", () => {
-    // The layer rect and each annotation's coordsAtPos read must observe the
+    // The layer rect and each annotation's top must observe the
     // same layout. We model a layer whose top differs per call (50, 80, 110)
-    // against a constant coords.top of 150. Per-iteration reading yields
+    // against a constant top of 150. Per-iteration reading yields
     // 150-50, 150-80, 150-110 → 100/70/40. The regression this guards is a
     // refactor that hoists getLayerTop() above the loop: it would increment
     // `call` once (capturing 50) and return 100/100/100, failing b and c.
@@ -124,7 +124,7 @@ describe("useMarginPositions / computeNextPositions", () => {
     const r = computeNextPositions(
       [ann("a"), ann("b"), ann("c")],
       () => ({ from: 0, to: 0 }),
-      () => ({ top: 150 }),
+      () => 150,
       () => layerTops[call++],
     );
     expect(r.positions.get("a")).toBe(100);
@@ -137,7 +137,7 @@ describe("useMarginPositions / computeNextPositions", () => {
 
   it("calls getLayerTop once per placed annotation, skipping throws (per-iteration × throw)", () => {
     // getLayerTop() sits on the success path (RHS of positions.set), so a
-    // thrown coordsAtPos must NOT consume a layerTops entry. Here `b` throws:
+    // thrown lookup must NOT consume a layerTops entry. Here `b` throws:
     // `a` pairs with layerTops[0]=50 → 100, and `c` pairs with the NEXT entry
     // layerTops[1]=80 → 70 (not [2]). If a refactor read layer tops eagerly or
     // off a shared counter that advanced on the throw, `c` would mispair.
@@ -150,7 +150,7 @@ describe("useMarginPositions / computeNextPositions", () => {
       () => {
         coordsCall++;
         if (coordsCall === 2) throw new Error("stale position");
-        return { top: 150 };
+        return 150;
       },
       () => layerTops[layerCall++],
     );
@@ -162,11 +162,23 @@ describe("useMarginPositions / computeNextPositions", () => {
     expect(layerCall).toBe(2); // only the two placed annotations consumed a read
   });
 
-  it("skips annotations where coords.top is NaN (would defeat mapsEqual tolerance)", () => {
+  it("skips a range with nothing drawn, without calling it a stale anchor", () => {
     const r = computeNextPositions(
       [ann("a")],
       () => ({ from: 0, to: 0 }),
-      () => ({ top: Number.NaN }),
+      () => null,
+      () => 50,
+    );
+    expect(r.positions.has("a")).toBe(false);
+    expect(r.attempted).toBe(1);
+    expect(r.thrown).toBe(0);
+  });
+
+  it("skips annotations where the top is NaN (would defeat mapsEqual tolerance)", () => {
+    const r = computeNextPositions(
+      [ann("a")],
+      () => ({ from: 0, to: 0 }),
+      () => Number.NaN,
       () => 0,
     );
     expect(r.positions.has("a")).toBe(false);
@@ -174,53 +186,37 @@ describe("useMarginPositions / computeNextPositions", () => {
     expect(r.thrown).toBe(0);
   });
 
-  it("skips annotations where coords.top is Infinity (degenerate layout)", () => {
+  it("skips annotations where the top is Infinity (degenerate layout)", () => {
     const r = computeNextPositions(
       [ann("a")],
       () => ({ from: 0, to: 0 }),
-      () => ({ top: Number.POSITIVE_INFINITY }),
+      () => Number.POSITIVE_INFINITY,
       () => 0,
     );
     expect(r.positions.has("a")).toBe(false);
     expect(r.attempted).toBe(1);
   });
 
-  it("counts thrown when coordsAtPos throws — one stale anchor doesn't blank the column", () => {
-    const r = computeNextPositions(
-      [ann("a"), ann("b"), ann("c")],
-      () => ({ from: 0, to: 0 }),
-      (pos) => {
-        if (pos === 0) {
-          // a, b, c all resolve to from:0 in this contrived test; the throw
-          // matters per call. Use a counter instead.
-        }
-        return { top: 0 };
-      },
-      () => 0,
-    );
-    // All three pass — sanity baseline for the next case.
-    expect(r.positions.size).toBe(3);
-    expect(r.thrown).toBe(0);
-
+  it("counts thrown when the lookup throws — one stale anchor doesn't blank the column", () => {
     let call = 0;
-    const r2 = computeNextPositions(
+    const r = computeNextPositions(
       [ann("a"), ann("b"), ann("c")],
       () => ({ from: 0, to: 0 }),
       () => {
         call++;
         if (call === 2) throw new Error("stale position");
-        return { top: 100 };
+        return 100;
       },
       () => 0,
     );
-    expect(r2.positions.has("a")).toBe(true);
-    expect(r2.positions.has("b")).toBe(false);
-    expect(r2.positions.has("c")).toBe(true);
-    expect(r2.attempted).toBe(3);
-    expect(r2.thrown).toBe(1);
+    expect(r.positions.has("a")).toBe(true);
+    expect(r.positions.has("b")).toBe(false);
+    expect(r.positions.has("c")).toBe(true);
+    expect(r.attempted).toBe(3);
+    expect(r.thrown).toBe(1);
   });
 
-  it("reports thrown === attempted when every coordsAtPos throws — caller uses this as systemic signal", () => {
+  it("reports thrown === attempted when every lookup throws — caller uses this as systemic signal", () => {
     const r = computeNextPositions(
       [ann("a"), ann("b"), ann("c")],
       () => ({ from: 0, to: 0 }),
@@ -242,7 +238,7 @@ describe("useMarginPositions / computeNextPositions", () => {
       () => {
         call++;
         if (call % 2 === 0) throw new Error("stale");
-        return { top: 100 };
+        return 100;
       },
       () => 0,
     );
