@@ -57,6 +57,47 @@ export let noticeFaultForTests: ((at: "change" | "close", documentId: string) =>
 export let graceMs = DEFAULT_GRACE_MS;
 
 /**
+ * The seams `src/server/index.ts` wires at start-up, by what each is for (not
+ * by its setter's name: source pins count those). Each has a harmless default
+ * (not present, nothing waiting, do nothing), so a wiring line dropped from
+ * start-up would fail silently: no wake, no badge, no handover, with every
+ * unit test still passing because tests wire their own. `transportView` is
+ * not here: `startMcpServerHttp` sets it itself, and stdio mode never does.
+ */
+export const BOOT_SEAMS = [
+  "sequence source",
+  "inbox handover",
+  "waiting probe",
+  "presence",
+  "start-or-wake sink",
+  "wake request sink",
+  "launcher facts",
+  "own spawn",
+  "frame sink",
+  "open documents",
+  "chat side",
+  "round opener",
+  "oldest waiting probe",
+  "publish sink",
+  "chat publish sink",
+] as const;
+const wired = new Set<(typeof BOOT_SEAMS)[number]>();
+
+/**
+ * Start-up's last word on the wiring: throws, naming each of
+ * {@link BOOT_SEAMS} no setter has been called for. `index.ts` calls it once,
+ * after the wiring block, in both transport modes and whatever the flag says
+ * (the wiring does not depend on it). Nothing else calls it, so a test that
+ * leaves seams unset is unaffected.
+ */
+export function assertOwnershipSeamsWired(): void {
+  const missing = BOOT_SEAMS.filter((seam) => !wired.has(seam));
+  if (missing.length > 0) {
+    throw new Error(`Ownership seams not wired at start-up: ${missing.join(", ")}`);
+  }
+}
+
+/**
  * The write half of {@link setOwnSpawnSource}, kept beside the two variables
  * it assigns: the setter itself also names the teardown listener, which sits
  * in a later layer (`lifecycle.ts`).
@@ -67,10 +108,13 @@ export function storeOwnSpawnSource(
 ): void {
   ownSpawnSource = source;
   ownChildCheck = source === undefined ? undefined : isOwnChild;
+  if (source === undefined) wired.delete("own spawn");
+  else wired.add("own spawn");
 }
 
 /** The seams, sinks and test hooks above, back to their boot defaults. */
 export function resetSeamsForTests(): void {
+  wired.clear();
   chatStateMemo = undefined;
   compositeObserver = undefined;
   noticeFaultForTests = undefined;
@@ -139,6 +183,7 @@ export function setTransportView(view: () => ReadonlyArray<TransportViewEntry>):
  * supervisor's setup (#2358 PR 3b-2b4a); unwired, or flag off, not present. */
 export function setTandemPresenceSource(source: () => boolean): void {
   presenceSource = source;
+  wired.add("presence");
 }
 
 /**
@@ -163,6 +208,7 @@ export function setTandemPresenceSource(source: () => boolean): void {
  */
 export function setWaitingProbe(probe: (documentId: string, ownerId: string) => boolean): void {
   waitingProbe = probe;
+  wired.add("waiting probe");
 }
 
 /**
@@ -178,6 +224,7 @@ export function setWaitingProbe(probe: (documentId: string, ownerId: string) => 
  */
 export function setOpenDocumentIdsSource(source: () => Iterable<string>): void {
   openDocumentIds = source;
+  wired.add("open documents");
 }
 
 /**
@@ -191,6 +238,7 @@ export function setOpenDocumentIdsSource(source: () => Iterable<string>): void {
  */
 export function setOwnershipSeqSource(source: () => number): void {
   seqSource = source;
+  wired.add("sequence source");
 }
 
 /**
@@ -204,6 +252,7 @@ export function setOwnershipSeqSource(source: () => number): void {
  */
 export function setOwnershipInboxHandover(handover: (documentId: string) => void): void {
   inboxHandover = handover;
+  wired.add("inbox handover");
 }
 
 /**
@@ -217,6 +266,7 @@ export function setOwnershipInboxHandover(handover: (documentId: string) => void
  */
 export function setOwnershipChatSide(side: OwnershipChatSide): void {
   chatSide = side;
+  wired.add("chat side");
 }
 
 /**
@@ -229,6 +279,7 @@ export function setStartOrWakeSink(
   sink: (cause: "document" | "message" | "departure" | "solo-release" | "mode-known") => void,
 ): void {
   startOrWakeSink = sink;
+  wired.add("start-or-wake sink");
 }
 
 /**
@@ -241,6 +292,7 @@ export function setStartOrWakeSink(
  */
 export function setRequestWakeSink(sink: () => void): void {
   requestWakeSink = sink;
+  wired.add("wake request sink");
 }
 
 /**
@@ -253,6 +305,7 @@ export function setRequestWakeSink(sink: () => void): void {
  */
 export function setOwnershipFrameSink(sink: () => void): void {
   ownershipFrameSink = sink;
+  wired.add("frame sink");
 }
 
 /**
@@ -266,6 +319,7 @@ export function setDeliveryRoundOpener(
   open: (owed: { documents: readonly string[]; messages: readonly string[] }) => void,
 ): void {
   roundOpener = open;
+  wired.add("round opener");
 }
 
 /**
@@ -278,11 +332,13 @@ export function setDeliveryRoundOpener(
  */
 export function setOwnershipPublishSink(sink: (documentIds?: readonly string[]) => void): void {
   publishSink = sink;
+  wired.add("publish sink");
 }
 
 /** The launcher's facts (#2358 PR 5a-3). Unwired, or null: no launcher. */
 export function setLauncherFactsSource(source: () => LauncherFacts | null | undefined): void {
   launcherFactsSource = source;
+  wired.add("launcher facts");
 }
 
 /**
@@ -292,6 +348,7 @@ export function setLauncherFactsSource(source: () => LauncherFacts | null | unde
  */
 export function setOldestWaitingProbe(probe: (documentId: string) => number | null): void {
   oldestWaitingProbe = probe;
+  wired.add("oldest waiting probe");
 }
 
 /** Fixed text: no id, no record, nothing from the error. */
@@ -317,6 +374,7 @@ export function requestPublish(documentIds?: readonly string[]): void {
  */
 export function setOwnershipChatPublishSink(sink: () => void): void {
   chatPublishSink = sink;
+  wired.add("chat publish sink");
 }
 
 /** Ask the chat republish. Flag off it does nothing. Never throws. */
