@@ -21,8 +21,8 @@
    invisibly clipped.
 
    `.tandem-scroll-pill-surface` opts a surface OUT of this gate entirely, in
-   both directions — see the pair of rules below. Only the editor scroller
-   carries it, and only when it is the surface actually being scrolled: in
+   both directions — see the pair of rules below. A `.pmd`'s Pages view always
+   carries it, and the editor scroller only when it is the surface actually being scrolled: in
    source view the textarea is its own scroller with its own bar, and
    `.editor-scroll` reports phantom overflow of its own padding, so it drops the
    class and falls back to this gate rather than restoring a dead native bar

@@ -1032,7 +1032,8 @@
   margin-top: var(--readout-bottom);
   padding-top: 10px !important;
 }
-:root[data-theme="console"] .console-readout ~ .scroll-pill-track {
+:root[data-theme="console"] .console-readout ~ .scroll-pill-track,
+:root[data-theme="console"] .console-readout ~ .pmd-pages-host > .scroll-pill-track {
   top: calc(var(--readout-bottom) + 12px);
 }
 :root[data-theme="console"] .tandem-editor {

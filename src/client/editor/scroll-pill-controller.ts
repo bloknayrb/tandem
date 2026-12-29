@@ -35,7 +35,7 @@ import {
 } from "./scroll-pill.js";
 
 /** Applied to `<body>` for a drag's duration; styled in `ScrollPill.svelte`. */
-const DRAGGING_CLASS = "tandem-scroll-pill-dragging";
+export const DRAGGING_CLASS = "tandem-scroll-pill-dragging";
 
 /** Marks the trailing-whitespace block so the pill can discount it. */
 const SPACER_SELECTOR = "[data-scroll-spacer]";

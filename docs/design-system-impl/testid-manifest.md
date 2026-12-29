@@ -94,6 +94,8 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   opacity clears `HIT_TEST_MIN_OPACITY`. Gated on the `scrollPill` setting and
   hidden in source view, so an E2E selector must assert on the thumb's
   `display`, not merely on the track's presence
+- `pmd-pages-scroll-pill` — the track of a `.pmd`'s Pages view. Its thumb is
+  `editor-scroll-pill-thumb` too, so look for it inside this track
 - `title-bar`, `titlebar-brand-menu`, `titlebar-brand-menu-popover`,
   `titlebar-default-model`, `titlebar-update-available-dot`,
   `brand-menu-{settings,shortcuts,theme-{*}}`
