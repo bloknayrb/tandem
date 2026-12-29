@@ -30,12 +30,33 @@ describe("trialSnoozeDays", () => {
     expect(trialSnoozeDays(left)).toBe(days);
   });
 
-  // The count is rounded up, so try each trial end a "D days left" can mean.
+  // The count is rounded up, so try each trial end a "D days left" can mean,
+  // pressed at every half hour of a day.
   it("always comes back before the trial ends", () => {
-    for (let left = 24 * HOUR + 1; left <= 14 * DAY; left += HOUR / 2) {
-      const days = trialSnoozeDays(Math.ceil(left / DAY));
-      expect(days).not.toBeNull();
-      expect(trialSnoozeUntil(days!, NOW)).toBeLessThan(NOW + left);
+    for (let at = NOW; at < NOW + DAY; at += HOUR / 2) {
+      for (let left = 24 * HOUR + 1; left <= 14 * DAY; left += HOUR / 2) {
+        const days = trialSnoozeDays(Math.ceil(left / DAY));
+        if (days === null || trialSnoozeUntil(days, at) >= at + left) {
+          expect.fail(`pressed ${new Date(at)}, ${left / HOUR} hours left`);
+        }
+      }
+    }
+  });
+
+  it("pressed just before midnight, tomorrow is at least 6 hours away", () => {
+    const late = new Date(2026, 11, 29, 23, 58).getTime();
+    expect(trialSnoozeUntil(1, late)).toBe(late + 6 * HOUR);
+  });
+
+  it("is never longer than its days times 24 hours, on the 25-hour day too", () => {
+    vi.stubEnv("TZ", "America/New_York");
+    try {
+      const fallBack = new Date(2026, 10, 1, 0, 30).getTime();
+      // Holds only if the zone took: the next midnight is 24.5 hours away.
+      expect(new Date(2026, 10, 2).getTime() - fallBack).toBe(24.5 * HOUR);
+      expect(trialSnoozeUntil(1, fallBack)).toBe(fallBack + DAY);
+    } finally {
+      vi.unstubAllEnvs();
     }
   });
 });
@@ -128,6 +149,14 @@ describe("LicenseBanner: putting the trial reminder away", () => {
     const { queryByTestId } = mount();
     vi.setSystemTime(NOW + 8 * DAY);
     await poll(trial(1));
+    expect(queryByTestId("license-trial-banner")).toBeNull();
+  });
+
+  it("a choice made in another tab hides it here too", async () => {
+    const { queryByTestId } = mount();
+    localStorage.setItem(TRIAL_REMINDER_KEY, "never");
+    window.dispatchEvent(new StorageEvent("storage", { key: TRIAL_REMINDER_KEY }));
+    await tick();
     expect(queryByTestId("license-trial-banner")).toBeNull();
   });
 

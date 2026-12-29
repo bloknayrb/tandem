@@ -217,6 +217,7 @@ export const TRIAL_REMINDER_NEVER = "never";
 
 type SnoozeDays = 1 | 3;
 const LONGEST_SNOOZE_DAYS: SnoozeDays = 3;
+const HOUR_MS = 3_600_000;
 
 /**
  * How long "Remind me" waits, or `null` on the last day, when there is nothing
@@ -230,22 +231,28 @@ export function trialSnoozeDays(daysRemaining: number | null): SnoozeDays | null
   return daysRemaining >= 2 ? 1 : null;
 }
 
-/** The start of the local day `days` from now, so "tomorrow" holds from the morning. */
+/**
+ * The start of the local day `days` from now, so "tomorrow" holds from the
+ * morning. Never under 6 hours (pressed just before midnight), and never over
+ * `days` times 24 (the 25-hour day when clocks go back), so it can't outlast
+ * the trial time `trialSnoozeDays` counted on.
+ */
 export function trialSnoozeUntil(days: SnoozeDays, now: number): number {
   const d = new Date(now);
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days).getTime();
+  const day = new Date(d.getFullYear(), d.getMonth(), d.getDate() + days).getTime();
+  return Math.min(Math.max(day, now + 6 * HOUR_MS), now + days * 24 * HOUR_MS);
 }
 
 /**
  * Is the trial reminder put away right now? An unreadable value is not, and nor
  * is a time further ahead than any snooze reaches (the clock was moved back),
- * so a bad value can only show the banner, never lose it. The spare hours cover
- * a daylight-saving change.
+ * so a bad value can only show the banner, never lose it. The spare hour covers
+ * a small clock correction.
  */
 export function trialReminderQuiet(saved: string | null, now: number): boolean {
   if (saved === TRIAL_REMINDER_NEVER) return true;
   const until = Number(saved);
-  return now < until && until - now <= (LONGEST_SNOOZE_DAYS * 24 + 2) * 3_600_000;
+  return now < until && until - now <= (LONGEST_SNOOZE_DAYS * 24 + 1) * HOUR_MS;
 }
 
 /**

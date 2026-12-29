@@ -38,11 +38,19 @@ function saveReminder(value: string): boolean {
 
 // No timer: every licence poll assigns a new `status`, which `ui` derives from,
 // so the clock is read again each minute and a snooze ends in an open window.
+// While polls fail it doesn't, which is fine: nothing else works then either.
 const visible = $derived(
   ui.showTrialBanner && (unverifiable || !trialReminderQuiet(reminder, Date.now())),
 );
+// A choice made in another tab holds here too. Without this a tab still showing
+// the banner could write a snooze over "never".
+function onStorage(e: StorageEvent): void {
+  if (e.key === TRIAL_REMINDER_KEY || e.key === null) reminder = readStorage(TRIAL_REMINDER_KEY);
+}
 const snoozeDays = $derived(trialSnoozeDays(ui.trialDaysRemaining));
 </script>
+
+<svelte:window onstorage={onStorage} />
 
 <!-- #1431: the region has to outlive the banner, so the host wraps the `{#if}`
      instead of being the node it creates. Honest caveat recorded with the fix:
