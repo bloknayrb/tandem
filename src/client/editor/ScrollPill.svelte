@@ -129,7 +129,8 @@ $effect(() => {
   /* A `.pmd`'s pages beside the text take the column's right half, so the
      text's pill goes to the text's own edge. Theirs is not a direct child. */
   :global(.editor-column-wrap:has(.pmd-pages.beside)) > .scroll-pill-track {
-    right: calc(50% + var(--tandem-space-2));
+    /* 2px: the two sides' borders make the text's a little over half. */
+    right: calc(50% + var(--tandem-space-2) - 2px);
   }
 
   .scroll-pill-thumb {

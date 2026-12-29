@@ -88,13 +88,14 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   `App.svelte`)
 - `editor-stage` — Phase 3.5 grid-stage container (content track + per-side
   margin tracks); the margin-annotation positioning layer (`marginLayerEl`)
-- `pmd-pages-scroll-pill` — the track of the same thumb for a `.pmd`'s Pages view
 - `editor-scroll-pill`, `editor-scroll-pill-thumb` — the proximity-faded scroll
   thumb overlaying the scroller's right edge. The track is always mounted and
   `pointer-events: none`; only the thumb is interactive, and only while its
   opacity clears `HIT_TEST_MIN_OPACITY`. Gated on the `scrollPill` setting and
   hidden in source view, so an E2E selector must assert on the thumb's
   `display`, not merely on the track's presence
+- `pmd-pages-scroll-pill` — the track of a `.pmd`'s Pages view. Its thumb is
+  `editor-scroll-pill-thumb` too, so look for it inside this track
 - `title-bar`, `titlebar-brand-menu`, `titlebar-brand-menu-popover`,
   `titlebar-default-model`, `titlebar-update-available-dot`,
   `brand-menu-{settings,shortcuts,theme-{*}}`
