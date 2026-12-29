@@ -40,13 +40,13 @@ interface Budget {
 
 const BUDGETS: Record<string, Budget> = {
   "CLAUDE.md": { ceiling: 2324, measured: 2324 },
-  "src/CLAUDE.md": { ceiling: 2935, measured: 2935 },
+  "src/CLAUDE.md": { ceiling: 2967, measured: 2967 },
   "src/client/CLAUDE.md": { ceiling: 684, measured: 684 },
   "src/server/CLAUDE.md": { ceiling: 5086, measured: 5086 },
   "src-tauri/CLAUDE.md": { ceiling: 657, measured: 657 },
   "infra/CLAUDE.md": { ceiling: 279, measured: 279 },
   ".github/CLAUDE.md": { ceiling: 575, measured: 575 },
-  "tests/CLAUDE.md": { ceiling: 730, measured: 730 },
+  "tests/CLAUDE.md": { ceiling: 765, measured: 765 },
 };
 
 function words(rel: string): number {

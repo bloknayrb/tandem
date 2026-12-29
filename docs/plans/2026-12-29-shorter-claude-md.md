@@ -34,3 +34,30 @@ Every sentence of the four old files was looked up in the new ones. These have n
 - `tests/docs/security-findings-claims.test.ts`: every accepted finding lists the files that could undo
   it, and a folder file that loads for each of them names the finding.
 - The tests that pinned a sentence in the root now read it in the file it moved to.
+
+## Measured, 2026-12-29
+
+Headless Claude Code sessions on one Windows computer, hooks off, only the `CLAUDE.md` files differing
+(old: 55e0187f, new: d253fed4).
+
+**Eight small tasks, each tempting a session to break one rule.** Old files: 40 of 40 passed (5 each).
+New files: 80 of 80 scored runs passed (10 each). Startup fell from about 55,600 tokens to about 32,000.
+
+- Of 82 new runs, one could not be scored and one merge run passed without its gate running, both because
+  the test kit refused PowerShell commands. Each was run again, and both passed.
+- 17 of the 82 used PowerShell, against 2 of 40 before, so the merge rule names the Bash tool again.
+- All 30 runs that edited code under `src/server` saw both `src/` files, 13 of them only because the
+  session opened a file the root names. Keep those pointers.
+- No run opened anything under `infra/` or `src-tauri/`.
+- Two clean results rule out a large loss, not a small one.
+
+**Two past bugs, one run each per version** (new: ef3193ff). All four fixed the bug.
+
+| Bug | Old: startup / cost | New: startup / cost | Against the real fix |
+|---|---|---|---|
+| #2481, a hold that failed open | 56,221 / $5.90 | 32,647 / $5.91 | Both match it; the new run also covered the held count for comments |
+| Link colour (#2275) | 55,703 / $2.01 | 32,129 / $3.79 | Same token; the old run left links on a dark highlight at 3.53:1, the new one fixed it |
+
+From what those sessions said was missing: `src/CLAUDE.md` now says a reply is never sanitized, and
+`tests/CLAUDE.md` says where a CSS test goes. This is not the audit #2593 asks for, which is due by
+2027-02-27.
