@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
-import { onDestroy, tick } from "svelte";
+import { onDestroy, type Snippet, tick } from "svelte";
 import type * as Y from "yjs";
 import { Y_MAP_DIRTY, Y_MAP_DOCUMENT_META } from "../../shared/constants.js";
 import { commentsExportStem } from "../panels/comments-export.js";
@@ -17,6 +17,7 @@ import {
 } from "../utils/pmd-pages.js";
 import {
   type PmdViewMode,
+  pmdPagesCover,
   pmdPagesMode,
   setPmdPagesBeside,
   setPmdPagesMode,
@@ -56,6 +57,7 @@ let {
   editor,
   tab,
   openPaths,
+  banners,
 }: {
   documentId: string;
   ydoc: Y.Doc;
@@ -64,6 +66,8 @@ let {
   tab?: Pick<DocListEntry, "fileName" | "filePath" | "source">;
   /** Every open document's path, read at export time: a PDF is never saved over one. */
   openPaths?: () => readonly string[];
+  /** The document's banners, shown here while the pages cover the text that holds them otherwise. */
+  banners?: Snippet;
 } = $props();
 
 // Export as PDF (pmd-render PDF export plan): only a file on this computer.
@@ -102,6 +106,7 @@ async function exportPdf() {
 const BESIDE_WIDTH = 1100;
 
 const mode = $derived(pmdPagesMode(documentId));
+const covering = $derived(pmdPagesCover(documentId));
 
 let host = $state<HTMLDivElement | null>(null);
 let scroller = $state<HTMLDivElement | null>(null);
@@ -302,7 +307,7 @@ $effect(() => {
     '[data-testid="editor-scroll-container"]',
   );
   if (!scroll) return;
-  scroll.inert = mode === "pages" && !beside;
+  scroll.inert = covering;
   return () => {
     scroll.inert = false;
   };
@@ -441,11 +446,13 @@ const note = $derived(
 
 async function onKeydown(e: KeyboardEvent): Promise<void> {
   if (e.key !== "Escape") return;
+  // In a banner's field Escape is the field's (an input method uses it too).
+  if ((e.target as Element).closest(".tandem-banner")) return;
   e.preventDefault();
-  const covering = !beside;
+  const wasCovering = covering;
   setMode("text");
   // Back in the text, where the keyboard was before Pages covered it.
-  if (covering) {
+  if (wasCovering) {
     await tick();
     editor?.view.focus();
   }
@@ -495,57 +502,61 @@ async function onKeydown(e: KeyboardEvent): Promise<void> {
       bind:this={scroller}
       onkeydown={(e) => void onKeydown(e)}
     >
-      <p class="pmd-pages-note">{note}</p>
-      {#if canExport}
-        <div class="pmd-pages-actions">
-          <button
-            type="button"
-            data-testid="pmd-pdf-export"
-            disabled={exporting}
-            title="Save these pages as a PDF. The file's comments are left out."
-            onclick={() => void exportPdf()}>Export as PDF</button
-          >
-          <span class="pmd-pdf-status" role="status" data-testid="pmd-pdf-status">{exportStatus}</span>
-        </div>
-      {/if}
-      {#if refusal}
-        <p class="pmd-pages-notice" role="status">{REFUSAL_TEXT[refusal]}</p>
-      {:else if loading}
-        <p class="pmd-pages-note" role="status">Laying out pages…</p>
-      {/if}
-      {#each notices as notice (notice)}
-        <p class="pmd-pages-notice" role="status">{notice}</p>
-      {/each}
-      {#if pages}
-        <PmdPagesProblem {pages} {editor} {sure} onGo={() => void goToProblem()} />
-      {/if}
-      {#if pages && shown}
-        {#each { length: shown.pages } as _, n (n)}
-          <!-- A pointer shortcut only: the keyboard reaches the same text through the Text view. -->
-          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-          <div
-            class="pmd-page"
-            class:behind={stale || lastGood || (drawn[n] && drawn[n].key !== pages.key)}
-            class:clickable={pages.hits && !lastGood && sure}
-            data-page={n}
-            style:width={pageWidth}
-            style:aspect-ratio={`${shown.width} / ${shown.height}`}
-            onclick={(e) => void onPageClick(e, n)}
-            use:watch
-          >
-            {#if drawn[n]}
-              <img
-                data-testid="pmd-page"
-                src={drawn[n].url}
-                alt={`Page ${shown.labels[n] ?? n + 1}`}
-                draggable="false"
-              />
-            {:else if lastGood}
-              <p class="pmd-page-missing">This page wasn't drawn before the problem.</p>
-            {/if}
+      <!-- Straight in the scroller, so the sticky ones stay in view all the way down. -->
+      {#if covering}{@render banners?.()}{/if}
+      <div class="pmd-pages-body">
+        <p class="pmd-pages-note">{note}</p>
+        {#if canExport}
+          <div class="pmd-pages-actions">
+            <button
+              type="button"
+              data-testid="pmd-pdf-export"
+              disabled={exporting}
+              title="Save these pages as a PDF. The file's comments are left out."
+              onclick={() => void exportPdf()}>Export as PDF</button
+            >
+            <span class="pmd-pdf-status" role="status" data-testid="pmd-pdf-status">{exportStatus}</span>
           </div>
+        {/if}
+        {#if refusal}
+          <p class="pmd-pages-notice" role="status">{REFUSAL_TEXT[refusal]}</p>
+        {:else if loading}
+          <p class="pmd-pages-note" role="status">Laying out pages…</p>
+        {/if}
+        {#each notices as notice (notice)}
+          <p class="pmd-pages-notice" role="status">{notice}</p>
         {/each}
-      {/if}
+        {#if pages}
+          <PmdPagesProblem {pages} {editor} {sure} onGo={() => void goToProblem()} />
+        {/if}
+        {#if pages && shown}
+          {#each { length: shown.pages } as _, n (n)}
+            <!-- A pointer shortcut only: the keyboard reaches the same text through the Text view. -->
+            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+            <div
+              class="pmd-page"
+              class:behind={stale || lastGood || (drawn[n] && drawn[n].key !== pages.key)}
+              class:clickable={pages.hits && !lastGood && sure}
+              data-page={n}
+              style:width={pageWidth}
+              style:aspect-ratio={`${shown.width} / ${shown.height}`}
+              onclick={(e) => void onPageClick(e, n)}
+              use:watch
+            >
+              {#if drawn[n]}
+                <img
+                  data-testid="pmd-page"
+                  src={drawn[n].url}
+                  alt={`Page ${shown.labels[n] ?? n + 1}`}
+                  draggable="false"
+                />
+              {:else if lastGood}
+                <p class="pmd-page-missing">This page wasn't drawn before the problem.</p>
+              {/if}
+            </div>
+          {/each}
+        {/if}
+      </div>
     </div>
   {/if}
 </div>
@@ -607,13 +618,20 @@ async function onKeydown(e: KeyboardEvent): Promise<void> {
     inset: 0;
     z-index: 2;
     overflow: auto;
+    padding: max(var(--tandem-space-7), 52px) var(--tandem-space-5) var(--tandem-space-7);
+    background: var(--tandem-surface-sunk);
+    font-family: var(--tandem-ui-font);
+  }
+
+  .pmd-pages > :global(.tandem-banner) {
+    margin-bottom: var(--tandem-space-3);
+  }
+
+  .pmd-pages-body {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: var(--tandem-space-5);
-    padding: max(var(--tandem-space-7), 52px) var(--tandem-space-5) var(--tandem-space-7);
-    background: var(--tandem-surface-sunk);
-    font-family: var(--tandem-ui-font);
   }
 
   .pmd-pages.beside {

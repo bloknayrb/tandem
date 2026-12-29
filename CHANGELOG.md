@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The raw Markdown view says when Tandem's server isn't answering.** It showed only "Failed to fetch". It also no longer reports a failed load after your edits were applied.
 - **The chat badge stops counting permission requests of an agent that is gone.** After OpenCode or Codex was switched off while it waited for a permission, the badge on the collapsed chat rail kept its count, a screen reader heard "pending null permission requests", and the old request could show again for a moment when the agent came back.
 - **An update put off because the server stopped also mentions unapplied raw Markdown edits**, which would have held back the next try.
+- **Tandem's questions about a `.pmd` can be answered from its pages.** In a narrower window the Pages view covered the banners at the top of the document, such as the one for a file changed on disk, so its buttons couldn't be reached until you went back to Text. They now show at the top of the pages.
 - **A `.pmd` that can't be laid out says why, and keeps its last pages.** One character the file's fonts don't have, such as an emoji, or a word made bold in a file with no bold font, emptied the Pages view and said only that there was "one problem", or that the file had no fonts at all. The view now names the character, style or script, quotes the text around it, and has a **Show me** button that goes there. The pages drawn before it stay, dimmed, until the text can be laid out again.
 
 ## [1.4.0] - 2026-12-27
