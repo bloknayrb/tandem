@@ -26,6 +26,7 @@ import type { PmRangeResult } from "../shared/positions/index";
 import type { DocumentRange, FlatOffset, PmPos, RelativeRange } from "../shared/positions/types";
 import { toFlatOffset, toPmPos } from "../shared/positions/types";
 import { anchorFlatRange } from "../shared/positions/ydoc";
+import { splitsSurrogatePair } from "../shared/surrogates";
 import type { Annotation } from "../shared/types";
 
 // ---------------------------------------------------------------------------
@@ -575,6 +576,41 @@ export function relRangeToPmPositions(
   if (fromPm === null || toPm === null) return null;
 
   return { from: fromPm, to: toPm };
+}
+
+/**
+ * Moves the ends of a decoration outward off the middle of a character (an
+ * emoji is two UTF-16 units). A program that types an emoji sends the halves as
+ * two insertions, so a stored range can end between them. Drawn as stored, it
+ * splits the emoji across two DOM text nodes, and the browser's Delete then
+ * removes one half and leaves U+FFFD.
+ *
+ * For drawing only: what is stored stays as it is. One pass over the document,
+ * made on the first call, so a loop over ranges shares one of these.
+ */
+export function wholeCharacters(
+  doc: PmNode,
+): (range: { from: number; to: number }) => { from: number; to: number } {
+  let middles: Set<number> | undefined;
+  const find = (): Set<number> => {
+    const found = new Set<number>();
+    doc.descendants((block, pos) => {
+      if (!block.isTextblock) return true;
+      // The block's text as one string: a mark can end inside a pair too.
+      const text = block.textBetween(0, block.content.size, "", "\n");
+      if (/[\uDC00-\uDFFF]/.test(text)) {
+        for (let i = 1; i < text.length; i++) {
+          if (splitsSurrogatePair(text, i)) found.add(pos + 1 + i);
+        }
+      }
+      return false;
+    });
+    return found;
+  };
+  return ({ from, to }) => {
+    middles ??= find();
+    return { from: middles.has(from) ? from - 1 : from, to: middles.has(to) ? to + 1 : to };
+  };
 }
 
 // ---------------------------------------------------------------------------

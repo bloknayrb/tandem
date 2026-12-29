@@ -6,6 +6,7 @@
 import { untrack } from "svelte";
 import { registerActions } from "../actions/registry.svelte.js";
 import type { buildOverrides } from "../actions/shortcut-conflicts.js";
+import { holdReadingPlace } from "../editor/reading-place.js";
 import { matchShortcut } from "../hooks/useAppShortcuts.js";
 import { createTandemSettings } from "../hooks/useTandemSettings.svelte.js";
 import { TEXT_SIZE_PX, type TextSizeChange, textPx, textSizeStep } from "./text-size.js";
@@ -46,16 +47,24 @@ export function createTextSizeControl(
 ): void {
   const store = createTandemSettings();
 
+  const { style } = document.documentElement;
+  // Derived, so that saving any other setting measures nothing.
+  const px = $derived(textPx(store.settings));
+
   $effect(() => {
-    const px = textPx(store.settings);
-    const { style } = document.documentElement;
-    style.setProperty("--tandem-editor-font-size", `${px}px`);
-    // For the line width and the two largest headings, which have sizes of their own. Never below Medium's.
-    style.setProperty("--tandem-text-scale", String(Math.max(1, px / TEXT_SIZE_PX.m)));
-    return () => {
-      style.removeProperty("--tandem-editor-font-size");
-      style.removeProperty("--tandem-text-scale");
-    };
+    const size = px;
+    const scroller = document.querySelector('[data-testid="editor-scroll-container"]');
+    holdReadingPlace(scroller, () => {
+      style.setProperty("--tandem-editor-font-size", `${size}px`);
+      // For the line width and the two largest headings, which have sizes of their own. Never below Medium's.
+      style.setProperty("--tandem-text-scale", String(Math.max(1, size / TEXT_SIZE_PX.m)));
+    });
+  });
+
+  // On its own: a cleanup in the effect above would drop the old size before the place is measured.
+  $effect(() => () => {
+    style.removeProperty("--tandem-editor-font-size");
+    style.removeProperty("--tandem-text-scale");
   });
 
   $effect(() => {
