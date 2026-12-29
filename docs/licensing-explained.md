@@ -493,7 +493,7 @@ Worth stating plainly, because the opposite reading is available and alarming: *
 serves `POST /api/apply-changes` ungated.* It does, and that is correct — but for a narrower reason
 than "the caller owns the document", which these routes do not establish. `annotation-reply` and
 `remove-annotation` are two of the **six** routes that call neither `assertLoopbackForMutation` nor
-`assertOriginAllowlisted` (the inventory in `CLAUDE.md`); what stands behind them is the **path-wide
+`assertOriginAllowlisted` (the inventory in `src/server/CLAUDE.md`); what stands behind them is the **path-wide
 loopback invariant** and nothing else. `apply-changes` holds `assertOriginAllowlisted` as well, to
 close a simple-request CSRF. So the accurate claim is *any loopback-local process*, which is the same
 trust boundary they had before — the licence gate was never what kept them safe, and removing it takes

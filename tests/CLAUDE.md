@@ -3,7 +3,7 @@ Loaded when Claude reads or writes a file under `tests/`. Cross-cutting rules st
 
 ## App-data isolation in specs
 
-- **A spec cannot repoint the frozen app-data paths from a hook.** `src/server/platform.ts` freezes `SESSION_DIR` and `LAST_SEEN_VERSION_FILE` at module load, so a `beforeEach` env override (`tests/helpers/annotation-store-env.ts`) cannot reach them and would leave sessions pointed at the developer's real app data. The isolation that does reach them lives in `vitest.config.ts` (the root CLAUDE.md names its wiring test).
+- **A spec cannot repoint the frozen app-data paths from a hook.** `src/server/platform.ts` freezes `SESSION_DIR` and `LAST_SEEN_VERSION_FILE` at module load, so a `beforeEach` env override (`tests/helpers/annotation-store-env.ts`) cannot reach them and would leave sessions pointed at the developer's real app data. The isolation that does reach them lives in `vitest.config.ts` (its wiring test is named under Running and gating below).
 - **A file that repoints `TANDEM_APP_DATA_DIR` at its own directory tears it down with `teardownFileAppDataDir()` (`tests/helpers/app-data-teardown.ts`), never by deleting the variable:** the annotation store re-reads it on every debounced write, so a write still pending after `afterAll` lands in the developer's real app-data directory. `tests/scripts/app-data-isolation-wiring.test.ts` fails on the old hand-written teardown.
 
 ## Pull-surface tests

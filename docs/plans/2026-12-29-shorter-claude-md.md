@@ -19,8 +19,9 @@ Every sentence of the four old files was looked up in the new ones. These have n
 | What | Why |
 |---|---|
 | Introductions: scope of the file, where a rule lives, "take the hop", "these are inline because" | Replaced by the root's header and ADR-058 |
-| Command descriptions (`dev:*`, `build:server`, `typecheck`, `test`, audits) | Shortened in the root; in full in CONTRIBUTING.md and `package.json` |
-| "Where to look" rows for tokens, testids, hooks, release skill, v1 review | The [docs hub](../README.md) lists them; the rest of the table is reworded |
+| Command descriptions (`dev:*`, `build:server`, `typecheck`, `test`, audits) | Shortened in the root; `package.json` has the commands, and `scripts/dev-standalone.mjs` says itself why it starts no push consumer |
+| "Where to look" rows for tokens, testids, hooks, the release skill | Each is linked from the folder file or section it belongs to; the rest of the table is reworded |
+| "Where to look" row for the [v1 review](../reviews/2026-09-02-v1-review/README.md) | That work shipped with 1.0 |
 | The findings bullet's introduction and its "verified or closed" list | `docs/security.md` is the register; the bounds themselves moved to the folder files |
 | Self-write triple of the file watcher | It only pointed at the rule already in `src/server/CLAUDE.md` |
 | Status: feature list, "v1.0.0 is the licensing flip", "still dark: the LAN bind" | History, or repeated by the switch rules in the root and in `src/CLAUDE.md` |

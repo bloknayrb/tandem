@@ -1,4 +1,4 @@
-Loaded when Claude reads or writes a file under `src/client/`. `index.html` belongs here too. Cross-cutting rules stay in the root
+Loaded when Claude reads or writes a file under `src/client/`. Read it before editing `index.html` too, which does not load it. Cross-cutting rules stay in the root
 [CLAUDE.md](../../CLAUDE.md); mechanism and evidence live in [docs/gotchas.md](../../docs/gotchas.md).
 
 ## Client / UI
@@ -8,6 +8,8 @@ Loaded when Claude reads or writes a file under `src/client/`. `index.html` belo
 - **Tab drag-reorder targets off a frozen geometry snapshot, and its transforms must stay imperative.** Never re-introduce live hit-testing **on the healthy path** — parting a sibling opens a void under the pointer, so the drop silently no-ops. `document.elementFromPoint` survives only behind the single `dragDegraded` flag, and **degraded mode's `$effect`-driven clear is a deliberate carve-out — don't "fix" it.** Parting magnitudes must come from running the real `applyReorder`. Release animations with `cancel()`, never `finish()`.
 - **localStorage access needs try-catch** — storage-disabled browsers throw and crash the tutorial component.
 - **Two CSS pipelines: `index.html`'s inline `<style>` is emitted verbatim; component and `src/client/**/*.css` go through lightningcss.** In bundled CSS **write the standard property alone** — a hand-written prefixed pair can collapse to the `-webkit-` form and go inert. In `index.html`, hand-write prefixes. `-webkit-line-clamp` is the exception (always required). A cross-file override between the two crosses the seam and is the general hazard.
+- **Start-at-login has no `tandem:settings` field; don't add one.** It is the desktop app's state ([src-tauri/CLAUDE.md](../../src-tauri/CLAUDE.md)).
+- UI-density and rail invariants are in [docs/gotchas.md](../../docs/gotchas.md#client--ui).
 - `buildDecorations()` `console.warn` means an annotation fell back to flat offsets — that is CRDT degradation, not noise.
 
 ## Tokens and selectors

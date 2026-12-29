@@ -19,7 +19,8 @@
  *
  * **The sweep is deliberately wider than anything it guards**: every file under
  * `src/`, every extension, `.svelte` included, except the `CLAUDE.md`
- * instruction files, which are prose. A guard scoped to where the answer already is cannot report a new answer somewhere else — and
+ * instruction files, which are prose. A guard scoped to where the answer already
+ * is cannot report a new answer somewhere else — and
  * `annotation-remove-seam.test.ts` learned the narrow version's cost the hard
  * way, when review put a caller in a `.tsx` and then a `.js` and both survived
  * green. There are no such files in `src/` today, which is exactly why the
