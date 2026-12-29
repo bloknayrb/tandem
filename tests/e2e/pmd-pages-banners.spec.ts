@@ -81,9 +81,10 @@ test("the changed-on-disk banner can be answered while Pages cover the text", as
         banner.boundingBox(),
         pages.locator('.pmd-page[data-page="1"]').boundingBox(),
       ]);
-      return b && second ? Math.round(second.y - (b.y + b.height)) : null;
+      // 16 px, give or take the banner's fraction of a pixel, which differs by font.
+      return b && second ? Math.abs(second.y - (b.y + b.height) - 16) : null;
     })
-    .toBe(16);
+    .toBeLessThan(2);
 
   // A real click: it fails if anything covers the button or it is inert.
   await page.getByTestId("external-conflict-reload-btn").click({ timeout: 5_000 });
