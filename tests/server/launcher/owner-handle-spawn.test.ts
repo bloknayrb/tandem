@@ -945,17 +945,19 @@ describe("teardown on every exit path (R4)", () => {
       const stopping = sup.stop().then(() => {
         settled = true;
       });
-      // stopInternal arms one fake timer (its SIGTERM grace) and, once the
-      // child's exit has run the teardown (which deletes the run files) and
-      // stopInternal has resolved, stop() arms its bound in the same
-      // synchronous step: the second fake timer. The fake clock has not moved
-      // since it was installed, so the bound is measured from that moment.
+      // stopInternal arms one fake timer (its SIGTERM grace) and clears it
+      // when the child's exit arrives. That exit runs the teardown (which
+      // deletes the run files), and once stopInternal has resolved, stop()
+      // arms its bound: the one fake timer left. The count alone is already 1
+      // during the grace, so the delete is part of the condition. The fake
+      // clock has not moved since it was installed, so the bound is measured
+      // from that moment.
       const deadline = Date.now() + 15_000;
-      while (vi.getTimerCount() < 2) {
+      while (!(del.mock.calls.length > 0 && vi.getTimerCount() === 1)) {
         if (Date.now() > deadline) throw new Error("Timed out waiting for stop()'s bound");
         await new Promise((r) => setImmediate(r));
       }
-      expect(vi.getTimerCount()).toBe(2);
+      expect(vi.getTimerCount()).toBe(1);
       expect(del).toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(999);
       await new Promise((r) => setImmediate(r));
@@ -991,8 +993,9 @@ describe("teardown on every exit path (R4)", () => {
         settled = true;
       });
       const deadline = Date.now() + 10_000;
-      // The bound is armed: the SIGTERM grace and the bound are the two fake timers.
-      while (vi.getTimerCount() < 2) {
+      // The bound is armed: the delete has begun (the exit ran the teardown,
+      // and cleared the SIGTERM grace) and the bound is the one fake timer.
+      while (!(del.mock.calls.length > 0 && vi.getTimerCount() === 1)) {
         if (Date.now() > deadline) throw new Error("Timed out waiting for stop()'s bound");
         await new Promise((r) => setImmediate(r));
       }
@@ -1056,7 +1059,7 @@ describe("teardown on every exit path (R4)", () => {
         "spawn 2",
       );
       // Spawn 1's exit (and its idempotent teardown) has landed by now.
-      await waitFor(() => records("exited-").length >= 1, "spawn 1's exit");
+      await waitFor(() => records("exited-").length >= 1, "spawn 1's exit", 15_000);
       await sleep(100);
       expect(fs.existsSync(second.mcpConfigPath as string)).toBe(true);
       expect(fs.existsSync(second.settingsPath as string)).toBe(true);
@@ -1064,6 +1067,9 @@ describe("teardown on every exit path (R4)", () => {
         judgeBind(second.mcp?.value?.mcpServers.tandem.env.TANDEM_OWNER_HANDLE, second.sessionId),
       ).not.toBeNull();
     },
+    // Three waits of up to 15 s each, and the stub's delayed exit has run
+    // slow under a full run: the default 15 s would cut the last wait short.
+    30_000,
   );
 });
 

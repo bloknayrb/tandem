@@ -1414,17 +1414,16 @@ describe("the dark requirement: flag off, nothing", () => {
       expect(c2.stdin.writes).toHaveLength(1);
       // Master's timers after the relaunch: the first spawn's backoff reset
       // (never cleared; it checks `child === spawned` when it fires), the
-      // relaunch's SIGTERM grace for the first child (resolved by its exit,
-      // never cleared), the second spawn's resume confirmation, its wake turn's
-      // latch and receipt check, and its backoff reset. A window timer would
-      // make this 7.
-      expect(vi.getTimerCount()).toBe(6);
+      // second spawn's resume confirmation, its wake turn's latch and receipt
+      // check, and its backoff reset. The relaunch's SIGTERM grace for the
+      // first child was cleared by its exit. A window timer would make this 6.
+      expect(vi.getTimerCount()).toBe(5);
       await h.sup.stop();
       await settle();
       // After stop(): the second spawn's confirmation, latch and receipt are
-      // cleared; left are the two backoff resets and the two SIGTERM graces
-      // (the relaunch's and the stop's).
-      expect(vi.getTimerCount()).toBe(4);
+      // cleared, and so is the stop's SIGTERM grace; left are the two backoff
+      // resets.
+      expect(vi.getTimerCount()).toBe(2);
       expect(micro).not.toHaveBeenCalled();
       expect(h.seam.diagnosticsForTests().recomputes).toBe(0);
     } finally {
@@ -3877,5 +3876,69 @@ describe("the published state's launcher facts (#2358 PR 5a-3)", () => {
     await settle();
     expect(h.seam.launcherFacts()).toBeNull();
     expect(told).toEqual([]);
+  });
+});
+
+// stopInternal's two waits for the child's exit (the SIGTERM grace, then the
+// bound after SIGKILL) each race a listener against a timer. Whichever loses
+// is taken away again: a stop leaves no pending grace timer, and a child
+// that would not go keeps no listener from a wait that gave up on it.
+describe("stopInternal's exit waits leave nothing armed", () => {
+  const exitListeners = (c: FakeChild) => c.listenerCount("exit");
+  /** What a finished stop leaves pending: the spawn's backoff reset, which is
+   * never cleared (this harness sets it far out) and is unref'd. */
+  const BACKOFF_RESET_ONLY = 1;
+
+  async function stopWithHeldExit() {
+    const h = makeSupervisor();
+    await h.sup.startFresh(cwdDir);
+    const c1 = await childN(1);
+    pushJson(c1, RESULT_OK);
+    await settle();
+    c1.holdExit = true;
+    const stopping = h.sup.stop();
+    await until(() => c1.killed, "the stop's SIGTERM");
+    await settle();
+    return {
+      h,
+      c1,
+      stopping,
+      waiting: { timers: vi.getTimerCount(), listeners: exitListeners(c1) },
+    };
+  }
+
+  it("the exit wins: the grace timer is cleared", async () => {
+    const { c1, stopping, waiting } = await stopWithHeldExit();
+    c1.releaseExit();
+    await stopping;
+    await settle();
+    expect(vi.getTimerCount()).toBe(BACKOFF_RESET_ONLY);
+    expect(exitListeners(c1)).toBeLessThan(waiting.listeners);
+  });
+
+  it("the grace runs out, then the exit arrives: the first wait's listener is gone and the second wait's timer is cleared", async () => {
+    const { c1, stopping, waiting } = await stopWithHeldExit();
+    advance(6_000);
+    await settle();
+    // One wait's listener out, the next wait's in.
+    expect(exitListeners(c1)).toBe(waiting.listeners);
+    c1.releaseExit();
+    await stopping;
+    await settle();
+    expect(vi.getTimerCount()).toBe(BACKOFF_RESET_ONLY);
+    expect(exitListeners(c1)).toBeLessThan(waiting.listeners);
+  });
+
+  it("a child that never exits keeps one listener (the one that clears stop-failed), not one per wait", async () => {
+    const { h, c1, stopping, waiting } = await stopWithHeldExit();
+    advance(6_000);
+    await settle();
+    advance(4_000);
+    await stopping;
+    await settle();
+    expect(h.sup.status()).toMatchObject({ running: false, lastError: "stop-failed" });
+    // Both waits' listeners are gone and the abandon listener took their place.
+    expect(exitListeners(c1)).toBe(waiting.listeners);
+    expect(vi.getTimerCount()).toBe(BACKOFF_RESET_ONLY);
   });
 });
