@@ -11,7 +11,10 @@
  *    the worker, which makes a fresh instance for each file.
  *  - **Memory.** The module's own memory has a hard cap (`pin.json`
  *    `maxMemoryBytes`) per file, and the worker keeps `MAX_KEPT` files; the
- *    worker's heap (`resourceLimits`) does not count wasm memory.
+ *    worker's heap limit (`bounded-worker.ts`) does not count wasm memory. The
+ *    long-lived worker's heap is watched only while it has a job, so an idle
+ *    app does not poll. A layout that ran out of memory is `too-large`, the
+ *    file's own failure: `crashed` has the window ask again for ever.
  *  - **Unsaved edits** are laid out from the merge a save would write
  *    (`layOutLive`), run in this worker beside the layout, so a page view that
  *    follows typing never queues ahead of a Save.
@@ -23,8 +26,9 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { Worker } from "node:worker_threads";
+import type { Worker } from "node:worker_threads";
 import { MAX_FILE_SIZE } from "../../shared/constants.js";
+import { type HeapWatch, isOutOfMemory, startBoundedWorker } from "./bounded-worker.js";
 import { MAX_PMD_SAVE_COMMENTS } from "./md-parse.js";
 import type { EditorBlocks } from "./pmd/block-runs.js";
 import type { FontSource } from "./pmd/font-assets.js";
@@ -67,20 +71,27 @@ function workerSource(): { url: URL; execArgv?: string[] } {
 /** Every running worker of this bundle, the one-shot ones (`pmd-record.ts`) included. */
 const running = new Set<Worker>();
 
-/** A new worker on the pages bundle; its streams go to stderr. End it with `endWorker`. */
-export function spawnPagesWorker(heapMb = HEAP_LIMIT_MB): Worker {
+function newPagesWorker(heapLimitMb: number): { w: Worker; watch: HeapWatch } {
   const { url, execArgv } = workerSource();
-  const w = new Worker(url, {
-    ...(execArgv ? { execArgv } : {}),
-    resourceLimits: { maxOldGenerationSizeMb: heapMb },
-    stdout: true,
-    stderr: true,
-  });
+  const { worker: w, watch } = startBoundedWorker(url, { heapLimitMb, execArgv });
   running.add(w);
   w.once("exit", () => running.delete(w));
   w.stdout.pipe(process.stderr, { end: false });
   w.stderr.pipe(process.stderr, { end: false });
-  return w;
+  return { w, watch };
+}
+
+/**
+ * A new worker on the pages bundle, for one job: its heap is watched until it
+ * exits, and its streams go to stderr. End it with `endWorker`.
+ */
+export function spawnPagesWorker(heapLimitMb = HEAP_LIMIT_MB): Worker {
+  return newPagesWorker(heapLimitMb).w;
+}
+
+/** Why a worker that died of `err` could not do a whole-file job (a layout, a record, a PDF). */
+export function deathOf(err: unknown): PmdPagesError {
+  return new PmdPagesError(isOutOfMemory(err) ? "too-large" : "crashed");
 }
 
 export function endWorker(w: Worker): Promise<number> {
@@ -112,12 +123,15 @@ export function engineModule(): Promise<{ module: WasmModule; sha256: string }> 
 }
 
 type Pending = {
+  /** The job reads one whole file, so running out of memory on it is that file's doing. */
+  wholeFile: boolean;
   resolve: (reply: PagesReply) => void;
   reject: (err: Error) => void;
   timer: NodeJS.Timeout;
 };
 
 let worker: Worker | null = null;
+let heapWatch: HeapWatch | null = null;
 let ready: Promise<Worker> | null = null;
 let nextId = 1;
 const pending = new Map<number, Pending>();
@@ -133,6 +147,7 @@ function failAll(err: Error): void {
 function stopWorker(err: Error): void {
   const w = worker;
   worker = null;
+  heapWatch = null;
   ready = null;
   failAll(err);
   if (w) {
@@ -142,17 +157,22 @@ function stopWorker(err: Error): void {
 
 function start(): Promise<Worker> {
   ready ??= engineModule().then(({ module }) => {
-    const w = spawnPagesWorker();
+    const { w, watch } = newPagesWorker(HEAP_LIMIT_MB);
     worker = w;
+    heapWatch = watch;
     w.on("message", (reply: PagesReply) => {
       const p = pending.get(reply.id);
       if (!p) return;
+      watch.stop();
       pending.delete(reply.id);
       clearTimeout(p.timer);
       p.resolve(reply);
     });
-    const crashed = () => {
-      if (worker === w) stopWorker(new PmdPagesError("crashed"));
+    const crashed = (err: unknown) => {
+      if (worker !== w) return;
+      // Drawing a page can run out on what other files left in the heap: ask again.
+      const [job] = pending.values(); // `send` posts one at a time.
+      stopWorker(job?.wholeFile ? deathOf(err) : new PmdPagesError("crashed"));
     };
     w.on("error", crashed);
     w.on("messageerror", crashed);
@@ -196,7 +216,9 @@ function post(w: Worker, body: Body, limitMs: number): Promise<PagesReply> {
       // A runaway layout holds the worker: end it, and every kept file with it.
       if (worker === w) stopWorker(new PmdPagesError("time"));
     }, limitMs);
-    pending.set(id, { resolve, reject, timer });
+    const wholeFile = body.kind === "layout" || body.kind === "live";
+    pending.set(id, { wholeFile, resolve, reject, timer });
+    heapWatch?.start();
     w.postMessage({ ...body, id });
   });
 }
