@@ -91,6 +91,7 @@ import {
   undoClientChatWrites,
 } from "./ownership/records.js";
 import {
+  assertOwnershipSeamsWired,
   setDeliveryRoundOpener,
   setOldestWaitingProbe,
   setOpenDocumentIdsSource,
@@ -927,20 +928,19 @@ async function main() {
   // reopened document, through this seam. Only a flag-on ownership change,
   // run start or reopen calls it, and it opens nothing while not keyed.
   setDeliveryRoundOpener(openRoundsForOwedWork);
-  // The published state (#2358 PR 5a-3; ownership design §10.2, §10.3): the
-  // oldest waiting item behind the badge's stale flag and hints (the waiting
-  // probe's rule), step 4's republish, and the guard and the stale tick.
-  // After the restores, so the first republish sees the restored tabs. Flag
-  // off the probe is never asked, the sink never called, and
-  // `startOwnershipPublishing` attaches nothing and arms no timer.
+  // The published state (#2358 PR 5a-3; ownership design §10.2, §10.3): the oldest
+  // waiting item behind the badge's stale flag and hints (the waiting probe's rule),
+  // step 4's republish, and the guard and the stale tick. After the restores, so the
+  // first republish sees the restored tabs. Flag off the probe is never asked, the sink
+  // never called, and `startOwnershipPublishing` attaches nothing and arms no timer.
   setOldestWaitingProbe(oldestDocumentWaiting);
   setOwnershipPublishSink(requestOwnershipPublish);
-  // #2358 PR 5d: a change of a message's owner (or its loss, its carried-over
-  // status, a chat handover) asks the chat republish: each unanswered
-  // message's facts, the summary's chat, and the documents whose chat waiting
-  // changed. Flag off the sink is never called.
+  // #2358 PR 5d: a change of a message's owner (its loss, its carried-over status,
+  // a chat handover) asks the chat republish: each unanswered message's facts, the
+  // summary's chat, the documents whose chat waiting changed. Flag off, never called.
   setOwnershipChatPublishSink(requestOwnershipChatPublish);
   startOwnershipPublishing();
+  assertOwnershipSeamsWired(); // every seam above is set, in both modes, or start-up stops
 
   if (transportMode === "http") {
     // Ownership (#2358, ADR-054): this process serves HTTP, so a tool call that
