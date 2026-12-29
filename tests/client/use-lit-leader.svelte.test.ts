@@ -83,6 +83,16 @@ describe("the lit leader line", () => {
     expect(lit.id).toBeNull();
   });
 
+  it("stays with the first text when the pointer only crosses another", () => {
+    lit.hoverCard("a");
+    under = "b";
+    over();
+    under = "a";
+    over();
+    vi.runAllTimers();
+    expect(lit.id).toBe("a");
+  });
+
   it("does not light after the pointer has gone, or been pressed", () => {
     under = "b";
     over();

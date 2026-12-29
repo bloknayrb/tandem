@@ -100,16 +100,22 @@ function walkBack(root: Element, start: DomPoint, seen: Map<Element, DrawnBox>):
  * `drawnBox` of its start, or null when none of that is on screen. Only text
  * counts: not a picture, nor what ProseMirror draws for itself (a collaborator's
  * name flag). In a block that scrolls sideways, only the part it is showing.
+ *
+ * `scratch`: two ranges to share between the calls of a pass. The browser keeps
+ * every live Range up to date on each change to the page until it is collected,
+ * so new ones for each of hundreds of comments slow down typing.
  */
 export function firstRowSpan(
   view: Pick<EditorView, "domAtPos" | "dom">,
   from: number,
   to: number,
   row: Pick<DrawnBox, "top" | "bottom">,
+  [range, text]: readonly [Range, Range] = [document.createRange(), document.createRange()],
 ): { left: number; right: number } | null {
   const start = view.domAtPos(from);
   const end = view.domAtPos(to);
-  const range = between(start, end);
+  range.setStart(start.node, start.offset);
+  range.setEnd(end.node, end.offset);
   const walker = document.createTreeWalker(
     view.dom,
     NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
@@ -122,14 +128,13 @@ export function firstRowSpan(
   walker.currentNode = first;
   let left = Number.POSITIVE_INFINITY;
   let right = Number.NEGATIVE_INFINITY;
-  let scroller: Element | null = null;
+  let scroller: Element | null | undefined;
   for (
     let node: Node | null = first;
     node && range.intersectsNode(node);
     node = walker.nextNode()
   ) {
     if (!(node instanceof Text)) continue;
-    const text = document.createRange();
     text.setStart(node, node === start.node ? start.offset : 0);
     text.setEnd(node, node === end.node ? end.offset : node.length);
     const rects = drawnRects(text);
@@ -138,7 +143,7 @@ export function firstRowSpan(
       if (rect.width === 0 || middle < row.top || middle > row.bottom) continue;
       left = Math.min(left, rect.left);
       right = Math.max(right, rect.right);
-      scroller ??= sidewaysScroller(node, view.dom);
+      if (scroller === undefined) scroller = sidewaysScroller(node, view.dom);
     }
     // The rows below can go on for pages.
     if ((rects.at(-1)?.top ?? row.top) >= row.bottom) break;

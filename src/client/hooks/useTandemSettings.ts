@@ -63,7 +63,8 @@ export const THEMES: readonly ThemePreference[] = ["light", "dark", "warm", "con
  * is unaffected — a dark OS appearance always resolves to `"dark"`.
  */
 export type SystemLightVariant = "light" | "warm";
-export type MarginLineReach = "hover" | "always";
+export const MARGIN_LINE_REACHES = ["hover", "always"] as const;
+export type MarginLineReach = (typeof MARGIN_LINE_REACHES)[number];
 export type SidecarRetryStrategy = "exponential" | "constant-2s";
 
 /**
@@ -568,35 +569,17 @@ function parseFontByExtension(raw: unknown): Partial<Record<string, EditorFont>>
  *   safe regardless of the version step. Empty default preserves fresh-install
  *   behavior: with no override, `resolveFont` falls back to the global
  *   `editorFont`.
- * v13→v14: introduce `systemLightVariant: "light"` (#993). Structural no-op —
- *   pure version bump; `normalizeKnownFields` defaults a missing field to
- *   `"light"` (preserving prior behavior: system-light always resolved to the
- *   neutral `light` theme) and preserves an explicit `"warm"`.
- * v14→v15: introduce `railHoverReveal: true` (hover-reveal floating rails).
- *   Cross-branch fold-in — the rail feature branched while v14 was the head and
- *   independently reused v14; renumbered to v15 to keep the chain monotonic now
- *   that #993's `systemLightVariant` owns v14. Pure version bump —
- *   `normalizeKnownFields` defaults a missing field to true, preserving the new
- *   hover-to-float behavior for existing users.
+ * v13→v14: introduce `systemLightVariant: "light"` (#993), what a light OS
+ *   appearance always resolved to. Pure bump, as below.
+ * v14→v15: introduce `railHoverReveal: true` (hover-reveal floating rails),
+ *   renumbered from v14 when #993 landed first. Pure bump, as below.
  * v16→v17 (A4/A5, UX writing experience): introduce BOTH `smartTypography:
- *   false` (opt-in Tiptap Typography extension) and `spellcheck: true`
- *   (native browser spellcheck underlines) in a single combined bump — two
- *   independent fields landing in the same PR share one version step rather
- *   than each claiming its own. Pure version bump for both — do NOT set
- *   either field here (that would clobber an explicit override);
- *   `normalizeKnownFields` defaults a missing `smartTypography` to `false`
- *   and a missing `spellcheck` to `true`, and preserves any explicit value
- *   already present on the blob.
+ *   false` (opt-in Tiptap Typography extension) and `spellcheck: true` (native
+ *   browser spellcheck underlines) in one pure bump, as below.
  * v17→v18: introduce `uniformTabWidth: true` (settings-driven tab-strip
- *   sizing). Pure version bump — do NOT set the field here (that would clobber
- *   an explicit override); `normalizeKnownFields` defaults a missing field to
- *   `true`, preserving the uniform strip existing users already see when the
- *   strip is crowded, and preserves an explicit `false`.
+ *   sizing), the uniform strip existing users already saw when it was crowded.
  * v18→v19: introduce `scrollPill: true` (the editor's proximity-faded scroll
- *   thumb). Pure version bump — do NOT set the field here (that would clobber
- *   an explicit override); `normalizeKnownFields` defaults a missing field to
- *   `true` so upgrading users gain the affordance without opting in, and
- *   preserves an explicit `false`.
+ *   thumb), so upgrading users gain it without opting in. Both pure bumps, as below.
  * v19→v20: remove `defaultMode` (#1623). It was stored, validated, migrated
  *   and unit-tested, and read by nothing — the live mode has always come from
  *   the `tandem:mode` localStorage key that the mode toggle writes, so a user
@@ -619,7 +602,12 @@ export const CURRENT_SCHEMA_VERSION = 23;
  * Closed string-enum fields whose unknown value from a newer client is coerced
  * to the default on a forward-compat load — `loadSettings` warns for each.
  */
-const CLOSED_ENUM_FIELDS = ["editorMeasure", "chatNotificationContent", "chatSound"] as const;
+const CLOSED_ENUM_FIELDS = [
+  "editorMeasure",
+  "marginLineReach",
+  "chatNotificationContent",
+  "chatSound",
+] as const;
 
 /**
  * Validate + clamp every known field on a parsed settings blob.
@@ -723,7 +711,9 @@ function normalizeKnownFields(parsed: Record<string, unknown>): TandemSettings {
         : DEFAULTS.sidecarRetryStrategy,
     marginView: parsed.marginView === true,
     hideMarginWithRightPanel: parsed.hideMarginWithRightPanel !== false, // absent → true
-    marginLineReach: parsed.marginLineReach === "always" ? "always" : DEFAULTS.marginLineReach,
+    marginLineReach: isOneOf(MARGIN_LINE_REACHES, parsed.marginLineReach)
+      ? parsed.marginLineReach
+      : DEFAULTS.marginLineReach,
     showComments: parsed.showComments === false ? false : DEFAULTS.showComments,
     showHighlights: parsed.showHighlights === false ? false : DEFAULTS.showHighlights,
     showNotes: parsed.showNotes === false ? false : DEFAULTS.showNotes,
@@ -1106,6 +1096,9 @@ export function mergeAndClampSettings(
     editorMeasure: isOneOf(EDITOR_MEASURES, merged.editorMeasure)
       ? merged.editorMeasure
       : DEFAULTS.editorMeasure,
+    marginLineReach: isOneOf(MARGIN_LINE_REACHES, merged.marginLineReach)
+      ? merged.marginLineReach
+      : DEFAULTS.marginLineReach,
     degradedBannerDelayMs: Math.max(5000, Math.min(120000, merged.degradedBannerDelayMs)),
     chatNotificationContent: isOneOf(CHAT_NOTIFICATION_CONTENTS, merged.chatNotificationContent)
       ? merged.chatNotificationContent

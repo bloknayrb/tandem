@@ -25,8 +25,6 @@ export interface LeaderEndpoints {
   readonly startY: number;
   /** SVG-local X at the bubble-edge endpoint. */
   readonly endX: number;
-  /** SVG-local X of the anchored words, for a line that runs on to them under the text. */
-  readonly wordsX?: number;
   /** SVG-local Y at the bubble-edge endpoint (= just under the card's title row). */
   readonly endY: number;
 }
@@ -57,10 +55,8 @@ export function bezierLeaderPath(e: LeaderEndpoints): string {
   const dx = e.endX - e.startX;
   const cx1 = e.startX + dx * SETTLE_K;
   const cx2 = e.endX - dx * SETTLE_K;
-  // A straight run under the row, then the curve.
-  const run = e.wordsX === undefined ? "" : `M ${e.wordsX.toFixed(1)},${e.startY.toFixed(1)} `;
   return (
-    `${run}${run ? "L" : "M"} ${e.startX.toFixed(1)},${e.startY.toFixed(1)} ` +
+    `M ${e.startX.toFixed(1)},${e.startY.toFixed(1)} ` +
     `C ${cx1.toFixed(1)},${e.startY.toFixed(1)} ` +
     `${cx2.toFixed(1)},${e.endY.toFixed(1)} ` +
     `${e.endX.toFixed(1)},${e.endY.toFixed(1)}`

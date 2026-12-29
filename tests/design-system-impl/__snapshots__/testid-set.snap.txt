@@ -410,8 +410,7 @@ margin-column-{*}
 margin-leader-lit
 margin-leader-run
 margin-leaders-{*}
-margin-line-reach-always-btn
-margin-line-reach-hover-btn
+margin-line-reach-{*}-btn
 margin-pin-btn-{*}
 math-drawn
 math-preview

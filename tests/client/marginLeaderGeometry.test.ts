@@ -98,13 +98,6 @@ describe("bezierLeaderPath", () => {
     );
   });
 
-  it("runs straight under the row from the words to the edge, then curves as before", () => {
-    const rest = bezierLeaderPath(baseRight);
-    expect(bezierLeaderPath({ ...baseRight, wordsX: -80 })).toBe(
-      `M -80.0,100.0 L ${rest.slice(2)}`,
-    );
-  });
-
   it("rounds float-jittery inputs to 1dp (stable snapshots)", () => {
     const jittery = bezierLeaderPath({
       startX: 0.001,

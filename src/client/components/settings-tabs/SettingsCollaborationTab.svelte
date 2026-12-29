@@ -1,7 +1,11 @@
 <script lang="ts">
 import { createRadioGroup } from "../../hooks/useRadioGroup.svelte";
 import { reviewDirectEdits } from "../../hooks/useReviewDirectEdits.svelte";
-import type { MarginLineReach, PrimaryTab } from "../../hooks/useTandemSettings.svelte";
+import {
+  MARGIN_LINE_REACHES,
+  type MarginLineReach,
+  type PrimaryTab,
+} from "../../hooks/useTandemSettings.svelte";
 import type { SettingsTabContext } from "../SettingsModal.svelte";
 import "../settings-card.css";
 import SettingsLinks from "./SettingsLinks.svelte";
@@ -30,13 +34,13 @@ const primaryTabRg = createRadioGroup<PrimaryTab>(
   () => readOnly,
 );
 
-// Like the row above it, off limits while there are no cards.
-const lineReachDisabled = $derived(readOnly || !settings.marginView);
+// What only matters while there are cards is off limits, its value kept, while there are none.
+const cardsOffLimits = $derived(readOnly || !settings.marginView);
 const lineReachRg = createRadioGroup<MarginLineReach>(
   () => settings.marginLineReach,
-  ["hover", "always"] as const,
+  MARGIN_LINE_REACHES,
   (marginLineReach) => onUpdate({ marginLineReach }),
-  () => lineReachDisabled,
+  () => cardsOffLimits,
 );
 </script>
 
@@ -126,7 +130,7 @@ const lineReachRg = createRadioGroup<MarginLineReach>(
     label="Hide margin cards when the side panel is pinned open"
     indented
     checked={settings.hideMarginWithRightPanel}
-    disabled={readOnly || !settings.marginView}
+    disabled={cardsOffLimits}
     onToggle={(hideMarginWithRightPanel) => onUpdate({ hideMarginWithRightPanel })}
   >
     {#snippet hint()}
@@ -149,28 +153,19 @@ const lineReachRg = createRadioGroup<MarginLineReach>(
       onkeydown={lineReachRg.handleKeyDown}
       style="display: flex; gap: var(--tandem-space-2);"
     >
-      <button
-        data-testid="margin-line-reach-hover-btn"
-        role="radio"
-        aria-checked={settings.marginLineReach === "hover"}
-        tabindex={lineReachRg.tabIndexFor("hover")}
-        aria-disabled={lineReachDisabled}
-        onclick={() => lineReachRg.activate("hover")}
-        class="settings-card"
-      >
-        On mouse over
-      </button>
-      <button
-        data-testid="margin-line-reach-always-btn"
-        role="radio"
-        aria-checked={settings.marginLineReach === "always"}
-        tabindex={lineReachRg.tabIndexFor("always")}
-        aria-disabled={lineReachDisabled}
-        onclick={() => lineReachRg.activate("always")}
-        class="settings-card"
-      >
-        All the time
-      </button>
+      {#each MARGIN_LINE_REACHES as reach (reach)}
+        <button
+          data-testid={`margin-line-reach-${reach}-btn`}
+          role="radio"
+          aria-checked={settings.marginLineReach === reach}
+          tabindex={lineReachRg.tabIndexFor(reach)}
+          aria-disabled={cardsOffLimits}
+          onclick={() => lineReachRg.activate(reach)}
+          class="settings-card"
+        >
+          {reach === "hover" ? "On mouse over" : "All the time"}
+        </button>
+      {/each}
     </div>
     <div
       id="margin-line-reach-hint"

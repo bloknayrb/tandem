@@ -21,6 +21,7 @@ export type {
 } from "./useTandemSettings.js";
 export {
   loadSettings,
+  MARGIN_LINE_REACHES,
   mergeAndClampSettings,
   resolveFont,
   VALID_MODEL_PROVIDERS,

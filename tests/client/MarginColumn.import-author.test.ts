@@ -4,6 +4,7 @@ import { render } from "@testing-library/svelte";
 import { describe, expect, it } from "vitest";
 import MarginColumn from "../../src/client/panels/MarginColumn.svelte";
 import type { Annotation } from "../../src/shared/types";
+import { noLeaders } from "../helpers/margin-leaders";
 import { range } from "../helpers/positions";
 
 // Closes the gap from
@@ -38,6 +39,7 @@ describe("MarginColumn — import-author render path", () => {
       isTargetLost: () => false,
       positions,
       rowYs: new Map([["ann-1", 122]]),
+      leaders: noLeaders,
       side: "right",
       mode: "full",
       width: 240,
@@ -89,6 +91,7 @@ describe("MarginColumn — a PROMOTED import keeps the import leader (#1714)", (
       isTargetLost: () => false,
       positions: new Map<string, number>([[ann.id, 100]]),
       rowYs: new Map([[ann.id, 122]]),
+      leaders: noLeaders,
       side: "right",
       mode: "full",
       width: 240,

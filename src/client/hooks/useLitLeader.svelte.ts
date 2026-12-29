@@ -1,5 +1,6 @@
-import { untrack } from "svelte";
 import type { Annotation } from "../../shared/types.js";
+import { isHoverPointer } from "../editor/proximity.js";
+import { debounce } from "../utils/debounce.js";
 
 /** Long enough that moving the pointer across the page lights nothing. */
 export const TEXT_HOVER_DELAY_MS = 120;
@@ -31,7 +32,6 @@ export function createLitLeader(opts: {
 }): LitLeader {
   let hovered = $state<string | null>(null);
   let focused = $state<string | null>(null);
-  let timer: ReturnType<typeof setTimeout> | undefined;
 
   const withCard = $derived(
     new Set(opts.getAnnotations().flatMap((a) => (a.status === "pending" ? [a.id] : []))),
@@ -42,19 +42,20 @@ export function createLitLeader(opts: {
     [hovered, focused, opts.getActiveId()].find((c) => c !== null && withCard.has(c)) ?? null,
   );
 
+  const hoverSoon = debounce((next: string) => {
+    hovered = next;
+  }, TEXT_HOVER_DELAY_MS);
   function hover(next: string | null): void {
-    clearTimeout(timer);
+    hoverSoon.cancel();
     hovered = next;
   }
 
   // Moving the review on, with the keyboard still in the last card, moves the line.
   $effect(() => {
     void opts.getActiveId();
-    untrack(() => {
-      focused = null;
-    });
+    focused = null;
   });
-  $effect(() => () => clearTimeout(timer));
+  $effect(() => hoverSoon.cancel);
 
   return {
     get id() {
@@ -67,13 +68,11 @@ export function createLitLeader(opts: {
     overText(e) {
       // A held button is a selection being dragged, and a touch leaves no pointer
       // behind to end the hover.
-      if (e.pointerType === "touch" || e.buttons !== 0) return;
+      if (!isHoverPointer(e.pointerType) || e.buttons !== 0) return;
       const onMark = (e.target as Element | null)?.closest?.("[data-annotation-id]");
       const next = onMark ? opts.idAt(e.clientX, e.clientY) : null;
-      if (next === null) return hover(null);
-      if (next === hovered) return;
-      clearTimeout(timer);
-      timer = setTimeout(() => hover(next), TEXT_HOVER_DELAY_MS);
+      if (next === null || next === hovered) hover(next);
+      else hoverSoon(next);
     },
     leaveText: () => hover(null),
   };

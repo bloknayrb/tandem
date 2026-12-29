@@ -17,7 +17,8 @@ export interface MarginPositions {
   /** Where the words are, for each line that runs on to them. */
   readonly reachById: ReadonlyMap<string, LeaderReach>;
   /** The pending annotation whose text is at a point of the window: the shortest,
-   *  where several overlap. */
+   *  where several overlap. A click ranks by type instead (`handleEditorClick`),
+   *  because it can also land on a highlight, which has no card here. */
   idAt: (x: number, y: number) => string | null;
 }
 
@@ -209,7 +210,6 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
     const lookup = pmAnchorLookup(ydoc, pmDoc);
     const seen = new Map<Element, DrawnBox>();
     const ranges = new Map<string, { from: number; to: number }>();
-    const rows = new Map<object, DrawnBox>();
     found = { doc: pmDoc, ranges };
     const { positions, rowYs, attempted, thrown } = _computeNextPositionsForTesting(
       annotations,
@@ -218,11 +218,7 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
         if (range && ann.status === "pending") ranges.set(ann.id, range);
         return range;
       },
-      (range) => {
-        const row = drawnBox(editor.view, range.from, range.to, seen);
-        rows.set(range, row);
-        return row;
-      },
+      ({ from, to }) => drawnBox(editor.view, from, to, seen),
       () => layer.getBoundingClientRect().top,
     );
 
@@ -234,18 +230,17 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
 
     // Each on its own: larger text leaves the first line's top where it was and
     // moves the bottom of its row.
-    if (!mapsEqual(byId, positions)) byId = positions;
-    if (!mapsEqual(rowYById, rowYs)) rowYById = rowYs;
-    measureReach(rows);
+    if (!mapsEqual(byId, positions, isNear)) byId = positions;
+    if (!mapsEqual(rowYById, rowYs, isNear)) rowYById = rowYs;
+    measureReach();
   }
 
-  /** `rows`: where a pass that has just ended found each range, to save reading it again. */
-  function measureReach(rows?: ReadonlyMap<object, DrawnBox>): void {
-    const next = readReach(rows);
-    if (!reachesEqual(reachById, next)) reachById = next;
+  function measureReach(): void {
+    const next = readReach();
+    if (!mapsEqual(reachById, next, isSameReach)) reachById = next;
   }
 
-  function readReach(rows?: ReadonlyMap<object, DrawnBox>): Map<string, LeaderReach> {
+  function readReach(): Map<string, LeaderReach> {
     const reaches = new Map<string, LeaderReach>();
     const wanted = opts.getReachIds();
     const editor = opts.getEditor();
@@ -254,12 +249,12 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
     if (wanted === null || !editor || !track || found?.doc !== editor.state.doc) return reaches;
     const column = track.getBoundingClientRect();
     const seen = new Map<Element, DrawnBox>();
-    for (const [id, range] of found.ranges) {
+    const scratch = [document.createRange(), document.createRange()] as const;
+    for (const [id, { from, to }] of found.ranges) {
       if (wanted !== "all" && wanted !== id) continue;
       try {
-        const { from, to } = range;
-        const row = rows?.get(range) ?? drawnBox(editor.view, from, to, seen);
-        const span = isTall(row) ? null : firstRowSpan(editor.view, from, to, row);
+        const row = drawnBox(editor.view, from, to, seen);
+        const span = isTall(row) ? null : firstRowSpan(editor.view, from, to, row, scratch);
         if (!span) continue;
         reaches.set(id, {
           fromLeft: span.left - column.left,
@@ -286,7 +281,7 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
   }
 
   const scheduler = createScheduler(recompute);
-  const reachScheduler = createScheduler(() => measureReach());
+  const reachScheduler = createScheduler(measureReach);
 
   // Wire/teardown listeners when editor or layer becomes available (or disabled flips).
   $effect(() => {
@@ -303,15 +298,20 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
     // A narrower or wider column rewraps the text inside a layer of the same size.
     const track = layer.querySelector(CONTENT_TRACK);
     if (track) ro.observe(track);
-    // Captured: a wide table or formula scrolls sideways inside the page.
-    layer.addEventListener("scroll", reachScheduler.schedule, { capture: true, passive: true });
+    // Captured: a wide table or formula scrolls sideways inside the page. A card
+    // can scroll too, and that moves no text.
+    const onScroll = (e: Event): void => {
+      if (track?.contains(e.target as Node)) reachScheduler.schedule();
+    };
+    layer.addEventListener("scroll", onScroll, { capture: true, passive: true });
 
     scheduler.schedule();
 
     return () => {
       editor.off("transaction", onTx);
       ro.disconnect();
-      layer.removeEventListener("scroll", reachScheduler.schedule, { capture: true });
+      layer.removeEventListener("scroll", onScroll, { capture: true });
+      found = null;
       scheduler.cancel();
       reachScheduler.cancel();
     };
@@ -354,28 +354,23 @@ export function _mapsEqualForTesting(
   a: ReadonlyMap<string, number>,
   b: ReadonlyMap<string, number>,
 ): boolean {
-  return mapsEqual(a, b);
+  return mapsEqual(a, b, isNear);
 }
 
-function mapsEqual(a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>): boolean {
+const isNear = (a: number, b: number): boolean => Math.abs(a - b) <= 0.5;
+
+const isSameReach = (a: LeaderReach, b: LeaderReach): boolean =>
+  isNear(a.fromLeft, b.fromLeft) && isNear(a.fromRight, b.fromRight);
+
+function mapsEqual<T>(
+  a: ReadonlyMap<string, T>,
+  b: ReadonlyMap<string, T>,
+  isSame: (a: T, b: T) => boolean,
+): boolean {
   if (a.size !== b.size) return false;
   for (const [k, v] of a) {
     const bv = b.get(k);
-    if (bv === undefined || Math.abs(bv - v) > 0.5) return false;
-  }
-  return true;
-}
-
-function reachesEqual(
-  a: ReadonlyMap<string, LeaderReach>,
-  b: ReadonlyMap<string, LeaderReach>,
-): boolean {
-  if (a.size !== b.size) return false;
-  for (const [id, { fromLeft, fromRight }] of a) {
-    const other = b.get(id);
-    if (!other) return false;
-    if (Math.abs(other.fromLeft - fromLeft) > 0.5) return false;
-    if (Math.abs(other.fromRight - fromRight) > 0.5) return false;
+    if (bv === undefined || !isSame(bv, v)) return false;
   }
   return true;
 }
