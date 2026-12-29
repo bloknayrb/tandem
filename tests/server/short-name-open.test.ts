@@ -60,6 +60,7 @@ import {
   resetForTesting as storeReset,
 } from "../../src/server/annotations/store.js";
 import { getTombstones, resetForTesting as syncReset } from "../../src/server/annotations/sync.js";
+import { setWriteRetryForTesting } from "../../src/server/annotations/write-retry.js";
 import { readPendingConflict } from "../../src/server/documents/conflict.js";
 import { isDirty } from "../../src/server/documents/dirty.js";
 import {
@@ -1676,10 +1677,13 @@ describe("records saved under the short spelling are moved, per kind, only into 
     vi.spyOn(console, "error").mockImplementation(() => {});
     const restoreReads = failReadsOf(newEnvelope(), "EBUSY", LOAD_READS);
     const reads = vi.mocked(fs.readFile);
+    // On Windows the load would wait, and read it after all.
+    setWriteRetryForTesting({ enabled: false });
 
     const opened = await openFromDisk(fx.aliasPath);
     const readsOfIt = reads.mock.calls.filter((c) => c[0] === newEnvelope()).length;
     restoreReads();
+    setWriteRetryForTesting(undefined);
 
     // Only the load's read failed, and the open did not come back to the file.
     expect(hasComment(opened.documentId)).toBe(false);
