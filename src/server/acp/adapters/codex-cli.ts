@@ -11,7 +11,10 @@ const QUESTION_TIMEOUT_MS = 20_000;
 
 const run = promisify(execFile);
 
+/** For a Codex that says nothing to the second question. */
+const REQUIREMENTS_WAIT_MS = 3_000;
 const CONFIG_ID = 2;
+const REQUIREMENTS_ID = 3;
 const CONFIG_REQUEST = [
   {
     id: 1,
@@ -20,23 +23,66 @@ const CONFIG_REQUEST = [
   },
   { method: "initialized" },
   { id: CONFIG_ID, method: "config/read", params: { includeLayers: false } },
+  { id: REQUIREMENTS_ID, method: "configRequirements/read" },
 ]
   .map((message) => `${JSON.stringify(message)}\n`)
   .join("");
 
-export interface CodexCli {
-  ask(...args: string[]): Promise<string>;
+export interface CodexSettings {
   /** The settings in effect once every layer is applied, managed ones too. */
-  config(...args: string[]): Promise<Record<string, unknown>>;
+  config: Record<string, unknown>;
+  /** Features that a setting other than the ones in the arguments decides, as
+   *  that setting names them; null when this Codex does not say. */
+  decidedElsewhere: string[] | null;
 }
 
-function configIn(line: string): Record<string, unknown> | null {
-  if (line.trim() === "") return null;
-  const message = JSON.parse(line) as { id?: unknown; result?: { config?: unknown } } | null;
-  if (message?.id !== CONFIG_ID) return null;
-  const config = message.result?.config;
-  if (!config || typeof config !== "object") throw new Error("no config in the answer");
-  return config as Record<string, unknown>;
+export interface CodexCli {
+  ask(...args: string[]): Promise<string>;
+  settings(...args: string[]): Promise<CodexSettings>;
+}
+
+interface Answer {
+  id?: unknown;
+  method?: unknown;
+  result?: {
+    config?: unknown;
+    /** Which layer each setting came from, by its dotted name. */
+    origins?: Record<string, { name?: { type?: unknown } } | null> | null;
+    /** What a company pins, or null. It wins over the config and does not show in it. */
+    requirements?: { featureRequirements?: Record<string, unknown> | null } | null;
+  } | null;
+}
+
+/** An answer, or null for anything else a later Codex may print. */
+function answerIn(line: string): Answer | null {
+  try {
+    const message = JSON.parse(line) as Answer | null;
+    return message && message.method === undefined ? message : null;
+  } catch {
+    return null;
+  }
+}
+
+function decidedElsewhere(config: Answer, requirements: Answer | undefined): string[] | null {
+  const origins = config.result?.origins;
+  const pinned = requirements?.result?.requirements;
+  if (!origins || pinned === undefined) return null;
+  if (pinned !== null && pinned.featureRequirements === undefined) return null;
+  const set = Object.entries(origins)
+    .filter(([name, from]) => name.startsWith("features.") && from?.name?.type !== "sessionFlags")
+    .map(([name]) => name.slice("features.".length));
+  const pins = Object.entries(pinned?.featureRequirements ?? {});
+  return [...set, ...pins.map(([name]) => name)];
+}
+
+function readSettings(answers: ReadonlyMap<unknown, Answer>): CodexSettings {
+  const answer = answers.get(CONFIG_ID);
+  const config = answer?.result?.config;
+  if (!answer || !config || typeof config !== "object") throw new Error("no config in the answer");
+  return {
+    config: config as Record<string, unknown>,
+    decidedElsewhere: decidedElsewhere(answer, answers.get(REQUIREMENTS_ID)),
+  };
 }
 
 /** `opts` are the agent's own folder and environment, so it finds the same settings. */
@@ -53,29 +99,31 @@ export function codexCli(
     });
   return {
     ask: async (...args) => (await start(args)).stdout,
-    config: async (...args) => {
-      const answer = start([...args, "app-server"]);
-      const { stdin, stdout } = answer.child;
+    settings: async (...args) => {
+      const running = start([...args, "app-server"]);
+      const { stdin, stdout } = running.child;
+      const answers = new Map<unknown, Answer>();
       let pending = "";
-      let found: Record<string, unknown> | null = null;
-      let failure: unknown = null;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      // It goes away when its input ends, answered or not.
+      const enough = () => stdin?.end();
       stdout?.on("data", (chunk: Buffer | string) => {
         const lines = `${pending}${chunk}`.split("\n");
         pending = lines.pop() ?? "";
-        try {
-          for (const line of lines) found ??= configIn(line);
-        } catch (err) {
-          failure = err;
-        }
-        // It goes away when its input ends, answered or not.
-        if (found || failure) stdin?.end();
+        for (const answer of lines.map(answerIn)) if (answer) answers.set(answer.id, answer);
+        if (!answers.has(CONFIG_ID)) return;
+        if (answers.has(REQUIREMENTS_ID)) enough();
+        else timer ??= setTimeout(enough, REQUIREMENTS_WAIT_MS);
       });
-      // One that exits at once is reported by `answer`.
+      // One that exits at once is reported by `running`.
       stdin?.on("error", () => {});
       stdin?.write(CONFIG_REQUEST);
-      await answer;
-      if (failure || !found) throw failure ?? new Error("no answer");
-      return found;
+      try {
+        await running;
+      } finally {
+        clearTimeout(timer);
+      }
+      return readSettings(answers);
     },
   };
 }

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Tandem runs any Codex from 0.165 on, new versions included.** When you choose Codex as the assistant Tandem runs, Tandem used to start only 0.179 and 0.180, the versions it was tested with. It now asks the Codex you have what it can do, turns everything off that Tandem doesn't use, and starts it. It still doesn't start a Codex when a setting on your computer turns one of those things back on.
+
 ## [1.5.0] - 2026-12-29
 
 ### What's New

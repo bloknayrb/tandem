@@ -605,7 +605,7 @@ An OpenCode you open yourself is separate from this one: the setup wizard connec
 
 #### Using Codex instead
 
-The desktop app can also run [OpenAI Codex](https://developers.openai.com/codex) in Claude's place. Install Codex and sign in to it, then pick **Codex** under **Settings → AI Assistant → Assistant Tandem runs**. It uses your Codex sign-in, so its work counts against that account's plan. It works as OpenCode does above: only on documents open in Tandem, with no commands and no other files, a card before it changes text or files, and the same start modes and idle stop. Tandem runs Codex 0.179 and 0.180, the versions it was tested with, and doesn't start any other.
+The desktop app can also run [OpenAI Codex](https://developers.openai.com/codex) in Claude's place. Install Codex and sign in to it, then pick **Codex** under **Settings → AI Assistant → Assistant Tandem runs**. It uses your Codex sign-in, so its work counts against that account's plan. It works as OpenCode does above: only on documents open in Tandem, with no commands and no other files, a card before it changes text or files, and the same start modes and idle stop. It needs Codex 0.165 or later.
 
 A Codex you open yourself is separate from this one. Connect it with the setup wizard, and Tandem can wake it when you comment, reply or chat; the switch is under **Settings → AI Assistant → Codex**. If it stays quiet, see [Codex doesn't react to my comments](troubleshooting.md#codex-doesnt-react-to-my-comments).
 

@@ -1,8 +1,8 @@
 import { agentEnv } from "./agent-env.js";
 
 /**
- * The limits Tandem starts Codex with (ADR-060), measured on codex 0.179.0
- * and 0.180.0 with codex-acp 2.17.0.
+ * The limits Tandem starts Codex with (ADR-060), measured on codex 0.165
+ * to 0.181 with codex-acp 2.17.0.
  *
  * As for OpenCode, the first of three layers: Tandem refuses every request that
  * is not for one of its own tools, and `sessions/acp-tool-gate.ts` holds.
@@ -18,46 +18,29 @@ import { agentEnv } from "./agent-env.js";
  *
  * `CODEX_CONFIG` is not the top layer: a company's managed config wins over it.
  * So `codex.ts` asks Codex itself, at every start, what is in effect.
+ *
+ * No version is refused for being new (Bryan, 2026-12-29). What a release adds
+ * is asked of that release, never read from a list of versions kept here.
  */
 
-/** Tested versions. A new minor version may add a tool that asks nobody. */
-export const TESTED_CODEX = ["0.179", "0.180"] as const;
+/** The oldest Codex these limits were seen to hold on. */
+export const OLDEST_CODEX = "0.165";
 
-export function isTestedCodex(version: string): boolean {
-  return TESTED_CODEX.some((tested) => version.trim().startsWith(`codex-cli ${tested}.`));
+/** Only what is known to be older. A version that cannot be read may start, and
+ *  so may 0.0, which is what a Codex somebody built from source says. */
+export function isTooOldCodex(version: string): boolean {
+  const [, major, minor] = /^codex-cli (\d+)\.(\d+)\./.exec(version.trim()) ?? [];
+  if (major === undefined || (major === "0" && minor === "0")) return false;
+  const [oldestMajor, oldestMinor] = OLDEST_CODEX.split(".").map(Number);
+  return Number(major) === oldestMajor ? Number(minor) < oldestMinor : Number(major) < oldestMajor;
 }
 
 /** Without it every MCP call fails. */
 const KEPT_FEATURE = "tool_call_mcp_elicitation";
 
-/** Listed by a tested version, which then refuses a config that names them. */
-const UNSETTABLE: ReadonlySet<string> = new Set([
-  "chatgpt_account_switching",
-  "code_mode_all_tools_schema",
-  "code_mode_schema_composition",
-  "compress_skill_paths",
-  "config_tools",
-  "defer_async_user_messaging",
-  "defer_current_time_tool",
-  "defer_environment_context",
-  "defer_goal_tools",
-  "guardian_audio_transcription",
-  "hide_model_catalog_in_context",
-  "host_skills_read",
-  "mcp_direct_call_mixed_output",
-  "mcp_refresh_reason_telemetry",
-  "model_catalog_lookup",
-  "omit_tool_namespace_descriptions",
-  "pathless_host_skills",
-  "pets",
-  "pets_creation",
-  "prefer_search_mcp",
-  "reuse_executor_config_for_mcp",
-  "rollout_image_blobs",
-]);
-
-/** On whatever is asked, in 0.179.0 and 0.180.0. None gives the model a tool here. */
-const STUCK_ON: ReadonlySet<string> = new Set([
+/** On whatever is asked, or a drawing on the screen. None gives the model a
+ *  tool here, so it does not matter whose setting turned one on. */
+const HARMLESS: ReadonlySet<string> = new Set([
   "analytics_plan_history",
   "daemon_updates",
   "defer_async_user_messaging",
@@ -76,16 +59,32 @@ const STUCK_ON: ReadonlySet<string> = new Set([
   "worktrees",
 ]);
 
-/** `codex features list`: a name, a stage of one or more words, true or false. */
+/** These act without asking Tandem. Asked about only when Codex cannot say
+ *  whose setting turned a feature on. */
+const ACTING: ReadonlySet<string> = new Set([
+  "apps",
+  "browser_use",
+  "code_mode",
+  "computer_use",
+  "guardian_approval",
+  "hooks",
+  "image_generation",
+  "memories",
+  "multi_agent",
+  "plugins",
+  "shell_tool",
+]);
+
+/** `codex features list`: a name, a stage of one or more words, true or false.
+ *  Any other line, such as a heading, is not a feature. */
 export function parseFeatures(listed: string): Map<string, boolean> {
   const features = new Map<string, boolean>();
   for (const line of listed.split(/\r?\n/)) {
-    if (line.trim() === "") continue;
-    const row = /^([\w.]+)\s+\S.*?\s(true|false)\s*$/.exec(line);
-    // One that is passed over could be a feature that stays on.
-    if (!row) throw new Error("not a feature");
-    features.set(row[1], row[2] === "true");
+    const row = /^(\S+)\s.*\s(true|false)\s*$/.exec(line);
+    if (row) features.set(row[1], row[2] === "true");
   }
+  // Nothing could be switched off then.
+  if (features.size === 0) throw new Error("no features");
   return features;
 }
 
@@ -102,15 +101,14 @@ export function parseServers(listed: string): Map<string, boolean> {
 }
 
 export interface CodexLimits {
-  features: Record<string, false>;
+  features: Record<string, boolean>;
   mcp_servers: Record<string, { enabled: false }>;
 }
 
 /** What to switch off, by the names this Codex and this config have. */
 export function codexLimits(features: Iterable<string>, servers: Iterable<string>): CodexLimits {
-  const off = [...features].filter((name) => name !== KEPT_FEATURE && !UNSETTABLE.has(name));
   return {
-    features: Object.fromEntries(off.map((name) => [name, false as const])),
+    features: Object.fromEntries([...features].map((name) => [name, name === KEPT_FEATURE])),
     mcp_servers: Object.fromEntries(
       [...servers].map((name) => [name, { enabled: false as const }]),
     ),
@@ -120,30 +118,61 @@ export function codexLimits(features: Iterable<string>, servers: Iterable<string
 /** The same for every Codex. A company's config can win over these too. */
 const SETTINGS = { web_search: "disabled", project_doc_max_bytes: 0 } as const;
 
-/** Whether Codex says the limits are in effect. A server must be off, and a
- *  feature that is on must be one known to be harmless. */
-export function limitsHold(
-  features: ReadonlyMap<string, boolean>,
-  servers: ReadonlyMap<string, boolean>,
-  config: Readonly<Record<string, unknown>>,
-): boolean {
-  const featuresOff = [...features].every(
-    ([name, on]) => !on || name === KEPT_FEATURE || STUCK_ON.has(name),
-  );
-  const settingsHold = Object.entries(SETTINGS).every(([name, value]) => config[name] === value);
-  const serversOff = ![...servers.values()].includes(true);
-  return featuresOff && features.get(KEPT_FEATURE) === true && serversOff && settingsHold;
+/** What Codex says is in effect with the limits applied. */
+export interface CodexInEffect {
+  features: ReadonlyMap<string, boolean>;
+  servers: ReadonlyMap<string, boolean>;
+  config: Readonly<Record<string, unknown>>;
+  /** Features that a setting other than Tandem's decides, under the name that
+   *  setting uses; null when Codex did not say. */
+  decidedElsewhere: readonly string[] | null;
 }
 
-/** The limits as `-c` arguments, for the questions asked of the Codex CLI. */
+/** The features that are on and are not known to be harmless. */
+export function leftOn(features: ReadonlyMap<string, boolean>): string[] {
+  return [...features.keys()].filter(
+    (name) => features.get(name) === true && name !== KEPT_FEATURE && !HARMLESS.has(name),
+  );
+}
+
+/** Whether somebody's setting, and not Codex itself, turned this feature on. */
+function turnedOn(name: string, { features, decidedElsewhere }: CodexInEffect): boolean {
+  if (decidedElsewhere === null) return ACTING.has(name);
+  return decidedElsewhere.some((other) => {
+    // `a.b` is a setting of feature `a`, or a feature of its own.
+    const known = features.has(other) ? other : other.split(".")[0];
+    // Codex still takes old names and lists the new one, so one that is not
+    // listed may be about any feature.
+    return known === name || !features.has(known);
+  });
+}
+
+/** Whether the limits are in effect. What Codex keeps on by itself is no reason
+ *  to refuse a release; what a setting turns on against Tandem is. */
+export function limitsHold(now: CodexInEffect): boolean {
+  const { features, servers, config, decidedElsewhere } = now;
+  // Its MCP calls would fail. A release that made it permanent may list it as off.
+  const cannotAsk =
+    features.get(KEPT_FEATURE) === false && decidedElsewhere?.includes(KEPT_FEATURE) === true;
+  const docBytes = config.project_doc_max_bytes ?? SETTINGS.project_doc_max_bytes;
+  return (
+    !cannotAsk &&
+    !leftOn(features).some((name) => turnedOn(name, now)) &&
+    ![...servers.values()].includes(true) &&
+    config.web_search === SETTINGS.web_search &&
+    docBytes === SETTINGS.project_doc_max_bytes
+  );
+}
+
+/** The limits as arguments, for the questions asked of the Codex CLI. Its `-c`
+ *  does not take every feature there is; `--disable` does, and so does the
+ *  `CODEX_CONFIG` the agent itself is started with. */
 export function limitArguments({ features, mcp_servers }: CodexLimits): string[] {
-  const table = (entries: string[]): string => `{${entries.join(",")}}`;
   // JSON's string escapes are TOML's.
-  const flags = Object.keys(features).map((name) => `${JSON.stringify(name)}=false`);
   const servers = Object.keys(mcp_servers).map((name) => `${JSON.stringify(name)}={enabled=false}`);
   return [
-    ...(flags.length > 0 ? ["-c", `features=${table(flags)}`] : []),
-    ...(servers.length > 0 ? ["-c", `mcp_servers=${table(servers)}`] : []),
+    ...Object.entries(features).flatMap(([name, on]) => [on ? "--enable" : "--disable", name]),
+    ...(servers.length > 0 ? ["-c", `mcp_servers={${servers.join(",")}}`] : []),
     ...Object.entries(SETTINGS).flatMap(([name, v]) => ["-c", `${name}=${JSON.stringify(v)}`]),
   ];
 }
