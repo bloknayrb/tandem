@@ -273,7 +273,7 @@ describe("a new layout's pass", () => {
     expect(calls.at(-1)!.rewrite).toEqual([]);
   });
 
-  it("uses up numbers when one transaction is applied to two states, and reuses none", async () => {
+  it("keeps the old prefixes when one transaction is applied to two states", async () => {
     const { e } = await setup();
     const tr = e.state.tr.setMeta(pmdPageEditKey, layoutMeta(e));
     const a = e.state.apply(tr);

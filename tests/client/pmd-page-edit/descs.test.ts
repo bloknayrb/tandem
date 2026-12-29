@@ -7,7 +7,7 @@
 import { Editor } from "@tiptap/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensions";
-import { blockDescs, unkept } from "../../../src/client/editor/pmd-page-edit/descs";
+import { blockDescs, keptCheck, unkept } from "../../../src/client/editor/pmd-page-edit/descs";
 
 const editors: Editor[] = [];
 afterEach(() => {
@@ -99,5 +99,43 @@ describe("unkept", () => {
     const paired = [{ prefix: "pmd-pe-x1", pos: 0 }];
     expect(unkept(known, paired, null, null, false)).toEqual([]);
     expect(unkept(known, paired, null, null, true)).toEqual(["pmd-pe-x1"]);
+  });
+
+  it("checks in full only the prefixes named, without descs too", () => {
+    const known = new Map([
+      ["pmd-pe-x1", {}],
+      ["pmd-pe-x2", {}],
+    ]);
+    const paired = [
+      { prefix: "pmd-pe-x1", pos: 0 },
+      { prefix: "pmd-pe-x2", pos: 5 },
+    ];
+    expect(unkept(known, paired, null, null, new Set(["pmd-pe-x2"]))).toEqual(["pmd-pe-x2"]);
+  });
+});
+
+describe("keptCheck", () => {
+  it("after a new layout, leaves the blocks not paired unchecked until they pair again", () => {
+    const known = new Map([
+      ["pmd-pe-x1", {}],
+      ["pmd-pe-x2", {}],
+    ]);
+    const one = [{ prefix: "pmd-pe-x1", pos: 0 }];
+    const live = new Set(["pmd-pe-x1"]);
+    const first = keptCheck(known, new Set(), one, live, null, null, true);
+    expect(first.unchecked).toEqual(new Set(["pmd-pe-x2"]));
+    // x2 pairs again within the layout: checked in full (no desc: dropped).
+    const both = [...one, { prefix: "pmd-pe-x2", pos: 5 }];
+    const next = keptCheck(
+      known,
+      first.unchecked,
+      both,
+      new Set(["pmd-pe-x1", "pmd-pe-x2"]),
+      null,
+      null,
+      false,
+    );
+    expect(next.dropped).toEqual(["pmd-pe-x2"]);
+    expect(next.unchecked.size).toBe(0);
   });
 });

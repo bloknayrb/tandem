@@ -292,8 +292,12 @@ function metaState(
   spacers: Spacers,
 ): PageEditState | undefined {
   if (meta && "clear" in meta) return EMPTY;
-  if (meta && "apply" in meta)
-    return applied(tr.doc, withIds(tr.doc, meta.apply, old), spacers, old);
+  // The old decorations and starts are in `tr.before`'s coordinates: reused
+  // only by a meta on a transaction that changed no text (all today).
+  if (meta && "apply" in meta) {
+    const from = tr.docChanged ? EMPTY : old;
+    return applied(tr.doc, withIds(tr.doc, meta.apply, from), spacers, from);
+  }
   if (old.layout && meta && "rebuild" in meta && old.mapped)
     return {
       ...old,

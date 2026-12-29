@@ -29,7 +29,7 @@ import { redraw } from "../extensions/raw-join-guard.js";
 import { idsOf } from "./block-ids.js";
 import type { ChangeLog } from "./changed-blocks.js";
 import { clickOnLine } from "./click-line.js";
-import { blockDescs, LazyBlock, unkept } from "./descs.js";
+import { blockDescs, keptCheck, LazyBlock } from "./descs.js";
 import { flowSets } from "./flow-sets.js";
 import {
   deletesTail,
@@ -402,6 +402,11 @@ function caretIntoText(view: EditorView): void {
 
 class PageEditView {
   private known = new Map<string, Lengths>();
+  /**
+   * Kept from the layout before and not paired at the new one's first pass,
+   * so not yet checked against it: checked in full when they pair again.
+   */
+  private unchecked = new Set<string>();
   /** Pages that held a dropped kept length: their sheets are rebuilt by the next pass. */
   private readonly rewrite = new Set<number>();
   /** The mode's style sheets (`mode-sheets.ts`). */
@@ -504,7 +509,10 @@ class PageEditView {
   /** Nothing new to pass: the same decorations, and no new layout (R3). */
   private seen(st: PageEditState): boolean {
     if (st.decos !== this.last) return false;
-    return !st.layout || st.layout.applied === this.measuredLayout;
+    // A layout whose pass failed waits only for its queued clear.
+    return (
+      !st.layout || st.layout.applied === this.measuredLayout || st.layout.applied === this.failed
+    );
   }
 
   /**
@@ -544,9 +552,14 @@ class PageEditView {
       // The pages read are worked out before and after the drops: before, a
       // dropped block's old pages (its `wants`); after, its new ones.
       const was = base ? relaidPages(base, paired, this.known) : null;
-      for (const prefix of unkept(this.known, paired, descs, keys, relaid)) this.drop(prefix);
-      const dirty = was ? relaidPages(was, paired, this.known) : this.dirtyPages(st);
       const live = new Set(paired.map((b) => b.prefix));
+      const k = keptCheck(this.known, this.unchecked, paired, live, descs, keys, relaid);
+      this.unchecked = k.unchecked;
+      for (const p of k.dropped) this.drop(p);
+      const dirty = was ? relaidPages(was, paired, this.known) : this.dirtyPages(st);
+      // Rule 6's probe is asked again on a pass that reads every page: the
+      // window may have moved to a display that rounds to whole pixels.
+      if (dirty === null) forgetProbes();
       // Every unpaired block flows, for its colour (black until its next page
       // is drawn, rule 4). One that was measured keeps its lengths, and its
       // rules stay in its page's sheet (its fonts); the flow sheet holds only
@@ -695,7 +708,7 @@ class PageEditView {
   /**
    * A new layout at the same scale (plan pr47 R4): the lengths of prefixes
    * in neither it nor the layout before are dropped, with their spacers; the
-   * rest stay, checked block by block in `keepSameDom`. The pages read are
+   * rest stay, checked block by block by `unkept` (`descs.ts`). The pages read are
    * the changed ones when `partly` (`relaidPages`), and the first lines are
    * then kept for the chain; else every page is read and they go.
    */
@@ -733,6 +746,7 @@ class PageEditView {
     forgetProbes();
     this.firstLines.clear();
     this.known.clear();
+    this.unchecked.clear();
     this.spacers.clear();
     this.sheets.clearPages();
   }

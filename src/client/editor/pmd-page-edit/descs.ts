@@ -130,10 +130,9 @@ export function blockDescs(view: EditorView): BlockDescs | null {
   let pos = 0;
   let index = 0;
   for (const d of children) {
-    const size = d.size;
-    if (typeof size !== "number") return null;
-    // A top-level widget's desc has no node and no size.
+    // A top-level widget's desc has no node (and may have no size).
     if (!d.node) continue;
+    if (typeof d.size !== "number") return null;
     if (index >= doc.childCount) return null;
     const child = doc.child(index);
     // Only a desc for the document's own child is filed; the start moves by
@@ -151,23 +150,26 @@ export function blockDescs(view: EditorView): BlockDescs | null {
 /**
  * The kept lengths that no longer fit their block's DOM (plan pr47 Rev 4 and
  * 5): each stays only for the same element on every pass, and after a new
- * layout (`relaid`) also for the same key and ProseMirror's own test that
- * the element is unchanged (node and decorations). Within one layout a
- * block's key cannot change: the ids are the layout's. The prefixes returned are measured
- * again from scratch.
+ * layout also for the same key and ProseMirror's own test that the element
+ * is unchanged (node and decorations): `full` true for every block, or the
+ * prefixes kept from the layout before that were not paired at its first
+ * pass (checked when they pair again). Within one layout a block's key cannot
+ * change: the ids are the layout's. The prefixes returned are measured again
+ * from scratch.
  */
 export function unkept(
   known: ReadonlyMap<string, { key?: string; dom?: DescState }>,
   paired: readonly { prefix: string; pos: number }[],
   descs: BlockDescs | null,
   keys: ReadonlyMap<string, string> | null,
-  relaid: boolean,
+  full: boolean | ReadonlySet<string>,
 ): string[] {
   const out: string[] = [];
   const elAt = descs?.walker();
   for (const b of paired) {
     const l = known.get(b.prefix);
     if (!l) continue;
+    const relaid = full === true || (full !== false && full.has(b.prefix));
     // Without a desc to compare, kept within one layout (as before PR 4.7),
     // and measured afresh after a new one.
     if (!descs || !elAt || !l.dom) {
@@ -176,6 +178,25 @@ export function unkept(
       out.push(b.prefix);
   }
   return out;
+}
+
+/**
+ * `unkept` for a pass, and what stays unchecked after it: after a new layout,
+ * the kept lengths of blocks not paired now (checked in full when they pair
+ * again); within one, those still not paired.
+ */
+export function keptCheck(
+  known: ReadonlyMap<string, { key?: string; dom?: DescState }>,
+  unchecked: ReadonlySet<string>,
+  paired: readonly { prefix: string; pos: number }[],
+  live: ReadonlySet<string>,
+  descs: BlockDescs | null,
+  keys: ReadonlyMap<string, string> | null,
+  relaid: boolean,
+): { dropped: string[]; unchecked: Set<string> } {
+  const dropped = unkept(known, paired, descs, keys, relaid || unchecked);
+  const from = relaid ? known.keys() : unchecked;
+  return { dropped, unchecked: new Set([...from].filter((p) => !live.has(p))) };
 }
 
 /**
