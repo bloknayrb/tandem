@@ -290,10 +290,13 @@ $effect(() => {
   if (!column) return;
   // Already known on the first frame, so nothing covers the text of a wide column.
   beside = column.clientWidth >= BESIDE_WIDTH;
+  let first = true;
   const resize = new ResizeObserver(() => {
     const wide = column.clientWidth >= BESIDE_WIDTH;
-    if (beside && !wide && pmdPagesMode(documentId) === "pages") setMode("text");
+    // The first call may find a column still settling: not the user narrowing it.
+    if (!first && beside && !wide && pmdPagesMode(documentId) === "pages") setMode("text");
     beside = wide;
+    first = false;
   });
   resize.observe(column);
   return () => resize.disconnect();
@@ -379,12 +382,8 @@ $effect(() => {
 
 /** What the banners that stay at the top of the view take of it: they stick below its padding. */
 function stuckHeight(view: HTMLElement): number {
-  const stuck = [...view.querySelectorAll<HTMLElement>(".tandem-banner--sticky")];
-  if (stuck.length === 0) return 0;
-  return (
-    Number.parseFloat(getComputedStyle(view).paddingTop) +
-    Math.max(...stuck.map((b) => b.offsetHeight))
-  );
+  const height = view.querySelector<HTMLElement>(".tandem-sticky-banners")?.offsetHeight ?? 0;
+  return height && height + Number.parseFloat(getComputedStyle(view).paddingTop);
 }
 
 function watch(node: HTMLElement) {

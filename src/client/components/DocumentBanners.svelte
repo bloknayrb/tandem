@@ -33,15 +33,31 @@ const { tab, over, inSourceView, readOnly, docModals, aiReadiness }: Props = $pr
 let home = $state<HTMLElement>();
 let box = $state<HTMLElement>();
 
+/** A move takes the focus away and starts the slide-in again, as if the banners were new. */
+function move(moved: HTMLElement, place: (moved: HTMLElement) => void): void {
+  const focused = moved.contains(document.activeElement)
+    ? (document.activeElement as HTMLElement)
+    : null;
+  for (const banner of moved.querySelectorAll<HTMLElement>(".tandem-banner")) {
+    banner.style.animation = "none";
+  }
+  place(moved);
+  focused?.focus({ preventScroll: true });
+}
+
 $effect(() => {
   if (!over || !home || !box) return;
   const [to, from, moved] = [over, home, box];
-  to.prepend(moved);
+  move(moved, (box) => to.prepend(box));
   // An answered banner goes, and takes the focus with it: keep it in the pages,
   // where Escape and the arrow keys still work.
   let last: Node | null = null;
   const remember = (e: FocusEvent) => {
     last = e.target as Node;
+  };
+  // Gone to something else: a removal has nowhere it goes to.
+  const forget = (e: FocusEvent) => {
+    if (e.relatedTarget && !moved.contains(e.relatedTarget as Node)) last = null;
   };
   const gone = new MutationObserver(() => {
     if (!last || last.isConnected) return;
@@ -49,11 +65,13 @@ $effect(() => {
     if (document.activeElement === document.body) to.focus({ preventScroll: true });
   });
   moved.addEventListener("focusin", remember);
+  moved.addEventListener("focusout", forget);
   gone.observe(moved, { childList: true, subtree: true });
   return () => {
     moved.removeEventListener("focusin", remember);
+    moved.removeEventListener("focusout", forget);
     gone.disconnect();
-    from.append(moved);
+    move(moved, (box) => from.append(box));
   };
 });
 </script>
@@ -80,34 +98,38 @@ $effect(() => {
          conflict unsurfaced there is not a dead end — exiting source view shows
          the banner, and the source-view commit route refuses while a conflict
          is pending, surfacing the reason inline. -->
-    {#if tab && !inSourceView}
-      {#key tab.id}
-        <ExternalConflictBanner
-          ydoc={tab.ydoc}
-          documentId={tab.id}
-          fileName={tab.fileName}
-          format={tab.format}
-          source={tab.source}
-          {readOnly}
-          onCompare={docModals.openCompare}
-        />
-      {/key}
-    {/if}
-    <!-- #2273. Per-tab remount for the same in-flight reason as the conflict
-         banner above. Shown in source view too: neither reloads content, and a
-         source-view commit is itself a save that can raise them. -->
-    {#if tab}
-      {@const { ydoc, id: documentId, fileName } = tab}
-      {#key documentId}
-        <ReadOnlyFileBanner {ydoc} {documentId} {fileName} />
-        <PmdCommentsBanner {ydoc} {documentId} {fileName} />
-      {/key}
-    {/if}
+    <!-- One sticky box for the banners that stay in view: stuck one by one they
+         would lie over each other's buttons. -->
+    <div class="tandem-sticky-banners">
+      {#if tab && !inSourceView}
+        {#key tab.id}
+          <ExternalConflictBanner
+            ydoc={tab.ydoc}
+            documentId={tab.id}
+            fileName={tab.fileName}
+            format={tab.format}
+            source={tab.source}
+            {readOnly}
+            onCompare={docModals.openCompare}
+          />
+        {/key}
+      {/if}
+      <!-- #2273. Per-tab remount for the same in-flight reason as the conflict
+           banner above. Shown in source view too: neither reloads content, and a
+           source-view commit is itself a save that can raise them. -->
+      {#if tab}
+        {@const { ydoc, id: documentId, fileName } = tab}
+        {#key documentId}
+          <ReadOnlyFileBanner {ydoc} {documentId} {fileName} />
+        {/key}
+      {/if}
+    </div>
     <!-- ADR-057 PR 2: Claude kept this document's unsaved edits. Per-tab remount
          like the banners above. Shown in source view too: its Version history
          button leads to a restore, which `openVersionHistory` refuses there. -->
     {#if tab}
       {#key tab.id}
+        <PmdCommentsBanner ydoc={tab.ydoc} documentId={tab.id} fileName={tab.fileName} />
         <KeptEditsBanner
           documentId={tab.id}
           fileName={tab.fileName}
@@ -129,5 +151,11 @@ $effect(() => {
 <style>
   .contents {
     display: contents;
+  }
+
+  .tandem-sticky-banners {
+    position: sticky;
+    top: 0;
+    z-index: var(--tandem-z-sticky);
   }
 </style>

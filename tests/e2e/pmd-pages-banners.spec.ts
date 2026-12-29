@@ -149,6 +149,12 @@ test("Escape in a banner's field stays in Pages", async ({ page }) => {
   // The one banner moves with the view, half-typed name and all.
   await page.getByTestId("pmd-view-switch-text").click();
   await expect(page.getByTestId("editor-scroll-container").locator(name)).toHaveValue("Sam");
+  // Widening the window moves it too, and the caret stays in the field.
+  await page.getByTestId("pmd-view-switch-pages").click();
+  await name.focus();
+  await page.setViewportSize({ width: 1800, height: 900 });
+  await expect(page.getByTestId("editor-scroll-container").locator(name)).toBeFocused();
+  await page.setViewportSize({ width: 1000, height: 800 });
   await page.getByTestId("pmd-view-switch-pages").click();
   await expect(pages.locator(name)).toHaveValue("Sam");
   await pages.focus();

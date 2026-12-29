@@ -3,8 +3,8 @@ import { SvelteMap, SvelteSet } from "svelte/reactivity";
 /**
  * Each open `.pmd`'s Text/Pages choice (pmd-render page-layout plan), kept
  * across tab switches, and whether its pages show beside the text (a wide
- * column) or over it. App reads `pmdPagesCover` to hide the format bar while
- * Pages cover the editor, since its buttons would act on text the user cannot
+ * column) or over it. App hides the format bar while
+ * Pages cover the editor (`PmdPages` tells it, through `overText`), since its buttons would act on text the user cannot
  * see; beside the text the bar stays.
  */
 /** "edit": the text drawn on its pages and edited there (plan step 4; offered only where checked). */

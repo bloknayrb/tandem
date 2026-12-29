@@ -16,4 +16,15 @@ describe("the document's banners", () => {
     expect(column).toMatch(/<DocumentBanners\b[^>]*over=\{pagesOverText\}/);
     expect(column).toMatch(/<PmdPages\b[^\n]*bind:overText=\{pagesOverText\}/);
   });
+
+  it("share one sticky box if they stick, so none lies over another's buttons", () => {
+    const dir = join(process.cwd(), "src/client/components");
+    const source = (name: string) => readFileSync(join(dir, `${name}.svelte`), "utf8");
+    const all = source("DocumentBanners");
+    const box = all.slice(all.indexOf('<div class="tandem-sticky-banners">'));
+    const mounted = (part: string) => [...part.matchAll(/<(\w+Banner)\b/g)].map((m) => m[1]);
+    const sticky = mounted(all).filter((name) => source(name).includes("tandem-banner--sticky"));
+    expect(sticky.length).toBeGreaterThan(1);
+    expect(mounted(box.slice(0, box.indexOf("</div>")))).toEqual(sticky);
+  });
 });

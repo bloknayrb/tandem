@@ -108,8 +108,9 @@ body.tandem-reduce-motion .tandem-banner {
   outline-color: var(--tandem-warning-fg-strong);
 }
 
-/* Sticky within a scrolling ancestor — currently ExternalConflictBanner only
-   (#1238 review finding). A normal-flow banner inside `.editor-scroll` can
+/* Sticky within a scrolling ancestor (#1238 review finding). In the app the
+   box around these in DocumentBanners.svelte is what sticks, so two of them
+   don't lie over each other. A normal-flow banner inside `.editor-scroll` can
    scroll off-screen in a long document while it's silently blocking autosave,
    with no other persistent in-editor signal. `top: 0` pins it to the top of
    the nearest scrolling ancestor, which is exactly `.editor-scroll` for this
