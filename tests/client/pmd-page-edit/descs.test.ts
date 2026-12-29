@@ -7,7 +7,7 @@
 import { Editor } from "@tiptap/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensions";
-import { blockDescs } from "../../../src/client/editor/pmd-page-edit/descs";
+import { blockDescs, unkept } from "../../../src/client/editor/pmd-page-edit/descs";
 
 const editors: Editor[] = [];
 afterEach(() => {
@@ -90,5 +90,14 @@ describe("blockDescs", () => {
     const after = blockDescs(e.view)!;
     expect(after.get(second)!.matches(was)).toBe(false);
     expect(after.get(0)!.matches(first)).toBe(true);
+  });
+});
+
+describe("unkept", () => {
+  it("without descs, keeps every length within a layout and drops them after a new one", () => {
+    const known = new Map([["pmd-pe-x1", {}]]);
+    const paired = [{ prefix: "pmd-pe-x1", pos: 0 }];
+    expect(unkept(known, paired, null, null, false)).toEqual([]);
+    expect(unkept(known, paired, null, null, true)).toEqual(["pmd-pe-x1"]);
   });
 });

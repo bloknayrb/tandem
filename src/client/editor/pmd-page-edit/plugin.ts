@@ -677,7 +677,13 @@ class PageEditView {
     scale: string,
   ): { relaid: boolean; base: ReadonlySet<number> | null } {
     const relaid = this.measuredLayout !== applied;
-    const diffed = relaid && this.measuredAt === scale && st.relaid?.from === this.measuredLayout;
+    // Diffed only when the last pass read every edit the old layout had: a
+    // page changed after it, on the old pages, may be on none of the new
+    // layout's rebuilt blocks (a free block's key is "" both times).
+    const p = this.passed;
+    const caughtUp = !!p && p.log.since(p.gen)?.size === 0;
+    const diffed =
+      relaid && caughtUp && this.measuredAt === scale && st.relaid?.from === this.measuredLayout;
     const base = diffed ? (st.relaid?.pages ?? null) : null;
     if (this.measuredAt !== scale) this.forget();
     else if (relaid) this.relaid(applied, base !== null);

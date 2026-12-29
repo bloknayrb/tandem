@@ -168,8 +168,11 @@ export function unkept(
   for (const b of paired) {
     const l = known.get(b.prefix);
     if (!l) continue;
-    if (!descs || !elAt || !l.dom) out.push(b.prefix);
-    else if (!(relaid ? stillFits(l, b, descs, keys) : elAt(b.pos) === l.dom.el))
+    // Without a desc to compare, kept within one layout (as before PR 4.7),
+    // and measured afresh after a new one.
+    if (!descs || !elAt || !l.dom) {
+      if (relaid) out.push(b.prefix);
+    } else if (!(relaid ? stillFits(l, b, descs, keys) : elAt(b.pos) === l.dom.el))
       out.push(b.prefix);
   }
   return out;
