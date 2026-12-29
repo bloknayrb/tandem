@@ -155,11 +155,7 @@ describe("licence module seam (#1521)", () => {
   it("the define-less roots are derived from tsup's sidecar entries", () => {
     expect(SIDECAR_ENTRIES.length).toBeGreaterThan(0);
     expect(SIDECAR_ENTRIES).toEqual(
-      expect.arrayContaining([
-        "src/channel/index.ts",
-        "src/monitor/index.ts",
-        "src/stdio-bridge/index.ts",
-      ]),
+      expect.arrayContaining(["src/channel/index.ts", "src/stdio-bridge/index.ts"]),
     );
     for (const entry of SIDECAR_ENTRIES) {
       expect(SRC_FILES.has(entry), `${entry} exists`).toBe(true);

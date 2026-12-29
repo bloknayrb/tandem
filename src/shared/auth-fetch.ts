@@ -22,7 +22,7 @@ let _warnedInvalidToken = false;
  * Fetch wrapper that automatically injects `Authorization: Bearer <token>`
  * when a resolved Tandem auth token is set and valid.
  *
- * This is the forgiving variant — used by monitor/channel which may run in
+ * This is the forgiving variant — used by the channel shim, which may run in
  * loopback-only mode without a token. Invalid or absent tokens are silently
  * ignored (no exit-1). The strict validation lives in mcp-stdio.ts only.
  * When the token is set but fails validation, a one-time warning is emitted

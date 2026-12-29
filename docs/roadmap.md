@@ -31,8 +31,6 @@ moves to the next one. An item without an issue gets one when its work starts.
   Linux (#2864), and the Linux desktop app, whose WebKitGTK engine has no fidelity check yet.
 - **Compare for `.pmd` when a file changed on disk.** `.md` and `.txt` files are shown side by side; a `.pmd`
   joins only if both sides can be read the same way.
-- **Remove the old plugin monitor** (`src/monitor/`, `tandem monitor`): the Claude Code plugin stopped using
-  it in 1.3 (#2015), and older plugins run the copy in their own pinned npm version.
 
 ## 1.6: cloud model keys
 

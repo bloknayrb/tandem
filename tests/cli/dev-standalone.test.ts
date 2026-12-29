@@ -56,7 +56,7 @@ describe("dev standalone runner", () => {
     // Tear down every fake child the test created. `launchStandalone` calls
     // `attachUnexpectedExit(child, ...)` which registers a `child.once("exit")`
     // listener whose callback closes over the whole `children` array,
-    // `shutdownState`, and `process.exit`. The "does not start the monitor"
+    // `shutdownState`, and `process.exit`. The "starts no push consumer"
     // test never kills its (fake) children, so without explicit teardown those
     // listeners — plus two undestroyed PassThrough streams per child — stay
     // retained in the shared worker after the test ends.
@@ -129,7 +129,7 @@ describe("dev standalone runner", () => {
     );
   });
 
-  it("never spawns the monitor, before or after the backend probe resolves", async () => {
+  it("never spawns a push consumer, before or after the backend probe resolves", async () => {
     const spawnCalls: Array<{ command: string; args: string[]; env?: NodeJS.ProcessEnv }> = [];
     const ready = createDeferred<void>();
     const fakeSpawn = (
@@ -167,11 +167,10 @@ describe("dev standalone runner", () => {
     const runtime = await launchPromise;
 
     // Pins the REMOVAL, not the ordering: this used to be `toHaveLength(3)`
-    // with `src/monitor/index.ts` third. Why it went is in the comment at the
+    // with the plugin monitor third. Why it went is in the comment at the
     // old spawn site in `scripts/dev-standalone.mjs`.
     expect(spawnCalls).toHaveLength(2);
-    expect(spawnCalls.some((c) => c.args.includes("src/monitor/index.ts"))).toBe(false);
-    expect(runtime).not.toHaveProperty("monitor");
+    expect(Object.keys(runtime).sort()).toEqual(["baseUrl", "client", "server"]);
   });
 
   it("a TANDEM_MODELS_DEV_ORIGIN the developer exported is passed through unchanged (#2404)", async () => {

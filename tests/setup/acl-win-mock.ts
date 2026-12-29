@@ -36,7 +36,7 @@
  * identity test, which checks only its own import, would still pass.
  *
  * Not covered: child processes a test starts (a real server, the stdio
- * bridge, the monitor CLI) load the real module and run real icacls in their
+ * bridge) load the real module and run real icacls in their
  * own app-data dir. Those tests keep deleting with `fs.rm(..., { maxRetries })`.
  *
  * This relies on vitest's default per-file isolation; the wiring test fails if

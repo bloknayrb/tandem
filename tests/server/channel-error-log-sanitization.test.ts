@@ -125,6 +125,16 @@ describe("#1822 item 1 — channel route logs are sanitized before they reach th
     expect(line).not.toContain("\u001b]0;pwned");
   });
 
+  it("still accepts the code a pre-1.3 plugin's own pinned monitor sends", () => {
+    // `tandem monitor` was removed in 1.5, but an old plugin runs an old package.
+    const res = call("POST /api/channel-error", {
+      error: "MONITOR_CONNECT_FAILED",
+      message: "lost connection",
+    });
+    expect(res._status).toBe(200);
+    expect(logged()).toContain("MONITOR_CONNECT_FAILED");
+  });
+
   it("(b) strips escapes from BOTH fields on the UNKNOWN_CODE arm, and still logs", () => {
     const res = call("POST /api/channel-error", {
       error: ESCAPE_PAYLOAD,

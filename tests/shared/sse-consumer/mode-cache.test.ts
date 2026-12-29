@@ -1,21 +1,27 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { connectAndStream } from "../../src/monitor/index.js";
 import {
   ControllableStream,
   createFetchStub,
-  installMonitorFakeTimers,
+  installConsumerFakeTimers,
   sseFrame,
   sseResponse,
-} from "./fetch-harness.js";
+} from "../../helpers/fetch-harness.js";
+import {
+  connectAndStream,
+  deliveredTypes,
+  getCachedMode,
+  getModeSync,
+  resetConsumerHost,
+  startConsumer,
+} from "../../helpers/sse-consumer-host.js";
 
 describe("getCachedMode stale-preserving", () => {
   let stub: ReturnType<typeof createFetchStub>;
-  beforeEach(async () => {
-    installMonitorFakeTimers();
+  beforeEach(() => {
+    installConsumerFakeTimers();
     stub = createFetchStub();
     stub.install();
-    const mod = await import("../../src/monitor/index.js");
-    mod._resetMonitorStateForTests();
+    resetConsumerHost();
   });
   afterEach(() => {
     stub.restore();
@@ -29,20 +35,17 @@ describe("getCachedMode stale-preserving", () => {
     stub.on("/api/mode", () => {
       throw new Error("ECONNREFUSED");
     });
-    const { getCachedMode } = await import("../../src/monitor/index.js");
     const mode = await getCachedMode();
     expect(mode).toBe("tandem");
   });
 
   it("returns the cold-start default 'tandem' when /api/mode returns 500 on a true cold start", async () => {
     stub.on("/api/mode", () => new Response("err", { status: 500 }));
-    const { getCachedMode } = await import("../../src/monitor/index.js");
     const mode = await getCachedMode();
     expect(mode).toBe("tandem");
   });
 
   it("uses the cold-start default for non-JSON / unrecognized / missing mode on cold start", async () => {
-    const { getCachedMode } = await import("../../src/monitor/index.js");
     // non-JSON HTML
     stub.on(
       "/api/mode",
@@ -74,7 +77,6 @@ describe("getCachedMode stale-preserving", () => {
       if (callCount === 1) throw new Error("transient");
       return new Response(JSON.stringify({ mode: "solo" }), { status: 200 });
     });
-    const { getCachedMode } = await import("../../src/monitor/index.js");
     const first = await getCachedMode();
     expect(first).toBe("tandem"); // cold-start failure → cold-start default
     const second = await getCachedMode();
@@ -91,7 +93,6 @@ describe("getCachedMode stale-preserving", () => {
       if (shouldFail) throw new Error("ECONNREFUSED");
       return new Response(JSON.stringify({ mode: "tandem" }), { status: 200 });
     });
-    const { getCachedMode } = await import("../../src/monitor/index.js");
     expect(await getCachedMode()).toBe("tandem");
 
     // Move past the TTL so the next call actually re-fetches, then fail.
@@ -106,7 +107,6 @@ describe("getCachedMode stale-preserving", () => {
       if (shouldFail) return new Response("err", { status: 503 });
       return new Response(JSON.stringify({ mode: "solo" }), { status: 200 });
     });
-    const { getCachedMode } = await import("../../src/monitor/index.js");
     expect(await getCachedMode()).toBe("solo");
 
     shouldFail = true;
@@ -117,7 +117,6 @@ describe("getCachedMode stale-preserving", () => {
   it("only changes mode when the server reports a new mode (user toggled)", async () => {
     let serverMode: "tandem" | "solo" = "tandem";
     stub.on("/api/mode", () => new Response(JSON.stringify({ mode: serverMode }), { status: 200 }));
-    const { getCachedMode } = await import("../../src/monitor/index.js");
     expect(await getCachedMode()).toBe("tandem");
 
     serverMode = "solo"; // user toggled
@@ -131,14 +130,13 @@ describe("getCachedMode stale-preserving", () => {
       if (shouldFail) throw new Error("refused");
       return new Response(JSON.stringify({ mode: "tandem" }), { status: 200 });
     });
-    const mod = await import("../../src/monitor/index.js");
-    await mod.getCachedMode();
-    expect(mod.getModeSync()).toBe("tandem");
+    await getCachedMode();
+    expect(getModeSync()).toBe("tandem");
 
     shouldFail = true;
     await vi.advanceTimersByTimeAsync(2_500);
-    await mod.getCachedMode();
-    expect(mod.getModeSync()).toBe("tandem"); // hot path still sees the real mode
+    await getCachedMode();
+    expect(getModeSync()).toBe("tandem"); // hot path still sees the real mode
   });
 });
 
@@ -146,12 +144,11 @@ describe("startup cache warm", () => {
   let stub: ReturnType<typeof createFetchStub>;
   let exitSpy: ReturnType<typeof vi.spyOn>;
 
-  beforeEach(async () => {
-    installMonitorFakeTimers();
+  beforeEach(() => {
+    installConsumerFakeTimers();
     stub = createFetchStub();
     stub.install();
-    const mod = await import("../../src/monitor/index.js");
-    mod._resetMonitorStateForTests();
+    resetConsumerHost();
     exitSpy = vi.spyOn(process, "exit").mockImplementation((() => {
       throw new Error("process.exit called");
     }) as never);
@@ -164,15 +161,13 @@ describe("startup cache warm", () => {
     exitSpy.mockRestore();
   });
 
-  it("main() calls /api/mode once before attempting SSE connection", async () => {
-    const { main } = await import("../../src/monitor/index.js");
-
+  it("the consumer calls /api/mode once before attempting SSE connection", async () => {
     stub.on("/api/mode", () => new Response(JSON.stringify({ mode: "solo" }), { status: 200 }));
     stub.on("/api/events", () => {
       throw new Error("skip SSE for this test");
     });
 
-    void main().catch(() => {});
+    void startConsumer().catch(() => {});
     // Yield once to let the startup warm-up fetch resolve.
     await vi.advanceTimersByTimeAsync(1);
 
@@ -190,21 +185,17 @@ describe("startup cache warm", () => {
 
 describe("background mode refresh", () => {
   let stub: ReturnType<typeof createFetchStub>;
-  let stdoutSpy: ReturnType<typeof vi.spyOn>;
 
-  beforeEach(async () => {
-    installMonitorFakeTimers();
+  beforeEach(() => {
+    installConsumerFakeTimers();
     stub = createFetchStub();
     stub.install();
     stub.on("/api/channel-awareness", () => new Response("", { status: 200 }));
-    stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-    const mod = await import("../../src/monitor/index.js");
-    mod._resetMonitorStateForTests();
+    resetConsumerHost();
   });
   afterEach(() => {
     stub.restore();
     vi.useRealTimers();
-    stdoutSpy.mockRestore();
   });
 
   it("event delivery is not blocked by a slow /api/mode response", async () => {
@@ -239,20 +230,9 @@ describe("background mode refresh", () => {
 
     // Advance time but DO NOT resolve /api/mode
     await vi.advanceTimersByTimeAsync(100);
-    // stdout should already carry the wake line (cached default is "tandem",
-    // non-blocking). What this test is really pinning is that the mode fetch
-    // does not BLOCK delivery, so it asserts on the event type — the filename
-    // it used to match on is payload and, since #1354, deliberately absent.
-    //
-    // The vehicle is `annotation:created` rather than the `document:opened` it
-    // used to push: the emit gate now drops non-wake-worthy types, so a
-    // `document:*` fixture would assert an empty stdout and go green whether or
-    // not the mode fetch blocked delivery.
-    const stdoutWrites = stdoutSpy.mock.calls.map((c: unknown[]) => String(c[0])).join("");
-    // Whole line, not `toContain` plus a list of absences: the fixture's own
-    // literals are the only thing an absence list can refuse, so a leak of a
-    // field this fixture does not happen to carry would pass it.
-    expect(stdoutWrites).toBe("Tandem: annotation:created — call tandem_checkInbox for details\n");
+    // The cached default is "tandem", so the event is already delivered: the mode
+    // fetch does not block it.
+    expect(deliveredTypes()).toEqual(["annotation:created"]);
 
     // Now resolve mode and end the stream
     modeResolve?.(new Response(JSON.stringify({ mode: "tandem" }), { status: 200 }));
@@ -269,9 +249,8 @@ describe("background mode refresh", () => {
       return new Response(JSON.stringify({ mode: "tandem" }), { status: 200 });
     });
 
-    const mod = await import("../../src/monitor/index.js");
-    await mod.getCachedMode();
-    expect(mod.getModeSync()).toBe("tandem");
+    await getCachedMode();
+    expect(getModeSync()).toBe("tandem");
     const successCalls = modeCallCount;
 
     // Switch /api/mode into failure mode, then stream 10 non-chat events past
@@ -299,7 +278,7 @@ describe("background mode refresh", () => {
     await p.catch(() => {});
 
     // Stale cache preserved despite repeated refresh failures.
-    expect(mod.getModeSync()).toBe("tandem");
+    expect(getModeSync()).toBe("tandem");
     // Rate-limiter should keep failure fetches well below 10 (one per ~2s window).
     const failureCalls = modeCallCount - successCalls;
     expect(failureCalls).toBeLessThanOrEqual(12);
@@ -313,15 +292,14 @@ describe("background mode refresh", () => {
       return new Response(JSON.stringify({ mode: "tandem" }), { status: 200 });
     });
 
-    const mod = await import("../../src/monitor/index.js");
-    await mod.getCachedMode();
+    await getCachedMode();
     // Cold-start failure → documented cold-start default (TANDEM_MODE_DEFAULT).
-    expect(mod.getModeSync()).toBe("tandem");
+    expect(getModeSync()).toBe("tandem");
     expect(modeCallCount).toBe(1);
 
     const stream = new ControllableStream();
     stub.on("/api/events", () => sseResponse(stream));
-    const p = mod.connectAndStream(undefined, () => {});
+    const p = connectAndStream(undefined, () => {});
 
     for (let i = 0; i < 10; i++) {
       stream.push(

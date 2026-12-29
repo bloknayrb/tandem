@@ -69,7 +69,7 @@ const fileEntry = (total: number, covered: number) => ({
  * refusal it triggers is attributable to that change. A fixture that already
  * fails for an unrelated reason proves nothing about the check under test.
  */
-const AREAS = ["server", "client", "shared", "cli", "channel", "monitor", "stdio-bridge"];
+const AREAS = ["server", "client", "shared", "cli", "channel", "stdio-bridge"];
 
 function validInput(overrides: { onDisk?: string[]; summary?: Record<string, unknown> } = {}) {
   const onDisk = [
@@ -228,11 +228,11 @@ describe("coverage baseline: refusals", () => {
     const r = refused(
       buildManifest({
         ...input,
-        onDisk: input.onDisk.filter((f) => !f.startsWith("src/monitor/")),
+        onDisk: input.onDisk.filter((f) => !f.startsWith("src/channel/")),
       }),
     );
     expect(r.message).toContain("not on disk");
-    expect(r.message).toContain("monitor");
+    expect(r.message).toContain("channel");
   });
 
   it("refuses an area whose files are ABSENT from the report, not merely at zero", () => {
@@ -241,10 +241,10 @@ describe("coverage baseline: refusals", () => {
     // and zero look identical in a percentage and are opposite failures.
     const input = validInput();
     const summary = clone(input.summary) as Record<string, unknown>;
-    delete summary[key("src/monitor/index.ts")];
+    delete summary[key("src/channel/index.ts")];
     const r = refused(buildManifest({ ...input, summary }));
     expect(r.message).toContain("NOTHING in the report");
-    expect(r.message).toContain("src/monitor/");
+    expect(r.message).toContain("src/channel/");
   });
 
   it("refuses when a whole vitest project's areas are missing from the report", () => {
@@ -255,7 +255,7 @@ describe("coverage baseline: refusals", () => {
     // only one of two projects published successfully.
     const input = validInput();
     const summary = clone(input.summary) as Record<string, unknown>;
-    for (const area of ["server", "cli", "channel", "monitor", "shared", "stdio-bridge"]) {
+    for (const area of ["server", "cli", "channel", "shared", "stdio-bridge"]) {
       delete summary[key(`src/${area}/index.ts`)];
     }
     const r = refused(buildManifest({ ...input, summary }));

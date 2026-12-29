@@ -39,7 +39,6 @@
     "exports|tests/server/local-model/run-ending-helpers.ts|PAST_FLUSH_CHARS",
     "files|scripts/fixtures/make-perf-doc.mjs|scripts/fixtures/make-perf-doc.mjs",
     "files|scripts/spikes/probe-launcher.mjs|scripts/spikes/probe-launcher.mjs",
-    "files|scripts/spikes/probe-monitor-viability.ts|scripts/spikes/probe-monitor-viability.ts",
     "files|scripts/spikes/probe-plugin-delivery.ts|scripts/spikes/probe-plugin-delivery.ts",
     "files|scripts/spikes/probe-session-resume.ts|scripts/spikes/probe-session-resume.ts",
     "files|scripts/spikes/session-monitor-user-event.mjs|scripts/spikes/session-monitor-user-event.mjs",

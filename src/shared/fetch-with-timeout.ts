@@ -1,7 +1,7 @@
 /**
  * Shared fetch-with-timeout helper.
  *
- * Used by `src/monitor/index.ts` and `src/channel/` (event-bridge + run) to
+ * Used by `src/channel/run.ts` and the shared SSE consumer to
  * give every outbound HTTP call a bounded deadline. Without this, a half-open
  * upstream wedges the caller silently — see #336 (silent failures) and #364
  * (event-bridge transport timeout symmetry).

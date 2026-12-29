@@ -575,7 +575,7 @@ export const CHANNEL_SSE_KEEPALIVE_MS = 15_000; // 15 seconds
 export const CHANNEL_MAX_RETRIES = 5;
 export const CHANNEL_RETRY_DELAY_MS = 2_000;
 
-// Channel shim per-request timeouts. Mirror the monitor pattern (#364) so a
+// Channel shim per-request timeouts. They exist (#364) so a
 // half-open Tandem server can't wedge `tandem_reply` or the event-bridge SSE
 // handshake / awareness / mode / error-report POSTs.
 // Intentionally separate constants per endpoint so a slow endpoint doesn't

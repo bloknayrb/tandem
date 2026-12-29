@@ -1,33 +1,34 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { connectAndStream, getCachedMode } from "../../src/monitor/index.js";
 import {
   ControllableStream,
   createFetchStub,
-  installMonitorFakeTimers,
+  installConsumerFakeTimers,
   sseFrame,
   sseResponse,
-} from "./fetch-harness.js";
+} from "../../helpers/fetch-harness.js";
+import {
+  connectAndStream,
+  deliveredTypes,
+  getCachedMode,
+  resetConsumerHost,
+} from "../../helpers/sse-consumer-host.js";
 
 describe("solo-mode event filtering", () => {
   let stub: ReturnType<typeof createFetchStub>;
   let stream: ControllableStream;
-  let stdoutSpy: ReturnType<typeof vi.spyOn>;
 
-  beforeEach(async () => {
-    installMonitorFakeTimers();
+  beforeEach(() => {
+    installConsumerFakeTimers();
     stub = createFetchStub();
     stub.install();
     stream = new ControllableStream();
     stub.on("/api/events", () => sseResponse(stream));
     stub.on("/api/channel-awareness", () => new Response("", { status: 200 }));
-    stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-    const mod = await import("../../src/monitor/index.js");
-    mod._resetMonitorStateForTests();
+    resetConsumerHost();
   });
   afterEach(() => {
     stub.restore();
     vi.useRealTimers();
-    stdoutSpy.mockRestore();
   });
 
   it("suppresses non-chat events when mode is solo, still advancing the event id", async () => {
@@ -40,12 +41,6 @@ describe("solo-mode event filtering", () => {
     // so the cache must be seeded before the first event is processed.
     await getCachedMode();
 
-    // A WAKE-WORTHY non-chat event, deliberately. This pushed `document:opened`
-    // until the emit gate started dropping non-wake-worthy types — at which
-    // point the assertion went hollow: stdout would be empty in Tandem mode
-    // too, so the test would have gone on passing with the Solo gate deleted.
-    // The vehicle for "X is suppressed" must be something that is otherwise
-    // emitted (lesson 96).
     stream.push(
       sseFrame(
         {
@@ -60,7 +55,7 @@ describe("solo-mode event filtering", () => {
     stream.end();
     await promise.catch(() => {});
 
-    expect(stdoutSpy).not.toHaveBeenCalled();
+    expect(deliveredTypes()).toEqual([]);
     // Suppressed events still advance the event id, so a reconnect does not
     // re-deliver them.
     expect(onEventId).toHaveBeenCalledWith("e1");
@@ -105,7 +100,7 @@ describe("solo-mode event filtering", () => {
     stream.end();
     await promise.catch(() => {});
 
-    expect(stdoutSpy).toHaveBeenCalled();
+    expect(deliveredTypes()).toEqual(["annotation:created"]);
   });
 
   // The exemption must be exactly the disjoint `wake_` namespace and nothing
@@ -138,7 +133,7 @@ describe("solo-mode event filtering", () => {
     stream.end();
     await promise.catch(() => {});
 
-    expect(stdoutSpy).not.toHaveBeenCalled();
+    expect(deliveredTypes()).toEqual([]);
   });
 
   it("ALWAYS delivers chat:message events regardless of mode", async () => {
@@ -163,7 +158,7 @@ describe("solo-mode event filtering", () => {
     stream.end();
     await promise.catch(() => {});
 
-    expect(stdoutSpy).toHaveBeenCalled();
+    expect(deliveredTypes()).toEqual(["chat:message"]);
   });
 
   it("delivers non-chat wake-worthy events when mode is tandem", async () => {
@@ -188,38 +183,12 @@ describe("solo-mode event filtering", () => {
     stream.end();
     await promise.catch(() => {});
 
-    expect(stdoutSpy).toHaveBeenCalled();
-  });
-
-  // The counterpart, and the reason the two tests above no longer use
-  // `document:*`: silence there is the EMIT gate, not the Solo gate. Without
-  // this test nothing distinguishes the two causes, and "suppressed in Solo"
-  // would be indistinguishable from "never printed at all".
-  it("prints nothing for document:* even in tandem — not wake-worthy", async () => {
-    stub.on("/api/mode", () => new Response(JSON.stringify({ mode: "tandem" }), { status: 200 }));
-    const promise = connectAndStream(
-      undefined,
-      () => {},
-      () => {},
-    );
-
-    for (const type of ["document:opened", "document:closed", "document:switched"] as const) {
-      stream.push(
-        sseFrame(
-          { id: type, type, timestamp: 1, payload: { fileName: "a.md", format: "md" } },
-          type,
-        ),
-      );
-    }
-    stream.end();
-    await promise.catch(() => {});
-
-    expect(stdoutSpy).not.toHaveBeenCalled();
+    expect(deliveredTypes()).toEqual(["annotation:created"]);
   });
 
   // #2069: `document:*` now fires on every tab click, open and close. The shared
-  // consumer's awareness side effect runs AFTER `onEvent`, independent of the
-  // monitor's emit gate, so without its own gate each tab click would post
+  // consumer's awareness side effect runs AFTER `onEvent`, so without its own
+  // gate each tab click would post
   // "processing: document:switched" and show Claude busy on a document it was
   // never asked about.
   async function awarenessPostsFor(type: string, payload: Record<string, unknown>) {
