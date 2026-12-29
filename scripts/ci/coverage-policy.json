@@ -1,7 +1,9 @@
 {
   "$comment": [
     "Per-module coverage floors for the modules Units 5, 7, 8 and 10 of the",
-    "maintainability programme extracted. Read scripts/ci/coverage-gate.mjs first --",
+    "maintainability programme extracted, and for the event-stream reader the",
+    "removed plugin monitor left behind (unit remove-monitor), which only the",
+    "channel shim runs now. Read scripts/ci/coverage-gate.mjs first --",
     "its header states what these floors can and cannot detect, and the answer is",
     "narrower than 'coverage gate' suggests.",
     "",

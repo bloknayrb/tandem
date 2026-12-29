@@ -37,9 +37,9 @@ export function deliveredTypes(): string[] {
   return deliveries.map((e) => e.type);
 }
 
-function options(): EventConsumerOptions {
+function options(tandemUrl = URL_UNDER_TEST): EventConsumerOptions {
   return {
-    tandemUrl: URL_UNDER_TEST,
+    tandemUrl,
     logPrefix: LOG_PREFIX,
     errorCode: CHANNEL_CONNECT_FAILED,
     onEvent: (event) => {
@@ -64,8 +64,9 @@ export function connectAndStream(
   lastEventId: string | undefined,
   onEventId: (id: string) => void,
   onStable: () => void = () => {},
+  tandemUrl?: string,
 ): Promise<void> {
-  return connectAndStreamOnce(options(), lastEventId, { onEventId, onStable });
+  return connectAndStreamOnce(options(tandemUrl), lastEventId, { onEventId, onStable });
 }
 
 /** The full retry loop. It never settles: do not await it. */

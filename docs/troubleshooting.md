@@ -7,7 +7,7 @@ Common first-launch and runtime issues, with diagnostic steps.
 **Contents**
 
 - **Setup and connection:** [Quick diagnostic](#quick-diagnostic) · [Windows SmartScreen warning](#windows-smartscreen-warning) · ["MCP failed to connect"](#claude-code-says-mcp-failed-to-connect) · [Connected but tools fail](#mcp-shows-connected-but-tandem-tools-fail) · [Claude doesn't know Tandem](#claude-doesnt-seem-to-know-what-tandem-is) · [Tandem can't start Claude on Windows](#tandem-cant-start-claude-on-windows-but-claude-works-in-a-terminal) · ["Set up Claude Code" when it is installed](#tandem-says-set-up-claude-code-but-claude-code-is-already-installed) · [Port already in use](#port-already-in-use) · [`TANDEM_BIND_HOST` refused](#tandem_bind_host-is-not-supported-in-this-version)
-- **Claude isn't reacting:** [A message or comment got no response](#i-sent-a-chat-message-or-left-a-comment-and-nothing-happened) · [No hello from Tandem's Claude](#tandems-claude-didnt-say-hello) · [Channel shim fails to start](#channel-shim-fails-to-start) · [Plugin install: "unsafe location"](#claude-plugin-install-fails-command-git-not-found-or-is-in-an-unsafe-location-current-directory) · [The plugin doesn't wake Claude](#the-plugin-doesnt-wake-claude) · [Plugin monitor exit 127](#plugin-monitor-reports-script-failed-exit-127) · [Plugin tools missing: Node.js not found](#plugin-tools-missing-nodejs-not-found) · [Claude Desktop: failed to spawn](#failed-to-spawn-process-no-such-file-or-directory-claude-desktop) · [Plugin install fails to clone](#claude-plugin-install-fails-to-clone-ssh-vs-https) · [Stale global `tandem-editor`](#stale-global-tandem-editor-shadows-the-pinned-version)
+- **Claude isn't reacting:** [A message or comment got no response](#i-sent-a-chat-message-or-left-a-comment-and-nothing-happened) · [No hello from Tandem's Claude](#tandems-claude-didnt-say-hello) · [Channel shim fails to start](#channel-shim-fails-to-start) · [Plugin install: "unsafe location"](#claude-plugin-install-fails-command-git-not-found-or-is-in-an-unsafe-location-current-directory) · [The plugin doesn't wake Claude](#the-plugin-doesnt-wake-claude) · [Plugin monitor exit 127](#plugin-monitor-reports-script-failed-exit-127) · [Plugin tools missing: Node.js not found](#plugin-tools-missing-nodejs-not-found) · [Claude Desktop: failed to spawn](#failed-to-spawn-process-no-such-file-or-directory-claude-desktop) · [Plugin install fails to clone](#claude-plugin-install-fails-to-clone-ssh-vs-https) · [Stale global `tandem-editor`](#stale-global-tandem-editor-runs-instead-of-the-current-one)
 - **Local models:** [A local model doesn't answer](#a-local-model-doesnt-answer)
 - **Editor and documents:** [Server unavailable / lost connection](#editor-shows-server-unavailable-or-weve-lost-the-connection-to-the-tandem-server) · [Empty editor](#empty-editor-with-no-document) · [A link won't open](#a-link-in-the-document-wont-open) · [Double-clicking a file does nothing](#double-clicking-a-file-does-nothing) · [Settings are read-only](#settings-say-they-are-read-only) · ["May not have finished updating"](#tandem-may-not-have-finished-updating) · [Needs a newer macOS](#tandem-needs-a-newer-macos) · [A Linux update stops on `libatomic`](#a-linux-update-stops-on-libatomic) · [A document will not open](#a-document-will-not-open--a-tab-did-not-come-back) · [Recovering a previous version](#recovering-a-previous-version-of-a-document)
 - **Resetting and reporting:** [Reset session state](#reset-session-state) · [Reading server logs](#reading-server-logs) · [Sharing diagnostics](#sharing-diagnostics)
@@ -285,7 +285,7 @@ One combination can arise without you enabling anything twice, and may make Clau
 
 **One caveat `tandem doctor` cannot resolve for you.** If a consumer *is* attached, that proves events reach the shim — not that Claude sees them. A session started without the flag still runs a channel shim that receives every event and discards it, because whether the channel is honored is decided inside Claude Code and never reported back. If push looks attached and Claude still isn't reacting, start the session with the flag explicitly rather than assuming the config alone is enough.
 
-Related: [Channel shim fails to start](#channel-shim-fails-to-start), [`claude plugin install` fails with "unsafe location"](#claude-plugin-install-fails-command-git-not-found-or-is-in-an-unsafe-location-current-directory), [`claude plugin install` fails to clone](#claude-plugin-install-fails-to-clone-ssh-vs-https), [Plugin monitor exit 127](#plugin-monitor-reports-script-failed-exit-127), [Stale global `tandem-editor`](#stale-global-tandem-editor-shadows-the-pinned-version).
+Related: [Channel shim fails to start](#channel-shim-fails-to-start), [`claude plugin install` fails with "unsafe location"](#claude-plugin-install-fails-command-git-not-found-or-is-in-an-unsafe-location-current-directory), [`claude plugin install` fails to clone](#claude-plugin-install-fails-to-clone-ssh-vs-https), [Plugin monitor exit 127](#plugin-monitor-reports-script-failed-exit-127), [Stale global `tandem-editor`](#stale-global-tandem-editor-runs-instead-of-the-current-one).
 
 ## Tandem's Claude didn't say hello
 
@@ -656,13 +656,13 @@ Two workarounds:
 
   This makes git transparently use `https://github.com/…` for any `git@github.com:…` URL. Retry the plugin install afterward.
 
-## Stale global `tandem-editor` shadows the pinned version
+## Stale global `tandem-editor` runs instead of the current one
 
-Symptoms: after upgrading, Claude Code reports "Server disconnected" / "Could not attach," or Tandem behaves like an older build, even though the plugin manifest pins an exact version.
+Symptoms: after upgrading, Claude Code or Claude Desktop reports "Server disconnected" / "Could not attach," or Tandem behaves like an older build.
 
-Cause: a previously installed global (`npm install -g tandem-editor`) shadows the exact-pinned `npx -y tandem-editor@<version>` spec that a plugin from before Tandem 1.3 and generated config use — `npm exec` silently reuses the already-installed global instead of fetching the pinned version (#1177, [ADR context](decisions.md)).
+Cause: a config entry that starts Tandem with a bare `npx -y tandem-editor …`, with no version. For a bare name `npm exec` reuses any `tandem-editor` you installed globally (`npm install -g tandem-editor`), however old (#1177, [ADR context](decisions.md)). An entry that names an exact version (`tandem-editor@<version>`), as those Tandem has written since 0.15 do, runs that version whatever is installed globally.
 
-Fix — remove the stale global so `npx` fetches the pinned version:
+Fix — remove the stale global so `npx` fetches a current one:
 
 ```bash
 npm uninstall -g tandem-editor
