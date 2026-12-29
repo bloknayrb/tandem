@@ -11,7 +11,7 @@ When an issue closes, remove it in the same PR or say what replaced it. A new it
 a release only by moving another one out, when Bryan adds it, or goes under Later. Check an issue's state on GitHub
 rather than trusting a status recorded here.
 
-_Last reconciled against the tracker: 2026-12-28 (v1.4.0 is the latest release)._
+_Last reconciled against the tracker: 2026-12-29 (v1.5.0 is being released)._
 
 ## Next release, whichever comes first
 
@@ -20,14 +20,12 @@ _Last reconciled against the tracker: 2026-12-28 (v1.4.0 is the latest release).
 - **Tandem's own Claude inherits every API key in the environment** (#2479).
 - **OpenCode** (#2764) stays open until the version Tandem runs has been tried again on a real desktop.
 
-## 1.5: editing a .pmd on its pages, and handling crashes and changed files better
-
-Page editing on Windows holds the release. Anything else here that is not ready
-moves to the next one. An item without an issue gets one when its work starts.
+## After 1.5: editing a .pmd on its pages
 
 - **The pages become the editor** ([ADR-063](decisions.md#adr-063-editing-a-pmd-on-its-laid-out-pages)):
-  paragraphs and headings first, on Windows (#2865). Lists, quotes and tables follow, in 1.5 only if ready.
-  macOS gets it only after the fidelity checks pass there (#2866). Not in 1.5: Chromium on
+  paragraphs and headings first, on Windows (#2865). Built up to the switch, and off in 1.5; it needs a
+  hand test on a real Windows PC first. Lists, quotes and tables follow.
+  macOS gets it only after the fidelity checks pass there (#2866). Not planned yet: Chromium on
   Linux (#2864), and the Linux desktop app, whose WebKitGTK engine has no fidelity check yet.
 
 ## 1.6: cloud model keys
