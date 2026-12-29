@@ -141,7 +141,15 @@ describe("Codex's limits", () => {
     expect([...parseFeatures("NAME STAGE ENABLED\nnew-tool  under development  true")]).toEqual([
       ["new-tool", true],
     ]);
-    expect(() => parseFeatures("WARNING: moved = true\n--flag  stable  true")).toThrow();
+    // No stage. And one that cannot be read may be a feature that stays on.
+    expect([...parseFeatures("shell_tool true")]).toEqual([["shell_tool", true]]);
+    for (const row of [
+      "--flag  stable  true",
+      "  shell_tool  stable  true",
+      "\u00e9t\u00e9  new  true",
+    ]) {
+      expect(() => parseFeatures(`${LISTED}\n${row}`), row).toThrow("without a name");
+    }
     // None at all is no list: nothing could be switched off.
     for (const none of ["", "shell_tool  on"]) expect(() => parseFeatures(none)).toThrow();
     for (const bad of ["", "{}", "[{}]", "[null]"]) expect(() => parseServers(bad)).toThrow();
@@ -237,6 +245,9 @@ describe("Codex's limits", () => {
       expect(isTooOldCodex(`codex-cli ${fine}`), fine).toBe(false);
     }
     expect(isTooOldCodex("Codex, next edition")).toBe(false);
+    for (const said of ["codex 0.150.0", "A new version is out!\ncodex-cli v0.150.0"]) {
+      expect(isTooOldCodex(said), said).toBe(true);
+    }
   });
 
   it("passes on how Codex signs in, and none of its other settings", () => {
@@ -373,17 +384,17 @@ if (args.includes("app-server")) {
 
   it("starts a version nobody has tested, with a feature nobody has heard of", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    says({ version: "codex-cli 1.7.0-alpha.2", keepsOn: ["brand_new"] });
+    says({ version: "codex-cli 1.7.0-alpha.2", keepsOn: ["only_told_once"] });
     const found = await launch();
     if (!found.ok) throw new Error(found.detail);
     expect(found.version).toBe("1.7.0-alpha.2");
     expect(JSON.parse(found.env.CODEX_CONFIG ?? "").features).toEqual({
       shell_tool: false,
       tool_call_mcp_elicitation: true,
-      brand_new: false,
+      only_told_once: false,
     });
     expect(await found.recheck?.()).toBeNull();
-    const lines = log.mock.calls.filter(([line]) => String(line).includes("brand_new"));
+    const lines = log.mock.calls.filter(([line]) => String(line).includes("only_told_once"));
     expect(lines).toHaveLength(1);
     // One that cannot say what a company pins starts too.
     says({ version: "codex-cli 1.7.0", keepsOn: ["brand_new"], noRequirements: true });

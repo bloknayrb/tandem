@@ -29,7 +29,7 @@ export const OLDEST_CODEX = "0.165";
 /** Only what is known to be older. A version that cannot be read may start, and
  *  so may 0.0, which is what a Codex somebody built from source says. */
 export function isTooOldCodex(version: string): boolean {
-  const [, major, minor] = /^codex-cli (\d+)\.(\d+)\./.exec(version.trim()) ?? [];
+  const [, major, minor] = /\bcodex(?:-cli)?\s+v?(\d+)\.(\d+)\./.exec(version) ?? [];
   if (major === undefined || (major === "0" && minor === "0")) return false;
   const [oldestMajor, oldestMinor] = OLDEST_CODEX.split(".").map(Number);
   return Number(major) === oldestMajor ? Number(minor) < oldestMinor : Number(major) < oldestMajor;
@@ -76,12 +76,16 @@ const ACTING: ReadonlySet<string> = new Set([
 ]);
 
 /** `codex features list`: a name, a stage of one or more words, true or false.
- *  Any other line, such as a heading, is not a feature. */
+ *  Any other line, such as a heading, is not a feature. One that says true or
+ *  false of something without a name might be, and passing it over would leave
+ *  that feature on unseen. */
 export function parseFeatures(listed: string): Map<string, boolean> {
   const features = new Map<string, boolean>();
   for (const line of listed.split(/\r?\n/)) {
-    const row = /^(\w[\w.-]*)\s.*\s(true|false)\s*$/.exec(line);
-    if (row) features.set(row[1], row[2] === "true");
+    const [, name, on] = /^(?:(\w[\w.-]*)\s)?(?:.*\s)?(true|false)\s*$/.exec(line) ?? [];
+    if (on === undefined) continue;
+    if (name === undefined) throw new Error("a feature without a name");
+    features.set(name, on === "true");
   }
   // Nothing could be switched off then.
   if (features.size === 0) throw new Error("no features");
