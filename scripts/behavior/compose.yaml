@@ -24,12 +24,10 @@ services:
       mem_limit: 5g
       pids_limit: 1000
       shm_size: 1g
-    profiles: [manual]
     command: [signin]
     volumes: ["signin:/signin"]
   run:
     <<: *sealed
-    profiles: [manual]
     volumes: ["signin:/signin:ro", "${RESULTS:-../../behavior-results}:/results"]
 networks:
   inside:
