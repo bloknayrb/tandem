@@ -74,6 +74,27 @@ describe("drawnBox", () => {
     expect(drawnBox(v, 1, 2).top).toBe(850);
   });
 
+  it("keeps a block's start and its last line apart, whichever is asked for first", () => {
+    const html = `<p data-top="50"><span class="in">x</span></p><p class="after">y</p>`;
+    const v = view(html.replace('class="in"', 'class="in" data-at'));
+    const node = (name: string) => v.dom.querySelector(`.${name}`)?.firstChild as Node;
+    const at = (name: string) => ({ ...v, domAtPos: () => ({ node: node(name), offset: 0 }) });
+    const top = (name: string, seen: Map<Element, DrawnBox>) => {
+      let asked = 0;
+      const last = [new DOMRect(0, 850, 40, 20)];
+      Range.prototype.getClientRects = () => (asked++ < 2 ? [] : last) as unknown as DOMRectList;
+      return drawnBox(at(name), 1, 2, seen).top;
+    };
+    for (const order of [
+      ["in", "after"],
+      ["after", "in"],
+    ]) {
+      const seen = new Map<Element, DrawnBox>();
+      const tops = Object.fromEntries(order.map((name) => [name, top(name, seen)]));
+      expect(tops).toEqual({ in: 50, after: 850 });
+    }
+  });
+
   it("starts from the last block at the document's end, where select all puts the caret", () => {
     const v = view(`<h2 data-top="50">b</h2><p data-at>c</p>`);
     const end = { ...v, domAtPos: () => ({ node: v.dom, offset: v.dom.childNodes.length }) };

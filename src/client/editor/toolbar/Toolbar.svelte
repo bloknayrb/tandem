@@ -362,7 +362,7 @@ const primaryAnnotationIntent = $derived(defaultAnnotationIntent(annotationInten
 let lastPlacement: SelectionToolbarPlacement | undefined;
 
 let pendingAffordanceFrame = 0;
-// Bounded retry counter: prevents a 60Hz infinite-rAF loop if `coordsAtPos`
+// Bounded retry counter: prevents a 60Hz infinite-rAF loop if a position lookup
 // keeps throwing (e.g. editor mounted in a detached / display:none subtree).
 // Reset on every non-throwing path; capped at MAX_AFFORDANCE_RETRIES.
 let affordanceRetryCount = 0;

@@ -37,7 +37,7 @@ function lastLine(block: Element): DrawnBox | undefined {
  * card without a place is unmounted and takes a half-typed reply with it. Throws
  * as `coordsAtPos` does, on a stale position.
  *
- * `seen` holds what the walk back found for each element. Share one map between
+ * `seen` holds what the walk back found for each hidden element. Share one map between
  * the calls of a single pass, with no layout change in between, so many
  * comments in one long collapsed section walk it once.
  */
@@ -80,12 +80,13 @@ function walkBack(root: Element, start: DomPoint, seen: Map<Element, DrawnBox>):
       found = known;
       break;
     }
-    walked.push(el);
     const box = el.getBoundingClientRect();
     if (isDrawn(box)) {
+      // Not kept: it differs for text after this block and text inside it.
       found = (isBefore && lastLine(el)) || box;
       break;
     }
+    walked.push(el);
     const before: Element | null = el.previousElementSibling;
     isBefore = before !== null;
     el = before ?? el.parentElement;
