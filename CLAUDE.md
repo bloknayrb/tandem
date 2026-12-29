@@ -72,8 +72,8 @@ new `docs/gotchas.md` or `docs/lessons-learned.md` entry ends with `Enforced by:
 `Prose-only: <reason>`.
 
 **Before merging a same-repo, non-bot PR, wait for the cloud Claude review (#1831).** Run the gate
-**from `origin/master`, never from the PR's checkout**, or the PR could judge itself (in PowerShell
-use `$env:TEMP`): `git fetch origin master && git show origin/master:scripts/ci/await-claude-review.mjs > "$TMPDIR/gate.mjs" && node "$TMPDIR/gate.mjs" <pr>`.
+**from `origin/master`, never from the PR's checkout**, or the PR could judge itself. In the Bash
+tool (git-bash; in PowerShell use `$env:TEMP`): `git fetch origin master && git show origin/master:scripts/ci/await-claude-review.mjs > "$TMPDIR/gate.mjs" && node "$TMPDIR/gate.mjs" <pr>`.
 Exit **0**: fix or answer each finding in one PR comment, by severity and `path:line`. **3** or
 **4** (no review, or an incomplete one): note it in the PR and proceed. **2** or **1** (a red
 attempt, a PR that changes the review itself, or a failed gate): **stop, do not merge**, and ask
