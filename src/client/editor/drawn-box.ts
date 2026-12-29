@@ -7,11 +7,20 @@ const isDrawn = (box: { height: number }): boolean => box.height > 0;
 
 type DomPoint = ReturnType<EditorView["domAtPos"]>;
 
-function drawnRects(start: DomPoint, end: DomPoint): DOMRect[] {
+const drawnRects = (range: Range): DOMRect[] => Array.from(range.getClientRects()).filter(isDrawn);
+
+function between(start: DomPoint, end: DomPoint): Range {
   const range = document.createRange();
   range.setStart(start.node, start.offset);
   range.setEnd(end.node, end.offset);
-  return Array.from(range.getClientRects()).filter(isDrawn);
+  return range;
+}
+
+/** The last line of a block, which may be a long paragraph or list. */
+function lastLine(block: Element): DrawnBox | undefined {
+  const range = document.createRange();
+  range.selectNodeContents(block);
+  return drawnRects(range).at(-1);
 }
 
 /**
@@ -23,8 +32,8 @@ function drawnRects(start: DomPoint, end: DomPoint): DOMRect[] {
  *
  * So when the start isn't drawn, this is the first part of the range that is.
  * Failing that, it is what is drawn just before: the end of the text in the same
- * paragraph, else the nearest element (the block a hidden marker opens, or the
- * collapsed heading), else the editor's top. Never "nowhere", because a margin
+ * paragraph, else the block a hidden marker opens or the last line of the block
+ * before (the collapsed heading, for a section), else the editor's top. Never "nowhere", because a margin
  * card without a place is unmounted and takes a half-typed reply with it. Throws
  * as `coordsAtPos` does, on a stale position.
  *
@@ -42,12 +51,12 @@ export function drawnBox(
   if (at.top !== 0 || at.bottom !== 0 || at.left !== 0 || at.right !== 0) return at;
 
   const start = view.domAtPos(from);
-  const [first] = drawnRects(start, view.domAtPos(to));
+  const [first] = drawnRects(between(start, view.domAtPos(to)));
   if (first) return first;
 
   const $from = view.state.doc.resolve(from);
   if ($from.parent.isTextblock) {
-    const before = drawnRects(view.domAtPos($from.start()), start).at(-1);
+    const before = drawnRects(between(view.domAtPos($from.start()), start)).at(-1);
     if (before) return { top: before.top, bottom: before.bottom, left: before.right };
   }
 
@@ -59,6 +68,7 @@ export function drawnBox(
   const walked: Element[] = [];
   const editor = view.dom.getBoundingClientRect();
   let found: DrawnBox = { top: editor.top, bottom: editor.top, left: editor.left };
+  let isBefore = false;
   while (el && el !== view.dom) {
     const known = seen.get(el);
     if (known !== undefined) {
@@ -68,10 +78,12 @@ export function drawnBox(
     walked.push(el);
     const box = el.getBoundingClientRect();
     if (isDrawn(box)) {
-      found = box;
+      found = (isBefore && lastLine(el)) || box;
       break;
     }
-    el = el.previousElementSibling ?? el.parentElement;
+    const before: Element | null = el.previousElementSibling;
+    isBefore = before !== null;
+    el = before ?? el.parentElement;
   }
   for (const passed of walked) seen.set(passed, found);
   return found;

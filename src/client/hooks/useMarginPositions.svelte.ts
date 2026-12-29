@@ -118,7 +118,7 @@ export function createScheduler(fn: () => void): Scheduler {
  * layout reflows are.
  *
  * Failure modes handled:
- *   - `coordsAtPos` throws on positions inside deleted/mid-transaction nodes →
+ *   - the lookup throws on positions inside deleted/mid-transaction nodes →
  *     that annotation is skipped for the frame, others still render.
  *   - 100% of attempted anchors throwing → systemic (detached view, post-reload
  *     Y.Doc swap); emit a single warn per recompute.
@@ -158,7 +158,7 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
 
     if (attempted > 0 && thrown === attempted) {
       console.warn(
-        `[margin] coordsAtPos threw for all ${attempted} annotations — view may be detached`,
+        `[margin] position lookup threw for all ${attempted} annotations — view may be detached`,
       );
     }
 

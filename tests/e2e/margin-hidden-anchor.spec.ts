@@ -125,44 +125,47 @@ async function hideRawMarkdown(page: Page): Promise<void> {
   await page.keyboard.press("Escape");
 }
 
-test("cards follow the text when raw Markdown is hidden", async ({ page }) => {
-  const filePath = path.join(tmpDir, "raw.md");
-  const words = Array.from({ length: 300 }, (_, i) => `word${i}`).join(" ");
-  const text = ["[^1]: A footnote.", `Some **bold** ${words} last[^1]`, "The end."];
-  fs.writeFileSync(filePath, text.join("\n\n"), "utf-8");
-  await mcp.callTool("tandem_open", { filePath });
-  const found = (await mcp.callTool("tandem_search", { query: "[^1]" })) as {
-    data: { matches: Array<{ from: number; to: number }> };
-  };
-  const [note, reference] = found.data.matches;
-  for (const [{ from, to }, text] of [
-    [note, "Which source?"],
-    [reference, "Before?"],
-  ] as const) {
-    await mcp.callTool("tandem_comment", { from, to, text, textSnapshot: "[^1]" });
-  }
-  await openWithMargin(page);
-  const end = page.locator(".tiptap p", { hasText: "The end." });
-  const first = card(page, "Which source?");
-  await expect(first).toHaveCount(1, { timeout: 15_000 });
-  await first.locator('[data-testid^="reply-btn-"]').click();
-  await first.locator('[data-testid^="reply-input-"]').fill("The one");
-  const before = (await end.boundingBox())?.y ?? 0;
+for (const [where, tail] of [
+  ["at the end of a long paragraph", " last[^1]"],
+  ["in its own block after one", " last\n\n[^1]: Another."],
+]) {
+  test(`cards follow raw Markdown hidden first, and ${where}`, async ({ page }) => {
+    const filePath = path.join(tmpDir, "raw.md");
+    const words = Array.from({ length: 300 }, (_, i) => `word${i}`).join(" ");
+    const text = ["[^1]: A footnote.", `Some **bold** ${words}${tail}`, "The end."];
+    fs.writeFileSync(filePath, text.join("\n\n"), "utf-8");
+    await mcp.callTool("tandem_open", { filePath });
+    const found = (await mcp.callTool("tandem_search", { query: "[^1]" })) as {
+      data: { matches: Array<{ from: number; to: number }> };
+    };
+    const [note, reference] = found.data.matches;
+    for (const [{ from, to }, text] of [
+      [note, "Which source?"],
+      [reference, "Before?"],
+    ] as const) {
+      await mcp.callTool("tandem_comment", { from, to, text, textSnapshot: "[^1]" });
+    }
+    await openWithMargin(page);
+    const first = card(page, "Which source?");
+    await expect(first).toHaveCount(1, { timeout: 15_000 });
+    await first.locator('[data-testid^="reply-btn-"]').click();
+    await first.locator('[data-testid^="reply-input-"]').fill("The one");
 
-  await hideRawMarkdown(page);
-  await expect.poll(async () => (await end.boundingBox())?.y ?? before).toBeLessThan(before - 20);
-  await expect(first.locator('[data-testid^="reply-input-"]')).toHaveValue("The one");
-  const lastLine = async () => {
-    const paragraph = page.locator(".tiptap p", { hasText: "Some bold" });
-    const [a, b] = await Promise.all([
-      card(page, "Before?").boundingBox(),
-      paragraph.boundingBox(),
-    ]);
-    return a && b ? b.y + b.height - a.y : null;
-  };
-  await expect.poll(lastLine).toBeGreaterThan(0);
-  await expect.poll(lastLine).toBeLessThan(40);
-});
+    await hideRawMarkdown(page);
+    await expect(page.locator(".tiptap p", { hasText: "A footnote." })).toBeHidden();
+    await expect(first.locator('[data-testid^="reply-input-"]')).toHaveValue("The one");
+    const lastLine = async () => {
+      const paragraph = page.locator(".tiptap p", { hasText: "Some bold" });
+      const [a, b] = await Promise.all([
+        card(page, "Before?").boundingBox(),
+        paragraph.boundingBox(),
+      ]);
+      return a && b ? b.y + b.height - a.y : null;
+    };
+    await expect.poll(lastLine).toBeGreaterThan(0);
+    await expect.poll(lastLine).toBeLessThan(40);
+  });
+}
 
 test("select all with the last section collapsed opens the popup by its heading", async ({
   page,

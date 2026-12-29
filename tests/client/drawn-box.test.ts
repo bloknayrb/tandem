@@ -66,6 +66,14 @@ describe("drawnBox", () => {
     expect(drawnBox(v, 1, 2).top).toBe(50);
   });
 
+  it("is the last line of a long block before it, not that block's top", () => {
+    const v = view(`<p data-top="50">long</p><p data-at>[^1]: A note.</p>`);
+    let asked = 0;
+    const lines = [new DOMRect(0, 50, 90, 20), new DOMRect(0, 850, 40, 20)];
+    Range.prototype.getClientRects = () => (asked++ < 2 ? [] : lines) as unknown as DOMRectList;
+    expect(drawnBox(v, 1, 2).top).toBe(850);
+  });
+
   it("starts from the last block at the document's end, where select all puts the caret", () => {
     const v = view(`<h2 data-top="50">b</h2><p data-at>c</p>`);
     const end = { ...v, domAtPos: () => ({ node: v.dom, offset: v.dom.childNodes.length }) };
