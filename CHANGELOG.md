@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-29
+
+### What's New
+
+- When a file changes on disk while you have unsaved edits, compare both versions side by side and choose there
+- Tandem tells you when the text a comment was on has changed on disk
+- Files opened just before a crash come back
+- Change the editor's text size with a shortcut, and see and reset the desktop app's zoom
+- Long documents with many comments are much faster
+- A `.pmd` that can't be laid out says why, and keeps its last pages
+
 ### Added
 
 - **See and reset the zoom.** In the desktop app the status bar shows the zoom whenever it isn't 100%, and clicking it goes back to 100%. The **Display** menu (`Aa`) has Zoom in, Zoom out and Reset, and the command palette has **Reset zoom to 100%**.
@@ -24,16 +35,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **A `.pmd` file's own comments show once in the margins.** With comment cards in the margins, each comment that came with the file was drawn on both sides of the page. They now show on the right only. In a narrow window, where cards shrink to dots, theirs showed a cut-off name; they are dots now too.
-- **Comment cards stay beside their place when the text is hidden.** With comment cards in the margins, a comment on a `.pmd` file's callout sat near the top of the document instead of beside the callout, and collapsing a section left its comments beside unrelated text. A collapsed section's comments now wait beside its heading, and a reply you had started typing stays. Selecting everything with the last section collapsed opened the formatting popup in the window's corner; it now opens by that section's heading.
 - **Files opened just before a crash come back (#2900).** Tandem recorded a file for reopening only once it had been open for five seconds, and up to a minute later after a forced reload or **Clear all…**, so a crash before that lost its tab. It now records it right away. If Tandem stops again within seconds of reopening such a file, it leaves the file closed and tells you its name, so a file that crashes Tandem can't keep it from starting.
 - **The desktop app remembers the zoom you see (#2862).** Zooming with `Ctrl` and the scroll wheel wasn't saved at all, and zooming with the keys could save a different level than the one on screen. Zoom now goes from 50% to 200% in the same steps on every system. On Windows, pinching a touch screen no longer magnifies the window. `Ctrl+Alt+0` makes plain text again instead of resetting the zoom.
-- **The outline marks the right section when one is collapsed.** With a section collapsed, the outline could mark a heading hidden inside it as the one you were reading. It now marks the collapsed heading.
-- **Jumping to something inside a collapsed section opens the section.** Clicking a heading in the outline, picking one in the command palette, or clicking a comment whose text sits in a collapsed section used to scroll to nothing and leave the section shut. The same now holds for the spot a failed save points at, and for a comment that starts on a collapsed heading and runs into its section. A heading list that has gone out of date no longer opens a section it does not belong to; if a heading's own text changed while the command palette was open, picking it jumps there without opening its section.
-- **The raw Markdown view says when Tandem's server isn't answering.** It showed only "Failed to fetch". It also no longer reports a failed load after your edits were applied.
-- **The chat badge stops counting permission requests of an agent that is gone.** After OpenCode or Codex was switched off while it waited for a permission, the badge on the collapsed chat rail kept its count, a screen reader heard "pending null permission requests", and the old request could show again for a moment when the agent came back.
-- **An update put off because the server stopped also mentions unapplied raw Markdown edits**, which would have held back the next try.
 - **A `.pmd` that can't be laid out says why, and keeps its last pages.** One character the file's fonts don't have, such as an emoji, or a word made bold in a file with no bold font, emptied the Pages view and said only that there was "one problem", or that the file had no fonts at all. The view now names the character, style or script, quotes the text around it, and has a **Show me** button that goes there. The pages drawn before it stay, dimmed, until the text can be laid out again.
+- **A `.pmd` file's own comments show once in the margins.** With comment cards in the margins, each comment that came with the file was drawn on both sides of the page. They now show on the right only. In a narrow window, where cards shrink to dots, theirs showed a cut-off name; they are dots now too.
+- **Comment cards stay beside their place when the text is hidden.** With comment cards in the margins, a comment on a `.pmd` file's callout sat near the top of the document instead of beside the callout, and collapsing a section left its comments beside unrelated text. A collapsed section's comments now wait beside its heading, and a reply you had started typing stays. Selecting everything with the last section collapsed opened the formatting popup in the window's corner; it now opens by that section's heading.
+- **Jumping to something inside a collapsed section opens the section.** Clicking a heading in the outline, picking one in the command palette, or clicking a comment whose text sits in a collapsed section used to scroll to nothing and leave the section shut. The same now holds for the spot a failed save points at, and for a comment that starts on a collapsed heading and runs into its section. A heading list that has gone out of date no longer opens a section it does not belong to; if a heading's own text changed while the command palette was open, picking it jumps there without opening its section.
+- **The outline marks the right section when one is collapsed.** With a section collapsed, the outline could mark a heading hidden inside it as the one you were reading. It now marks the collapsed heading.
+- **The raw Markdown view says when Tandem's server isn't answering.** It showed only "Failed to fetch". It also no longer reports a failed load after your edits were applied.
+- **An update put off because the window lost contact with Tandem's server also mentions unapplied raw Markdown edits**, which would have held back the next try.
+- **The chat badge stops counting permission requests of an agent that is gone.** After OpenCode or Codex was switched off while it waited for a permission, the badge on the collapsed chat rail kept its count, a screen reader heard "pending null permission requests", and the old request could show again for a moment when the agent came back.
+
+### Internal
+
+- More groundwork for editing `.pmd` files on their laid-out pages. It is still switched off in this version.
+- Tandem's largest source files (the main window, the code that runs Tandem's Claude, multi-session ownership and the inbox) are split into smaller ones. Nothing about how Tandem behaves is meant to change.
 
 ## [1.4.0] - 2026-12-27
 
