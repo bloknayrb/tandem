@@ -157,10 +157,6 @@
       "lines": 974,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
-    "src/server/launcher/supervisor.ts": {
-      "lines": 4668,
-      "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
-    },
     "src/server/local-model/collaborator.ts": {
       "lines": 1569,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."

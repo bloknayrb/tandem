@@ -4362,6 +4362,8 @@ Two follow-ups from #2572's review:
 - **Kept on the connection.** Which Codex thread a direct-HTTP client is in lives on its `Mcp-Session-Id` entry, beside the owner record this ADR already keys there and for the same reason: that client has no other identity. It is a second exception to "no new per-client state on it", and moves with the owner record when that does.
 - **Accepted limits.** Codex keeps a thread loaded for about a minute after its terminal closes or moves on (`/new`), so a wake in that minute runs a turn nobody is watching. Work the old thread owned reaches the new one only after that and the two-minute grace. After Tandem restarts, a Codex can be woken once it has called a tool, and only for what was written since. A Codex inside WSL, or with its own `CODEX_HOME`, is not reached from Windows or from an app that does not see that variable.
 
+**Amended 2026-12-28 (tech-debt plan D2 and D4.1) — where the code is.** No decision changes. `src/server/sessions/ownership.ts`, which this record and its amendments name throughout, is now the thirteen files of `src/server/ownership/`, and the supervisor's closure in `src/server/launcher/supervisor.ts` is now the files of `src/server/launcher/supervisor/`. [docs/architecture.md](architecture.md#file-map) says which file holds what. The amendments above keep the paths they were written with.
+
 **Cross-references:** #2358, design v5 (`docs/spikes/multi-session-ownership/README.md`), the plan (`docs/plans/2358-ownership.md`), ADR-011, ADR-040 and ADR-053 (the flag pattern), ADR-045, ADR-049, ADR-051, ADR-056, #1906, #1952, #2360.
 
 ## ADR-055: Cowork Setup Ships Dark

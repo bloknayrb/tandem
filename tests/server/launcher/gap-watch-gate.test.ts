@@ -12,7 +12,7 @@ import {
   resetForTesting,
 } from "../../../src/server/events/queue.js";
 import type { TandemEvent } from "../../../src/server/events/types.js";
-import { defaultSubscribeDuringGap } from "../../../src/server/launcher/supervisor.js";
+import { defaultSubscribeDuringGap } from "../../../src/server/launcher/supervisor/events.js";
 import { setCtrlMode } from "../../helpers/ctrl-mode.js";
 
 let seq = 0;

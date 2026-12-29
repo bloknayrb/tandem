@@ -62,6 +62,17 @@ describe("ownership flag module seam", () => {
       // boot sweep) rather than taking an injected boolean, so a forgotten
       // wiring cannot make tests and production disagree.
       "src/server/launcher/supervisor.ts",
+      // Its split (tech-debt D4 step 1): each of the old file's 24 checks moved with the
+      // function that makes it, so these files read the switch and no "off" module does.
+      "src/server/launcher/supervisor/api.ts",
+      "src/server/launcher/supervisor/greeting-state.ts",
+      "src/server/launcher/supervisor/output.ts",
+      "src/server/launcher/supervisor/plan.ts",
+      "src/server/launcher/supervisor/presence.ts",
+      "src/server/launcher/supervisor/run.ts",
+      "src/server/launcher/supervisor/spawn.ts",
+      "src/server/launcher/supervisor/standby.ts",
+      "src/server/launcher/supervisor/stop.ts",
       // PR 5a: the ownership routes are registered only while the flag is on
       // (a registered path answers OPTIONS even when its handlers skip), and
       // their gate skips them per request for a flag read after registration.

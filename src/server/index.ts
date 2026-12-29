@@ -414,7 +414,7 @@ async function shutdown(signal: string) {
   // `TerminateProcess`, `reaper/src/windows.rs` installs no signal handler at
   // all, and the reaper's death closes the job handle so KILL_ON_JOB_CLOSE
   // kills Claude outright — no flush window. `SIGTERM_GRACE_MS`
-  // (`launcher/supervisor.ts`) is NOT dead code there; the reaper exits at once
+  // (`launcher/supervisor/stop.ts`) is NOT dead code there; the reaper exits at once
   // so the wait resolves immediately, and only the SIGKILL escalation below it
   // is unreachable on Windows.
   await agentGone;
