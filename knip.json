@@ -9,6 +9,8 @@
     "src/client/main.ts",
     "scripts/*.{ts,mjs,js}",
     "scripts/ci/*.{ts,mjs,js}",
+    "scripts/behavior/run.ts",
+    "scripts/behavior/{proxy,scripted-claude}.mjs",
     "tests/**/*.{test,spec}.ts",
     "tests/e2e/**/*.spec.ts",
     "tests/pmd-edit/playwright.config.ts",

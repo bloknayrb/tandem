@@ -29,6 +29,7 @@
     "tests/perf/**/*.ts",
     "tests/pmd-edit/**/*.ts",
     "scripts/screenshots/**/*.ts",
+    "scripts/behavior/**/*.ts",
     "scripts/design-baselines/**/*.ts",
     "playwright.config.ts",
     // The perf harness reads `window.__TANDEM_PORTS__`, whose `declare global`
