@@ -12,7 +12,7 @@ import {
 } from "../../../shared/constants";
 import { atMapKey, sanitizeAnnotation } from "../../../shared/sanitize";
 import type { Annotation } from "../../../shared/types";
-import { annotationToPmRange, pmAnchorLookup } from "../../positions";
+import { annotationToPmRange, pmAnchorLookup, wholeCharacters } from "../../positions";
 import { agentColor } from "../../utils/agent-color";
 import { agentBylineLabel, CLAUDE_AGENT_LABEL } from "../../utils/agentLabel";
 
@@ -120,6 +120,7 @@ function buildDecorations(
   const maxPos = doc.content.size;
   // One lookup for the whole build: `doc` and `ydoc` do not change inside it.
   const lookup = ydoc ? pmAnchorLookup(ydoc, doc) : undefined;
+  const whole = wholeCharacters(doc);
 
   annotationsMap.forEach((value, key) => {
     if (key === "") return;
@@ -147,7 +148,7 @@ function buildDecorations(
       );
     }
 
-    const { from, to } = resolved;
+    const { from, to } = whole(resolved);
 
     // Skip invalid ranges
     if (from >= to || from < 0 || to > maxPos) return;
