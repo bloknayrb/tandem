@@ -53,6 +53,19 @@ describe("holdReadingPlace", () => {
     expect(scroller.scrollTop).toBe(0);
   });
 
+  it("holds a block with no height of its own", () => {
+    const { scroller, grow } = page(ten, 100, 400);
+    const flat = scroller.querySelectorAll("p")[4];
+    const rect = (top: number) => ({ top, bottom: top + 0.001, left: 0, right: 10, height: 0 });
+    flat.getBoundingClientRect = () => rect(500 * flatScale - scroller.scrollTop) as DOMRect;
+    let flatScale = 1;
+    holdReadingPlace(scroller, () => {
+      grow(2);
+      flatScale = 2;
+    });
+    expect(scroller.scrollTop).toBe(900);
+  });
+
   it("still makes the change with no editor on screen", () => {
     const change = vi.fn();
     holdReadingPlace(null, change);

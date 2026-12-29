@@ -608,6 +608,7 @@ export function wholeCharacters(
     return found;
   };
   return ({ from, to }) => {
+    if (from >= to) return { from, to };
     middles ??= find();
     return { from: middles.has(from) ? from - 1 : from, to: middles.has(to) ? to + 1 : to };
   };

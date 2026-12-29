@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Changing the text size keeps your place.** Making the text larger or smaller part way through a long document used to scroll you away from what you were reading. The same text now stays at the top.
-- **Delete no longer cuts an emoji in half.** An emoji typed by another program, such as an automation tool, could leave a "�" behind when you deleted it. This also mends documents where it already happened to the way Tandem marks who wrote what; a "�" that is already in the text stays.
+- **Delete no longer cuts an emoji in half.** An emoji typed by another program, such as an automation tool, could leave a "�" behind when you deleted it. Emoji already in your documents are covered too, but a "�" that is already in the text stays.
 
 ## [1.5.0] - 2026-12-29
 

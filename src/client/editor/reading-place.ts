@@ -66,7 +66,7 @@ export function holdReadingPlace(scroller: Element | null, change: () => void): 
   });
   const block = inner ?? outer.block;
   const before = block.getBoundingClientRect();
-  const share = Math.max(0, edge - before.top) / before.height;
+  const share = before.height ? Math.max(0, edge - before.top) / before.height : 0;
   const gap = Math.max(0, before.top - edge);
 
   change();

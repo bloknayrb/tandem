@@ -687,9 +687,8 @@ export function remapRangeAcrossReplacement(
  * record from the PRE-reload text, after the fragment has been replaced. It
  * lives here rather than in `mcp/annotations.ts` so that caller need not import
  * the annotation tool module (it does import `mcp/document-model.js` for text
- * extraction), and here rather than in `src/shared/` because the cut uses
- * {@link splitsSurrogatePair}, the one paired predicate (Critical Rule 4), which
- * `src/shared/` cannot import.
+ * extraction). The cut uses {@link splitsSurrogatePair}, the one paired
+ * predicate (Critical Rule 4).
  */
 export function captureSnapshotFromText(
   fullText: string,
