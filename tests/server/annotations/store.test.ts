@@ -863,7 +863,7 @@ describe("partially-readable file on load (#1791)", () => {
     try {
       await createStore(HASH_A, { filePath: FILE_A }).load();
       const lines = errorSpy.mock.calls.map((c) => c.map(String).join(" "));
-      expect(lines.some((l) => l.includes("a full copy was kept"))).toBe(false);
+      expect(lines.some((l) => l.includes("a copy of all its rows was kept"))).toBe(false);
       expect(lines.some((l) => l.includes("NOT preserved"))).toBe(true);
     } finally {
       copySpy.mockRestore();

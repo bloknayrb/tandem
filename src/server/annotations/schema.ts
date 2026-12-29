@@ -294,6 +294,14 @@ const MetaSchema = z
   .passthrough();
 
 /**
+ * Additive: the text the rows' ranges were measured in, and where each verified
+ * record was in it, as `[id, from, to]` (`anchor-text.ts`). Damaged, it is
+ * dropped whole, never the file; `readPlaces` checks the entries one by one.
+ */
+export const StoredAnchorsSchema = z.object({ text: z.string(), places: z.array(z.unknown()) });
+export type StoredAnchors = z.infer<typeof StoredAnchorsSchema>;
+
+/**
  * The full on-disk JSON envelope.
  * Passthrough at every layer — see module header for the rationale.
  */
@@ -305,6 +313,8 @@ export const AnnotationDocSchemaV1 = z
     annotations: z.array(AnnotationRecordSchemaV1),
     tombstones: z.array(TombstoneRecordSchemaV1),
     replies: z.array(AnnotationReplyRecordSchemaV1),
+    // Last: rename recovery looks for rows in the first 4 KB of a file.
+    anchors: StoredAnchorsSchema.optional().catch(undefined),
   })
   .passthrough();
 

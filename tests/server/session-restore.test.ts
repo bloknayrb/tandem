@@ -837,6 +837,14 @@ describe("corrupt ydocState quarantine (#1800)", () => {
       expect(refreshRange(ann, doc).kind).toBe("ok");
     });
 
+    it("in a closed file whose own copy of its text is damaged", async () => {
+      const { resolved } = await setup("damaged-text.md", (old) => old);
+      const file = path.join(getAnnotationsDir(), `${docHash(resolved)}.json`);
+      const env = JSON.parse(await fs.readFile(file, "utf-8"));
+      await fs.writeFile(file, JSON.stringify({ ...env, anchors: { text: 7 } }));
+      expect((await openAndRead(resolved)).marked).toBe("target");
+    });
+
     it("in a closed file whose only math is a block", async () => {
       const { resolved } = await writeDocFile(
         "closed-block.md",
