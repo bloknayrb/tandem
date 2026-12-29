@@ -113,6 +113,7 @@ import {
   snapshotContradicts,
   snapshotSearchPrefix,
 } from "../../shared/snapshot.js";
+import { splitsSurrogatePair } from "../../shared/surrogates.js";
 import type { Annotation } from "../../shared/types.js";
 import { docHash } from "../annotations/doc-hash.js";
 import { reconcileAnnotationKeys } from "../annotations/key-identity.js";
@@ -125,7 +126,6 @@ import {
   describeRangeFailure,
   type RangeRead,
   rangeReader,
-  splitsSurrogatePair,
   storedRangeStillMatches,
 } from "../positions.js";
 import { detachedPlace, type Hunk, touchedHunks } from "./touched-hunks.js";
