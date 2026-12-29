@@ -359,7 +359,7 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   `comments-export-nothing-selected`, `comments-export-copy`, `comments-export-save`,
   `comments-export-status`, `comments-export-live` (Export comments)
 - `diff-view`, `diff-line` (`data-kind` add/remove/same/gap), `diff-none`, `diff-truncated`,
-  `diff-too-large`, `diff-more`, `compare-modal`, `compare-close`, `compare-error`, `compare-refresh`, `compare-keep`, `compare-reload`, `compare-reload-anyway`, `compare-choice-message`, `compare-choice-live`, `diff-table`, `diff-row`, `diff-cell`, `compare-live`, `diff-md-note`,
+  `diff-too-large`, `diff-more`, `compare-modal`, `compare-close`, `compare-error`, `compare-refresh`, `compare-keep`, `compare-reload`, `compare-reload-anyway`, `compare-choice-message`, `compare-choice-live`, `diff-table`, `diff-row`, `diff-cell`, `compare-live`, `diff-md-note`, `diff-pmd-note`,
   `external-conflict-compare-btn` (ADR-057 PR 4 — the compare view)
 - `wake-stall-banner` (Track D-5 — "Your AI hasn't picked this up for N
   minutes"). No dismiss selector, deliberately:

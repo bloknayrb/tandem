@@ -37,7 +37,7 @@ interface Props {
   onClose: () => void;
   /** A restore landed. `editsKept`: the document's unsaved edits were kept first. */
   onRestored: (editsKept: boolean) => void;
-  /** Rows offer Compare: the document is one `canCompareWithDisk` admits. */
+  /** Rows offer Compare: the document is one `canCompareWithBackups` admits. */
   canCompare?: boolean;
 }
 

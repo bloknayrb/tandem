@@ -63,7 +63,7 @@ import { handleAnnotationReply } from "./routes/annotation-reply.js";
 import { handleListBackups, handleRestoreBackup } from "./routes/backups.js";
 import { handleAcknowledgeKeptEdits } from "./routes/backups-ack.js";
 import { handleClose } from "./routes/close.js";
-import { handleGetDocumentCompare } from "./routes/compare.js";
+import { makeCompareHandler } from "./routes/compare.js";
 import { handleConvert } from "./routes/convert.js";
 import { makeDiagnosticsHandler } from "./routes/diagnostics.js";
 import { handleGetDocumentRaw } from "./routes/document-raw.js";
@@ -465,6 +465,7 @@ export function registerApiRoutes(
   app.options(API_SCRATCHPAD, mw);
   app.post(API_SCRATCHPAD, mw, scratchpadJsonBody, handleScratchpad);
 
+  const ownWindow = licenseDeps?.ownWindow;
   app.options(API_CONVERT, mw);
   app.post(API_CONVERT, mw, smallBody, handleConvert);
 
@@ -472,27 +473,27 @@ export function registerApiRoutes(
   // content must not be disclosed to LAN peers, #1121 F5); POST is gated on
   // origin allowlist + loopback inside the handler (#1121 F6).
   app.get(API_DOCUMENT_RAW, mw, handleGetDocumentRaw);
-  // The compare view (ADR-057 PR 4): loopback-only by hand, like raw above.
-  app.get(API_DOCUMENT_COMPARE, mw, handleGetDocumentCompare);
+  // The compare view (ADR-057 PR 4): loopback-only by hand, like raw above; a .pmd own window only.
+  app.get(API_DOCUMENT_COMPARE, mw, makeCompareHandler(ownWindow));
   // A .pmd's style breaks and form values for the editor: loopback-only by hand.
   app.get(API_PMD_VIEW, mw, handleGetPmdView);
   // One of its checked image assets, by the version the view named: loopback-only by hand.
   app.get(API_PMD_ASSET, mw, handleGetPmdAsset);
   // Its real pages, laid out by the layout engine: loopback and own window only, in the handler.
-  app.get(API_PMD_PAGES, mw, makePmdPagesHandler(licenseDeps?.ownWindow));
-  app.get(API_PMD_PAGE, mw, makePmdPageHandler(licenseDeps?.ownWindow));
-  app.get(API_PMD_FONTS, mw, makePmdFontsHandler(licenseDeps?.ownWindow));
-  app.get(API_PMD_RUNS, mw, makePmdRunsHandler(licenseDeps?.ownWindow));
-  app.get(API_PMD_RUNS_PAGE, mw, makePmdRunsPageHandler(licenseDeps?.ownWindow));
+  app.get(API_PMD_PAGES, mw, makePmdPagesHandler(ownWindow));
+  app.get(API_PMD_PAGE, mw, makePmdPageHandler(ownWindow));
+  app.get(API_PMD_FONTS, mw, makePmdFontsHandler(ownWindow));
+  app.get(API_PMD_RUNS, mw, makePmdRunsHandler(ownWindow));
+  app.get(API_PMD_RUNS_PAGE, mw, makePmdRunsPageHandler(ownWindow));
   // The same document as a checked PDF, for export: loopback and own window only, in the handler.
-  app.get(API_PMD_PDF, mw, makePmdPdfHandler(licenseDeps?.ownWindow));
+  app.get(API_PMD_PDF, mw, makePmdPdfHandler(ownWindow));
   app.options(API_PMD_COMMENTS, mw);
   app.post(
     API_PMD_COMMENTS,
     mw,
-    ownWindowGate(licenseDeps?.ownWindow, PMD_COMMENTS_OWN_WINDOW_MESSAGE),
+    ownWindowGate(ownWindow, PMD_COMMENTS_OWN_WINDOW_MESSAGE),
     smallBody,
-    makePmdCommentsHandler(licenseDeps?.ownWindow),
+    makePmdCommentsHandler(ownWindow),
   );
   app.options(API_DOCUMENT_RELOAD, mw);
   app.post(API_DOCUMENT_RELOAD, mw, reloadBody, handleReloadFromMarkdown);
@@ -528,9 +529,9 @@ export function registerApiRoutes(
   app.post(
     API_DOCUMENT_MAKE_EDITABLE,
     mw,
-    ownWindowGate(licenseDeps?.ownWindow, MAKE_EDITABLE_OWN_WINDOW_MESSAGE),
+    ownWindowGate(ownWindow, MAKE_EDITABLE_OWN_WINDOW_MESSAGE),
     smallBody,
-    makeMakeEditableHandler(licenseDeps?.ownWindow),
+    makeMakeEditableHandler(ownWindow),
   );
 
   // Annotation reply: browser user posts a reply to an annotation thread.

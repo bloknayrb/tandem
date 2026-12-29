@@ -41,7 +41,7 @@ interface Props {
 
 const { ydoc, documentId, fileName, format, source, readOnly, onCompare }: Props = $props();
 
-/** Compare reads plain text on both sides: a `.md`/`.txt` file. */
+/** Compare shows text beside the file on disk: a `.md`, `.txt` or `.pmd` file. */
 const canCompare = $derived(canCompareWithDisk({ source, format, readOnly }));
 
 const question = createExternalConflict(

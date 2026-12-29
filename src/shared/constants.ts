@@ -675,18 +675,29 @@ export function keepsUnsavedEditsOnDiscard(doc: {
 
 /**
  * True when the compare view can show this document beside the file on disk
- * or a backup (ADR-057 PR 4): plain text on both sides, from a real file. The
- * server's `GET /api/document/compare` and the conflict banner's Compare
- * button read this one predicate.
+ * (ADR-057 PR 4): exactly where Keep and Reload both have something to keep.
+ * The server's `GET /api/document/compare` and the conflict banner's Compare
+ * button read this one predicate. A `.pmd` compares its body's text only.
  */
 export function canCompareWithDisk(doc: {
   format: string;
   source: string;
   readOnly?: boolean;
 }): boolean {
-  // Compare shows "the document as saving would write it" (`adapter.save`), so
-  // only for autosaving text: a `.pmd`'s bytes need the file and the worker.
-  return keepsUnsavedEditsOnDiscard(doc) && AUTO_SAVE_FORMATS.has(doc.format);
+  return keepsUnsavedEditsOnDiscard(doc);
+}
+
+/**
+ * True when Version history can compare this document with one of its backups:
+ * plain text on both sides. Not a `.pmd`, whose two kinds of backup differ (a
+ * whole container, or the body as Markdown).
+ */
+export function canCompareWithBackups(doc: {
+  format: string;
+  source: string;
+  readOnly?: boolean;
+}): boolean {
+  return canCompareWithDisk(doc) && AUTO_SAVE_FORMATS.has(doc.format);
 }
 
 /**

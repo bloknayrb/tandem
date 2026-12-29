@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **When a file changed on disk, Compare shows both versions side by side, and you can choose there.** The file on disk is on the left and your document on the right, with changed lines level and changed words marked. **Keep my edits** and **Reload from file** are in the same window. If the file changes again while you are looking, Tandem asks you to refresh first. For `.md` and `.txt` files.
+- **When a file changed on disk, Compare shows both versions side by side, and you can choose there.** The file on disk is on the left and your document on the right, with changed lines level and changed words marked. **Keep my edits** and **Reload from file** are in the same window. If the file changes again while you are looking, Tandem asks you to refresh first. For `.md`, `.txt` and `.pmd` files. For a `.pmd` only the text is compared, not its pictures, styles, comments, form answers or settings, and the window says so. In a narrow window the banner's buttons now go below its text.
 - **Long documents with many comments are much faster.** Tandem used to search the document from its first line once for every comment, each time Claude read the comments and each time you typed, and to measure every heading each time you scrolled. On a 5 MB document with 300 comments, Claude now reads the comments in under 0.1 seconds (was 3.7), scrolling is smooth (was two frames a second), a new comment shows in the margin in about a second (was 20), and typing is about twice as fast. Short documents were already fast and are unchanged.
 
 ### Removed
