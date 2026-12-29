@@ -4,7 +4,7 @@
  * to its file, or the window reports changes nobody made.
  */
 import type { Root } from "mdast";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import type { PmdComparePayload } from "../../../src/server/file-io/md-parse-worker.js";
 import { reply } from "../../../src/server/file-io/md-parse-worker.js";
@@ -170,6 +170,21 @@ describe("pmd-compare", () => {
     const { current, other, diskUnsafe } = compared(disk.replace(/\n/g, "\r\n"), opened(disk));
     expect(diskUnsafe).toBe(true);
     expect(current).toBe(other);
+  });
+
+  it("does not blame the file on disk for a document too deep to write", () => {
+    let node: unknown = para(text("x"));
+    for (let i = 0; i < 20_000; i++) node = { type: "blockquote", children: [node] };
+    const deep = { type: "root", children: [node] } as Root;
+    const stringify = vi.spyOn(JSON, "parse").mockReturnValueOnce(deep);
+    const r = reply({
+      kind: "pmd-compare",
+      diskText: pmdText("x"),
+      editedJson: "",
+      ...LIMITS,
+    });
+    stringify.mockRestore();
+    expect(r).toEqual({ ok: false, reason: "parse-memory" });
   });
 
   it("answers no more of a side than one character past the cap", () => {

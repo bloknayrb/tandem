@@ -12,7 +12,7 @@ import * as Y from "yjs";
 import CompareModal from "../../src/client/components/CompareModal.svelte";
 import ExternalConflictBanner from "../../src/client/components/ExternalConflictBanner.svelte";
 import type { OpenTab } from "../../src/client/types";
-import { COMPARE_TIMEOUT_MS } from "../../src/client/utils/backups";
+import { COMPARE_TIMEOUT_MS, compareDocument } from "../../src/client/utils/backups";
 import { API_EXTERNAL_CONFLICT_RESOLVE } from "../../src/shared/api-paths";
 import { Y_MAP_DOCUMENT_META, Y_MAP_EXTERNAL_CONFLICT } from "../../src/shared/constants";
 import { withInternal } from "../../src/shared/origins";
@@ -296,6 +296,33 @@ describe("CompareModal: choosing here", () => {
     expect(signal?.aborted).toBe(false);
     await t.rerender({ ...t.props, documentId: null as unknown as string });
     expect(signal?.aborted).toBe(true);
+  });
+
+  it("says it took too long when the limit passes with the answer half here", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init?: RequestInit) =>
+        Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () =>
+            new Promise((_, reject) =>
+              init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))),
+            ),
+        }),
+      ),
+    );
+    try {
+      const answer = compareDocument("doc-1", "disk");
+      await vi.advanceTimersByTimeAsync(COMPARE_TIMEOUT_MS);
+      expect(await answer).toMatchObject({
+        ok: false,
+        message: expect.stringContaining("taking too long"),
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("gives up on a comparison that never comes, and offers Refresh", async () => {

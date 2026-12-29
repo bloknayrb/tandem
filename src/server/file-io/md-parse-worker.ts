@@ -229,6 +229,20 @@ function pmdLoad(message: Extract<WorkerRequest, { kind: "pmd-load" }>): WorkerR
 }
 
 /**
+ * Both texts, or null when they are too deep to write. By then the file has
+ * passed its own checks, so a stack overflow here must not be answered as the
+ * file's nesting: it can be the document's, and Reload would work.
+ */
+function textsWithin(diskText: string, edited: Root) {
+  try {
+    return comparableTexts(diskText, edited);
+  } catch (err) {
+    if (err instanceof RangeError) return null;
+    throw err;
+  }
+}
+
+/**
  * Both sides of a compare, as text. The file is refused exactly where opening
  * it would be, so a comparison never shows a version that Reload can't load.
  */
@@ -237,7 +251,8 @@ function pmdCompare(message: Extract<WorkerRequest, { kind: "pmd-compare" }>): W
     const { tree, conditions } = loadPmd(message.diskText);
     const reason = overLimit(tree, message);
     if (reason) return { ok: false, reason };
-    const texts = comparableTexts(message.diskText, JSON.parse(message.editedJson) as Root);
+    const texts = textsWithin(message.diskText, JSON.parse(message.editedJson) as Root);
+    if (texts === null) return { ok: false, reason: "parse-memory" };
     const payload: PmdComparePayload = {
       current: texts.current.slice(0, message.maxSideChars + 1),
       other: texts.other.slice(0, message.maxSideChars + 1),

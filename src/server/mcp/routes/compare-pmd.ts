@@ -13,12 +13,19 @@ import { decodePmd, maxPmdBlocks } from "../../file-io/pmd-adapter.js";
 import { readWithin } from "../../file-io/regular-file.js";
 import { getDocument } from "../../yjs/provider.js";
 
+/**
+ * A comparison that has waited this long for its turn in the worker is given
+ * up on, so the read, the wait and the work (25 s) end inside the window's own
+ * limit (`COMPARE_TIMEOUT_MS`, 60 s).
+ */
+export const PMD_COMPARE_QUEUE_LIMIT_MS = 10_000;
+
 /** A read that takes longer (a network folder that went away) is given up on. */
 export const PMD_COMPARE_READ_LIMIT_MS = 20_000;
 
 export class CompareRefusal extends Error {
   constructor(
-    readonly status: 404 | 413 | 422 | 500 | 503,
+    readonly status: 404 | 409 | 413 | 422 | 500 | 503,
     readonly error: string,
     message: string,
   ) {
@@ -54,6 +61,26 @@ const inUse = () =>
     "Tandem can't open the file on disk just now. Another program may be using it. " +
       "Press Refresh in a moment.",
   );
+const busy = () =>
+  new CompareRefusal(
+    503,
+    "PARSE_BUSY",
+    "Tandem is busy reading other files. Press Refresh in a moment.",
+  );
+const notAllowed = () =>
+  new CompareRefusal(
+    422,
+    "NOT_ALLOWED",
+    `Tandem isn't allowed to read the file on disk, ${ADVICE}`,
+  );
+const changed = () =>
+  new CompareRefusal(
+    409,
+    "CONFLICT",
+    "The document changed while it was being compared. Press Refresh to try again.",
+  );
+/** On Windows also a file another program holds or is replacing; elsewhere only its permissions. */
+const denied = () => (process.platform === "win32" ? inUse() : notAllowed());
 const notOpen = () => new CompareRefusal(404, "NOT_FOUND", "Document is not open.");
 
 /** The file's text. One that shrinks under every try is still being written. */
@@ -66,21 +93,18 @@ async function readDisk(filePath: string): Promise<string> {
   throw changing();
 }
 
+const slowRead = () =>
+  new CompareRefusal(
+    503,
+    "FILE_BUSY",
+    "Reading the file on disk is taking too long. Press Refresh to try again.",
+  );
+
 /** `work`, or a retryable refusal once the limit passes. */
-async function withinReadLimit<T>(work: Promise<T>): Promise<T> {
+async function within<T>(ms: number, refusal: () => CompareRefusal, work: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () =>
-        reject(
-          new CompareRefusal(
-            503,
-            "FILE_BUSY",
-            "Reading the file on disk is taking too long. Press Refresh to try again.",
-          ),
-        ),
-      PMD_COMPARE_READ_LIMIT_MS,
-    );
+    timer = setTimeout(() => reject(refusal()), ms);
   });
   try {
     return await Promise.race([work, late]);
@@ -92,21 +116,17 @@ async function withinReadLimit<T>(work: Promise<T>): Promise<T> {
 const REFUSED_BY_CODE: Record<string, () => CompareRefusal> = {
   ENOENT: () => new CompareRefusal(404, "NOT_FOUND", "The file is no longer on disk."),
   ENOTDIR: () => new CompareRefusal(404, "NOT_FOUND", "The file is no longer on disk."),
-  // Another program has it open, or is replacing it (Windows).
   EBUSY: inUse,
-  EPERM: inUse,
-  EACCES: inUse,
+  EPERM: denied,
+  EACCES: denied,
   ENOTREG: notReadable,
+  // Windows can't open a folder; elsewhere it opens and is ENOTREG.
+  EISDIR: notReadable,
   FORMAT_ERROR: notReadable,
-  PARSE_BUSY: () =>
-    new CompareRefusal(
-      503,
-      "PARSE_BUSY",
-      "Tandem is busy reading other files. Press Refresh in a moment.",
-    ),
+  PARSE_BUSY: busy,
 };
 
-/** A worker limit. Opening the file has the first two too; time and memory may be this comparison's own. */
+/** A worker limit. The first two are the file's own, as opening it would find; the rest may be the comparison's. */
 function limitRefusal(reason: unknown): CompareRefusal {
   if (reason === "parse-depth" || reason === "block-count") return tooLarge();
   return new CompareRefusal(
@@ -131,11 +151,46 @@ export interface PmdCompareInput {
   id: string;
   /** The server-owned registry's path, never request input. */
   filePath: string;
-  /** Still the document this was asked about: open, at the same path, comparable. */
-  stillOpen: () => boolean;
+  /** Is it still the document this was asked about: open, at the same path, comparable? */
+  state: () => "same" | "changed" | "closed";
   /** The caller hung up, so nobody will read the answer. */
   gone: () => boolean;
   maxSideChars: number;
+}
+
+function checkState({ state }: PmdCompareInput): void {
+  const now = state();
+  if (now === "closed") throw notOpen();
+  if (now === "changed") throw changed();
+}
+
+/** The worker's answer, or null when the caller left before the job's turn came. */
+async function compareInTurn(
+  input: PmdCompareInput,
+  diskText: string,
+  editedJson: string,
+): Promise<string | null> {
+  let started: () => void = () => {};
+  const turn = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  let givenUp = false;
+  const job = comparePmdInWorker(diskText, editedJson, {
+    maxBlocks: maxPmdBlocks(),
+    maxSideChars: input.maxSideChars,
+    // Asked when its turn comes: the queue is the one saves and opens wait in.
+    wanted: () => {
+      started();
+      return !givenUp && !input.gone();
+    },
+  });
+  // A job refused outright never gets a turn.
+  await within(PMD_COMPARE_QUEUE_LIMIT_MS, busy, Promise.race([turn, job])).catch((err) => {
+    givenUp = true;
+    job.catch(() => undefined); // Its own end is of no interest any more.
+    throw err;
+  });
+  return job;
 }
 
 /** Both sides, or null when the caller has gone. Every rejection is a `CompareRefusal`. */
@@ -143,17 +198,16 @@ export async function comparePmdWithDisk(
   input: PmdCompareInput,
 ): Promise<PmdComparePayload | null> {
   try {
-    const diskText = await withinReadLimit(readDisk(input.filePath));
+    const diskText = await within(PMD_COMPARE_READ_LIMIT_MS, slowRead, readDisk(input.filePath));
     if (input.gone()) return null;
     // Only after the awaits, so a document closed meanwhile is never compared
     // as (or left behind as) an empty Y.Doc.
-    const doc = input.stillOpen() ? getDocument(input.id) : undefined;
+    checkState(input);
+    const doc = getDocument(input.id);
     if (!doc) throw notOpen();
-    const json = await comparePmdInWorker(diskText, JSON.stringify(yDocToMdast(doc)), {
-      maxBlocks: maxPmdBlocks(),
-      maxSideChars: input.maxSideChars,
-    });
-    if (!input.stillOpen()) throw notOpen();
+    const json = await compareInTurn(input, diskText, JSON.stringify(yDocToMdast(doc)));
+    if (json === null) return null;
+    checkState(input);
     return JSON.parse(json) as PmdComparePayload;
   } catch (err) {
     throw asRefusal(err);

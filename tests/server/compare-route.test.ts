@@ -40,18 +40,23 @@ import {
   snapshotBeforeFirstWrite,
 } from "../../src/server/file-io/doc-backup.js";
 import { getAdapter } from "../../src/server/file-io/index.js";
+import * as mdParse from "../../src/server/file-io/md-parse.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
+import { COMPARE_MAX_BYTES, makeCompareHandler } from "../../src/server/mcp/routes/compare.js";
 import {
-  COMPARE_MAX_BYTES,
-  handleGetDocumentCompare,
-} from "../../src/server/mcp/routes/compare.js";
-import { PMD_COMPARE_READ_LIMIT_MS } from "../../src/server/mcp/routes/compare-pmd.js";
+  PMD_COMPARE_QUEUE_LIMIT_MS,
+  PMD_COMPARE_READ_LIMIT_MS,
+} from "../../src/server/mcp/routes/compare-pmd.js";
+import type { OwnWindowPolicy } from "../../src/server/models/own-window.js";
 import { resolveAppDataDir } from "../../src/server/platform.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import { MAX_FILE_SIZE } from "../../src/shared/constants.js";
 import { withMcp } from "../../src/shared/origins.js";
 import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
 import { pmdText } from "../helpers/pmd-fixture.js";
+
+const ownWindow = { classify: () => "own-window" } as unknown as OwnWindowPolicy;
+const handleGetDocumentCompare = makeCompareHandler(ownWindow);
 
 let tmpDir: string;
 
@@ -89,7 +94,12 @@ function mockRes(): Response & { _status: number; _json: unknown } {
 }
 
 const req = (query: Record<string, unknown>, remoteAddress = "127.0.0.1"): Request =>
-  ({ headers: {}, socket: { remoteAddress }, query, body: {} }) as unknown as Request;
+  ({
+    headers: { origin: "http://127.0.0.1:3479" },
+    socket: { remoteAddress },
+    query,
+    body: {},
+  }) as unknown as Request;
 
 async function call(query: Record<string, unknown>, remote?: string) {
   const res = mockRes();
@@ -418,7 +428,8 @@ describe("GET /api/document/compare for a .pmd", () => {
 
   it.each([
     ["EBUSY", 503],
-    ["EACCES", 503],
+    ["EACCES", process.platform === "win32" ? 503 : 422],
+    ["EISDIR", 422],
     ["EIO", 500],
   ])("answers %s with %i and no filesystem text", async (code, status) => {
     const { id } = await conflicted("locked.pmd", "One.", pmdText("x"));
@@ -446,15 +457,16 @@ describe("GET /api/document/compare for a .pmd", () => {
   });
 
   it.each([
-    ["closes", (id: string) => removeDoc(id)],
+    ["closes", 404, (id: string) => removeDoc(id)],
     [
       "becomes another file",
+      409,
       (id: string) => {
         const open = [...getOpenDocs().values()].find((d) => d.id === id);
         if (open) open.filePath = `${open.filePath}.moved`;
       },
     ],
-  ])("answers 404 when the document %s meanwhile", async (_name, change) => {
+  ])("says so when the document %s meanwhile (%i)", async (_name, status, change) => {
     const { id } = await conflicted("moving.pmd", "One.", pmdText("x"));
     const realOpen = fs.open.bind(fs);
     const spy = vi.spyOn(fs, "open").mockImplementation(async (...args) => {
@@ -463,7 +475,45 @@ describe("GET /api/document/compare for a .pmd", () => {
     });
     const res = await call({ documentId: id, against: "disk" });
     spy.mockRestore();
-    expect(res._status).toBe(404);
+    expect(res._status).toBe(status);
+  });
+
+  it("answers only Tandem's own window", async () => {
+    const { id } = await conflicted("own.pmd", "One.", pmdText("x"));
+    const spy = vi.spyOn(fs, "open");
+    const elsewhere = makeCompareHandler({ classify: () => null } as unknown as OwnWindowPolicy);
+    for (const handler of [elsewhere, makeCompareHandler(undefined)]) {
+      const res = mockRes();
+      await handler(req({ documentId: id, against: "disk" }), res);
+      expect(res._status).toBe(403);
+    }
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  it("gives up its place in a busy queue, and the job never runs", async () => {
+    const { id } = await conflicted("queued.pmd", "One.", pmdText("x"));
+    let free: () => void = () => {};
+    let wanted: () => boolean = () => true;
+    const spy = vi.spyOn(mdParse, "comparePmdInWorker").mockImplementation(
+      (_disk, _edited, options) =>
+        new Promise((resolve) => {
+          wanted = options.wanted;
+          free = () => resolve(null);
+        }),
+    );
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const pending = call({ documentId: id, against: "disk" });
+      await vi.waitUntil(() => spy.mock.calls.length > 0);
+      await vi.advanceTimersByTimeAsync(PMD_COMPARE_QUEUE_LIMIT_MS);
+      expect((await pending)._status).toBe(503);
+      expect(wanted()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+      free();
+      spy.mockRestore();
+    }
   });
 
   it("does no work for a caller that has gone", async () => {
@@ -506,6 +556,8 @@ describe("registration", () => {
       path.join(__dirname, "../../src/server/mcp/api-routes.ts"),
       "utf-8",
     );
-    expect(src).toMatch(/app\.get\(API_DOCUMENT_COMPARE, mw, handleGetDocumentCompare\)/);
+    expect(src).toMatch(
+      /app\.get\(API_DOCUMENT_COMPARE, mw, makeCompareHandler\(ownWindow\)\)/,
+    );
   });
 });

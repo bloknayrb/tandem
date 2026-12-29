@@ -2,7 +2,8 @@
  * GET /api/document/compare?documentId=<id>&against=disk|<backup name> — the
  * editor's compare view (ADR-057, PR 4): a document's text as the next save
  * would write it, beside the file on disk or one of its backups. A `.pmd` is
- * compared with its file on disk only, by its text (`compare-pmd.ts`).
+ * compared with its file on disk only, by its text (`compare-pmd.ts`), and only
+ * for Tandem's own window.
  *
  * Loopback-only by hand (as `GET /api/document/raw`): `enforceLoopbackMutation`
  * passes every GET. The check comes first, before any id is validated or
@@ -34,6 +35,7 @@ import { getOpenDocs } from "../../documents/registry.js";
 import { docBackupSnapshotPath, listDocBackups } from "../../file-io/doc-backup.js";
 import { getAdapter } from "../../file-io/index.js";
 import { stripBom, toLf } from "../../file-io/line-endings.js";
+import { mayReadOwnWindowSetting, type OwnWindowPolicy } from "../../models/own-window.js";
 import { resolveAppDataDir } from "../../platform.js";
 import { getDocument } from "../../yjs/provider.js";
 import { isValidDocumentId } from "./_shared.js";
@@ -163,7 +165,7 @@ function sendReadFailure(res: Response, err: unknown, disk: boolean): void {
   res.status(500).json({ error: "INTERNAL", message: "Couldn't read that version." });
 }
 
-/** Refused before any work: another machine, or another site's `<img>` making this one do it. */
+/** Refused before any work: another machine, or another site's `<img>`. */
 function refusedCaller(req: Request, res: Response): boolean {
   if (!isLoopback(req.socket.remoteAddress)) {
     res.status(403).json({ error: "FORBIDDEN", message: "Loopback only." });
@@ -183,7 +185,14 @@ async function sendPmdCompare(
   res: Response,
   { id, filePath }: { id: string; filePath: string },
   against: string,
+  ownWindow: OwnWindowPolicy | undefined,
 ): Promise<void> {
+  // As a `.pmd`'s pages: this costs a worker's time, and the queue it waits in
+  // is the one saves and opens use. No `no-cors` test stops a page's `fetch`.
+  if (!ownWindow || !mayReadOwnWindowSetting(ownWindow, req)) {
+    res.status(403).json({ error: "FORBIDDEN", message: "Only Tandem's own window may ask." });
+    return;
+  }
   if (against !== "disk") {
     res.status(400).json({
       error: "BAD_REQUEST",
@@ -191,16 +200,18 @@ async function sendPmdCompare(
     });
     return;
   }
-  const stillOpen = () => {
+  const state = () => {
     const now = [...getOpenDocs().values()].find((d) => d.id === id);
-    return now?.filePath === filePath && now.format === "pmd" && canCompareWithDisk(now);
+    if (!now) return "closed";
+    const same = now.filePath === filePath && now.format === "pmd" && canCompareWithDisk(now);
+    return same ? "same" : "changed";
   };
   const gone = () => req.socket.destroyed === true;
   try {
     const sides = await comparePmdWithDisk({
       id,
       filePath,
-      stillOpen,
+      state,
       gone,
       maxSideChars: COMPARE_MAX_BYTES,
     });
@@ -227,7 +238,15 @@ async function sendPmdCompare(
   }
 }
 
-export async function handleGetDocumentCompare(req: Request, res: Response): Promise<void> {
+export function makeCompareHandler(ownWindow: OwnWindowPolicy | undefined) {
+  return (req: Request, res: Response) => handleGetDocumentCompare(req, res, ownWindow);
+}
+
+async function handleGetDocumentCompare(
+  req: Request,
+  res: Response,
+  ownWindow: OwnWindowPolicy | undefined,
+): Promise<void> {
   if (refusedCaller(req, res)) return;
   const { documentId, against } = req.query;
   if (!isValidDocumentId(documentId)) {
@@ -256,7 +275,8 @@ export async function handleGetDocumentCompare(req: Request, res: Response): Pro
     return;
   }
 
-  if (!canCompareWithBackups(docState)) return sendPmdCompare(req, res, docState, against);
+  if (!canCompareWithBackups(docState))
+    return sendPmdCompare(req, res, docState, against, ownWindow);
 
   const adapter = getAdapter(docState.format);
   if (!adapter.save) {

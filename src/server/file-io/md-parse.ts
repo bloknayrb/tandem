@@ -442,22 +442,31 @@ export function savePmdInWorker(
 /**
  * Write a `.pmd` on disk and the edited document out as comparable text, in the
  * worker (a stranger's file sets the cost). Resolves with `PmdComparePayload`
- * as JSON.
+ * as JSON, or null when `wanted`, asked as its turn comes, says no.
  */
 export function comparePmdInWorker(
   diskText: string,
   editedJson: string,
-  { maxBlocks, maxSideChars }: { maxBlocks: number; maxSideChars: number },
+  {
+    maxBlocks,
+    maxSideChars,
+    wanted,
+  }: { maxBlocks: number; maxSideChars: number; wanted: () => boolean },
   limits: Partial<ParseLimits> = {},
-): Promise<string> {
+): Promise<string | null> {
   const merged = { ...DEFAULT_LIMITS, ...limits };
-  return enqueue(diskText.length + editedJson.length, merged, (limits, budgetCut) =>
-    runInWorker(
-      { kind: "pmd-compare", diskText, editedJson, maxBlocks, maxSideChars, ...wire(limits) },
-      limits,
-      budgetCut,
-      "Portable Markdown file",
-    ),
+  return enqueue<string | null>(
+    diskText.length + editedJson.length,
+    merged,
+    (limits, budgetCut) => {
+      if (!wanted()) return Promise.resolve(null);
+      return runInWorker(
+        { kind: "pmd-compare", diskText, editedJson, maxBlocks, maxSideChars, ...wire(limits) },
+        limits,
+        budgetCut,
+        "Portable Markdown file",
+      );
+    },
   );
 }
 

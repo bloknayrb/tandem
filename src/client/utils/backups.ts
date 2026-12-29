@@ -196,7 +196,7 @@ export function comparisonLabel(label: Comparison["otherLabel"]): string {
       : "The file on disk (backup)";
 }
 
-/** Past the server's own limits on a comparison (a 20 s read, then 25 s of work), with some waiting. */
+/** Past the server's own limits on a comparison: a 20 s read, a 10 s wait for its turn, 25 s of work. */
 export const COMPARE_TIMEOUT_MS = 60_000;
 
 /** Run `request`, stopped by `signal` or by the time limit. */
@@ -215,7 +215,9 @@ async function withinCompareLimit<T>(
   if (signal?.aborted) stop();
   signal?.addEventListener("abort", stop);
   try {
-    return { value: await request(abort.signal) };
+    const value = await request(abort.signal);
+    // Stopped while the answer was still arriving: what there is of it is no answer.
+    return abort.signal.aborted ? { late } : { value };
   } catch {
     return { late };
   } finally {
