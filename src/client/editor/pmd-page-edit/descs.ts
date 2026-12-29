@@ -137,7 +137,10 @@ export function blockDescs(view: EditorView): BlockDescs | null {
     const child = doc.child(index);
     // Only a desc for the document's own child is filed; the start moves by
     // that child's size either way, so a stale desc shifts no later start.
-    if (child === d.node && d.nodeDOM) {
+    // ProseMirror keeps a desc for an equal node without updating its
+    // reference (`findNodeMatch`), as after each y-sync transaction, which
+    // makes every top-level node anew.
+    if ((child === d.node || child.eq(d.node)) && d.nodeDOM) {
       starts.push(pos);
       raw.push(d);
     }

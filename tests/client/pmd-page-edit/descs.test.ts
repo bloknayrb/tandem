@@ -5,6 +5,7 @@
  * make every re-layout measure every block again.
  */
 import { Editor } from "@tiptap/core";
+import type { Node as PmNode } from "@tiptap/pm/model";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensions";
 import { blockDescs, keptCheck, unkept } from "../../../src/client/editor/pmd-page-edit/descs";
@@ -27,6 +28,23 @@ function setup() {
 }
 
 describe("blockDescs", () => {
+  it("files a desc whose node only equals the child, as ProseMirror keeps it after a y-sync", () => {
+    const e = setup();
+    const children = (e.view as unknown as { docView: { children: { node: PmNode }[] } }).docView
+      .children;
+    const real = children[1].node;
+    // An equal node, another object: what a desc kept by findNodeMatch holds.
+    children[1].node = real.type.create(real.attrs, real.content, real.marks);
+    try {
+      const descs = blockDescs(e.view)!;
+      const starts: number[] = [];
+      e.state.doc.forEach((_n, pos) => starts.push(pos));
+      expect([...descs.keys()]).toEqual(starts);
+    } finally {
+      children[1].node = real;
+    }
+  });
+
   it("skips a desc not for the document's own child, and later starts stay right", () => {
     const e = setup();
     const children = (e.view as unknown as { docView: { children: { node: unknown }[] } }).docView
