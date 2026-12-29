@@ -12,9 +12,8 @@ const app = readFileSync(join(process.cwd(), "src/client/App.svelte"), "utf8");
 describe("the document's banners", () => {
   it("are mounted by App only through DocumentBanners, in the text or on the pages", () => {
     const column = app.slice(app.indexOf("{#snippet editorColumn()}"));
-    expect(column.match(/<\w*Banner\w*/g)).toBeNull();
-    expect(app.match(/<DocumentBanners\b/g)).toHaveLength(1);
-    expect(column).toContain("{#if !pagesCover}{@render documentBanners()}{/if}");
-    expect(column).toMatch(/<PmdPages\b[^\n]*banners=\{documentBanners\}/);
+    expect(column.match(/<\w*Banner\w*/g)).toEqual(["<DocumentBanners"]);
+    expect(column).toMatch(/<DocumentBanners\b[^>]*over=\{pagesOverText\}/);
+    expect(column).toMatch(/<PmdPages\b[^\n]*bind:overText=\{pagesOverText\}/);
   });
 });

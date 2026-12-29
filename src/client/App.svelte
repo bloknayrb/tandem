@@ -1332,10 +1332,8 @@ const documentWorkspace = createDocumentWorkspace({
   // eviction and App owns the cache (#1055).
   onTabClosed: (tabId) => scrollMemory.delete(tabId),
 });
-// A `.pmd`'s pages lie over the text, which is then inert: its banners move to them.
-const pagesCover = $derived(
-  pmdView.pmdPagesCover(activeTab?.id) && !documentWorkspace.inSourceView,
-);
+/** A `.pmd`'s pages while they lie over the text, which is then inert: its banners move to them. */
+let pagesOverText = $state<HTMLElement | null>(null);
 /**
  * Tab stop on the scroll container, but ONLY when nothing else in it can take
  * focus and scroll it.
@@ -1746,7 +1744,7 @@ const tutorial = createTutorial(
       onNotify={(n) => notifications.push(n)}
     />
 
-    {#if settingsState.settings.formattingBarVisible && !pagesCover}
+    {#if settingsState.settings.formattingBarVisible && !pagesOverText}
       <FormattingBar
         {editor}
         ydoc={activeTab?.ydoc ?? null}
@@ -2095,23 +2093,13 @@ const tutorial = createTutorial(
   />
 {/snippet}
 
-{#snippet documentBanners()}
-  <DocumentBanners
-    tab={activeTab}
-    inSourceView={documentWorkspace.inSourceView}
-    readOnly={isReadOnly}
-    {docModals}
-    {aiReadiness}
-  />
-{/snippet}
-
 {#snippet editorColumn()}
   <div class="editor-column-wrap">
     {#if consoleTheme && editor && activeTab && !documentWorkspace.inSourceView}
       <ConsoleReadout {editor} headings={headingsState.headings} index={sectionIndex} />
     {/if}
     {#if activeTab?.format === "pmd" && !documentWorkspace.inSourceView}
-      {#key activeTab.id}<PmdPages documentId={activeTab.id} ydoc={activeTab.ydoc} {editor} tab={activeTab} openPaths={() => yjsSync.tabs.map((t) => t.filePath)} banners={documentBanners} />{/key}
+      {#key activeTab.id}<PmdPages documentId={activeTab.id} ydoc={activeTab.ydoc} {editor} tab={activeTab} openPaths={() => yjsSync.tabs.map((t) => t.filePath)} bind:overText={pagesOverText} />{/key}
     {/if}
     <!-- `role="main"`, not `region`: the document being edited is the page's main
          content (as a region, axe's `page-has-main` / `landmark-one-main` fired,
@@ -2135,7 +2123,14 @@ const tutorial = createTutorial(
       ondragleave={fileDrop.handleEditorDragLeave}
       ondrop={fileDrop.handleEditorDrop}
     >
-    {#if !pagesCover}{@render documentBanners()}{/if}
+    <DocumentBanners
+      tab={activeTab}
+      over={pagesOverText}
+      inSourceView={documentWorkspace.inSourceView}
+      readOnly={isReadOnly}
+      {docModals}
+      {aiReadiness}
+    />
     {#snippet editorContent()}
       <Editor
         ydoc={activeTab!.ydoc}

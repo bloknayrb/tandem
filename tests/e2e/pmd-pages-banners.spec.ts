@@ -6,6 +6,7 @@ import {
   cleanupFixtureDir,
   createFixtureDir,
   McpTestClient,
+  setRailVisible,
 } from "./helpers";
 
 /**
@@ -70,11 +71,28 @@ test("the changed-on-disk banner can be answered while Pages cover the text", as
   await pages.evaluate((el) => el.scrollTo(0, el.scrollHeight));
   await expect(banner).toBeInViewport({ ratio: 1 });
 
+  // The rail brings a page to the top of what the banner leaves.
+  await setRailVisible(page, "left", true);
+  await page.getByTestId("pages-tab").click();
+  await page.getByTestId("pmd-thumb").nth(1).click();
+  await expect
+    .poll(async () => {
+      const [b, second] = await Promise.all([
+        banner.boundingBox(),
+        pages.locator('.pmd-page[data-page="1"]').boundingBox(),
+      ]);
+      return b && second ? Math.round(second.y - (b.y + b.height)) : null;
+    })
+    .toBe(16);
+
   // A real click: it fails if anything covers the button or it is inert.
   await page.getByTestId("external-conflict-reload-btn").click({ timeout: 5_000 });
   await expect(banner).toHaveCount(0, { timeout: 10_000 });
   await expect.poll(serverText).toContain("DISKSIDE");
-  await expect(pages).toBeVisible();
+  // The answered banner had the focus: the pages have it now, so Escape works.
+  await expect(pages).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(pages).toHaveCount(0);
 });
 
 test("the banner goes back to the text with the view", async ({ page }) => {
@@ -88,6 +106,15 @@ test("the banner goes back to the text with the view", async ({ page }) => {
   await page.getByTestId("external-conflict-keep-btn").click({ timeout: 5_000 });
   await expect(banner).toHaveCount(0, { timeout: 10_000 });
   expect(await serverText()).toContain("MY EDIT");
+});
+
+test("Escape on a banner's button goes back to Text", async ({ page }) => {
+  await conflictUnderPages(page);
+  const keep = page.getByTestId("external-conflict-keep-btn");
+  await keep.focus({ timeout: 10_000 });
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("pmd-pages-view")).toHaveCount(0);
+  await expect(keep).toBeVisible();
 });
 
 test("a wide window keeps one copy, beside the pages", async ({ page }) => {
@@ -119,6 +146,11 @@ test("Escape in a banner's field stays in Pages", async ({ page }) => {
   await name.press("Escape");
   await expect(name).toHaveValue("Sam");
   await expect(pages).toBeVisible();
+  // The one banner moves with the view, half-typed name and all.
+  await page.getByTestId("pmd-view-switch-text").click();
+  await expect(page.getByTestId("editor-scroll-container").locator(name)).toHaveValue("Sam");
+  await page.getByTestId("pmd-view-switch-pages").click();
+  await expect(pages.locator(name)).toHaveValue("Sam");
   await pages.focus();
   await page.keyboard.press("Escape");
   await expect(pages).toHaveCount(0);

@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
-import { onDestroy, type Snippet, tick } from "svelte";
+import { onDestroy, tick } from "svelte";
 import type * as Y from "yjs";
 import { Y_MAP_DIRTY, Y_MAP_DOCUMENT_META } from "../../shared/constants.js";
 import { commentsExportStem } from "../panels/comments-export.js";
@@ -57,7 +57,7 @@ let {
   editor,
   tab,
   openPaths,
-  banners,
+  overText = $bindable(null),
 }: {
   documentId: string;
   ydoc: Y.Doc;
@@ -66,8 +66,8 @@ let {
   tab?: Pick<DocListEntry, "fileName" | "filePath" | "source">;
   /** Every open document's path, read at export time: a PDF is never saved over one. */
   openPaths?: () => readonly string[];
-  /** The document's banners, shown here while the pages cover the text that holds them otherwise. */
-  banners?: Snippet;
+  /** This view's scroller while it covers the text: the document's banners move into it. */
+  overText?: HTMLElement | null;
 } = $props();
 
 // Export as PDF (pmd-render PDF export plan): only a file on this computer.
@@ -288,6 +288,8 @@ $effect(() => {
 $effect(() => {
   const column = host?.parentElement;
   if (!column) return;
+  // Already known on the first frame, so nothing covers the text of a wide column.
+  beside = column.clientWidth >= BESIDE_WIDTH;
   const resize = new ResizeObserver(() => {
     const wide = column.clientWidth >= BESIDE_WIDTH;
     if (beside && !wide && pmdPagesMode(documentId) === "pages") setMode("text");
@@ -299,6 +301,16 @@ $effect(() => {
 
 $effect(() => {
   setPmdPagesBeside(documentId, beside);
+});
+
+$effect(() => {
+  const view = covering ? scroller : null;
+  if (!view) return;
+  overText = view;
+  // The next tab's pages may have set their own already.
+  return () => {
+    if (overText === view) overText = null;
+  };
 });
 
 // The editor underneath must not take the keyboard while Pages cover it.
@@ -362,8 +374,18 @@ $effect(() => {
   if (!request || !scroller || request === scrolledFor) return;
   scrolledFor = request;
   const page = scroller.querySelector<HTMLElement>(`.pmd-page[data-page="${request.n}"]`);
-  if (page) scroller.scrollTo({ top: Math.max(0, page.offsetTop - 16) });
+  if (page) scroller.scrollTo({ top: Math.max(0, page.offsetTop - 16 - stuckHeight(scroller)) });
 });
+
+/** What the banners that stay at the top of the view take of it: they stick below its padding. */
+function stuckHeight(view: HTMLElement): number {
+  const stuck = [...view.querySelectorAll<HTMLElement>(".tandem-banner--sticky")];
+  if (stuck.length === 0) return 0;
+  return (
+    Number.parseFloat(getComputedStyle(view).paddingTop) +
+    Math.max(...stuck.map((b) => b.offsetHeight))
+  );
+}
 
 function watch(node: HTMLElement) {
   observer?.observe(node);
@@ -447,7 +469,7 @@ const note = $derived(
 async function onKeydown(e: KeyboardEvent): Promise<void> {
   if (e.key !== "Escape") return;
   // In a banner's field Escape is the field's (an input method uses it too).
-  if ((e.target as Element).closest(".tandem-banner")) return;
+  if (e.target instanceof HTMLInputElement) return;
   e.preventDefault();
   const wasCovering = covering;
   setMode("text");
@@ -502,8 +524,6 @@ async function onKeydown(e: KeyboardEvent): Promise<void> {
       bind:this={scroller}
       onkeydown={(e) => void onKeydown(e)}
     >
-      <!-- Straight in the scroller, so the sticky ones stay in view all the way down. -->
-      {#if covering}{@render banners?.()}{/if}
       <div class="pmd-pages-body">
         <p class="pmd-pages-note">{note}</p>
         {#if canExport}
@@ -623,7 +643,7 @@ async function onKeydown(e: KeyboardEvent): Promise<void> {
     font-family: var(--tandem-ui-font);
   }
 
-  .pmd-pages > :global(.tandem-banner) {
+  .pmd-pages :global(.tandem-banner) {
     margin-bottom: var(--tandem-space-3);
   }
 
