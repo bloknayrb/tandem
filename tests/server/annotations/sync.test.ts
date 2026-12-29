@@ -1110,14 +1110,16 @@ describe("loadAndMerge — afterMerge hook (#2269)", () => {
     cleanup("close");
   });
 
-  it("is not called when the file wins nothing", async () => {
+  it("is given no ids when the file wins nothing", async () => {
     await seedFile([annRecord({ id: "ann_1", rev: 1 })]);
     const ydoc = new Y.Doc();
     ydoc.getMap(Y_MAP_ANNOTATIONS).set("ann_1", annRecord({ id: "ann_1", rev: 4 }));
     const afterMerge = vi.fn(() => false);
     const store = createStore(HASH_A, { filePath: FILE_A });
     const cleanup = await loadAndMerge(syncCtx(ydoc, store), { afterMerge });
-    expect(afterMerge).not.toHaveBeenCalled();
+    expect(afterMerge.mock.calls).toEqual([
+      [new Set(), expect.objectContaining({ docHash: HASH_A })],
+    ]);
     cleanup("close");
   });
 });

@@ -574,11 +574,10 @@ describe("applyRemap — records refreshRange does not trust", () => {
     expect(kindOf(doc, "u")).toBe("degraded");
   });
 
-  it("keeps a spurious-collapse record's span — the text is still there", () => {
-    // Live anchors resolving to one point over a non-empty stored range that
-    // still holds its snapshot: `refreshRange` answers `degraded` and writes
-    // nothing, so the span survives. The remap must not turn the collapsed
-    // anchors into a confident point.
+  it("does not pin a record whose anchors met to like words at its stored range", () => {
+    // Its own text was deleted, and the same words slid under the stored range:
+    // `refreshRange` answers `degraded`. Pinned there, a suggestion's Accept
+    // would rewrite the other copy. The card keeps the words.
     const doc = makeMarkdownDoc("Edited here.\n\nalpha bravo charlie\n");
     const flat = extractText(doc);
     const at = flat.indexOf("bravo");
@@ -600,7 +599,8 @@ describe("applyRemap — records refreshRange does not trust", () => {
     expect(kindOf(doc, "c")).toBe("degraded");
 
     reload(doc, "Edited here, more.\n\nalpha bravo charlie\n");
-    expect(textOf(doc, "c"), "the span, not a point").toBe("bravo");
+    expect(kindOf(doc, "c")).toBe("degraded");
+    expect(annotationsOf(doc).get("c")).toMatchObject({ textSnapshot: "bravo" });
   });
 });
 
