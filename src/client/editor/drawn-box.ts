@@ -60,16 +60,21 @@ export function drawnBox(
     if (before) return { top: before.top, bottom: before.bottom, left: before.right };
   }
 
+  return walkBack(view.dom, start, seen);
+}
+
+/** What is drawn before `start`: an element, the last line of one, or the editor's top. */
+function walkBack(root: Element, start: DomPoint, seen: Map<Element, DrawnBox>): DrawnBox {
   // Between blocks, `domAtPos` names their parent and a child's index, which at
   // the very end is one past the last.
   const { childNodes } = start.node;
   const node = childNodes[start.offset] ?? childNodes[childNodes.length - 1] ?? start.node;
   let el = node instanceof Element ? node : node.parentElement;
   const walked: Element[] = [];
-  const editor = view.dom.getBoundingClientRect();
+  const editor = root.getBoundingClientRect();
   let found: DrawnBox = { top: editor.top, bottom: editor.top, left: editor.left };
   let isBefore = false;
-  while (el && el !== view.dom) {
+  while (el && el !== root) {
     const known = seen.get(el);
     if (known !== undefined) {
       found = known;
