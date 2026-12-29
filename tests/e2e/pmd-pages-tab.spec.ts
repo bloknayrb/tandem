@@ -109,7 +109,7 @@ test("typing after pressing a page keeps that page marked, until the text is scr
 }) => {
   // Long pages in the middle, so the text can scroll past either side of one.
   const middle = ["Second", "Third", "Fourth"].map(
-    (name) => `## ${name}\n\n${PARAGRAPH.repeat(6)}:: page-break\n\n`,
+    (name) => `${name} page.\n\n${PARAGRAPH.repeat(6)}:: page-break\n\n`,
   );
   const thumbs = await openPagesTab(page, reportWith("## Appendix", middle.join("")));
   await expect.poll(() => thumbs.count(), { timeout: 20_000 }).toBe(5);
@@ -122,6 +122,8 @@ test("typing after pressing a page keeps that page marked, until the text is scr
 
   // The typed text's own layout is what used to drop the mark, so wait for it.
   const drawnBefore = await drawing.getAttribute("src");
+  // Enter first: it moves the page's first block down, past an empty one.
+  await page.keyboard.press("Enter");
   await page.keyboard.type("Typed words ");
   await expect(drawing).not.toHaveAttribute("src", drawnBefore ?? "", { timeout: 20_000 });
   await page.waitForTimeout(1_000);
@@ -134,8 +136,8 @@ test("typing after pressing a page keeps that page marked, until the text is scr
 });
 
 test("a pressed page that an edit removes gives up its mark", async ({ page }) => {
-  // The rule for a removed page is `samePage`'s own unit test; this is the whole path, where
-  // the shorter text may also scroll.
+  // The whole path only: the shorter text also scrolls, which unmarks the page too. The rule
+  // for a new layout alone is `blockPage`'s unit test.
   await page.setViewportSize({ width: 1600, height: 2600 });
   // The last page comes from the text's length, so deleting that text removes it.
   const added = `\n${PARAGRAPH.repeat(12)}`;
@@ -151,4 +153,16 @@ test("a pressed page that an edit removes gives up its mark", async ({ page }) =
   await expect.poll(() => thumbs.count(), { timeout: 20_000 }).toBe(2);
   // One of the pages left is marked, not none.
   await expect(page.locator('[data-testid="pmd-thumb"][aria-current="page"]')).toHaveCount(1);
+});
+
+test("moving the caret to another page unmarks the pressed one", async ({ page }) => {
+  // Tall enough to show both pages, so the click scrolls nothing.
+  await page.setViewportSize({ width: 1600, height: 2600 });
+  const thumbs = await openPagesTab(page, path.join(tmpDir, "report.pmd"));
+  await expect.poll(() => thumbs.count(), { timeout: 20_000 }).toBe(2);
+  await thumbs.first().click();
+  await thumbs.last().click();
+  await expect(thumbs.last()).toHaveAttribute("aria-current", "page");
+  await page.locator(".tiptap h1").first().click();
+  await expect(thumbs.last()).not.toHaveAttribute("aria-current", "page");
 });

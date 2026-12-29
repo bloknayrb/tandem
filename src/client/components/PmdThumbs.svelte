@@ -1,6 +1,6 @@
 <script lang="ts">
 import type { Editor as TiptapEditor } from "@tiptap/core";
-import { TextSelection } from "@tiptap/pm/state";
+import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import { untrack } from "svelte";
 import type * as Y from "yjs";
 import type { HeadingEntry } from "../utils/headings";
@@ -8,7 +8,15 @@ import { pagesNotices, REFUSAL_TEXT } from "../utils/pmd-pages.js";
 import { pmdPagesMode } from "../utils/pmd-pages-mode.svelte.js";
 import { pagesProblem } from "../utils/pmd-pages-problem.js";
 import { attachPmdPages, type PmdPagesSession } from "../utils/pmd-pages-session.svelte.js";
-import { caretFor, firstHeadings, pageAt, pageSpans, samePage } from "../utils/pmd-thumbs.js";
+import {
+  blockPage,
+  caretFor,
+  firstHeadings,
+  followBlock,
+  type PageSpans,
+  pageAt,
+  pageSpans,
+} from "../utils/pmd-thumbs.js";
 
 /**
  * The left rail's Pages tab for an open `.pmd` (pmd-render pages-tab plan,
@@ -51,8 +59,11 @@ let focusIndex = $state(0);
 let textTop = $state(0);
 /** The page last pressed, marked current until the user scrolls. */
 let pinned = $state<number | null>(null);
-/** Where the text put the caret for it (null: pressed in the Pages view). */
-let pinnedAt: number | null = null;
+/**
+ * For a press in the text view: where the page's first block is now, and the
+ * pages that block and the caret were on. Null for a press in the Pages view.
+ */
+let pressed: { at: number; page: number; caretPage: number } | null = null;
 let pinnedUntil = 0;
 let observer: IntersectionObserver | null = null;
 
@@ -134,10 +145,12 @@ $effect(() => {
   const measure = () => {
     frame = 0;
     const s = spans();
-    if (!s) return; // An edit not laid out yet: the last answer holds.
-    // A new layout alone doesn't unpin the pressed page, unless that page is
-    // gone or now starts somewhere else.
-    if (pinned !== null && !samePage(s, pinned, pinnedAt)) pinned = null;
+    if (!s) {
+      // An edit not laid out yet: the last answer holds, unless its page is gone.
+      if (pinned !== null && pinned >= count) pinned = null;
+      return;
+    }
+    if (pinned !== null && !stillPressed(s)) pinned = null;
     // At either end of the scroll the answer is the first or last page,
     // whatever margin lies under the measuring point.
     if (scroll.scrollTop <= 1) {
@@ -164,11 +177,21 @@ $effect(() => {
     unpin();
     queue();
   };
+  const onTransaction = ({ transaction }: { transaction: Transaction }) => {
+    if (pinned === null || !pressed) return;
+    if (transaction.docChanged) {
+      pressed.at = followBlock(transaction.before, transaction.doc, pressed.at);
+    } else if (transaction.selectionSet) {
+      queue(); // The caret may have left the pressed page.
+    }
+  };
+  ed.on("transaction", onTransaction);
   scroll.addEventListener("scroll", onScroll, { passive: true });
   window.addEventListener("resize", onScroll);
   queue();
   return () => {
     if (frame) cancelAnimationFrame(frame);
+    ed.off("transaction", onTransaction);
     scroll.removeEventListener("scroll", onScroll);
     window.removeEventListener("resize", onScroll);
   };
@@ -208,21 +231,42 @@ function watch(node: HTMLElement) {
   return { destroy: () => observer?.unobserve(node) };
 }
 
+/**
+ * Whether the pressed page is still the one to mark in the text: it exists, its
+ * first block is still on it, and the caret hasn't left it. A new layout alone
+ * changes none of these.
+ */
+function stillPressed(s: PageSpans): boolean {
+  if (!editor || !pressed || pinned === null || pinned >= s.starts.length) return false;
+  const { doc, selection } = editor.state;
+  return (
+    blockPage(s, doc, pressed.at) === pressed.page &&
+    blockPage(s, doc, selection.head) === pressed.caretPage
+  );
+}
+
 /** Go to page `n`, in whichever view is showing. */
 function go(n: number): void {
   if (!session || inSourceView || unplaced) return;
   if (mode === "pages") {
-    mark(n, null);
+    mark(n);
+    pressed = null;
     session.requestScroll(n);
     return;
   }
   const s = spans();
   const pos = s ? caretFor(s, n) : null;
-  if (!editor || pos === null) return;
-  mark(n, pos);
+  if (!editor || !s || pos === null) return;
+  mark(n);
   const { state, view } = editor;
   const at = Math.min(pos, state.doc.content.size);
   view.dispatch(state.tr.setSelection(TextSelection.near(state.doc.resolve(at)))); // selection-ok: collapsed caret, user pressed a page
+  const { doc, selection } = editor.state;
+  pressed = {
+    at: pos,
+    page: blockPage(s, doc, pos),
+    caretPage: blockPage(s, doc, selection.head),
+  };
   const block = view.nodeDOM(Math.max(0, at - 1));
   const scroll = document.querySelector<HTMLElement>('[data-testid="editor-scroll-container"]');
   if (block instanceof HTMLElement && scroll) {
@@ -256,9 +300,8 @@ function revealInRail(el: HTMLElement): void {
   else if (inner.bottom > outer.bottom) box.scrollTop += inner.bottom - outer.bottom;
 }
 
-function mark(n: number, at: number | null): void {
+function mark(n: number): void {
   pinned = n;
-  pinnedAt = at;
   // The scroll this press causes must not unpin it.
   pinnedUntil = performance.now() + 500;
 }

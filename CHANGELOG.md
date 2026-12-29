@@ -30,7 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The chat badge stops counting permission requests of an agent that is gone.** After OpenCode or Codex was switched off while it waited for a permission, the badge on the collapsed chat rail kept its count, a screen reader heard "pending null permission requests", and the old request could show again for a moment when the agent came back.
 - **An update put off because the server stopped also mentions unapplied raw Markdown edits**, which would have held back the next try.
 - **A `.pmd` that can't be laid out says why, and keeps its last pages.** One character the file's fonts don't have, such as an emoji, or a word made bold in a file with no bold font, emptied the Pages view and said only that there was "one problem", or that the file had no fonts at all. The view now names the character, style or script, quotes the text around it, and has a **Show me** button that goes there. The pages drawn before it stay, dimmed, until the text can be laid out again.
-- **The Pages tab keeps the page you clicked marked while you type.** With a `.pmd` open, clicking a page in the left rail's **Pages** tab and then typing moved the mark back to the page before a moment later. The clicked page now stays marked until you scroll or that page moves.
+- **The Pages tab keeps the page you clicked marked while you type.** With a `.pmd` open, clicking a page in the left rail's **Pages** tab and then typing moved the mark back to the page before a moment later. The clicked page now stays marked until you scroll, move the caret to another page, or the page itself is gone.
 
 ## [1.4.0] - 2026-12-27
 

@@ -1,3 +1,4 @@
+import type { Node as PmNode } from "@tiptap/pm/model";
 import { type BlockTree, blockMap, type PmdPages, pathPosition } from "./pmd-pages.js";
 
 /**
@@ -64,12 +65,28 @@ export function caretFor(spans: PageSpans, n: number): number | null {
 }
 
 /**
- * Whether page `n`, pressed when its caret position was `at`, is still that
- * page in a new layout: it exists and its text starts where it did. `at` is
- * null for a press in the Pages view, which places nothing in the text.
+ * Where the block that position `pos` starts is after an edit. Compares the
+ * two documents instead of mapping through the edit's steps, because an edit
+ * from another tab or from Claude arrives as a replacement of everything.
  */
-export function samePage(spans: PageSpans, n: number, at: number | null): boolean {
-  return at !== null && n < spans.starts.length && caretFor(spans, n) === at;
+export function followBlock(before: PmNode, after: PmNode, pos: number): number {
+  const from = before.content.findDiffStart(after.content);
+  const to = before.content.findDiffEnd(after.content);
+  if (from === null || to === null || pos < from) return pos;
+  const moved = pos >= to.a ? pos + to.b - to.a : Math.min(pos, to.b);
+  // Text typed at the block's start belongs to it, so back to that start.
+  return blockStart(after, moved);
+}
+
+/** Just inside the innermost block around `pos`; `pos` itself between blocks. */
+function blockStart(doc: PmNode, pos: number): number {
+  const at = doc.resolve(Math.max(0, Math.min(pos, doc.content.size)));
+  return at.depth > 0 ? at.start() : at.pos;
+}
+
+/** The page the block around position `pos` begins on. */
+export function blockPage(spans: PageSpans, doc: PmNode, pos: number): number {
+  return pageAt(spans, blockStart(doc, pos));
 }
 
 /** A heading's text and position, as the editor holds them. */

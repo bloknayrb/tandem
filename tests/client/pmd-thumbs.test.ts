@@ -1,11 +1,13 @@
+import { Schema } from "@tiptap/pm/model";
 import { describe, expect, it } from "vitest";
 import type { BlockTree, PmdPages } from "../../src/client/utils/pmd-pages.js";
 import {
+  blockPage,
   caretFor,
   firstHeadings,
+  followBlock,
   pageAt,
   pageSpans,
-  samePage,
 } from "../../src/client/utils/pmd-thumbs.js";
 
 /** The left rail's Pages tab: where pages sit in the text (pmd-render pages-tab plan, items 6-7). */
@@ -100,18 +102,70 @@ describe("caretFor", () => {
   });
 });
 
-describe("samePage", () => {
-  it("holds a pressed page only while it exists and starts where it did", () => {
-    const pressed = { starts: [1, 11, 21], ends: [9, 19, 29] };
-    const at = caretFor(pressed, 2);
-    // Typing on the page moves its end, not its start.
-    expect(samePage({ starts: [1, 11, 21], ends: [9, 19, 41] }, 2, at)).toBe(true);
-    // The page was deleted.
-    expect(samePage({ starts: [1, 11], ends: [9, 19] }, 2, at)).toBe(false);
-    // A page break before it was deleted: the third page is now the old fourth.
-    expect(samePage({ starts: [1, 11, 31], ends: [9, 29, 39] }, 2, at)).toBe(false);
-    // Pressed in the Pages view, which places nothing in the text.
-    expect(samePage(pressed, 2, null)).toBe(false);
+const schema = new Schema({
+  nodes: {
+    doc: { content: "paragraph*" },
+    paragraph: { content: "text*" },
+    text: {},
+  },
+});
+/** A document of these paragraphs, built anew as another tab's edit builds it. */
+const paras = (...texts: string[]) =>
+  schema.node(
+    "doc",
+    null,
+    texts.map((t) => schema.node("paragraph", null, t ? [schema.text(t)] : [])),
+  );
+
+describe("followBlock", () => {
+  /** Just inside the paragraph starting with `text`, as a page's start is. */
+  const inside = (doc: ReturnType<typeof paras>, text: string) => {
+    let found = -1;
+    doc.descendants((node, pos) => {
+      if (node.type.name === "paragraph" && node.textContent.startsWith(text)) found = pos + 1;
+    });
+    return found;
+  };
+  const before = paras("First", "Second", "Third");
+  const at = inside(before, "Second");
+
+  it.each([
+    ["text typed at its start", ["First", "Typed Second", "Third"], "Typed"],
+    ["text typed further on", ["First", "Second typed", "Third"], "Second"],
+    ["Enter at its start", ["First", "", "Second", "Third"], "Second"],
+    ["Enter inside it", ["First", "Sec", "ond", "Third"], "Sec"],
+    ["words added before it", ["First, longer", "Second", "Third"], "Second"],
+    ["a paragraph added before it", ["New", "First", "Second", "Third"], "Second"],
+    ["a paragraph removed before it", ["Second", "Third"], "Second"],
+    ["an edit after it", ["First", "Second", "Third, longer"], "Second"],
+  ])("follows its block past %s", (_name, texts, block) => {
+    const after = paras(...texts);
+    expect(followBlock(before, after, at)).toBe(inside(after, block));
+  });
+
+  it("stays inside the document when the block is deleted", () => {
+    expect(followBlock(before, paras("First"), at)).toBeLessThanOrEqual(
+      paras("First").content.size,
+    );
+    expect(followBlock(before, paras(), at)).toBe(0);
+  });
+});
+
+describe("blockPage", () => {
+  const text = "x".repeat(8);
+  const doc = paras(text, text, text); // Blocks start at 1, 11 and 21.
+
+  it("is the page the block begins on, wherever in the block the position is", () => {
+    const spans = { starts: [1, 11, 21], ends: [1, 11, 21] };
+    expect([1, 8, 11, 15, 21, 29].map((pos) => blockPage(spans, doc, pos))).toEqual([
+      0, 0, 1, 1, 2, 2,
+    ]);
+    // The second block runs on to the third page: still where it begins.
+    expect(blockPage({ starts: [1, 11, 11], ends: [1, 11, 21] }, doc, 15)).toBe(1);
+  });
+
+  it("moves back when the page break before the block goes", () => {
+    expect(blockPage({ starts: [1, 21], ends: [11, 21] }, doc, 21)).toBe(1);
   });
 });
 
