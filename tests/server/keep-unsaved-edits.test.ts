@@ -385,6 +385,8 @@ describe("tandem_restoreBackup keeps unsaved edits", () => {
       await fs.writeFile(filePath, `version ${i}\n`);
       _resetDocBackupGateForTests();
       await snapshotBeforeFirstWrite(filePath, { appDataDir: resolveAppDataDir() });
+      // Past Windows' ~15 ms clock tick: snapshots with equal times have no real order.
+      await new Promise((r) => setTimeout(r, 20));
     }
     for (const b of await listDocBackups(filePath, resolveAppDataDir())) names.push(b.name);
     const oldest = names[names.length - 1];
