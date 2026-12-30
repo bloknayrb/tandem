@@ -54,15 +54,15 @@
 }
 /* Stated, or the browser draws them smaller than the text they head and the
  * app's margin reset leaves them touching it. */
-.tandem-editor :is(h4, h5, h6) {
+.tandem-editor:where(:not(.pmd-pe-on)) :is(h4, h5, h6) {
   font-size: 1em;
   font-weight: 600;
   margin: 1.1em 0 0.35em;
 }
-.tandem-editor h4 {
+.tandem-editor:where(:not(.pmd-pe-on)) h4 {
   font-size: 1.05em;
 }
-.tandem-editor h6 {
+.tandem-editor:where(:not(.pmd-pe-on)) h6 {
   font-size: 0.95em;
 }
 .tandem-editor p {
@@ -331,7 +331,7 @@
   border: 1px solid var(--tandem-border);
   border-radius: var(--tandem-r-2);
 }
-.tandem-editor pre code {
+.tandem-editor:where(:not(.pmd-pe-on)) pre code {
   padding: 0;
   background: none;
   border: 0;
@@ -1288,11 +1288,11 @@ body.tandem-reduce-motion .tandem-editor .pmd-id-tag {
   background: none;
 }
 /* The preview's line spans the block, so the parts carry the padding. */
-.tandem-editor .math-editing {
+.tandem-editor:where(:not(.pmd-pe-on)) .math-editing {
   padding: 0;
 }
 /* The preview, or what is wrong with the formula, follows at once. */
-.tandem-editor :is(.math-editing, pre.math-error) {
+.tandem-editor:where(:not(.pmd-pe-on)) :is(.math-editing, pre.math-error) {
   margin-bottom: 0;
 }
 .tandem-editor .math-editing > code {

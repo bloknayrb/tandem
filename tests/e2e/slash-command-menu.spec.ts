@@ -133,6 +133,20 @@ test("slash menu supports pointer selection", async ({ page }) => {
   await expect(page.locator(".tiptap blockquote").first()).toContainText("first paragraph");
 });
 
+test("slash menu follows a pointer that reports only where it is", async ({ page }) => {
+  await openSample(page);
+
+  await page.keyboard.type(" /");
+  const rows = page.getByTestId("slash-command-menu").getByRole("option");
+  // `movementX` and `movementY` are 0 on an event made here, as on a webview
+  // that doesn't fill them in.
+  await rows.nth(2).dispatchEvent("mousemove", { clientX: 50, clientY: 50 });
+  await rows.nth(3).dispatchEvent("mousemove", { clientX: 50, clientY: 50 });
+  await expect(rows.nth(0)).toHaveAttribute("aria-selected", "true");
+  await rows.nth(3).dispatchEvent("mousemove", { clientX: 50, clientY: 51 });
+  await expect(rows.nth(3)).toHaveAttribute("aria-selected", "true");
+});
+
 test("slash menu cancels with Escape and deletion", async ({ page }) => {
   await openSample(page);
 

@@ -6,6 +6,9 @@ interface Size {
 /** Keeps a menu this far from the window's edges. */
 export const EDGE_GAP_PX = 8;
 
+/** A list is never capped below about one row, however short the window. */
+export const MIN_LIST_PX = 40;
+
 function clamp(start: number, size: number, limit: number): number {
   return Math.max(EDGE_GAP_PX, Math.min(start, limit - EDGE_GAP_PX - size));
 }
@@ -35,7 +38,7 @@ export function linePosition(
   const roomBelow = window.height - line.bottom - 2 * EDGE_GAP_PX;
   const above =
     menu.height > roomBelow ? roomAbove > roomBelow : was === "above" && menu.height <= roomAbove;
-  const maxHeight = above ? roomAbove : roomBelow;
+  const maxHeight = Math.max(MIN_LIST_PX, above ? roomAbove : roomBelow);
   return {
     side: above ? ("above" as const) : ("below" as const),
     left: clamp(line.left, menu.width, window.width),

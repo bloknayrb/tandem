@@ -251,7 +251,11 @@ function renderSlashCommandMenu(
     button.addEventListener("mousemove", (e) => {
       // Not `mouseenter`: rows are rebuilt and scrolled under a still pointer,
       // which would take the selection back from the arrow keys.
-      const moved = e.movementX !== 0 || e.movementY !== 0;
+      // The place is compared too, for a webview that reports no movement.
+      const at = `${e.clientX},${e.clientY}`;
+      const moved =
+        e.movementX !== 0 || e.movementY !== 0 || (element.dataset.pointer ?? at) !== at;
+      element.dataset.pointer = at;
       if (moved && index !== active.selectedIndex) dispatchSelection(index);
     });
     button.addEventListener("mousedown", (e) => {
@@ -416,6 +420,7 @@ export const SlashCommandExtension = Extension.create<SlashCommandOptions>({
           const hide = () => {
             menu.style.display = "none";
             delete menu.dataset.side;
+            delete menu.dataset.pointer;
             clearChildren(menu);
             setOpen(false);
           };

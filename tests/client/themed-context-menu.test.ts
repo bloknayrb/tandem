@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   EDGE_GAP_PX,
   linePosition,
+  MIN_LIST_PX,
   menuPosition,
   submenuPosition,
 } from "../../src/client/context-menu/menu-position";
@@ -240,5 +241,7 @@ describe("menu positions", () => {
     expect(linePosition(line(400), few, win).side).toBe("below");
     expect(linePosition(line(400), few, win, "above")).toMatchObject({ side: "above", top: 292 });
     expect(linePosition(line(60), few, win, "above").side).toBe("below");
+    // No room on either side still leaves a height the browser accepts.
+    expect(linePosition(line(10), tall, { ...win, height: 40 }).maxHeight).toBe(MIN_LIST_PX);
   });
 });
