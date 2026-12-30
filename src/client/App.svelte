@@ -2392,16 +2392,16 @@ const tutorial = createTutorial(
   }
   .margin-track {
     /* INVARIANT 4 — `position: relative` is load-bearing, NOT cosmetic. A grid
-       container does NOT establish a positioned containing block for its
-       descendants, so without this rule MarginColumn's absolute bubbles + leader
-       SVG would resolve against `.editor-scroll` (the next positioned ancestor),
-       breaking bubble X (off-track) AND Y (`.editor-scroll`'s padding-box top,
-       not the layer's border-box top — the origin useMarginPositions measures).
-       With it, the cell top equals the stage(layer) top (single grid row, no
-       padding), so MarginColumn's layer-relative `top` offsets land correctly.
-       Do not drop it during a CSS tidy. */
+       container is no containing block for its descendants, so without it the
+       absolute bubbles + leader SVG would resolve against `.editor-scroll`, which
+       breaks bubble X (off-track) AND Y (its padding-box top, not the layer's
+       border-box top that useMarginPositions measures). With it, the cell top is
+       the stage(layer) top (single grid row, no padding). */
     position: relative;
     min-width: 0;
+    /* The empty cell lies over headings' collapse arrows; the cards take the
+       pointer back (MarginColumn). */
+    pointer-events: none;
   }
 
   .editor-end-marker {
