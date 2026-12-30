@@ -1,6 +1,6 @@
 {
   "name": "tandem-editor",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "mcpName": "io.github.bloknayrb/tandem",
   "description": "A Markdown editor for the files on your disk, with Claude, Codex, or OpenCode working on them in place.",
   "repository": {
