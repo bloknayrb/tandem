@@ -286,7 +286,9 @@ export async function triggerSaveAs(opts: SaveAsOptions): Promise<boolean> {
   saveAsInflight = true;
   try {
     if (isTauriRuntime()) {
-      return await runTauriSaveAs(activeDocId, notify, defaultName ?? "Scratchpad.md");
+      const saved = await runTauriSaveAs(activeDocId, notify, defaultName ?? "Scratchpad.md");
+      if (!saved) handFocusToEditor(null);
+      return saved;
     } else {
       return await runBrowserSaveAs(activeDocId, notify, sourceFormat);
     }

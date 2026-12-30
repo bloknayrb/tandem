@@ -150,6 +150,14 @@ export function saveCollapsed(filePath: string | null, collapsed: Set<string>): 
   }
 }
 
+/** The file was renamed: a file made later under its old name must not get its folds. */
+export function moveSavedCollapsed(from: string, to: string): void {
+  const collapsed = loadCollapsed(from);
+  if (collapsed.size === 0) return; // None, or another window has moved them.
+  saveCollapsed(to, collapsed);
+  saveCollapsed(from, new Set());
+}
+
 // ---------------------------------------------------------------------------
 // Heading walking & hashing
 // ---------------------------------------------------------------------------
