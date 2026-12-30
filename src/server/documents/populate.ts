@@ -31,6 +31,7 @@ import { generateNotificationId } from "../../shared/utils.js";
 import { attachObservers, clearFileSyncContext, getFileSyncContext } from "../events/queue.js";
 import { getAdapter, type LoadIssue, type Prepared } from "../file-io/index.js";
 import { hiddenTextNotice, mayHide } from "../file-io/pmd/hidden-text.js";
+import { readRegularFile } from "../file-io/regular-file.js";
 import { pushNotification } from "../notifications.js";
 import { deleteSession } from "../session/manager.js";
 import {
@@ -112,8 +113,8 @@ export async function tellOfHiddenText(
 ): Promise<void> {
   if (format !== "pmd") return;
   try {
-    const source = await fs.readFile(resolved);
-    if (!mayHide(source.toString("utf-8"))) return;
+    const source = await readRegularFile(resolved);
+    if (!Buffer.isBuffer(source) || !mayHide(source.toString("utf-8"))) return;
     const prepared = await prepareContent(format, source);
     if (prepared.format !== "pmd" || !hiddenTextIsNews(doc, prepared.hidden)) return;
     notifyHiddenText("This file holds", resolved);

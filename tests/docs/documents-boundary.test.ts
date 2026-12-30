@@ -490,6 +490,7 @@ const FAN_OUT = [
   "server/documents/populate.ts -> server/events/queue.ts (value) x1",
   "server/documents/populate.ts -> server/file-io/index.ts (value) x1",
   "server/documents/populate.ts -> server/file-io/pmd/hidden-text.ts (value) x1",
+  "server/documents/populate.ts -> server/file-io/regular-file.ts (value) x1",
   "server/documents/populate.ts -> server/notifications.ts (value) x1",
   "server/documents/populate.ts -> server/session/manager.ts (value) x1",
   // What loading a file at start-up says waits for the first window.
