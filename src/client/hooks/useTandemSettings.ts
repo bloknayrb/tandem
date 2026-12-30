@@ -23,7 +23,7 @@ export type PanelOrder = "chat-editor-annotations" | "annotations-editor-chat";
  * Replaces the viewport-relative `editorWidthPercent` with a stable line
  * length: "narrow"/"comfortable"/"wide" map to ch widths (a measure that
  * holds the same number of characters per line regardless of rail state),
- * "full" keeps the old no-clamp behavior (content fills the available track).
+ * "full" fills the available track (beside cards, see `FULL_BESIDE_CARDS`).
  */
 // Source of truth for the reading-measure union. Driving `EditorMeasure`,
 // `EDITOR_MEASURE_CH`, and the runtime validator off one `as const` array means

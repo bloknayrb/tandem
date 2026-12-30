@@ -6,5 +6,6 @@ export const noLeaders: MarginLeaders = {
   hoverCard: () => {},
   focusCard: () => {},
   reachById: new Map(),
+  rowEndById: new Map(),
   lineReach: "hover",
 };

@@ -4,7 +4,13 @@
  */
 import type { EditorView } from "@tiptap/pm/view";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type DrawnBox, drawnBox, firstRowSpan } from "../../src/client/editor/drawn-box.js";
+import {
+  type DrawnBox,
+  drawnBox,
+  firstRowSpan,
+  rowEnd,
+  rowPass,
+} from "../../src/client/editor/drawn-box.js";
 
 const ZERO = { top: 0, bottom: 0, left: 0, right: 0 };
 
@@ -213,5 +219,58 @@ describe("firstRowSpan", () => {
       );
     expect(table(60)).toEqual({ left: 60, right: 240 });
     expect(table(500)).toBeNull();
+  });
+});
+
+describe("rowEnd", () => {
+  /** `html`'s `p` is the comment's block, and the browser draws `rects` in it. */
+  function setUp(html: string, blockRight: number, rects: DOMRect[]) {
+    const dom = document.createElement("div");
+    dom.innerHTML = html;
+    document.body.append(dom);
+    const block = dom.querySelector("p") as HTMLElement;
+    block.getBoundingClientRect = () => new DOMRect(0, 100, blockRight, 200);
+    const reads = vi.fn(() => rects as unknown as DOMRectList);
+    Range.prototype.getClientRects = reads;
+    const $from = { parent: { isTextblock: true }, before: () => 0, start: () => 1 };
+    const view = {
+      dom,
+      nodeDOM: () => block,
+      domAtPos: () => ({ node: block.firstChild as Node, offset: 0 }),
+      state: { doc: { resolve: () => $from } } as unknown as EditorView["state"],
+    };
+    return { dom, view, reads };
+  }
+  const ROW = { top: 100, bottom: 120 };
+  const CONTENT_RIGHT = 600;
+
+  it("is the end of that row alone, and a long block is read once for all its comments", () => {
+    const rects = [new DOMRect(0, 100, 580, 20), new DOMRect(0, 130, 240, 20)];
+    const { view, reads } = setUp("<p>text</p>", 600, rects);
+    const pass = rowPass();
+    expect(rowEnd(view, 5, ROW, CONTENT_RIGHT, pass)).toBe(580);
+    expect(rowEnd(view, 60, { top: 130, bottom: 150 }, CONTENT_RIGHT, pass)).toBe(240);
+    expect(reads).toHaveBeenCalledTimes(1);
+  });
+
+  it("is the row's right end for right-to-left text, not the comment's own", () => {
+    // First word first, at the right. The comment is on the second.
+    const rects = [new DOMRect(500, 100, 90, 20), new DOMRect(400, 100, 90, 20)];
+    expect(rowEnd(setUp("<p>text</p>", 600, rects).view, 5, ROW, CONTENT_RIGHT)).toBe(590);
+  });
+
+  it("is null in a table cell with another to its right", () => {
+    const { view } = setUp("<p>text</p>", 200, [new DOMRect(0, 100, 90, 20)]);
+    expect(rowEnd(view, 5, ROW, CONTENT_RIGHT)).toBeNull();
+  });
+
+  it("stops at the edge of a block that scrolls sideways", () => {
+    const html = `<div id="wrap" style="overflow-x: auto"><p>text</p></div>`;
+    const { dom, view } = setUp(html, 2000, [new DOMRect(0, 100, 1900, 20)]);
+    const wrap = dom.querySelector("#wrap") as HTMLElement;
+    Object.defineProperty(wrap, "scrollWidth", { value: 2000 });
+    Object.defineProperty(wrap, "clientWidth", { value: 600 });
+    wrap.getBoundingClientRect = () => new DOMRect(0, 90, 600, 60);
+    expect(rowEnd(view, 5, ROW, CONTENT_RIGHT)).toBe(600);
   });
 });

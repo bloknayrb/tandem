@@ -250,13 +250,13 @@ test("PR2: two overlapping comments produce non-overlapping bubbles", async ({ p
 });
 
 // Extract (startY, endY) from a `bezierLeaderPath` output:
-//   "M sx.x,sy.y C cp1x,sy.y cp2x,ey.y ex.x,ey.y"
+//   "M sx.x,sy.y [L tx.x,sy.y] C cp1x,sy.y cp2x,ey.y ex.x,ey.y"
 // Both Y coordinates are 1dp-rounded by the helper, so a tight numeric
 // extraction is safe and platform-stable.
 function extractStartEndY(d: string): { startY: number; endY: number } | null {
   // M <sx>,<sy> C <cp1x>,<cp1y> <cp2x>,<cp2y> <ex>,<ey>
   const m = d.match(
-    /^M -?\d+(?:\.\d+)?,(-?\d+(?:\.\d+)?) C -?\d+(?:\.\d+)?,-?\d+(?:\.\d+)? -?\d+(?:\.\d+)?,-?\d+(?:\.\d+)? -?\d+(?:\.\d+)?,(-?\d+(?:\.\d+)?)$/,
+    /^M -?\d+(?:\.\d+)?,(-?\d+(?:\.\d+)?)(?: L [^C]+)? C -?\d+(?:\.\d+)?,-?\d+(?:\.\d+)? -?\d+(?:\.\d+)?,-?\d+(?:\.\d+)? -?\d+(?:\.\d+)?,(-?\d+(?:\.\d+)?)$/,
   );
   if (!m) return null;
   const startY = parseFloat(m[1]);
@@ -458,7 +458,7 @@ test("pointing at a card or its text runs the leader line on to the words", asyn
   await page.mouse.move(5, 5);
   await expect(lit).toHaveCount(0);
 
-  /** From where the line starts to the end of the commented word, in px. */
+  /** From where the line starts to the end of the commented word, in px. The box counts the line's own width. */
   const miss = async () => {
     const line = await lit.boundingBox();
     const word = await mark.boundingBox();
@@ -466,13 +466,13 @@ test("pointing at a card or its text runs the leader line on to the words", asyn
   };
   await card.hover();
   await expect(lit).toHaveAttribute("data-reaches", "true");
-  expect(await miss()).toBeLessThan(4);
+  expect(await miss()).toBeLessThan(6);
 
   await page.mouse.move(5, 5);
   await expect(lit).toHaveCount(0);
   await mark.hover();
   await expect(lit).toHaveAttribute("data-reaches", "true");
-  expect(await miss()).toBeLessThan(4);
+  expect(await miss()).toBeLessThan(6);
 
   // Pressing on the text is the start of a selection.
   await page.mouse.down();
@@ -503,8 +503,8 @@ test("the setting runs every line on to its words all the time", async ({ page }
   /** From where the line starts to the end of the commented word, in px. */
   const miss = async () => {
     const start = await run.evaluate((el) => {
-      const line = el as SVGLineElement;
-      return new DOMPoint(line.x1.baseVal.value, 0).matrixTransform(line.getScreenCTM()!).x;
+      const line = el as SVGPathElement;
+      return line.getPointAtLength(0).matrixTransform(line.getScreenCTM()!).x;
     });
     const word = await page.locator(".tiptap [data-annotation-id]").first().boundingBox();
     return word ? Math.abs(start - (word.x + word.width)) : null;

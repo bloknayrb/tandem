@@ -3,6 +3,7 @@ import {
   bezierLeaderPath,
   type LeaderEndpoints,
   leaderColorForAuthor,
+  restingLeaderPath,
 } from "../../src/client/panels/marginLeaderGeometry";
 
 describe("leaderColorForAuthor", () => {
@@ -96,6 +97,31 @@ describe("bezierLeaderPath", () => {
     expect(d).toMatch(
       /^M \d+\.\d+,\d+\.\d+ C \d+\.\d+,\d+\.\d+ \d+\.\d+,-?\d+\.\d+ \d+\.\d+,-?\d+\.\d+$/,
     );
+  });
+
+  it("draws the part under the text and the curve as one path", () => {
+    expect(bezierLeaderPath({ ...baseRight, fromX: -300 })).toBe(
+      "M -300.0,100.0 L 0.0,100.0 C 14.9,100.0 9.1,130.0 24.0,130.0",
+    );
+  });
+
+  it("comes down off an underline before it runs level, toward either side", () => {
+    expect(bezierLeaderPath({ ...baseRight, fromX: -300, fromY: 97 })).toMatch(
+      /^M -300\.0,97\.0 C -296\.5,97\.0 -296\.5,100\.0 -293\.0,100\.0 L 0\.0,100\.0 C /,
+    );
+    expect(bezierLeaderPath({ ...baseLeft, fromX: 324, fromY: 97 })).toMatch(
+      /^M 324\.0,97\.0 C 320\.5,97\.0 320\.5,100\.0 317\.0,100\.0 L 24\.0,100\.0 C /,
+    );
+    // Words that end at the column's edge: no further than the curve.
+    expect(bezierLeaderPath({ ...baseRight, fromX: -4, fromY: 97 })).toContain(" 0.0,100.0 L 0.0,");
+  });
+
+  it("stops beside the text at rest where the card was pushed far away", () => {
+    const near = { ...baseRight, fromX: -300 };
+    expect(restingLeaderPath(near)).toBe(bezierLeaderPath(near));
+    for (const endY of [baseRight.startY + 700, baseRight.startY - 700]) {
+      expect(restingLeaderPath({ ...near, endY })).toBe("M -300.0,100.0 L 0.0,100.0");
+    }
   });
 
   it("rounds float-jittery inputs to 1dp (stable snapshots)", () => {

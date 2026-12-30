@@ -298,6 +298,15 @@ describe("stageLayerStyle — grid reserves per side (defect #1 + continuum)", (
     expect(s).not.toContain(`minmax(var(--margin-left-track), var(--margin-left-track-max))`);
   });
 
+  it("one side alone may claim the whole surplus, only when it is asked to", () => {
+    const alone = { rightReservePx: full, rightReserveMaxPx: fullMax, measure: "960px" };
+    const both = { ...alone, leftReservePx: full, leftReserveMaxPx: fullMax };
+    expect(grid({ ...alone, growsAlone: true })).toContain("(100% - var(--editor-measure)) / 1,");
+    // Two sides share it, or the content track would pay for the difference.
+    expect(grid({ ...both, growsAlone: true })).not.toContain("/ 1,");
+    expect(grid(alone)).not.toContain("/ 1,");
+  });
+
   it("track order stays [gutter, left, content, right, gutter] with the elastic tracks", () => {
     // INVARIANT 5's sibling: the bubble-offset math assumes margins are columns
     // 2 and 4 around a column-3 content track.

@@ -9,7 +9,7 @@ import type { MarginLineReach, TandemSettings } from "./useTandemSettings.js";
 /** What a margin column needs to draw its lines and to say which card is pointed at. */
 export interface MarginLeaders
   extends Pick<LitLeader, "id" | "hoverCard" | "focusCard">,
-    Pick<MarginPositions, "reachById"> {
+    Pick<MarginPositions, "reachById" | "rowEndById"> {
   /** Whether every line runs on to its words, or only the lit one. */
   readonly lineReach: MarginLineReach;
 }
@@ -40,6 +40,8 @@ export function createMarginLeaders(opts: {
       ];
     },
     getReachIds: () => (lineReach === "always" ? "all" : lit.id),
+    // Where every line runs to its words, none starts at the end of its row.
+    getWantsRowEnds: () => lineReach === "hover",
   });
   const pending = $derived(
     new Set(annotations.flatMap((a) => (a.status === "pending" ? [a.id] : []))),
@@ -58,6 +60,9 @@ export function createMarginLeaders(opts: {
     focusCard: lit.focusCard,
     get reachById() {
       return positions.reachById;
+    },
+    get rowEndById() {
+      return positions.rowEndById;
     },
     get lineReach() {
       return lineReach;
