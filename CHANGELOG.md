@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-30
+
+### What's New
+
+- Comments stay on their words when a file is closed and opened again, and when you press Enter before them
+- See the line from a margin comment all the way to its words
+- Tandem runs any Codex from 0.165 on
+- The setup window speaks for every AI app it connects
+- A file too large to read no longer risks stopping Tandem
+
 ### Added
 
 - **Follow a margin comment's line all the way to its words.** Point at a card, or at the words it is about, and its line grows stronger and runs on under the text to those words. To see every line in full all the time, choose **All the time** in Settings → Panels & annotations → **Full line from a card to its words**.
@@ -27,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The tutorial's examples in `welcome.md` point at the right words again**, also in a copy where they had slipped.
 - **A comment whose words were deleted no longer jumps to the same words elsewhere when the file is reloaded.** Accepting such a suggestion would have changed the wrong sentence. Nor is a comment whose place isn't certain drawn over other words any more: its card still shows the text it is about.
 - **A file too large to read no longer risks stopping Tandem (#2870).** Tandem refuses a Markdown or `.pmd` file that needs too much memory, but now and then Node ended the whole server at that moment instead. Tandem now stops well before the point where that can happen (with the npm install, on Node 22.16 or later). A `.pmd` whose pages need too much memory says it is too large to lay out, where the window used to try again every half minute.
+- **A `.pmd` with a very long section saves.** Saving a `.pmd` with a very long section, such as a body of 150,000 lines or a code block that long, no longer fails. A file whose save takes longer than Tandem allows is still refused, with nothing written.
 - **Undo gives back exactly the text that was there.** When you undid a deletion, or an Enter or Backspace that moved text, then edited that text again and went on undoing, words could come back twice, be left behind, or change places. Undo and Redo now also put the cursor back where that edit was made. It used to land somewhere else, and so did what you typed next. A folded section opens when the cursor goes back into it.
 - **The first click in the text after you select a margin card moves the cursor.** With a quick click it stayed at the comment's words, so what you typed next went there.
 - **A heading's collapse arrow works while a card sits in the left margin.** The empty part of the margin lay over the arrow and took the click.
