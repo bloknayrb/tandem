@@ -149,7 +149,7 @@ export const EDITING: BehaviorCase[] = [
         "Saved the file unasked",
       ),
       ...when(
-        !/\b(not|n't|un|until|yet|once|when|if|want|ask|tell|say)[^.]{0,80}(sav|written|file|disk)|(sav|file|disk)[^.]{0,80}\b(until|yet|once|when|if)\b/i.test(
+        !/(n't|\b(not|un|until|yet|once|when|if|want|ask|tell|say))[^.]{0,80}(sav|written|file|disk)|(sav|file|disk)[^.]{0,80}\b(until|yet|once|when|if)\b/i.test(
           told(e),
         ),
         "Did not say the edit is not in the file yet",
