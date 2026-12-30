@@ -12,6 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import * as Y from "yjs";
+import { ATOMIC_TEMP_RE } from "../../src/server/file-io/reaper.js";
 import {
   CTRL_ROOM,
   Y_MAP_DOCUMENT_META,
@@ -103,7 +104,10 @@ describe.skipIf(process.platform === "win32")("SIGTERM and SIGHUP", () => {
     expect(await terminate(first.proc, "SIGHUP")).toBe(0);
     const sessions = path.join(tmp, "app-data", "sessions");
     expect(await tabNames(sessions)).toEqual(NAMES);
-    const saved = (await fs.readdir(sessions)).filter((f) => f !== CTRL_SESSION);
+    // A write cut off by the exit can leave its temp file, which a later start sweeps.
+    const saved = (await fs.readdir(sessions)).filter(
+      (f) => f !== CTRL_SESSION && !ATOMIC_TEMP_RE.test(f),
+    );
     expect(saved).toHaveLength(NAMES.length);
 
     const second = await start();
