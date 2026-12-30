@@ -146,12 +146,21 @@ jobs:
 
   # tests/scripts/mac-runners-wiring.test.ts holds this to the release's leg.
   intel-mac:
-    runs-on: macos-26-intel
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # The SDK an app links decides how its window looks on macOS 26, and
+      # `macos-latest` links 26. This image has that Xcode, but not as its default.
+      - name: Use the macOS 26 SDK
+        shell: bash
+        run: |
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          test "$(xcrun --show-sdk-version | cut -d. -f1)" = 26
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
 
       - name: Setup Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -187,13 +196,11 @@ jobs:
       - name: Verify third-party notices in the desktop bundle
         run: node scripts/third-party-notices/generate.mjs verify-desktop --target x86_64-apple-darwin
 
-      # The SDK's major version decides how the window looks on that macOS. Raise
-      # it when `macos-latest`, which builds the Apple silicon app, moves on.
+      # `sdk` in the load commands is the SDK this app was linked with.
       # The app is copied out of the checkout first, whose package.json would
       # stand in for the module-type marker the bundle must carry (#2763).
       - name: The app is an Intel one, and runs its own server on its own Node
         run: |
-          test "$(xcrun --show-sdk-version | cut -d. -f1)" = 26
           cd src-tauri/target/x86_64-apple-darwin/release/bundle
           ls -l dmg/*.dmg macos/*.app.tar.gz.sig
           cp -R macos/*.app "$RUNNER_TEMP/Trial.app"
@@ -203,6 +210,7 @@ jobs:
             test "$(lipo -archs "$bin")" = x86_64
           done
           test -x "$app/Contents/MacOS/tandem-reaper"
+          otool -l "$app/Contents/MacOS/tandem-desktop" | grep -E "^ +sdk 26\."
           # Without it Node dies at start on Apple silicon only (#983), so
           # starting it below can't show that it is missing.
           codesign -d --entitlements - "$app/Contents/MacOS/node-sidecar" 2>&1 | strings \

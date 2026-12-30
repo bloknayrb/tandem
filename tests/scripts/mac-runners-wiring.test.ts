@@ -91,7 +91,7 @@ describe("the release's Mac machines", () => {
       jobs: Record<string, Job>;
     };
   const build = load("tauri-release.yml").jobs["build-tauri"];
-  const INTEL = "macos-26-intel";
+  const INTEL = "macos-15-intel";
 
   it("builds the Intel app on an Intel Mac and keeps both legs named macos-latest", () => {
     // The Apple signing and checking steps key on `matrix.platform`, so moving

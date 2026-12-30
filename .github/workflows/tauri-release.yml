@@ -203,10 +203,11 @@ jobs:
     # after about 15 minutes without a machine. Only `runs-on` is mapped.
     # `matrix.platform` must stay `macos-latest` on both Mac legs: every Apple
     # signing and checking step below keys on it, and would skip silently.
-    # Not `macos-15-intel`, which ci.yml uses: it links the macOS 15 SDK, and this
-    # image has the same macOS and default Xcode as `macos-latest`.
+    # Not `macos-26-intel`: it froze in one of three trial builds (2026-12-30), a
+    # known fault (actions/runner-images#15596), while ci.yml's `macos-15-intel`
+    # jobs did not. "Use the macOS 26 SDK" below makes up for its older Xcode.
     # Pinned by tests/scripts/mac-runners-wiring.test.ts.
-    runs-on: ${{ matrix.node-target == 'x86_64-apple-darwin' && 'macos-26-intel' || matrix.platform }}
+    runs-on: ${{ matrix.node-target == 'x86_64-apple-darwin' && 'macos-15-intel' || matrix.platform }}
     # Legs take 10 to 20 minutes. The rest is room for Apple's notary service,
     # which the build waits on; a frozen machine would otherwise hold the release
     # for GitHub's default of six hours.
@@ -242,6 +243,16 @@ jobs:
           # native context-menu Cut/Copy/Paste/Select All items link on Linux.
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+
+      # The SDK an app links decides how its window looks on macOS 26, and
+      # `macos-latest` links 26. This image has that Xcode, but not as its default.
+      - name: Use the macOS 26 SDK
+        if: matrix.node-target == 'x86_64-apple-darwin'
+        shell: bash
+        run: |
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          test "$(xcrun --show-sdk-version | cut -d. -f1)" = 26
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
 
       - name: Setup Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0

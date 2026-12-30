@@ -239,6 +239,8 @@ describe("release-trial.yml builds what the release builds, and can publish noth
       "Validate updater signing key",
       "Validate Apple signing material",
       "Decode App Store Connect API key",
+      // The Intel Mac's; its own trial job has it (mac-runners-wiring.test.ts).
+      "Use the macOS 26 SDK",
     ];
     const before = (job: Job) =>
       job.steps.slice(0, job.steps.findIndex(isTauriAction)).filter((s) => s.name);
