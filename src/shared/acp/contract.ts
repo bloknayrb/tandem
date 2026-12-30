@@ -134,6 +134,8 @@ export interface AcpStatusResponse {
   agentName?: string;
   startMode: AcpStartMode;
   pendingPermissionCount: number;
+  /** The setup window has not been finished, and nothing starts before it is. */
+  waitsForSetup?: true;
   lastError?: AcpErrorCode;
   lastErrorDetail?: string;
   /** License refusal metadata when state === "unlicensed" (ADR-060). */

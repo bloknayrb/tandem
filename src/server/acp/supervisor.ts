@@ -294,6 +294,7 @@ export function createAcpSupervisor(deps: AcpSupervisorDeps): AcpSupervisor {
       state: stateNow(refusal),
       startMode: startMode(),
       pendingPermissionCount: permissions.count(),
+      ...(gate() === "walkthrough" ? { waitsForSetup: true as const } : {}),
       ...(label ? { agentName: label } : {}),
       ...(error ? { lastError: error.code as AcpErrorCode } : {}),
       ...(error?.detail ? { lastErrorDetail: error.detail } : {}),
