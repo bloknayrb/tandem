@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 
 import { type AnyExtension, Editor, Extension } from "@tiptap/core";
-import Collaboration from "@tiptap/extension-collaboration";
 import { Plugin } from "@tiptap/pm/state";
 import { yUndoPluginKey } from "@tiptap/y-tiptap";
 import { afterEach, describe, expect, it } from "vitest";
@@ -11,6 +10,7 @@ import {
   AnnotationAutoDismiss,
   SKIP_AUTO_DISMISS_META,
 } from "../../src/client/editor/extensions/annotation-auto-dismiss";
+import { editorCollaboration } from "../../src/client/editor/extensions/collaboration";
 import {
   flatOffsetToPmPos,
   pmDocFlatText,
@@ -42,7 +42,7 @@ function boundEditor(markdown: string, extra: AnyExtension[] = []) {
     extensions: [
       ...buildSchemaExtensions(),
       ...extra,
-      Collaboration.configure({ document: ydoc }),
+      editorCollaboration(ydoc),
       AnnotationAutoDismiss.configure({ ydoc }),
     ],
   });
@@ -244,7 +244,7 @@ describe("auto-dismiss on deleted text", () => {
     const replica = new Y.Doc();
     Y.applyUpdate(replica, Y.encodeStateAsUpdate(env.ydoc));
     const other = new Editor({
-      extensions: [...buildSchemaExtensions(), Collaboration.configure({ document: replica })],
+      extensions: [...buildSchemaExtensions(), editorCollaboration(replica)],
     });
     live.push(other);
     const resolved = rec.relRange && relRangeToPmPositions(replica, other.state.doc, rec.relRange);

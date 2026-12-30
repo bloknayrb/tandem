@@ -6,7 +6,6 @@
 
 import type { Client } from "@modelcontextprotocol/client";
 import { Editor, type Extensions } from "@tiptap/core";
-import Collaboration from "@tiptap/extension-collaboration";
 import { Plugin } from "@tiptap/pm/state";
 import { yUndoPluginKey } from "@tiptap/y-tiptap";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -20,6 +19,7 @@ import { AnnotationAutoDismiss } from "../../src/client/editor/extensions/annota
 import { AnnotationPingExtension } from "../../src/client/editor/extensions/annotationPing";
 import { AuthorshipExtension } from "../../src/client/editor/extensions/authorship";
 import { AwarenessExtension } from "../../src/client/editor/extensions/awareness";
+import { editorCollaboration } from "../../src/client/editor/extensions/collaboration";
 import {
   DirectEditMarksExtension,
   directEditMarksKey,
@@ -76,7 +76,7 @@ function open(md: string): Rig {
   const editor = new Editor({
     extensions: [
       ...buildSchemaExtensions(),
-      Collaboration.configure({ document: doc }),
+      editorCollaboration(doc),
       AuthorshipExtension.configure({ ydoc: doc }),
       AnnotationAutoDismiss.configure({ ydoc: doc }),
       DirectEditMarksExtension,
@@ -211,11 +211,7 @@ describe("a reload from disk while the editor is open", () => {
       if (origin) Y.applyUpdate(server, update);
     });
     const editor = new Editor({
-      extensions: [
-        ...buildSchemaExtensions(),
-        Collaboration.configure({ document: doc }),
-        ...extensions(doc),
-      ],
+      extensions: [...buildSchemaExtensions(), editorCollaboration(doc), ...extensions(doc)],
     });
     cleanups.push(() => editor.destroy());
     return { server, editor };

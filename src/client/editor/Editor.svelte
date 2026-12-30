@@ -1,7 +1,6 @@
 <script lang="ts">
 import { HocuspocusProvider } from "@hocuspocus/provider";
 import { Editor as TiptapEditor } from "@tiptap/core";
-import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCursor from "@tiptap/extension-collaboration-cursor";
 import Typography from "@tiptap/extension-typography";
 import { untrack } from "svelte";
@@ -26,6 +25,7 @@ import { AnnotationAutoDismiss } from "./extensions/annotation-auto-dismiss";
 import { AnnotationPingExtension } from "./extensions/annotationPing";
 import { AuthorshipExtension } from "./extensions/authorship";
 import { AwarenessExtension, awarenessPluginKey } from "./extensions/awareness";
+import { editorCollaboration } from "./extensions/collaboration";
 import { DirectEditMarksExtension } from "./extensions/direct-edit-marks";
 import { FindReplaceExtension } from "./extensions/find-replace";
 import { FirstSyncGuardExtension } from "./extensions/first-sync-guard";
@@ -182,7 +182,7 @@ $effect(() => {
       // ListItemCheckbox stays after StarterKit's listItem:false and
       // HeadingCollapse stays after AnnotationExtension (#650).
       ...buildSchemaExtensions(),
-      Collaboration.configure({ document: ydoc }),
+      editorCollaboration(ydoc),
       FirstSyncGuardExtension.configure({ ydoc }),
       SizeGuardExtension.configure({ ydoc, onNotify: (n) => untrack(() => onNotify?.(n)) }),
       CollaborationCursor.configure({
