@@ -1,51 +1,30 @@
 <script lang="ts">
 import type { Editor } from "@tiptap/core";
 import type { RemappableShortcutId } from "../actions/keybindings";
+import { createReadingProgress } from "./reading-progress.svelte";
 
 let {
   editor,
+  pages,
   labels,
   onCommands,
   onHelp,
   onSettings,
 }: {
   editor: Editor | null;
+  /** A `.pmd`'s pages, while they lie over the text. */
+  pages: HTMLElement | null;
   labels: ReadonlyMap<RemappableShortcutId, string>;
   onCommands: () => void;
   onHelp: () => void;
   onSettings: (e: MouseEvent) => void;
 } = $props();
 
-let progress = $state<number | null>(null);
-
-$effect(() => {
-  progress = null;
-  if (!editor || editor.isDestroyed) return;
-  const content = editor.view.dom;
-  const viewport = content.closest<HTMLElement>(".editor-scroll");
-  if (!viewport) return;
-  const update = () => {
-    // The editor reserves trailing scroll space for outline jumps. Reading
-    // progress reaches 100% when the content is visible, before that spacer.
-    const lastBlock = content.lastElementChild ?? content;
-    const range =
-      viewport.scrollTop +
-      lastBlock.getBoundingClientRect().bottom -
-      viewport.getBoundingClientRect().top -
-      viewport.clientHeight;
-    progress =
-      range > 0 ? Math.round(Math.max(0, Math.min(1, viewport.scrollTop / range)) * 100) : 100;
-  };
-  const observer = new ResizeObserver(update);
-  observer.observe(content);
-  observer.observe(viewport);
-  viewport.addEventListener("scroll", update, { passive: true });
-  update();
-  return () => {
-    observer.disconnect();
-    viewport.removeEventListener("scroll", update);
-  };
-});
+const reading = createReadingProgress(
+  () => editor,
+  () => pages,
+);
+const progress = $derived(reading.value === null ? null : Math.round(reading.value * 100));
 </script>
 
 <section class="console-footer" aria-label="Console controls">

@@ -752,7 +752,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
       aria-labelledby="iw-title"
       tabindex="-1"
       bind:this={dialogEl}
-      class="iw-dialog"
+      class="iw-dialog console-window"
       onkeydown={(e) => {
         // Handle Escape locally and stop it here so the window-level fallback
         // handler doesn't also fire close() (double-invoke). The early return
