@@ -56,7 +56,7 @@ import { Y_MAP_ANNOTATIONS } from "../../../shared/constants";
 import { withBrowser } from "../../../shared/origins";
 import type { DocumentRange, RelativeRange } from "../../../shared/positions/types";
 import { toFlatOffset, toPmPos } from "../../../shared/positions/types";
-import { anchorFlatRange } from "../../../shared/positions/ydoc";
+import { anchorFlatRange, mintAgain } from "../../../shared/positions/ydoc";
 import { sanitizeAnnotation } from "../../../shared/sanitize";
 import type { Annotation } from "../../../shared/types";
 import { withoutResolutionProvenance } from "../../panels/resolution-provenance";
@@ -78,6 +78,8 @@ import {
   hasContent,
   insertedFlatRanges,
   isTextDeleted,
+  MAX_REMEMBERED,
+  MAX_RETYPED,
   planLocalDeletion,
   planUndoDeletion,
   type Remembered,
@@ -166,6 +168,7 @@ function writeDismiss(
   ydoc: Y.Doc,
   doc: PmNode,
   id: string,
+  lookup: PmAnchorLookup,
   opts: { at?: number; text?: string } = {},
 ): boolean {
   const map = ydoc.getMap(Y_MAP_ANNOTATIONS);
@@ -173,7 +176,7 @@ function writeDismiss(
   if (!raw) return false;
   const ann = sanitizeAnnotation(raw, quiet);
   if (ann.status !== "pending") return false;
-  const live = liveSpan(ydoc, doc, ann.relRange);
+  const live = liveSpan(ydoc, doc, ann.relRange, lookup);
   const covers = live !== null && hasContent(doc, live.from, live.to);
   if (covers && (opts.text === undefined || spanText(doc, live) === opts.text)) return false;
   // Park the flat range at a point where the text was, so no reader slices
@@ -184,9 +187,7 @@ function writeDismiss(
   const { relRange: _rel, ...rest } = withoutResolutionProvenance(ann);
   const point = toFlatOffset(
     opts.at ??
-      (live
-        ? pmPosToFlatOffset(doc, live.from)
-        : Math.min(ann.range.from, pmDocFlatText(doc).length)),
+      (live ? pmPosToFlatOffset(doc, live.from) : Math.min(ann.range.from, flatOf(doc).length)),
   );
   const next: Annotation = {
     ...rest,
@@ -207,15 +208,18 @@ function spanText(doc: PmNode, span: { from: number; to: number }): string {
   );
 }
 
-/** Back to pending over `range`, with an anchor every replica can resolve. */
-function writeRestore(ydoc: Y.Doc, id: string, range: DocumentRange): void {
+/**
+ * Back to pending over `range`, with an anchor every replica can resolve. `held`:
+ * a past anchor known to cover exactly `range`.
+ */
+function writeRestore(ydoc: Y.Doc, id: string, range: DocumentRange, held?: RelativeRange): void {
   const map = ydoc.getMap(Y_MAP_ANNOTATIONS);
   const raw = map.get(id) as Annotation | undefined;
   if (!raw) return;
   const ann = sanitizeAnnotation(raw, quiet);
   if (ann.status !== "dismissed" || ann.dismissReason !== "text-deleted") return;
   const { relRange: _old, ...rest } = withoutResolutionProvenance(ann);
-  const relRange = anchorFlatRange(ydoc, range.from, range.to);
+  const relRange = (held && mintAgain(ydoc, held)) ?? anchorFlatRange(ydoc, range.from, range.to);
   const next: Annotation = { ...rest, status: "pending", range, ...(relRange ? { relRange } : {}) };
   withBrowser(ydoc, () => map.set(id, next));
 }
@@ -268,11 +272,10 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
     if (!ydoc) return [];
     const annotations = ydoc.getMap(Y_MAP_ANNOTATIONS);
     const memory = new Map<string, Remembered>();
-    // Most recent last; the oldest is forgotten past MAX_MEMOS, which bounds
-    // the per-keystroke retype scan.
+    // Most recent last; the oldest is forgotten past MAX_REMEMBERED.
     const remember = (id: string, rel: RelativeRange, text: string, alts: string[] = []) => {
       const next = remembered(memory.get(id), rel, text, alts);
-      bounded(memory, id, next);
+      bounded(memory, id, next, MAX_REMEMBERED);
     };
     // Records this tab re-anchored because their block was rebuilt.
     const rebuilds = new Map<string, Rebuilds>();
@@ -293,7 +296,7 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
       const prev = seen.get(id);
       // Still inside the same run (each step a piece of where it began).
       if (prev?.includes(text)) return;
-      bounded(seen, id, text);
+      bounded(seen, id, text, MAX_RETYPED);
     };
     // Any other edit at or inside a record ends its Backspace run (typing
     // into it, or beside it), so an older text never becomes an alternate.
@@ -427,13 +430,16 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
       } else if (step.kind === "rebuilt") {
         if (t) applyRebuilt(doc, step, settled(doc, t), batch.lookup);
       } else if (
-        writeDismiss(ydoc, doc, step.id, { text: step.text, ...(unchanged ? { at: step.at } : {}) })
+        writeDismiss(ydoc, doc, step.id, batch.lookup, {
+          text: step.text,
+          ...(unchanged ? { at: step.at } : {}),
+        })
       ) {
         const run = seen.get(step.id);
         seen.delete(step.id);
         const alts = [run, step.snapshot].filter((x): x is string => x !== undefined);
         remember(step.id, step.rel, step.text, alts);
-        retypeLeft.set(step.id, RETYPE_WINDOW);
+        bounded(retypeLeft, step.id, RETYPE_WINDOW, MAX_RETYPED);
         if (batch.cut) cutIds.add(step.id);
         else cutIds.delete(step.id);
       }
@@ -449,9 +455,9 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
         if (left > 1 && memory.has(id)) retypeLeft.set(id, left - 1);
         else {
           retypeLeft.delete(id);
-          cutIds.delete(id);
         }
       }
+      for (const id of cutIds) if (!retypeLeft.has(id)) cutIds.delete(id);
       const cut = trs.some((tr) => tr.getMeta("uiEvent") === "cut");
       const paste = trs.some((tr) => tr.getMeta("uiEvent") === "paste");
       const inserted = retypeLeft.size > 0 ? insertedFlatRanges(trs, newState.doc) : [];
@@ -469,16 +475,18 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
             applyStep(doc, { unchanged, cut, lookup }, step, keeps.get(step));
         });
         if (!unchanged || inserted.length === 0) return;
-        let flat: string | undefined;
-        for (const id of retypeLeft.keys()) {
-          const memo = memory.get(id);
-          if (!memo || steps.some((s) => s.id === id) || !isTextDeleted(annotations.get(id))) {
-            continue;
+        const flat = flatOf(doc);
+        withBrowser(ydoc, () => {
+          for (const id of retypeLeft.keys()) {
+            const memo = memory.get(id);
+            if (!memo || steps.some((s) => s.id === id) || !isTextDeleted(annotations.get(id))) {
+              continue;
+            }
+            const cutPaste = paste && cutIds.has(id);
+            const span = findRetype(ydoc, doc, flat, memo, inserted, cutPaste, lookup);
+            if (span) writeRestore(ydoc, id, span);
           }
-          flat ??= pmDocFlatText(doc);
-          const span = findRetype(ydoc, doc, flat, memo, inserted, paste && cutIds.has(id));
-          if (span) writeRestore(ydoc, id, span);
-        }
+        });
       });
     };
 
@@ -503,7 +511,7 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
      */
     const undoMove = (doc: PmNode, id: string, rel: RelativeRange, lookup: PmAnchorLookup) => {
       const memo = memory.get(id);
-      const back = memo ? findUndone(ydoc, doc, memo) : null;
+      const back = memo ? findUndone(ydoc, doc, flatOf(doc), memo, lookup) : null;
       if (!memo || !back) return false;
       if (writeKeep(ydoc, doc, { id, range: back.range, text: back.text }, lookup)) {
         remember(id, rel, memo.text, memo.alts);
@@ -546,7 +554,7 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
         return;
       }
       if (followOnly(doc, oldDoc, id, lookup)) return;
-      if (writeDismiss(ydoc, doc, id)) remember(id, rel, text);
+      if (writeDismiss(ydoc, doc, id, lookup)) remember(id, rel, text);
     };
 
     const onUndo = (oldState: EditorState, newState: EditorState) => {
@@ -559,14 +567,17 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
       later(newState.doc, (doc, unchanged, lookup) => {
         prune(memory);
         prune(rebuilds);
-        for (const [id, memo] of memory) {
-          // Read against the current doc, so a later batch in the same tick
-          // cannot make the span stale. The memo stays: a redo deletes the
-          // text again and dismisses it again, and a further undo restores it.
-          if (!isTextDeleted(annotations.get(id))) continue;
-          const back = findUndone(ydoc, doc, memo);
-          if (back) writeRestore(ydoc, id, back.range);
-        }
+        // One update for all of them: a deletion can have dismissed hundreds.
+        withBrowser(ydoc, () => {
+          for (const [id, memo] of memory) {
+            // Read against the current doc, so a later batch in the same tick
+            // cannot make the span stale. The memo stays: a redo deletes the
+            // text again and dismisses it again, and a further undo restores it.
+            if (!isTextDeleted(annotations.get(id))) continue;
+            const back = findUndone(ydoc, doc, flatOf(doc), memo, lookup);
+            if (back) writeRestore(ydoc, id, back.range, back.held);
+          }
+        });
         if (!undo) return;
         // A later batch in the same tick moved things: look at the whole doc
         // (only text this undo rebuilt counts either way).
@@ -583,9 +594,10 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
           if (!live || live.to < start || live.from > end) continue;
           if (hasContent(doc, live.from, live.to)) followPast(doc, id, lookup, live);
         }
-        for (const c of planUndoDeletion(ydoc, annotations, doc, undo.ds, lookup)) {
-          onUndoCandidate(doc, oldState.doc, undo.since, where, lookup, c);
-        }
+        const gone = planUndoDeletion(ydoc, annotations, doc, undo.ds, lookup);
+        withBrowser(ydoc, () => {
+          for (const c of gone) onUndoCandidate(doc, oldState.doc, undo.since, where, lookup, c);
+        });
       });
     };
 
