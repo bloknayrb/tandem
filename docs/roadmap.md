@@ -11,7 +11,7 @@ When an issue closes, remove it in the same PR or say what replaced it. A new it
 a release only by moving another one out, when Bryan adds it, or goes under Later. Check an issue's state on GitHub
 rather than trusting a status recorded here.
 
-_Last reconciled against the tracker: 2026-12-29 (v1.5.0 is being released)._
+_Last reconciled against the tracker: 2026-12-30 (v1.5.1 is being released)._
 
 ## Next release, whichever comes first
 
