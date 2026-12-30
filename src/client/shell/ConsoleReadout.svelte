@@ -69,6 +69,8 @@ const words = $derived.by(() => {
     text-overflow: ellipsis;
     color: var(--tandem-lcars-tan);
     font-size: 17px;
+    /* The row's own height: a shorter line clips the letters at the bottom. */
+    line-height: 30px;
     font-weight: 500;
     letter-spacing: 0.02em;
     text-transform: none;

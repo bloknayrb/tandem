@@ -1,6 +1,7 @@
 import { Extension, type Editor as TiptapEditor } from "@tiptap/core";
 import { type EditorState, Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
+import { linePosition } from "../../context-menu/menu-position";
 import {
   filterSlashCommands,
   findSlashCommandMatch,
@@ -208,8 +209,9 @@ function renderSlashCommandMenu(
   executeCommand: (command: SlashCommandItem) => void,
 ) {
   const commands = active.items;
+  const scrolled = element.scrollTop;
   clearChildren(element);
-  element.className = "tandem-floating-pill tandem-slash-menu";
+  element.className = "tandem-floating-pill tandem-slash-menu console-menu";
 
   // Listbox holds ONLY the option buttons so ARIA's "listbox children must
   // be options" rule isn't violated by the hint footer.
@@ -246,7 +248,10 @@ function renderSlashCommandMenu(
     shortcut.textContent = command.hint;
     button.appendChild(shortcut);
 
-    button.addEventListener("mouseenter", () => dispatchSelection(index));
+    button.addEventListener("mouseenter", () => {
+      // The rows are rebuilt under a still pointer, which enters the new one.
+      if (index !== active.selectedIndex) dispatchSelection(index);
+    });
     button.addEventListener("mousedown", (e) => {
       e.preventDefault();
       executeCommand(command);
@@ -257,11 +262,24 @@ function renderSlashCommandMenu(
   element.appendChild(listbox);
   element.appendChild(buildHintRow());
 
-  const coords = editor.view.coordsAtPos(active.from);
   element.style.display = "block";
   element.style.position = "fixed";
-  element.style.left = `${Math.max(8, coords.left)}px`;
-  element.style.top = `${coords.bottom + 8}px`;
+  element.style.maxHeight = "";
+  const place = linePosition(
+    editor.view.coordsAtPos(active.from),
+    { width: element.offsetWidth, height: element.offsetHeight },
+    {
+      width: window.innerWidth,
+      height: window.innerHeight,
+      top: document.querySelector(".title-bar")?.getBoundingClientRect().bottom ?? 0,
+    },
+  );
+  element.style.left = `${place.left}px`;
+  element.style.top = `${place.top}px`;
+  element.style.maxHeight = `${place.maxHeight}px`;
+  // The rows are new, so the list is back at its top.
+  element.scrollTop = scrolled;
+  listbox.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
 }
 
 function executeSlashCommand(editor: TiptapEditor, active: ActiveSlashCommand) {

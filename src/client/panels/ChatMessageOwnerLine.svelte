@@ -252,7 +252,7 @@ function onMenuFocusOut(e: FocusEvent) {
     <div
       bind:this={menuEl}
       use:toBody
-      class="message-owner-menu"
+      class="message-owner-menu console-menu"
       role="dialog"
       tabindex="-1"
       onfocusout={onMenuFocusOut}

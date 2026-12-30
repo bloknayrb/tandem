@@ -52,6 +52,19 @@
   font-weight: 600;
   margin: 1.2em 0 0.4em;
 }
+/* Stated, or the browser draws them smaller than the text they head and the
+ * app's margin reset leaves them touching it. */
+.tandem-editor :is(h4, h5, h6) {
+  font-size: 1em;
+  font-weight: 600;
+  margin: 1.1em 0 0.35em;
+}
+.tandem-editor h4 {
+  font-size: 1.05em;
+}
+.tandem-editor h6 {
+  font-size: 0.95em;
+}
 .tandem-editor p {
   margin: 0 0 0.9em;
 }
@@ -297,6 +310,10 @@
 .tandem-editor:where(:not(.pmd-pe-on)) blockquote {
   color: var(--tandem-fg-muted);
 }
+/* The box's own padding is the gap here, not the last paragraph's margin too. */
+.tandem-editor:where(:not(.pmd-pe-on)) :is(blockquote, td, th) > p:last-child {
+  margin-bottom: 0;
+}
 .tandem-editor code {
   font-family: var(--tandem-font-mono);
   font-size: 0.88em;
@@ -304,6 +321,31 @@
   border: 1px solid var(--tandem-border);
   border-radius: 3px;
   padding: 1px 5px;
+}
+/* A code block is one box: drawn on the block, never on the `code` inside it,
+ * which wraps and would box each line separately. */
+.tandem-editor:where(:not(.pmd-pe-on)) pre {
+  margin: 0.9em 0;
+  padding: var(--tandem-space-2) var(--tandem-space-3);
+  background: var(--tandem-surface-sunk);
+  border: 1px solid var(--tandem-border);
+  border-radius: var(--tandem-r-2);
+}
+.tandem-editor pre code {
+  padding: 0;
+  background: none;
+  border: 0;
+}
+/* Without a rule the browser's grey inset line is all there is, and the app's
+ * margin reset leaves it touching the text on both sides. */
+.tandem-editor:where(:not(.pmd-pe-on)) hr {
+  margin: 1.5em 0;
+  border: 0;
+  border-top: 1px solid var(--tandem-border-strong);
+}
+.tandem-editor hr.ProseMirror-selectednode {
+  outline: 2px solid var(--tandem-accent-border);
+  outline-offset: 4px;
 }
 .collaboration-cursor__caret {
   position: relative;
@@ -1244,6 +1286,10 @@ body.tandem-reduce-motion .tandem-editor .pmd-id-tag {
   font-size: 0;
   line-height: 0;
   background: none;
+}
+/* The preview's line spans the block, so the parts carry the padding. */
+.tandem-editor .math-editing {
+  padding: 0;
 }
 .tandem-editor .math-editing > code {
   display: block;

@@ -243,7 +243,7 @@ function onKeyDown(e: KeyboardEvent) {
     {#key menu}
       <div
         bind:this={mainEl}
-        class="ctx-menu"
+        class="ctx-menu console-menu"
         role="menu"
         aria-label="Context menu"
         tabindex="-1"
@@ -256,7 +256,7 @@ function onKeyDown(e: KeyboardEvent) {
       {#key submenu.entry}
         <div
           bind:this={subEl}
-          class="ctx-menu"
+          class="ctx-menu console-menu"
           role="menu"
           aria-label={submenu.entry.label}
           tabindex="-1"

@@ -18,6 +18,29 @@ export function menuPosition(point: { x: number; y: number }, menu: Size, window
   };
 }
 
+/**
+ * Place for a list under a line of text: above it instead when there is more
+ * room there, and no taller than that room, so it scrolls when neither fits.
+ * `window.top` is the foot of the title bar, which covers anything under it.
+ */
+export function linePosition(
+  line: { left: number; top: number; bottom: number },
+  menu: Size,
+  window: Size & { top: number },
+) {
+  const roomAbove = line.top - window.top - 2 * EDGE_GAP_PX;
+  const roomBelow = window.height - line.bottom - 2 * EDGE_GAP_PX;
+  const above = menu.height > roomBelow && roomAbove > roomBelow;
+  const maxHeight = above ? roomAbove : roomBelow;
+  return {
+    left: clamp(line.left, menu.width, window.width),
+    top: above
+      ? line.top - EDGE_GAP_PX - Math.min(menu.height, maxHeight)
+      : line.bottom + EDGE_GAP_PX,
+    maxHeight,
+  };
+}
+
 /** Top-left for a submenu: right of its parent item, or left where there is no room. */
 export function submenuPosition(
   item: { left: number; right: number; top: number },

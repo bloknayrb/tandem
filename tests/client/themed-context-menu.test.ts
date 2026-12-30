@@ -5,6 +5,7 @@ import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   EDGE_GAP_PX,
+  linePosition,
   menuPosition,
   submenuPosition,
 } from "../../src/client/context-menu/menu-position";
@@ -213,5 +214,18 @@ describe("menu positions", () => {
   it("puts a submenu to the right, or to the left where there is no room", () => {
     expect(submenuPosition({ left: 100, right: 300, top: 50 }, size, win).left).toBe(300);
     expect(submenuPosition({ left: 550, right: 750, top: 50 }, size, win).left).toBe(350);
+  });
+
+  it("puts a list above its line at the foot of the window, and caps one that fits nowhere", () => {
+    const line = (top: number) => ({ left: 100, top, bottom: top + 20 });
+    const list = { width: 200, height: 300 };
+    const win = { width: 800, height: 600, top: 0 };
+    expect(linePosition(line(100), list, win)).toMatchObject({ left: 100, top: 128 });
+    expect(linePosition(line(500), list, win).top).toBe(192);
+    // A row short of fitting either way: the larger side, at that side's height.
+    const tall = { width: 200, height: 580 };
+    expect(linePosition(line(400), tall, win)).toEqual({ left: 100, top: 8, maxHeight: 384 });
+    expect(linePosition(line(100), tall, win)).toEqual({ left: 100, top: 128, maxHeight: 464 });
+    expect(linePosition(line(400), tall, { ...win, top: 40 })).toMatchObject({ top: 48 });
   });
 });

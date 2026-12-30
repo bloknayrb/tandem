@@ -56,6 +56,29 @@ test("slash menu opens and Enter applies the selected command", async ({ page })
   await expect(page.locator(".tiptap h2").first()).toContainText("first paragraph");
 });
 
+test("slash menu stays inside a short window", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 560 });
+  await openSample(page);
+  // The last line, where a menu that only ever opens downwards is off the window.
+  await page.locator(".tiptap > *").last().click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" /");
+  const menu = page.getByTestId("slash-command-menu");
+  await expect(menu).toBeVisible();
+  for (let i = 0; i < 12; i++) await page.keyboard.press("ArrowDown");
+  // The menu's opening animation scales it, so wait for its place to settle.
+  await expect
+    .poll(() =>
+      menu.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const row = el.querySelector('[aria-selected="true"]')!.getBoundingClientRect();
+        const bar = document.querySelector(".title-bar")!.getBoundingClientRect();
+        return [box.top >= bar.bottom, box.bottom <= innerHeight, row.bottom <= box.bottom + 1];
+      }),
+    )
+    .toEqual([true, true, true]);
+});
+
 test("slash menu supports arrow-key selection", async ({ page }) => {
   await openSample(page);
 

@@ -83,11 +83,12 @@ const declaredProps = (body: string): string[] =>
 
 /**
  * CSS specificity as a single comparable number, `ids*10000 + classes*100 +
- * types`. Adequate for this file's selectors, which use no `:is()`/`:where()`
- * and no `:not()` — if one appears, this needs the real algorithm rather than a
- * larger regex.
+ * types`. `:where()` counts for nothing. Adequate for the rest of this file's
+ * competing selectors, which use no `:is()` and no bare `:not()` — if one
+ * appears, this needs the real algorithm rather than a larger regex.
  */
-function specificity(selector: string): number {
+function specificity(authored: string): number {
+  const selector = authored.replace(/:where\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/g, "");
   const ids = (selector.match(/#[\w-]+/g) ?? []).length;
   const pseudoElements = selector.match(/::[a-zA-Z-]+/g) ?? [];
   const rest = selector.replace(/::[a-zA-Z-]+/g, " ");
