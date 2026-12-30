@@ -102,7 +102,8 @@ other seven.
    names the versions the gate was off in, which is history and stays; and
    `1.5.1` in `LICENSE` and `README.md`, the fixed cut-off for the MIT conversion
    date (ADR-040, 2026-12-30), which **no release may bump**: changing it changes the
-   license terms. Judge each one; a straggler is a hit that still *pins* the old
+   license terms. The same number is in `docs/licensing-terms.md`, ADR-040 and
+   `tests/docs/change-date-claims.test.ts`, which this grep skips; leave those too. Judge each one; a straggler is a hit that still *pins* the old
    version rather than describing it.
 
 2. Ask Bryan to run `/changelog` to generate the Keep a Changelog entry, then

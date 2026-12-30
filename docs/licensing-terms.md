@@ -280,7 +280,8 @@ Roughly in priority order:
    years from the date each version is first made publicly available, for every
    version released after 1.5.1. Versions 0.29.0 to 1.5.1 keep the four years
    decided on 2026-10-09 (A6); 0.11.0 to 0.28.0 keep the date in their own
-   `LICENSE` (2029-06-10 at the latest); versions before 0.11.0 are MIT. A
+   `LICENSE` (2029-06-10 at the latest), except the 0.11.0 to 0.14.3 desktop
+   builds, which are MIT, as is every version before 0.11.0. A
    released version's date never moves later. In all of these a version is a
    release on the repository's Releases page, so that release's
    publication date is the tracking record. (Reading "first made publicly
