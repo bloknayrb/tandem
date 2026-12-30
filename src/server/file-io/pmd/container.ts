@@ -10,6 +10,8 @@
  * Linear in the file: one split, one pass.
  */
 
+import { pushAll } from "./push-all.js";
+
 export const PMD_SUPPORTED_VERSION = "0.1";
 
 /**
@@ -179,7 +181,8 @@ export function parseContainer(input: string): ParseContainerResult {
 export function serializeContainer(c: PmdContainer): string {
   const out: string[] = [c.header];
   for (const s of c.sections) {
-    out.push(s.marker, ...s.lines);
+    out.push(s.marker);
+    pushAll(out, s.lines);
   }
   out.push("%PMD:end");
   return `${out.join("\n")}\n`;
