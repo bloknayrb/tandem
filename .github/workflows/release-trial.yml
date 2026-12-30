@@ -158,7 +158,8 @@ jobs:
       - name: Use the macOS 26 SDK
         shell: bash
         run: |
-          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          xcode="$(ls -d /Applications/Xcode_26*.app | grep -E '_26[.0-9]*\.app$' | sort -V | tail -1)"
+          export DEVELOPER_DIR="$xcode/Contents/Developer"
           test "$(xcrun --show-sdk-version | cut -d. -f1)" = 26
           echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
 

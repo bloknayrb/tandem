@@ -206,6 +206,7 @@ jobs:
     # Not `macos-26-intel`: it froze in one of three trial builds (2026-12-30), a
     # known fault (actions/runner-images#15596), while ci.yml's `macos-15-intel`
     # jobs did not. "Use the macOS 26 SDK" below makes up for its older Xcode.
+    # GitHub removes this image in fall 2027; #2867 is the dated issue for it.
     # Pinned by tests/scripts/mac-runners-wiring.test.ts.
     runs-on: ${{ matrix.node-target == 'x86_64-apple-darwin' && 'macos-15-intel' || matrix.platform }}
     # Legs take 10 to 20 minutes. The rest is room for Apple's notary service,
@@ -250,7 +251,8 @@ jobs:
         if: matrix.node-target == 'x86_64-apple-darwin'
         shell: bash
         run: |
-          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          xcode="$(ls -d /Applications/Xcode_26*.app | grep -E '_26[.0-9]*\.app$' | sort -V | tail -1)"
+          export DEVELOPER_DIR="$xcode/Contents/Developer"
           test "$(xcrun --show-sdk-version | cut -d. -f1)" = 26
           echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
 

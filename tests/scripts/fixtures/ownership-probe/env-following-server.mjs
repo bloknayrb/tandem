@@ -1,5 +1,5 @@
 // A stand-in for dist/server/index.js, booted by scripts/ci/ownership-bundle-probe.mjs
-// through its `--entry` test seam (tests/scripts/ownership-flag-on-wiring.test.ts).
+// through its `--entry` option (tests/scripts/ownership-flag-on-wiring.test.ts).
 //
 // It behaves like a bundle WITHOUT the ownership define, as `ownershipEnabled()`
 // falls back since the flip: it hashes session ids in its log line when
