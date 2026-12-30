@@ -312,6 +312,8 @@
   .tandem-fmtbar-wrap
   .tandem-toolbar-ctl:is(.is-active, [aria-pressed="true"], [aria-expanded="true"]):not(
     .half-main,
+    .half-caret,
+    .highlight-swatch-toggle,
     :focus-visible
   ) {
   box-shadow:
@@ -359,14 +361,6 @@
 :root[data-theme="console"][data-console-keys] .tandem-fmtbar-wrap :is(.menu, .dm-menu) {
   max-width: 300px;
   max-height: calc(100vh - var(--tandem-fmtbar-top) - 232px);
-}
-:root[data-theme="console"][data-console-keys]
-  .tandem-fmtbar-wrap
-  .highlight-picker-popover::before,
-:root[data-theme="console"][data-console-keys]
-  .tandem-fmtbar-wrap
-  .highlight-picker-popover::after {
-  display: none;
 }
 
 /* Notices arrive by themselves, so they must not land on the keys. */

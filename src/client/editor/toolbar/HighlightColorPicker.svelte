@@ -136,7 +136,7 @@ function handleColorSelect(color: HighlightColor) {
          identical shape. -->
     <div
       bind:this={colorPickerEl}
-      class="highlight-picker-popover"
+      class="highlight-picker-popover console-menu"
       role="menu"
       aria-label="Highlight color"
     >
@@ -153,7 +153,7 @@ function handleColorSelect(color: HighlightColor) {
             title={label}
             aria-label={label}
             onclick={() => handleColorSelect(value)}
-            class="highlight-picker-swatch"
+            class="highlight-picker-swatch console-bare"
             class:is-selected={value === highlightColor}
           >
             <span

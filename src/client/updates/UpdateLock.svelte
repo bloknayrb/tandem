@@ -28,7 +28,7 @@ function reopen(): void {
 {#if isUpdateInstalling()}
   <dialog
     bind:this={dialog}
-    class="update-lock"
+    class="update-lock console-window"
     data-testid="update-lock"
     aria-labelledby="update-lock-title"
     aria-describedby="update-lock-text"

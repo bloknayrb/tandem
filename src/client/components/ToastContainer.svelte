@@ -165,8 +165,10 @@ $effect.pre(() => {
 
   .toast-stack {
     position: fixed;
-    /* Sits above the activity pill (bottom: space-3, ~26px tall) + a gap. */
-    bottom: calc(var(--tandem-space-3) + 26px + var(--tandem-space-2));
+    /* Sits above the activity pill (bottom: space-3, ~26px tall) + a gap, and
+       above the chat box being typed in when that reaches higher. */
+    --toast-rest: calc(var(--tandem-space-3) + 26px + var(--tandem-space-2));
+    bottom: max(var(--toast-rest), var(--tandem-composer-reach, 0px) + var(--tandem-space-2));
     right: var(--tandem-space-4);
     z-index: var(--tandem-z-toast);
     display: flex;

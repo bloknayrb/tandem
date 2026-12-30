@@ -14,14 +14,14 @@ Real-world patterns for using Tandem with Claude on the kinds of documents an in
 
 ```bash
 npm install -g tandem-editor
-tandem            # launches the editor; the first-run wizard connects Claude
+tandem            # launches the editor; the first-run wizard connects your AI
 ```
 
-Prefer a non-interactive setup (CI / dotfiles)? `tandem setup --apply` detects Claude Code and Claude Desktop, writes MCP config, and installs a Claude Code skill with workflow guidance:
+Prefer a non-interactive setup (CI / dotfiles)? `tandem setup --apply` finds Claude Code, Claude Desktop, OpenCode and Codex, connects each one it finds, and installs a Claude Code skill with workflow guidance. With only Claude Code installed it prints:
 ```
 Tandem Setup (--apply)
 
-Detecting Claude installations...
+Detecting AI assistants...
   Found: Claude Code (~/.claude.json)
 
 Writing MCP configuration...
@@ -57,7 +57,9 @@ Then try:
 
 Claude connects to the running Tandem server, opens the document, and starts reading. Asking for Tandem by name is what runs the bundled skill on first use. Where Claude Code offers a Monitor tool, the skill makes one automatic attempt to open a watch on Tandem's wake stream on the first Tandem response carrying a wake-stream address — `tandem_open`, `tandem_scratchpad` or a read-mode `tandem_status` — so your comments and chat messages reach it while it is idle.
 
-If that route is not available to you, the channel shim is the fallback — and it needs both halves, registration and the flag:
+The [Tandem plugin](https://github.com/bloknayrb/tandem/blob/master/README.md#plugin-install) is a second route: it needs no flag and no Monitor tool, but it does need Claude Code 2.1.333 or newer.
+
+If neither route is available to you, the channel shim is the fallback — and it needs both halves, registration and the flag:
 
 ```bash
 tandem setup --apply --with-channel-shim

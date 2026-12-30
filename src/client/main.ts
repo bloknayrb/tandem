@@ -6,6 +6,9 @@ import { initCrashReporting } from "./sentry";
 import { installUpdateLock } from "./updates/update-lock.svelte";
 import "./actions/scroll-fade.css";
 import "./shell/console-theme.css";
+import "./shell/console-document.css";
+import "./shell/console-slate.css";
+import "./shell/console-windows.css";
 import "./shell/console-keys.css";
 
 // Global context-menu allowlist (#994) — installed once, for the app's

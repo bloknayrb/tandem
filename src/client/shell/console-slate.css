@@ -1,0 +1,187 @@
+/* Slate's own frame, after the panels in Star Trek: Picard: dark panels, a
+   white strip, outlined keys, and a line round the document. Classic draws none
+   of it, so every rule here names the set. Loads after console-theme.css.
+
+   In a dark panel the current row is the one that is lit. */
+
+:root[data-console-colors="slate"][data-high-contrast="true"][data-theme="console"] {
+  --tandem-lcars-panel-fg: var(--tandem-fg);
+}
+
+/* ── Dark panels ────────────────────────────────────────────────────────── */
+:root[data-console-colors="slate"][data-theme="console"]
+  :is(.outline-item, .pmd-thumb, .pmd-thumb-row):not([aria-current]) {
+  --row: var(--tandem-lcars-panel);
+}
+:root[data-console-colors="slate"][data-theme="console"] .outline-item:not([aria-current]) {
+  --tandem-fg: var(--tandem-lcars-panel-fg);
+  --tandem-fg-muted: var(--tandem-lcars-panel-fg);
+  --tandem-fg-subtle: var(--tandem-lcars-panel-fg);
+}
+:root[data-console-colors="slate"][data-theme="console"] .pmd-thumb-row:not([aria-current]),
+:root[data-console-colors="slate"][data-theme="console"]
+  .pmd-thumb:not([aria-current])
+  .pmd-thumb-num {
+  color: var(--tandem-lcars-panel-fg);
+}
+/* The theme's hover brightens a key's fill, which on these is too little to see. */
+:root[data-console-colors="slate"][data-theme="console"]
+  :is(.outline-item, .pmd-thumb, .pmd-thumb-row):not([aria-current]):hover {
+  --row: color-mix(in srgb, var(--tandem-lcars-panel) 70%, var(--tandem-lcars-trim));
+  --tandem-lcars-panel-fg: var(--tandem-lcars-white);
+}
+:root[data-console-colors="slate"][data-theme="console"] .rail-full-left .tandem-scroll-fade-y,
+:root[data-console-colors="slate"][data-theme="console"] .console-progress {
+  background-color: var(--tandem-lcars-panel);
+}
+:root[data-console-colors="slate"][data-theme="console"] .console-progress {
+  color: var(--tandem-lcars-panel-fg);
+}
+:root[data-console-colors="slate"][data-theme="console"]
+  .rail-full-left
+  .tandem-scroll-fade-y
+  > div {
+  color: var(--tandem-lcars-panel-fg) !important;
+}
+:root[data-console-colors="slate"][data-theme="console"] .console-progress-segments i {
+  background: linear-gradient(
+    to right,
+    var(--tandem-lcars-white) var(--segment-fill),
+    var(--tandem-lcars-trim) var(--segment-fill)
+  );
+}
+
+/* ── Outlined keys ──────────────────────────────────────────────────────── */
+:root[data-console-colors="slate"][data-theme="console"] .console-footer button {
+  padding: 6px 10px 4px 14px;
+  border: 2px solid var(--tandem-lcars-trim);
+  background: var(--tandem-lcars-ink);
+  color: var(--tandem-lcars-panel-fg);
+}
+
+/* Decoration from here on. High contrast repaints it, so it draws none of it. */
+@media (forced-colors: none) {
+  :root[data-console-colors="slate"][data-theme="console"] .console-footer button:hover {
+    background: var(--tandem-lcars-panel);
+    color: var(--tandem-lcars-white);
+  }
+
+  /* ── White strip ──────────────────────────────────────────────────────── */
+  :root[data-console-colors="slate"][data-theme="console"] .rail-full-left .tandem-scroll-fade-y,
+  :root[data-console-colors="slate"][data-theme="console"] .console-footer {
+    padding: 0 0 0 6px !important;
+    border-left: 14px solid var(--tandem-lcars-white);
+    background-clip: content-box;
+  }
+  /* The gap above the keys breaks the strip too. */
+  :root[data-console-colors="slate"][data-theme="console"] .console-footer {
+    margin-top: 6px;
+  }
+  :root[data-console-colors="slate"][data-theme="console"] .pmd-thumbs {
+    border-left-color: var(--tandem-lcars-white);
+  }
+
+  /* ── Top bar ──────────────────────────────────────────────────────────── */
+  /* A lilac piece, then a pale one between two thin lines, each with a tab. The
+     tabs' key and list come first; a bar too short for the pale piece keeps the
+     lilac, and the lines go before it is cut. Colors are a fill, inset shadows
+     and a border image, for the reason given at `::after` in console-theme.css.
+     No `display` here: the tab strip's own pop-up matches this selector too. */
+  :root[data-console-colors="slate"][data-theme="console"] .title-bar-center > div::before {
+    --lines: clamp(0px, (100% - 240px) * 99, 246px);
+    --tab: clamp(111px, (100% - 240px) * 99, 133px);
+    --line-mask: linear-gradient(to right, var(--tandem-lcars-ink) var(--lines), transparent 0);
+    --tab-mask: linear-gradient(
+      to right,
+      transparent 111px,
+      var(--tandem-lcars-ink) 0 var(--tab),
+      transparent 0
+    );
+    content: "";
+    order: 1;
+    flex: 9999 0 0;
+    max-width: 246px;
+    height: var(--console-band);
+    margin: -7px 0 -7px 6px;
+    border: solid transparent;
+    border-width: 7px 0;
+    border-image: linear-gradient(
+        to right,
+        transparent 96px,
+        var(--tandem-lcars-trim) 0 111px,
+        var(--tandem-lcars-tan) 0 133px,
+        var(--tandem-lcars-trim) 0 214px,
+        transparent 0 218px,
+        var(--tandem-lcars-trim) 0
+      )
+      1 0;
+    background: var(--tandem-lcars-pale) padding-box;
+    box-shadow:
+      inset 90px 0 var(--tandem-lcars-lilac),
+      inset 96px 0 var(--tandem-lcars-ink);
+    mask:
+      linear-gradient(var(--tandem-lcars-ink) 0 0) center / 100% var(--console-band) no-repeat
+      border-box,
+      var(--line-mask) top / 100% 3px no-repeat border-box,
+      var(--line-mask) bottom / 100% 3px no-repeat border-box,
+      var(--tab-mask) top / 100% 5px no-repeat border-box,
+      var(--tab-mask) bottom / 100% 5px no-repeat border-box;
+    pointer-events: none;
+  }
+  /* Its lilac start is in the piece above. */
+  :root[data-console-colors="slate"][data-theme="console"] .title-bar-center > div::after {
+    --d: 200%;
+    order: 2;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    :root[data-console-colors="slate"][data-theme="console"]
+      body:not(.tandem-reduce-motion)
+      .title-bar-center
+      > div::before {
+      animation-name: tandem-console-sweep;
+      animation-duration: 400ms;
+      animation-timing-function: ease-out;
+    }
+  }
+
+  /* ── Line round the document ──────────────────────────────────────────── */
+  @media (width >= 1000px) {
+    /* Room for the line beside the headings' folding arrows. */
+    :root[data-console-colors="slate"][data-theme="console"]
+      .editor-column-wrap:has(> .console-doc-line) {
+      margin-left: 8px;
+    }
+    :root[data-console-colors="slate"][data-theme="console"] .console-doc-line {
+      display: block;
+      position: absolute;
+      inset: calc(var(--tandem-rail-top-clearance) - 7px) 22px -27px -4px;
+      container-type: size;
+      pointer-events: none;
+    }
+    :root[data-console-colors="slate"][data-theme="console"] .console-doc-line::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border: 2px solid var(--tandem-lcars-trim);
+      border-right: 0;
+      border-radius: 26px 0 0 26px;
+      mask: linear-gradient(
+        to right,
+        var(--tandem-lcars-ink) 65%,
+        transparent 0 calc(65% + 12px),
+        var(--tandem-lcars-ink) 0
+      );
+    }
+    :root[data-console-colors="slate"][data-theme="console"] .console-doc-line > div {
+      --length: min(110px, 30cqh);
+      position: absolute;
+      top: 34px;
+      left: -2px;
+      width: 6px;
+      height: var(--length);
+      border-radius: 3px;
+      background: var(--tandem-lcars-trim);
+      translate: 0 calc(var(--read) * (100cqh - 68px - var(--length)));
+    }
+  }
+}

@@ -41,6 +41,11 @@ Not scheduled, in no order.
 - **Opening `.tex` files.** Formulas inside Markdown already work.
 - **Exporting an annotated document as PDF**, for formats other than `.pmd`.
 - **How a save replaces the file** (#2274): it loses some file metadata, such as Finder tags.
+- **Local models that comment and suggest changes by default** (Bryan, 2026-12-30). Today that is an
+  experimental switch, off, and each suggestion still waits for Accept. Before it can be the default it needs
+  current models measured again; the last results are in the
+  [capability spike](spikes/local-llm-capability-spike.md#results-of-the-new-measurement) and
+  [ADR-039](decisions.md#adr-039-non-mcp-model-providers-local-slice-v10-cloud-slice-v11).
 - **Dependency majors:** TypeScript 7 (#1857).
 - **Serving the new MCP protocol** alongside the old one (#1505), and what depends on it: event
   subscriptions (#2781) and a skill served over MCP (#2582).
@@ -56,7 +61,7 @@ Not scheduled, in no order.
 - **A standalone mode** with a direct Anthropic API connection and no MCP client.
 - **Open issues carried over from the v1.0 list:**
   - Claude: #2484 (an acknowledged chat message left unanswered), #2041 (Windows gives Claude no time to
-    finish on a forced shutdown), #1335 (a plugin that carries its own files) and #1704 (setup paths that
+    finish on a forced shutdown) and #1704 (setup paths that
     can't work).
 - **Also open:** more AI clients validated, server auto-stop on idle, an authorship gutter, author avatars,
   compact density, a mobile layout, a PWA, spreadsheets, drawing, and a code editing mode.

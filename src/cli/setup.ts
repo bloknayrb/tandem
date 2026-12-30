@@ -35,9 +35,13 @@ import {
   ERROR_CODE_CONFIG_TOO_LARGE,
   isOtherClient,
   isTargetKind,
+  TARGET_KINDS,
   targetPushSupport,
 } from "../shared/integrations/contract.js";
 import { codexByHandHint, connectCodex } from "./setup-codex.js";
+
+/** The accepted `--target` values, for the messages about one that isn't. */
+export const TARGET_LIST = `${TARGET_KINDS.slice(0, -1).join(", ")} or ${TARGET_KINDS.at(-1)}`;
 
 /**
  * Parse repeatable `--target=<kind>` CLI args into valid target kinds plus the
