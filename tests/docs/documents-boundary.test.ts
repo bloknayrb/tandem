@@ -353,7 +353,6 @@ const FAN_IN = [
   // `tests/server/documents-open.test.ts`'s SANCTIONED map.
   // Whether the user has yet to hear that the saved file holds hidden text.
   "server/mcp/pmd-save-branch.ts -> server/documents/hidden-text-told.ts (value) x1",
-  "server/mcp/pmd-save-branch.ts -> server/documents/populate.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/pmd-comment-choice.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/pmd-comments-in.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/pmd-comments-out.ts (value) x1",
@@ -487,17 +486,19 @@ const FAN_OUT = [
   "server/documents/pmd-comments-out.ts -> shared/types.ts (type) x1",
   "server/documents/pmd-save.ts -> server/file-io/pmd/comments-out.ts (type) x1",
   "server/documents/pmd-save.ts -> server/file-io/regular-file.ts (value) x1",
+  // What no window was there to hear is read again, and said, when one connects.
+  "server/documents/hidden-text-told.ts -> server/file-io/index.ts (value) x1",
+  "server/documents/hidden-text-told.ts -> server/file-io/pmd/hidden-text.ts (value) x1",
+  "server/documents/hidden-text-told.ts -> server/file-io/regular-file.ts (value) x1",
+  "server/documents/hidden-text-told.ts -> server/notifications.ts (value) x1",
+  "server/documents/hidden-text-told.ts -> server/yjs/provider.ts (value) x1",
+  "server/documents/hidden-text-told.ts -> shared/utils.ts (value) x1",
   "server/documents/populate.ts -> server/events/queue.ts (value) x1",
   "server/documents/populate.ts -> server/file-io/index.ts (value) x1",
-  "server/documents/populate.ts -> server/file-io/pmd/hidden-text.ts (value) x1",
-  "server/documents/populate.ts -> server/file-io/regular-file.ts (value) x1",
   "server/documents/populate.ts -> server/notifications.ts (value) x1",
   "server/documents/populate.ts -> server/session/manager.ts (value) x1",
-  // What loading a file at start-up says waits for the first window.
-  "server/documents/populate.ts -> server/startup-notices.ts (value) x1",
   "server/documents/populate.ts -> shared/constants.ts (value) x1",
   "server/documents/populate.ts -> shared/origins.ts (value) x1",
-  "server/documents/populate.ts -> shared/types.ts (type) x1",
   "server/documents/populate.ts -> shared/utils.ts (value) x1",
   "server/documents/annotation-wiring.ts -> server/annotations/doc-hash.ts (value) x1",
   "server/documents/annotation-wiring.ts -> server/annotations/rename-recovery.ts (value) x1",

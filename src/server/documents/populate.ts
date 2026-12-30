@@ -26,24 +26,15 @@ import {
   Y_MAP_USER_AWARENESS,
 } from "../../shared/constants.js";
 import { withFileSync, withInternal } from "../../shared/origins.js";
-import type { TandemNotification } from "../../shared/types.js";
 import { generateNotificationId } from "../../shared/utils.js";
 import { attachObservers, clearFileSyncContext, getFileSyncContext } from "../events/queue.js";
 import { getAdapter, type LoadIssue, type Prepared } from "../file-io/index.js";
-import { hiddenTextNotice, mayHide } from "../file-io/pmd/hidden-text.js";
-import { readRegularFile } from "../file-io/regular-file.js";
 import { pushNotification } from "../notifications.js";
 import { deleteSession } from "../session/manager.js";
-import {
-  addStartupNotice,
-  isStartupRestoreInProgress,
-  onStartupNoticeDelivered,
-  removeStartupNotice,
-} from "../startup-notices.js";
 import { applyAfterSwap, captureForSwap } from "./attribution.js";
 import { bumpContentGeneration } from "./content-generation.js";
 import { markClean } from "./dirty.js";
-import { hiddenTextIsNews } from "./hidden-text-told.js";
+import { hiddenTextIsNews, toldInWindow } from "./hidden-text-told.js";
 import { noteReplacing, settle } from "./just-opened.js";
 import { endReadOnlyFileEpisode } from "./read-only-file.js";
 import { getOpenDocs, type OpenDoc } from "./registry.js";
@@ -78,11 +69,13 @@ async function prepareContent(format: string, source: string | Buffer): Promise<
  * `LoadIssue`s surface as deduped user-facing notifications.
  */
 function applyPreparedContent(doc: Y.Doc, prepared: Prepared, ctx: PopulateContext): void {
-  if (prepared.format === "pmd") hiddenTextIsNews(doc, prepared.hidden);
   const adapter = getAdapter(prepared.format);
   const applyIssues = adapter.apply(doc, prepared, { fileName: ctx.displayName });
   for (const issue of prepared.issues) notifyIssue(issue, ctx);
   for (const issue of applyIssues) notifyIssue(issue, ctx);
+  if (prepared.format === "pmd" && hiddenTextIsNews(doc, prepared.hidden)) {
+    toldInWindow(doc, ctx.dedupSource);
+  }
 }
 
 /**
@@ -93,62 +86,25 @@ function applyPreparedContent(doc: Y.Doc, prepared: Prepared, ctx: PopulateConte
  */
 export function notifyReloadIssues(doc: Y.Doc, prepared: Prepared, filePath: string): void {
   if (prepared.format !== "pmd") return;
-  hiddenTextIsNews(doc, prepared.hidden);
-  // What is wrong with the file as a whole is told each time; the line count
-  // alone would re-toast on every external edit.
-  if (!prepared.unsafe && !prepared.hidden) return;
+  const news = hiddenTextIsNews(doc, prepared.hidden);
+  // That Tandem can't save into the file is told each time, and hidden text
+  // when it is news; the line count alone would re-toast on every external edit.
+  if (!prepared.unsafe && !news) return;
   const ctx = { displayName: path.basename(filePath), dedupSource: path.resolve(filePath) };
   for (const issue of prepared.issues) notifyIssue(issue, ctx);
+  if (news) toldInWindow(doc, ctx.dedupSource);
 }
 
-/**
- * A `.pmd` document that came back from its session was not read from its file,
- * so the file is read for hidden text alone. Best effort: the document is open
- * whatever becomes of this.
- */
-export async function tellOfHiddenText(
-  doc: Y.Doc,
-  format: string,
-  resolved: string,
-): Promise<void> {
-  if (format !== "pmd") return;
-  try {
-    const source = await readRegularFile(resolved);
-    if (!Buffer.isBuffer(source) || !mayHide(source.toString("utf-8"))) return;
-    const prepared = await prepareContent(format, source);
-    if (prepared.format !== "pmd" || !hiddenTextIsNews(doc, prepared.hidden)) return;
-    notifyHiddenText("This file holds", resolved);
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException | null)?.code ?? "unreadable";
-    console.error("[Tandem] A restored .pmd was not checked for hidden text:", code);
-  }
-}
-
-/** Tell the user, in the editor, that a file holds hidden text. */
-export function notifyHiddenText(start: string, filePath: string): void {
-  const ctx = { displayName: path.basename(filePath), dedupSource: path.resolve(filePath) };
-  notifyIssue({ message: hiddenTextNotice(start) }, ctx);
-}
-
-/**
- * Tell the user about one LoadIssue. This is its only user-facing half. No
- * window is there yet while the last run's tabs come back, so the first one to
- * connect gets it, and only that one: the file may have changed by the next.
- */
+/** Tell the user about one LoadIssue. This is its only user-facing half. */
 function notifyIssue(issue: LoadIssue, ctx: PopulateContext): void {
-  const dedupKey = `load-other:${ctx.dedupSource}`;
-  const notice: TandemNotification = {
+  pushNotification({
     id: generateNotificationId(),
     type: "annotation-error",
     severity: "warning",
     message: issue.message,
-    dedupKey,
+    dedupKey: `load-other:${ctx.dedupSource}`,
     timestamp: Date.now(),
-  };
-  pushNotification(notice);
-  if (!isStartupRestoreInProgress()) return;
-  addStartupNotice(notice);
-  onStartupNoticeDelivered(dedupKey, () => removeStartupNotice(dedupKey));
+  });
 }
 
 /**

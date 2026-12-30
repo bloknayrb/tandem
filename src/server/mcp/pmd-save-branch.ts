@@ -4,7 +4,6 @@
  * are `documents/pmd-save.ts`.
  */
 
-import path from "node:path";
 import type * as Y from "yjs";
 import { Y_MAP_DOCUMENT_META, Y_MAP_EXTERNAL_CONFLICT } from "../../shared/constants.js";
 import { withMcp } from "../../shared/origins.js";
@@ -17,12 +16,15 @@ import {
 import { isEnvelopeUnread } from "../annotations/unread-envelope.js";
 import { readPendingConflict } from "../documents/conflict.js";
 import { markCleanIfUnchanged, snapshotDirtyVersion } from "../documents/dirty.js";
-import { hiddenTextIsNews } from "../documents/hidden-text-told.js";
+import {
+  hiddenTextIsNews,
+  hiddenTextIsTold,
+  tellHiddenText,
+} from "../documents/hidden-text-told.js";
 import { mirrorCommentChoice } from "../documents/pmd-comment-choice.js";
 import { syncFileComments } from "../documents/pmd-comments-in.js";
 import { countOutgoing, outgoingComments } from "../documents/pmd-comments-out.js";
-import { PmdSaveRefusal, savePmdToDisk } from "../documents/pmd-save.js";
-import { notifyHiddenText } from "../documents/populate.js";
+import { type PmdSaveOutcome, PmdSaveRefusal, savePmdToDisk } from "../documents/pmd-save.js";
 import { endReadOnlyFileEpisode } from "../documents/read-only-file.js";
 import type { OpenDoc } from "../documents/registry.js";
 import { hiddenTextNotice } from "../file-io/pmd/hidden-text.js";
@@ -120,10 +122,13 @@ function commentsTouched(filePath: string, byUser: boolean) {
  * and says so each time: Claude never hears what the user is told. The user
  * sees nothing of that answer, so what is news to them goes to the editor.
  */
-function hiddenNotice(doc: Y.Doc, filePath: string, hidden: boolean, toClaude: boolean): string[] {
-  const news = hiddenTextIsNews(doc, hidden);
-  if (toClaude && news) notifyHiddenText(`${path.basename(filePath)} now holds`, filePath);
-  return (toClaude ? hidden : news) ? [hiddenTextNotice("The file now holds")] : [];
+function hiddenNotice(doc: Y.Doc, filePath: string, r: PmdSaveOutcome, toClaude: boolean) {
+  if (r.kind === "skipped") return [];
+  const news = hiddenTextIsNews(doc, r.hidden);
+  const holds = r.kind === "unchanged" ? "holds" : "now holds";
+  if (news && toClaude) tellHiddenText(doc, holds, filePath);
+  else if (news) hiddenTextIsTold(doc);
+  return (toClaude ? r.hidden : news) ? [hiddenTextNotice(`The file ${holds}`)] : [];
 }
 
 /**
@@ -157,7 +162,7 @@ export async function savePmdBranch(
       : (r.reason ?? "File modified externally");
     return { done: { status: "skipped", reason, skipCode: r.skipCode } };
   }
-  r.notices.push(...hiddenNotice(doc, docState.filePath, r.hidden, source === "mcp"));
+  r.notices.push(...hiddenNotice(doc, docState.filePath, r, source === "mcp"));
   // A comment whose place was not known while the text differed from the file's
   // has one again, and the save may have moved others.
   syncFileComments(id, docState.filePath);
