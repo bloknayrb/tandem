@@ -314,40 +314,47 @@ describe("AcpPermissionCard", () => {
 describe("AcpChatControls", () => {
   afterEach(() => cleanup());
 
-  it("renders OpenCode status bar, Cancel while busy, permission card, and live region", async () => {
-    const onCancel = vi.fn();
-    const { container } = render(AcpChatControls, {
-      props: {
-        enabled: true,
-        aiDisabled: false,
-        localPeriod: false,
-        controls: {
-          agentName: "OpenCode",
-          pickup: { agentName: "OpenCode", state: "busy", pendingPermissions: 1 },
-          status: makeStatus({ state: "busy", pendingPermissionCount: 1 }),
-          pendingPermissions: [makePermission()],
-          waitingPermissions: 1,
-          permissionAnnouncement: "OpenCode asks for your permission: change text in plan.md",
-          decidingPermissionId: null,
-          permissionError: null,
-          onStart: vi.fn(),
-          onStop: vi.fn(),
-          onCancel,
-          onDecidePermission: vi.fn(),
+  // The polled status can still say what was true before the turn began.
+  it.each(["busy", "ready", "stopped"] as const)(
+    "shows Cancel, the card and the live region while a card waits (status %s)",
+    async (state) => {
+      const onCancel = vi.fn();
+      const { container } = render(AcpChatControls, {
+        props: {
+          enabled: true,
+          aiDisabled: false,
+          localPeriod: false,
+          controls: {
+            agentName: "OpenCode",
+            pickup: { agentName: "OpenCode", state: "busy", pendingPermissions: 1 },
+            status: makeStatus({ state, pendingPermissionCount: 1 }),
+            pendingPermissions: [makePermission()],
+            waitingPermissions: 1,
+            permissionAnnouncement: "OpenCode asks for your permission: change text in plan.md",
+            decidingPermissionId: null,
+            permissionError: null,
+            onStart: vi.fn(),
+            onStop: vi.fn(),
+            onCancel,
+            onDecidePermission: vi.fn(),
+          },
         },
-      },
-    });
+      });
 
-    expect(container.querySelector("[data-testid='acp-chat-status']")?.textContent?.trim()).toBe(
-      "OpenCode · 2 permissions",
-    );
-    const cancelBtn = container.querySelector<HTMLButtonElement>("[data-testid='acp-chat-cancel']");
-    expect(cancelBtn).not.toBeNull();
-    await fireEvent.click(cancelBtn!);
-    expect(onCancel).toHaveBeenCalledTimes(1);
-    expect(container.querySelector("[data-testid='acp-permission-dock']")).not.toBeNull();
-    expect(container.querySelector("[data-testid='acp-permission-live']")).not.toBeNull();
-  });
+      expect(container.querySelector("[data-testid='acp-chat-status']")?.textContent?.trim()).toBe(
+        "OpenCode · 2 permissions",
+      );
+      const cancelBtn = container.querySelector<HTMLButtonElement>(
+        "[data-testid='acp-chat-cancel']",
+      );
+      expect(cancelBtn).not.toBeNull();
+      expect(container.querySelector("[data-testid='acp-chat-stop']")).toBeNull();
+      await fireEvent.click(cancelBtn!);
+      expect(onCancel).toHaveBeenCalledTimes(1);
+      expect(container.querySelector("[data-testid='acp-permission-dock']")).not.toBeNull();
+      expect(container.querySelector("[data-testid='acp-permission-live']")).not.toBeNull();
+    },
+  );
 });
 
 describe("SettingsManagedAgentSection", () => {
