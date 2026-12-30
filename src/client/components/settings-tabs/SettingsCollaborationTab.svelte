@@ -1,7 +1,11 @@
 <script lang="ts">
 import { createRadioGroup } from "../../hooks/useRadioGroup.svelte";
 import { reviewDirectEdits } from "../../hooks/useReviewDirectEdits.svelte";
-import type { PrimaryTab } from "../../hooks/useTandemSettings.svelte";
+import {
+  MARGIN_LINE_REACHES,
+  type MarginLineReach,
+  type PrimaryTab,
+} from "../../hooks/useTandemSettings.svelte";
 import type { SettingsTabContext } from "../SettingsModal.svelte";
 import "../settings-card.css";
 import SettingsLinks from "./SettingsLinks.svelte";
@@ -28,6 +32,15 @@ const primaryTabRg = createRadioGroup<PrimaryTab>(
   ["chat", "annotations"] as const,
   (p) => onUpdate({ primaryTab: p }),
   () => readOnly,
+);
+
+// What only matters while there are cards is off limits, its value kept, while there are none.
+const cardsOffLimits = $derived(readOnly || !settings.marginView);
+const lineReachRg = createRadioGroup<MarginLineReach>(
+  () => settings.marginLineReach,
+  MARGIN_LINE_REACHES,
+  (marginLineReach) => onUpdate({ marginLineReach }),
+  () => cardsOffLimits,
 );
 </script>
 
@@ -117,7 +130,7 @@ const primaryTabRg = createRadioGroup<PrimaryTab>(
     label="Hide margin cards when the side panel is pinned open"
     indented
     checked={settings.hideMarginWithRightPanel}
-    disabled={readOnly || !settings.marginView}
+    disabled={cardsOffLimits}
     onToggle={(hideMarginWithRightPanel) => onUpdate({ hideMarginWithRightPanel })}
   >
     {#snippet hint()}
@@ -128,6 +141,42 @@ const primaryTabRg = createRadioGroup<PrimaryTab>(
       </span>
     {/snippet}
   </SettingsToggle>
+  <div class="line-reach">
+    <div id="margin-line-reach" class="settings-section-label">
+      Full line from a card to its words
+    </div>
+    <div
+      role="radiogroup"
+      aria-labelledby="margin-line-reach"
+      aria-describedby="margin-line-reach-hint"
+      tabindex="-1"
+      onkeydown={lineReachRg.handleKeyDown}
+      style="display: flex; gap: var(--tandem-space-2);"
+    >
+      {#each MARGIN_LINE_REACHES as reach (reach)}
+        <button
+          data-testid={`margin-line-reach-${reach}-btn`}
+          role="radio"
+          aria-checked={settings.marginLineReach === reach}
+          tabindex={lineReachRg.tabIndexFor(reach)}
+          aria-disabled={cardsOffLimits}
+          onclick={() => lineReachRg.activate(reach)}
+          class="settings-card"
+        >
+          {reach === "hover" ? "On mouse over" : "All the time"}
+        </button>
+      {/each}
+    </div>
+    <div
+      id="margin-line-reach-hint"
+      class="settings-hint"
+      style="margin-top: var(--tandem-space-1);"
+    >
+      On mouse over, each line stops at the edge of the text until you point at the card or its
+      words, or select the card.
+      {#if !settings.marginView}Turn on "Show annotations in the margins" to change this.{/if}
+    </div>
+  </div>
 </SettingsSection>
 
 <SettingsSection id="text-marks">
@@ -184,3 +233,11 @@ const primaryTabRg = createRadioGroup<PrimaryTab>(
     { section: "display-name", label: "Your display name" },
   ]}
 />
+
+<style>
+  /* In line with the indented toggle above it. */
+  .line-reach {
+    margin-top: var(--tandem-space-3);
+    margin-left: var(--tandem-space-5);
+  }
+</style>

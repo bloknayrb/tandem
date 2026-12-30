@@ -60,6 +60,7 @@ import {
   resetForTesting as storeReset,
 } from "../../src/server/annotations/store.js";
 import { getTombstones, resetForTesting as syncReset } from "../../src/server/annotations/sync.js";
+import { setWriteRetryForTesting } from "../../src/server/annotations/write-retry.js";
 import { readPendingConflict } from "../../src/server/documents/conflict.js";
 import { isDirty } from "../../src/server/documents/dirty.js";
 import {
@@ -1328,7 +1329,9 @@ describe("records saved under the short spelling are moved, per kind, only into 
     await expectUntouched(oldEnvelope(), frozen);
     const oldDoc = await readEnvelope(fx.aliasPath);
     const newDoc = await readEnvelope(fx.longPath);
-    expect(newDoc.annotations).toEqual(oldDoc.annotations);
+    // Anchored by the open, which is the one thing it adds.
+    const unanchored = newDoc.annotations.map(({ relRange: _anchor, ...row }) => row);
+    expect(unanchored).toEqual(oldDoc.annotations);
     expect(oldDoc.meta.filePath).toBe(fx.aliasPath);
     expect(newDoc.meta.filePath).toBe(fx.longPath);
     expect(newDoc.docHash).toBe(docHash(fx.longPath));
@@ -1666,22 +1669,26 @@ describe("records saved under the short spelling are moved, per kind, only into 
   });
 
   // The same, with the file readable again by the time the open would rewrite
-  // it: what stops the write is that its records are not in the document, not
-  // that the file still cannot be read.
+  // it: what stops the write is that a document whose load failed has no store,
+  // not that the file still cannot be read.
   it("a moved envelope whose load failed is not rewritten even when it is readable again a moment later", async () => {
     await storeOldPair();
     const before = await fs.readFile(oldEnvelope());
     vi.spyOn(console, "error").mockImplementation(() => {});
     const restoreReads = failReadsOf(newEnvelope(), "EBUSY", LOAD_READS);
     const reads = vi.mocked(fs.readFile);
+    // On Windows the load would wait, and read it after all.
+    setWriteRetryForTesting({ enabled: false });
 
     const opened = await openFromDisk(fx.aliasPath);
     const readsOfIt = reads.mock.calls.filter((c) => c[0] === newEnvelope()).length;
     restoreReads();
+    setWriteRetryForTesting(undefined);
 
-    // The load failed and a later read (the rewrite's own check) succeeded.
+    // Only the load's read failed, and the open did not come back to the file.
     expect(hasComment(opened.documentId)).toBe(false);
-    expect(readsOfIt).toBeGreaterThan(LOAD_READS);
+    expect(getFileSyncContext(opened.documentId)).toBeUndefined();
+    expect(readsOfIt).toBe(LOAD_READS);
     expect((await fs.readFile(newEnvelope())).equals(before)).toBe(true);
     await quiesceForTesting();
     expect((await fs.readFile(newEnvelope())).equals(before)).toBe(true);

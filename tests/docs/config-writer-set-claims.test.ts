@@ -327,10 +327,13 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // unlinking it. Both destinations are inside Tandem's OWN annotations dir —
   // no Claude config file is reachable from either — so this is a census
   // update, not a widening of the accepted scope in docs/security.md.
-  "src/server/annotations/store.ts": 6,
+  "src/server/annotations/store.ts": 3,
+  // The three `fs.rename` moves of store.ts, now one in `moveAside`. The same
+  // files in the same folder, no scope change.
+  "src/server/annotations/write-retry.ts": 1,
   // The `fs.copyFile` above, moved out of store.ts with `preservePartialEnvelope`
   // (#2777). Same destination, no scope change.
-  "src/server/annotations/partial-envelope.ts": 1,
+  "src/server/annotations/partial-envelope.ts": 2,
   // #2009: rename recovery's bounded READ of its target envelope's head, an
   // `fs.open(file, "r")`. The idiom list counts every `fs.open`
   // conservatively; this one writes nothing, and never a Claude config, so the

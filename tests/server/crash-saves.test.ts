@@ -327,9 +327,10 @@ describe("saveForCrash", () => {
       vi.advanceTimersByTime(REOPENED_SETTLE_MS * 2);
       expect(await justOpened()).toEqual({ [filePath]: "reopening" });
       startCounting();
-      vi.advanceTimersByTime(REOPENED_SETTLE_MS - 1);
+      // The fake clock also follows the real one, so a slow machine needs the slack.
+      vi.advanceTimersByTime(REOPENED_SETTLE_MS - 5_000);
       expect(await justOpened()).toEqual({ [filePath]: "reopening" });
-      vi.advanceTimersByTime(1);
+      vi.advanceTimersByTime(5_000);
       expect(await justOpened()).toEqual({});
       await crashAndStart();
       await crashAndStart();

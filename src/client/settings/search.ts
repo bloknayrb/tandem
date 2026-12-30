@@ -147,6 +147,11 @@ export const SETTINGS_SEARCH: Record<SettingsSectionId, Section> = {
         label: "Hide margin cards when the side panel is pinned open",
         off: ["marginCardsOff", "Needs “Show annotations in the margins”"],
       },
+      {
+        label: "Full line from a card to its words",
+        words: "leader line, connector, trace, hover, mouse over, all the time",
+        off: ["marginCardsOff", "Needs “Show annotations in the margins”"],
+      },
     ],
   },
   "text-marks": {

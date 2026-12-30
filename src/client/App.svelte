@@ -82,7 +82,7 @@ import { createFirstRunNeeded } from "./hooks/useFirstRunNeeded.svelte";
 import { createHeadings } from "./hooks/useHeadings.svelte";
 import { createHighContrast } from "./hooks/useHighContrast.svelte";
 import { licenseStore } from "./hooks/useLicense.svelte";
-import { createMarginPositions } from "./hooks/useMarginPositions.svelte";
+import { createMarginLeaders } from "./hooks/useMarginLeaders.svelte";
 import { createModels } from "./hooks/useModels.svelte";
 import { createNotifications } from "./hooks/useNotifications.svelte";
 import { createPendingUpdateBanner } from "./hooks/usePendingUpdateBanner.svelte";
@@ -1622,9 +1622,7 @@ const review = useAnnotationReview({
 });
 
 // #649: Word-style margin annotation view.
-// PR 1 ships minimum viable — bubbles appear at correct Y, naive scroll sync
-// via DOM nesting in the positioning layer. Collision resolution lands in
-// PR 2; rail-collapse and narrow-layout auto-disable in PR 3.
+// Cards are placed by DOM nesting in the positioning layer.
 // Side-split via the shared predicates (panels/marginSides) so these render
 // arrays and the editorStage presence-collapse booleans can never diverge.
 // Still gated on `effectivelyOn` here (the column only mounts when on); the
@@ -1635,13 +1633,14 @@ const marginNotes = $derived(
 const marginComments = $derived(
   editorStage.effectivelyOn ? visibleAnnotations.filter(isRightMarginAnnotation) : [],
 );
-const marginPositions = createMarginPositions({
+const margin = createMarginLeaders({
   getEditor: () => editor,
   getYdoc: () => activeTab?.ydoc ?? null,
   getAnnotations: () => [...marginNotes, ...marginComments],
   getLayerEl: () => marginLayerEl,
   getEnabled: () => editorStage.effectivelyOn,
-  getTextVisibility: () => settingsState.settings.showRawMarkdown,
+  getSettings: () => settingsState.settings,
+  getActiveId: () => railContent.activeAnnotationId,
 });
 let sectionIndex = $state(-1);
 const headingsState = createHeadings({ getEditor: () => editor });
@@ -2166,7 +2165,7 @@ const tutorial = createTutorial(
       <MarginColumn
         {side}
         {annotations}
-        positions={marginPositions.byId}
+        {...margin.columnProps}
         width={geom.column}
         edgeInset={geom.inset}
         gap={geom.gap}
@@ -2257,7 +2256,7 @@ const tutorial = createTutorial(
            tracks land in row 2, BELOW the content, dumping every bubble at the
            bottom of the stage. `grid-row: 1` on all three keeps the single-row
            layout the bubble-offset math assumes. Don't drop it. -->
-      <div class="editor-content-track" style="grid-column: 3; grid-row: 1;">
+      <div class="editor-content-track" style="grid-column: 3; grid-row: 1;" {...margin.textProps}>
         {#if activeTab}
           {#key activeTab.id}
             {@render editorContent()}

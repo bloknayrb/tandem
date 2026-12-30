@@ -94,3 +94,95 @@ function walkBack(root: Element, start: DomPoint, seen: Map<Element, DrawnBox>):
   for (const passed of walked) seen.set(passed, found);
   return found;
 }
+
+const isWidget = (node: Node): boolean =>
+  node instanceof Element && node.classList.contains("ProseMirror-widget");
+
+function lastWithin(node: Node): Node {
+  let last = node;
+  while (last.lastChild) last = last.lastChild;
+  return last;
+}
+
+/** The text of a range, less what ProseMirror draws for itself. */
+function* textIn(root: Node, range: Range): Generator<Text> {
+  const walker = document.createTreeWalker(
+    root,
+    NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+    (node) => (isWidget(node) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+  );
+  const { startContainer, startOffset } = range;
+  const first =
+    startContainer instanceof Text ? startContainer : startContainer.childNodes[startOffset];
+  // The filter is not asked about the node a walk starts from. So past a name
+  // flag, or the end of an element, begin with the node after it.
+  const begins = first !== undefined && !isWidget(first);
+  walker.currentNode = begins ? first : lastWithin(first ?? startContainer);
+  let node = begins ? first : walker.nextNode();
+  while (node && range.intersectsNode(node)) {
+    if (node instanceof Text) yield node;
+    node = walker.nextNode();
+  }
+}
+
+/**
+ * How far the text of a range reaches sideways on its first row, given the
+ * `drawnBox` of its start, or null when none of that is on screen. Only text
+ * counts: not a picture, nor what ProseMirror draws for itself (a collaborator's
+ * name flag). In a block that scrolls sideways, only the part it is showing.
+ *
+ * `scratch`: two ranges to share between the calls of a pass. The browser keeps
+ * every live Range up to date on each change to the page until it is collected,
+ * so new ones for each of hundreds of comments slow down typing.
+ */
+export function firstRowSpan(
+  view: Pick<EditorView, "domAtPos" | "dom">,
+  from: number,
+  to: number,
+  row: Pick<DrawnBox, "top" | "bottom">,
+  [range, text]: readonly [Range, Range] = [document.createRange(), document.createRange()],
+): Span | null {
+  const start = view.domAtPos(from);
+  const end = view.domAtPos(to);
+  range.setStart(start.node, start.offset);
+  range.setEnd(end.node, end.offset);
+  let left = Number.POSITIVE_INFINITY;
+  let right = Number.NEGATIVE_INFINITY;
+  let onRow: Text | undefined;
+  for (const node of textIn(view.dom, range)) {
+    text.setStart(node, node === start.node ? start.offset : 0);
+    text.setEnd(node, node === end.node ? end.offset : node.length);
+    const rects = drawnRects(text);
+    for (const rect of rects) {
+      if (!isOnRow(rect, row)) continue;
+      left = Math.min(left, rect.left);
+      right = Math.max(right, rect.right);
+      onRow ??= node;
+    }
+    // The rows below can go on for pages.
+    if ((rects.at(-1)?.top ?? row.top) >= row.bottom) break;
+  }
+  if (!onRow) return null;
+  const shown = sidewaysScroller(onRow, view.dom);
+  return shown ? overlap({ left, right }, shown.getBoundingClientRect()) : { left, right };
+}
+
+function isOnRow(rect: DOMRect, row: Pick<DrawnBox, "top" | "bottom">): boolean {
+  const middle = (rect.top + rect.bottom) / 2;
+  return rect.width > 0 && middle >= row.top && middle <= row.bottom;
+}
+
+type Span = Pick<DOMRect, "left" | "right">;
+
+function overlap(a: Span, b: Span): Span | null {
+  const left = Math.max(a.left, b.left);
+  const right = Math.min(a.right, b.right);
+  return right > left ? { left, right } : null;
+}
+
+function sidewaysScroller(node: Node, root: Element): Element | null {
+  for (let el = node.parentElement; el && el !== root; el = el.parentElement) {
+    if (el.scrollWidth > el.clientWidth && getComputedStyle(el).overflowX !== "visible") return el;
+  }
+  return null;
+}

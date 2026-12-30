@@ -34,7 +34,7 @@ const STOPPED: Record<AcpAgentKind, StoppedText> = {
   codex: {
     ...stoppedTexts("Codex"),
     "unsupported-version":
-      "Tandem has not been tested with this version of Codex, so Codex was not started. The details in Settings name the version that works.",
+      "This version of Codex is too old for Tandem, so Codex was not started. Update Codex, then try again.",
     "usage-limit":
       "Codex has used up what your OpenAI plan or spending limit allows for now. Wait for the limit to reset, or raise it. Then press Start in Settings.",
     "auth-required": "Codex is not signed in. Run “codex login” in a terminal, then try again.",
