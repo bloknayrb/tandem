@@ -21,7 +21,7 @@
  * download is a no-op in the headless harness.
  */
 
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -30,6 +30,7 @@ import {
   cleanupAllOpenDocuments,
   cleanupFixtureDir,
   createFixtureDir,
+  E2E_PAGE_ORIGIN,
   McpTestClient,
 } from "./helpers";
 
@@ -237,4 +238,131 @@ test("POST /api/save with serialize=true returns content inline and does not pro
   };
   const still = status.data.openDocuments.find((d) => d.documentId === docId);
   expect(still?.filePath).toContain("upload://scratchpad/");
+});
+
+// ---------------------------------------------------------------------------
+// What the editor and the recovery copy do when the scratchpad becomes a file
+// ---------------------------------------------------------------------------
+
+const tabNamed = (page: Page, name: string) =>
+  page.locator("[data-testid^='tab-name-']", { hasText: name });
+
+async function post(page: Page, route: string, data: object): Promise<{ documentId: string }> {
+  const headers = { Origin: E2E_PAGE_ORIGIN };
+  const res = await page.request.post(`${API_BASE}${route}`, { data, headers });
+  expect(res.ok(), await res.text()).toBe(true);
+  return (await res.json()).data;
+}
+
+async function newScratchpad(page: Page): Promise<string> {
+  const opened = await post(page, "/scratchpad", {});
+  await expect(tabNamed(page, "Scratchpad.md")).toBeVisible({ timeout: 5_000 });
+  return opened.documentId;
+}
+
+/** The scratchpad recovery copies this browser holds that contain `text`. */
+const recoveryCopiesWith = (page: Page, text: string) =>
+  page.evaluate(
+    (t) =>
+      Object.keys(localStorage).filter(
+        (k) => k.startsWith("tandem:scratchpad:") && (localStorage.getItem(k) ?? "").includes(t),
+      ).length,
+    text,
+  );
+
+async function saveScratchpadAs(page: Page, documentId: string, name: string): Promise<string> {
+  const target = path.join(tmpDir, name);
+  const format = path.extname(name).slice(1);
+  await post(page, "/save", { documentId, targetPath: target, format });
+  await expect(tabNamed(page, name)).toBeVisible({ timeout: 5_000 });
+  return target;
+}
+
+test("a new scratchpad after Save As is empty", async ({ page }) => {
+  await page.goto("/");
+  await page.waitForSelector(".tandem-editor", { timeout: 10_000 });
+  const docId = await newScratchpad(page);
+  const editor = page.locator(".tandem-editor");
+  await editor.click();
+  await page.keyboard.type("Scratch text");
+  await expect.poll(() => recoveryCopiesWith(page, "Scratch text")).toBe(1);
+
+  await saveScratchpadAs(page, docId, "saved.md");
+  await expect.poll(() => recoveryCopiesWith(page, "Scratch text")).toBe(0);
+
+  await newScratchpad(page);
+  await expect(editor).not.toContainText("Scratch text");
+  // Recovery runs when the new room has synced, which typing in it shows.
+  await editor.click();
+  await page.keyboard.type("Second");
+  await expect.poll(() => recoveryCopiesWith(page, "Second")).toBe(1);
+  await expect(editor).toHaveText("Second");
+});
+
+test("Save As keeps the caret, the focus and Undo", async ({ page }) => {
+  await page.goto("/");
+  await page.waitForSelector(".tandem-editor", { timeout: 10_000 });
+  const docId = await newScratchpad(page);
+  const editor = page.locator(".tandem-editor");
+  await editor.click();
+  await page.keyboard.type("Scratch text");
+
+  const target = await saveScratchpadAs(page, docId, "saved.md");
+  await page.keyboard.type(" and more");
+  await expect(editor).toHaveText("Scratch text and more");
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect.poll(() => fs.readFileSync(target, "utf8")).toBe("Scratch text and more\n");
+
+  await page.waitForTimeout(700); // past the undo grouping window
+  await page.keyboard.press("ControlOrMeta+z");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(editor).toHaveText("");
+});
+
+test("Undo after Save As as plain text can't put a line break back", async ({ page }) => {
+  await page.goto("/");
+  await page.waitForSelector(".tandem-editor", { timeout: 10_000 });
+  const docId = await newScratchpad(page);
+  const editor = page.locator(".tandem-editor");
+  await editor.click();
+  await page.keyboard.type("One");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("Two");
+  await expect(editor.locator("p")).toHaveCount(1);
+  const undo = page.getByRole("button", { name: "Undo" });
+  await expect(undo).toBeEnabled();
+
+  const target = await saveScratchpadAs(page, docId, "saved.txt");
+  await expect(editor.locator("p")).toHaveText(["One", "Two"]);
+  await expect(undo).toBeDisabled();
+  await page.keyboard.press("ControlOrMeta+z");
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.type(" three");
+  await expect(editor.locator("p")).toHaveText(["One", "Two three"]);
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect.poll(() => fs.readFileSync(target, "utf8").trimEnd()).toBe("One\nTwo three");
+});
+
+test("renaming a file keeps the caret and Undo", async ({ page }) => {
+  await page.goto("/");
+  await page.waitForSelector(".tandem-editor", { timeout: 10_000 });
+  const file = path.join(tmpDir, "before.md");
+  fs.writeFileSync(file, "Some text.\n", "utf8");
+  const { documentId } = await post(page, "/open", { filePath: file });
+  const editor = page.locator(".tandem-editor");
+  await expect(editor).toHaveText("Some text.");
+  await editor.click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" Typed.");
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect.poll(() => fs.readFileSync(file, "utf8")).toBe("Some text. Typed.\n");
+
+  await post(page, "/rename", { documentId, newName: "after.md" });
+  await expect(tabNamed(page, "after.md")).toBeVisible({ timeout: 5_000 });
+  await page.keyboard.type(" More.");
+  await expect(editor).toHaveText("Some text. Typed. More.");
+  await page.waitForTimeout(700); // past the undo grouping window
+  await page.keyboard.press("ControlOrMeta+z");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(editor).toHaveText("Some text.");
 });
