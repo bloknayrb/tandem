@@ -50,6 +50,7 @@ import { SelectionDecorationExtension } from "./extensions/selection-decoration"
 import { SizeGuardExtension } from "./extensions/size-guard";
 import { SoftWrapExtension } from "./extensions/soft-wrap";
 import { UpdateFreezeExtension } from "./extensions/update-freeze";
+import { handFocusToEditor, takeHandedFocus } from "./focus-handover";
 import PropertiesPanel from "./properties/PropertiesPanel.svelte";
 import { readSelectionNow } from "./read-selection-now";
 import { SlashCommandExtension } from "./slash-menu";
@@ -377,11 +378,13 @@ $effect(() => {
   const ro = readOnly;
   const same = ed === known;
   known = ed;
-  if (!ed || !same) return;
+  if (!ed) return;
+  if (!same) return handFocusToEditor(null); // It was for the editor before.
   untrack(() => {
     moveCollapsed(ed.view, path);
-    // The rename field, or the "Make editable" button, is gone with the focus.
-    if (!ro && document.activeElement === document.body) ed.view.focus();
+    if (ro || !takeHandedFocus(provider.configuration.name)) return;
+    // Not from another control the user went to meanwhile.
+    if (document.activeElement === document.body) ed.view.focus();
   });
 });
 

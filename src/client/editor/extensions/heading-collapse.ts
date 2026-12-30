@@ -534,6 +534,7 @@ export const HeadingCollapseExtension = Extension.create<HeadingCollapseOptions>
             // Another name for the same document: its folds go with it.
             if (meta?.type === "move") {
               saveCollapsed(meta.filePath, prev.collapsed);
+              saveCollapsed(filePath, new Set()); // Or another file by the old name gets them.
               return { ...prev, filePath: meta.filePath };
             }
 

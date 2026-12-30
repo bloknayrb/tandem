@@ -863,54 +863,56 @@ export async function saveDocumentAsToDisk(
     const promoted = updateDocumentWhenReady(
       { id: docId, filePath: resolved, format, readOnly: false, source: "file" },
       async () => {
-        // Refresh meta + dirty-tracking baseline. `withFileSync` is the right
-        // origin per ADR-031 — this is post-save bookkeeping (the file-writer
-        // echo), not user-intent (`withMcp`) and not setup (`withInternal`).
-        const meta = doc.getMap(Y_MAP_DOCUMENT_META);
-        const now = Date.now();
-        withFileSync(doc, () => {
-          meta.set("format", format);
-          meta.set("fileName", fileName);
-          meta.set(Y_MAP_SAVED_AT_VERSION, now);
-        });
-
-        // Re-key the durable annotation store to the promoted path. Scratchpads
-        // open WITHOUT a file-sync context (openScratchpad skips wireAnnotationStore
-        // — ephemeral docs shouldn't orphan JSON on close). Once promoted to a real
-        // file, annotations SHOULD persist under `docHash(resolved)`, so wire the
-        // store now. wireAnnotationStore runs loadAndMerge (no prior on-disk state
-        // for a fresh path) and registers the file-sync context keyed to the new
-        // docHash, so annotations created post-promote serialize under the real
-        // path's key and reload on reopen-by-path. Best-effort: a wiring failure
-        // must not fail the save (the disk write is the contract), and the helper
-        // itself swallows + surfaces its own errors via the notification bus.
-        //
-        // Note (#827 review, flush Low): wireAnnotationStore → setFileSyncContext
-        // disposes any prior file-sync context with phase "close" WITHOUT flushing
-        // its debounced writes. For a SECOND Save-As on the same doc that would
-        // drop unflushed annotations — but the `source === "upload"` gate above
-        // closes that window: the first promote flips `source` to "file", so a
-        // second Save-As is rejected with NOT_PROMOTABLE before reaching here. The
-        // first promote is safe because a scratchpad/upload doc has no prior
-        // file-sync context to dispose (openScratchpad skips wireAnnotationStore).
-        await wireAnnotationStore(docId, doc, resolved);
-
-        // The doc is now a real file — its channel observers were attached as an
-        // upload doc (uploadDoc: true → annotation/reply events suppressed). Re-
-        // attach as a non-upload doc so post-promote annotations reach Claude.
-        attachObservers(docId, doc);
-
-        // Clean, so autosave doesn't write the same bytes again (#851), unless
-        // someone typed during the save: then autosave writes that.
-        markCleanIfUnchanged(docId, written);
-
-        // So a restart restores it. Last (#1750), marked dirty when it holds
-        // text the file lacks: the upload's session, deleted below, is no backup.
         try {
-          await saveSession(resolved, format, doc, { dirty: isDirty(docId) });
-        } catch (err) {
-          // Session persistence is best-effort; the disk write is the contract.
-          console.error("[SaveAs] saveSession failed for", resolved, err);
+          // Refresh meta + dirty-tracking baseline. `withFileSync` is the right
+          // origin per ADR-031 — this is post-save bookkeeping (the file-writer
+          // echo), not user-intent (`withMcp`) and not setup (`withInternal`).
+          const meta = doc.getMap(Y_MAP_DOCUMENT_META);
+          const now = Date.now();
+          withFileSync(doc, () => {
+            meta.set("format", format);
+            meta.set("fileName", fileName);
+            meta.set(Y_MAP_SAVED_AT_VERSION, now);
+          });
+
+          // Re-key the durable annotation store to the promoted path. Scratchpads
+          // open WITHOUT a file-sync context (openScratchpad skips wireAnnotationStore
+          // — ephemeral docs shouldn't orphan JSON on close). Once promoted to a real
+          // file, annotations SHOULD persist under `docHash(resolved)`, so wire the
+          // store now. wireAnnotationStore runs loadAndMerge (no prior on-disk state
+          // for a fresh path) and registers the file-sync context keyed to the new
+          // docHash, so annotations created post-promote serialize under the real
+          // path's key and reload on reopen-by-path. Best-effort: a wiring failure
+          // must not fail the save (the disk write is the contract), and the helper
+          // itself swallows + surfaces its own errors via the notification bus.
+          //
+          // Note (#827 review, flush Low): wireAnnotationStore → setFileSyncContext
+          // disposes any prior file-sync context with phase "close" WITHOUT flushing
+          // its debounced writes. For a SECOND Save-As on the same doc that would
+          // drop unflushed annotations — but the `source === "upload"` gate above
+          // closes that window: the first promote flips `source` to "file", so a
+          // second Save-As is rejected with NOT_PROMOTABLE before reaching here. The
+          // first promote is safe because a scratchpad/upload doc has no prior
+          // file-sync context to dispose (openScratchpad skips wireAnnotationStore).
+          await wireAnnotationStore(docId, doc, resolved);
+
+          // The doc is now a real file — its channel observers were attached as an
+          // upload doc (uploadDoc: true → annotation/reply events suppressed). Re-
+          // attach as a non-upload doc so post-promote annotations reach Claude.
+          attachObservers(docId, doc);
+        } finally {
+          // Clean, so autosave doesn't write the same bytes again (#851), unless
+          // someone typed during the save: then autosave writes that.
+          markCleanIfUnchanged(docId, written);
+
+          // So a restart restores it. Last (#1750), marked dirty when it holds
+          // text the file lacks: the upload's session, deleted below, is no backup.
+          try {
+            await saveSession(resolved, format, doc, { dirty: isDirty(docId) });
+          } catch (err) {
+            // Session persistence is best-effort; the disk write is the contract.
+            console.error("[SaveAs] saveSession failed for", resolved, err);
+          }
         }
       },
     );

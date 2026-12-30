@@ -761,8 +761,9 @@ export function createScratchpadPersistence(
         if (liveUuids.has(uuid)) continue;
         // Its document still open under another path: Save As made a file of it.
         // The server changes the path only once the file is written.
-        entry.isFile = getTabs().some((tab) => tab.ydoc === entry.ydoc);
-        if (entry.isFile) letGo(entry);
+        const open = getTabs().some((tab) => tab.ydoc === entry.ydoc);
+        entry.isFile ||= open; // For good: closed, it is still not a scratchpad.
+        if (open) letGo(entry);
         else detach(uuid);
       }
       for (const uuid of ready) {

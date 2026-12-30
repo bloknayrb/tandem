@@ -34,6 +34,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import {
+  Y_MAP_ANNOTATIONS,
   Y_MAP_DIRTY,
   Y_MAP_DOCUMENT_META,
   Y_MAP_EXTERNAL_CONFLICT,
@@ -689,6 +690,17 @@ describe("#1749 — the re-arm is unconditional, per required function", () => {
       hooks.atomicWrite = null;
       expect((await saveDocumentToDisk(id, "auto-save")).status).toBe("saved");
       expect(fsSync.readFileSync(target, "utf-8")).toContain("during");
+      expect(isDirty(id)).toBe(false);
+    });
+
+    it("the file has a session even when the rest of the promotion fails", async () => {
+      const { id, doc } = openUpload("half");
+      const target = path.join(tmpDir, "half.md");
+      vi.spyOn(doc.getMap(Y_MAP_ANNOTATIONS), "observe").mockImplementation(() => {
+        throw new Error("observers");
+      });
+      expect((await saveDocumentAsToDisk(id, target, "md")).status).toBe("error");
+      expect(sessionOf(target).dirty).toBeUndefined();
       expect(isDirty(id)).toBe(false);
     });
   });

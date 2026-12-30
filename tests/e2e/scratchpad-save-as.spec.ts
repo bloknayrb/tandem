@@ -329,9 +329,12 @@ test("Undo after Save As as plain text can't put a line break back", async ({ pa
   await page.keyboard.press("Shift+Enter");
   await page.keyboard.type("Two");
   await expect(editor.locator("p")).toHaveCount(1);
+  const undo = page.getByRole("button", { name: "Undo" });
+  await expect(undo).toBeEnabled();
 
   const target = await saveScratchpadAs(page, docId, "saved.txt");
   await expect(editor.locator("p")).toHaveText(["One", "Two"]);
+  await expect(undo).toBeDisabled();
   await page.keyboard.press("ControlOrMeta+z");
   await page.keyboard.press("ControlOrMeta+End");
   await page.keyboard.type(" three");

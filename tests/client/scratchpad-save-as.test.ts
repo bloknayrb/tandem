@@ -171,6 +171,16 @@ describe("a scratchpad that Save As wrote to a file", () => {
     expect(localStorage.getItem(COPY)).toContain("never sent");
   });
 
+  it("closed before the server has the text, keeps the copy and stops warning", () => {
+    const { ydoc, saveAs, show, persistence } = harness();
+    type(ydoc, "never sent");
+    saveAs();
+    show([]);
+    expect(localStorage.getItem(COPY)).toContain("never sent");
+    expect(persistence.hasUnsavedContent(UUID)).toBe(false);
+    expect(closingAsks()).toBe(false);
+  });
+
   it("keeps the copy, and the tail not yet stored, when the tab only disappears", () => {
     const { ydoc, received, show } = harness();
     type(ydoc, "unsaved text");

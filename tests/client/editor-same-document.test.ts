@@ -10,6 +10,7 @@ import type { Editor as TiptapEditor } from "@tiptap/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Awareness } from "y-protocols/awareness";
 import * as Y from "yjs";
+import { handFocusToEditor, takeHandedFocus } from "../../src/client/editor/focus-handover";
 import type { OpenTab } from "../../src/client/types";
 import EditorTabHarness from "./fixtures/EditorTabHarness.svelte";
 
@@ -82,28 +83,63 @@ describe("the same document under a replaced tab", () => {
     const tab = makeTab();
     const { editor, show } = open(tab);
     editor.commands.insertContentAt(10, "!");
+    const looked = vi.fn(() => editor.can().undo());
+    editor.on("transaction", looked); // As the toolbar does, for its Undo button.
     const renamed = { ...tab, filePath: "/notes/new.md" };
     await show(renamed);
     expect(editor.can().undo()).toBe(true);
     await show({ ...renamed, filePath: "/notes/new.txt", format: "txt" });
     expect(editor.can().undo()).toBe(false);
+    expect(looked).toHaveLastReturnedWith(false);
     expect(editor.getText()).toBe("Some text!");
   });
 
-  it("takes the focus the rename field had, and none that is elsewhere", async () => {
-    const tab = makeTab();
-    const { editor, show } = open(tab);
-    const field = document.createElement("input");
-    document.body.append(field);
-    field.focus();
-    const focus = vi.spyOn(editor.view, "focus");
-    await show({ ...tab, filePath: "/notes/new.md" });
-    expect(focus).not.toHaveBeenCalled();
-    field.remove();
-    await show({ ...tab, filePath: "/notes/newer.md" });
-    expect(focus).toHaveBeenCalledOnce();
-    await show({ ...tab, filePath: "/notes/newer.md", readOnly: true });
-    expect(focus).toHaveBeenCalledOnce();
+  describe("the focus", () => {
+    const at = (tab: OpenTab, name: string) => ({ ...tab, filePath: `/notes/${name}.md` });
+
+    it("goes to the editor from the control that is gone, once", async () => {
+      const tab = makeTab();
+      const { editor, show } = open(tab);
+      const focus = vi.spyOn(editor.view, "focus");
+      handFocusToEditor(tab.id);
+      await show(at(tab, "new"));
+      expect(focus).toHaveBeenCalledOnce();
+      // Claude renamed it, say, while nothing had the focus.
+      await show(at(tab, "newer"));
+      expect(focus).toHaveBeenCalledOnce();
+    });
+
+    it("stays on another control", async () => {
+      const tab = makeTab();
+      const { editor, show } = open(tab);
+      const field = document.createElement("input");
+      document.body.append(field);
+      field.focus();
+      const focus = vi.spyOn(editor.view, "focus");
+      handFocusToEditor(tab.id);
+      await show(at(tab, "new"));
+      field.remove();
+      expect(focus).not.toHaveBeenCalled();
+    });
+
+    it("waits for a read-only document to become editable", async () => {
+      const tab = makeTab({ readOnly: true });
+      const { editor, show } = open(tab);
+      const focus = vi.spyOn(editor.view, "focus");
+      handFocusToEditor(tab.id);
+      await show({ ...tab, fileName: "x.md" });
+      expect(focus).not.toHaveBeenCalled();
+      await show({ ...tab, readOnly: false });
+      expect(focus).toHaveBeenCalledOnce();
+    });
+
+    it("is not kept for an editor opened later", async () => {
+      const tab = makeTab();
+      const { show } = open(makeTab({ id: "doc-0" }));
+      handFocusToEditor(tab.id);
+      await show(tab);
+      expect(takeHandedFocus(tab.id)).toBe(false);
+    });
   });
 });
 

@@ -384,7 +384,8 @@ describe("plugin lifecycle: empty-init → content-arrival rehydrate → on-edit
 
     send(moved, { type: "toggle", hash: "2::second::0" });
     expect(loadCollapsed("/tmp/new.md")).toEqual(new Set(["2::first section::0", "2::second::0"]));
-    expect(loadCollapsed("/tmp/doc.md")).toEqual(new Set(["2::first section::0"]));
+    // Another file made under the old name must not get them.
+    expect(loadCollapsed("/tmp/doc.md")).toEqual(new Set());
   });
 
   it("rehydrate prunes against the now-populated doc and flips hasSeenContent", () => {
