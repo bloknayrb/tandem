@@ -7,8 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Tandem says plainly what the free trial covers.** The editor is always free, and it is the AI features that have a 14-day free trial. The trial banner, **Settings → License**, and `tandem license` used to read as if the whole app were on a trial.
+- **Each version turns into open source after two years, not four.** From this release on, a version's code converts to the MIT License two years after that version comes out. Versions 0.29.0 to 1.5.1 keep the four years they were released with.
+
 ### Fixed
 
+- **`tandem setup` lists all four apps when `--target` is wrong.** The message named three of the four values it accepts. It now lists them all.
 - **A new document starts empty after you save the last one.** After Save As, the next new document opened with the old one's text in it. Tandem now lets go of its recovery copy of the text once the file has it, and keeps the copy if the save fails or if some of the text hasn't been saved.
 - **The cursor stays put when you save a new document or rename a file.** After Save As or a rename the cursor jumped to the start of the document, so what you typed next went in front of the text, and Undo no longer worked. Now you can go on typing and undo as before, and folded sections stay folded. After saving as plain text, Undo starts afresh.
 - **Text you type while Save As is writing the file is saved too.** Tandem counted it as saved when it wasn't, so it reached the file only with your next edit.

@@ -12,6 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import * as Y from "yjs";
+import { ATOMIC_TEMP_PREFIX } from "../../src/server/file-io/index.js";
 import {
   CTRL_ROOM,
   Y_MAP_DOCUMENT_META,
@@ -103,7 +104,10 @@ describe.skipIf(process.platform === "win32")("SIGTERM and SIGHUP", () => {
     expect(await terminate(first.proc, "SIGHUP")).toBe(0);
     const sessions = path.join(tmp, "app-data", "sessions");
     expect(await tabNames(sessions)).toEqual(NAMES);
-    const saved = (await fs.readdir(sessions)).filter((f) => f !== CTRL_SESSION);
+    // The exit can cut off a background write and leave its temp file, which the next start sweeps.
+    const saved = (await fs.readdir(sessions)).filter(
+      (f) => f !== CTRL_SESSION && !f.startsWith(ATOMIC_TEMP_PREFIX),
+    );
     expect(saved).toHaveLength(NAMES.length);
 
     const second = await start();

@@ -14,6 +14,13 @@
 import { TANDEM_PURCHASE_URL, TANDEM_SUPPORT_EMAIL } from "./constants.js";
 
 /**
+ * What the trial is a trial OF. The editor is free with or without a license, so
+ * the banner, the Settings pill, and `tandem license` name the AI features through
+ * this phrase, never as a trial of the whole app (`tests/docs/trial-scope-claims.test.ts`).
+ */
+export const AI_TRIAL_PHRASE = "free trial of the AI features";
+
+/**
  * The wire discriminant every AI refusal carries (#1521): the `/api` 403 body's
  * `error`, the MCP JSON-RPC error's `data.error`, and the wake socket's close
  * reason. Consumers bundled WITHOUT the licence `define` (the stdio bridge, the

@@ -33,6 +33,7 @@ import { resolveTandemUrl } from "../shared/cli-runtime.js";
 import { LICENSE_GRACE_DAYS, TANDEM_PURCHASE_URL, TRIAL_DAYS } from "../shared/constants.js";
 import { ERROR_CODE_BAD_ORIGIN } from "../shared/integrations/contract.js";
 import {
+  AI_TRIAL_PHRASE,
   activationErrorMessage,
   formatGraceEndDate,
   LICENSE_REMOVE_FAILED,
@@ -115,8 +116,9 @@ export function formatLicenseStatus(state: LicenseState, enforcementOn: boolean)
     );
   } else if (state.gateActive && state.status === "trial") {
     lines.push(
-      `  Status:        trial (${state.trial.daysRemaining} of ${TRIAL_DAYS} days remaining)`,
+      `  Status:        ${AI_TRIAL_PHRASE} (${state.trial.daysRemaining} of ${TRIAL_DAYS} days remaining)`,
     );
+    lines.push("  Editor:        always free");
   } else if (state.gateActive && state.status === "restricted") {
     // #1521: keyless means AI off, never read-only.
     const unverifiable = state.licenseUnverifiable !== undefined;

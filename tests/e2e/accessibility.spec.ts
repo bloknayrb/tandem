@@ -284,9 +284,7 @@ type ModalScope = {
  * banner makes the waiver stale and the run red, which is the review prompt.
  */
 const TRIAL_BANNER_TEXT =
-  '[data-testid="license-trial-banner"] <span.license-trial-banner__text> "of 14 days left in your Tandem trial.  to keep Claude when it ends, or activate one in Settings → License. Beta tester who sent feedback? Email  for your free license."';
-const TRIAL_BANNER_BUY =
-  '[data-testid="license-trial-buy"] <a.license-trial-banner__buy> "Buy a license"';
+  '[data-testid="license-trial-banner"] <span.license-trial-banner__text> "of 14 days left in your free trial of the AI features. The editor is always free.  to keep the AI, or activate one in Settings → License. Sent beta feedback? Email  for a free one."';
 function trialBannerWaiver(popover: string, by: RegExp): IncompleteWaiver {
   return {
     reason: `the trial banner, partly under the open ${popover}; measured unobscured on app chrome`,
@@ -579,11 +577,6 @@ const SURFACES: Surface[] = [
     name: "new-tab launcher",
     incompleteWaivers: {
       [TRIAL_BANNER_TEXT]: trialBannerWaiver("new-tab launcher", LAUNCHER_COVER),
-      [TRIAL_BANNER_BUY]: trialBannerWaiver("new-tab launcher", LAUNCHER_COVER),
-    },
-    // Growing into the editor keeps the Buy link clear in Console.
-    themeWaivers: {
-      console: { [TRIAL_BANNER_TEXT]: trialBannerWaiver("new-tab launcher", LAUNCHER_COVER) },
     },
     open: async (page) => {
       await bootEditor(page);
