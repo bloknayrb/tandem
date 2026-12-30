@@ -1839,7 +1839,7 @@ const tutorial = createTutorial(
           {/if}
           {#if consoleTheme}
             <ConsoleFooter
-              editor={documentWorkspace.inSourceView ? null : editor}
+              editor={documentWorkspace.inSourceView ? null : editor} pages={pagesOverText}
               labels={effectiveShortcutLabels}
               onCommands={togglePalette}
               onHelp={() => { if (!wizardLifecycle.modelPickerOpen) showHelp = true; }}
@@ -2095,7 +2095,7 @@ const tutorial = createTutorial(
 {#snippet editorColumn()}
   <div class="editor-column-wrap">
     {#if consoleTheme && editor && activeTab && !documentWorkspace.inSourceView}
-      <ConsoleReadout {editor} headings={headingsState.headings} index={sectionIndex} />
+      <ConsoleReadout {editor} pages={pagesOverText} headings={headingsState.headings} index={sectionIndex} />
     {/if}
     {#if activeTab?.format === "pmd" && !documentWorkspace.inSourceView}
       {#key activeTab.id}<PmdPages documentId={activeTab.id} ydoc={activeYdoc!} {editor} tab={activeTab} openPaths={() => yjsSync.tabs.map((t) => t.filePath)} bind:overText={pagesOverText} scrollPill={scrollPillEnabled} reduceMotion={settingsState.settings.reduceMotion} />{/key}

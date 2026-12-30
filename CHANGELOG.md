@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Tandem says plainly what the free trial covers.** The editor is always free, and it is the AI features that have a 14-day free trial. The trial banner, **Settings → License**, and `tandem license` used to read as if the whole app were on a trial.
 - **Each version turns into open source after two years, not four.** From this release on, a version's code converts to the MIT License two years after that version comes out. Versions 0.29.0 to 1.5.1 keep the four years they were released with.
+- **The Console theme covers the whole app.** The connect-your-AI window, the other small windows, the find bar, the link and heading menus, the filter buttons above the comments, and the notices across the top now have the console's frame and keys in both color sets. In a document, lists have oval bullets, quotes and code have a colored bar, and section lines are drawn as console bars.
+- **The Console theme's Slate color set has a frame of its own.** The outline is now a dark panel in which only the current section is lit, with a white strip down its side and outlined keys under it. A line runs round the document, and the thicker part of it shows how far down you are. Classic keeps its look.
 
 ### Fixed
 
@@ -18,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A new document starts empty after you save the last one.** After Save As, the next new document opened with the old one's text in it. Tandem now lets go of its recovery copy of the text once the file has it, and keeps the copy if the save fails or if some of the text hasn't been saved.
 - **The cursor stays put when you save a new document or rename a file.** After Save As or a rename the cursor jumped to the start of the document, so what you typed next went in front of the text, and Undo no longer worked. Now you can go on typing and undo as before, and folded sections stay folded. After saving as plain text, Undo starts afresh.
 - **Text you type while Save As is writing the file is saved too.** Tandem counted it as saved when it wasn't, so it reached the file only with your next edit.
+- **Small headings look like headings.** Headings of levels four to six looked like ordinary text. They are now bold and spaced like the others, in every theme. A code block has a box around all of its lines, and a horizontal line is easier to see.
+- **The menu you get by typing `/` stays inside the window.** Near the bottom of the window its last rows were cut off. It now opens above the line when there is more room there, and scrolls when the window is short.
+- **A notice no longer covers the chat box you are typing in.**
+- **In the Console theme, selected text and section titles are easy to see, and Accept, Dismiss, and Remove have different colors.** Section titles in the side panels were cut off at the bottom, and selected text was hard to make out.
+- **In the Console theme, "% read" follows a `.pmd`'s pages, and a document whose last section is folded.** It stood still while you scrolled the pages, and said 100% from the start when the last section was folded.
 
 ## [1.5.1] - 2026-12-30
 

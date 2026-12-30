@@ -210,7 +210,7 @@ $effect(() => {
       aria-describedby={question.conflict ? "compare-consequence" : undefined}
       tabindex="-1"
       bind:this={dialogEl}
-      class="compare-modal"
+      class="compare-modal console-window"
       class:compare-modal--wide={sideBySide}
       data-testid="compare-modal"
       onclick={(e) => e.stopPropagation()}
