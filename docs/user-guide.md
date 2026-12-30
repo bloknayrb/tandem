@@ -224,7 +224,7 @@ A few messages appear as a banner across the top of the window rather than as a 
 - **Connection lost** — "We've lost the connection to the Tandem server…", with **Retry now**. See [Connection lost](#server-unavailable-or-weve-lost-the-connection-to-the-tandem-server).
 - **Server restarted — refreshing documents** — shown briefly while open tabs reconnect after the Tandem server restarts.
 - **A file changed on disk** — offers **Keep my edits** or **Reload from file**. See [When a file changes on disk](#when-a-file-changes-on-disk).
-- **Your trial** — during the 14-day trial, how many days are left, with a link to buy a license. **Remind me in 3 days** (**tomorrow** near the end) puts it away for now, and **Don't show this again** turns it off for good in that browser or desktop app. The days left stay in **Settings → License**.
+- **Your trial** — during the 14-day free trial of the AI features, how many days are left, with a link to buy a license. **Remind me in 3 days** (**tomorrow** near the end) puts it away for now, and **Don't show this again** turns it off for good in that browser or desktop app. The days left stay in **Settings → License**.
 - **Your comments in a `.pmd`** — asks once per file whether to put them in it. See [Portable Markdown](#portable-markdown).
 - **Update available** (desktop app) — "Tandem v… is available." with **Restart to install**. The app checks when it starts and every eight hours after that; the tray's **Check for Updates** checks on demand. Dismiss the banner with its × (opening Settings also clears it) to install later.
 - **Update didn't finish** (desktop app) — "Tandem may not have finished updating — it restarted on the previous version." with **Check for updates**, which looks for the update again.
@@ -808,7 +808,7 @@ The Tandem's Claude, Claude working folder and Real-time updates sections appear
 - **Copy diagnostics** — Puts a plain-text report about this install on the clipboard. The desktop app also has **Open log folder**.
 - **Report a bug** — Opens a new GitHub issue in your browser, with diagnostics filled in where Tandem can gather them. The issue is public, so read it before you submit.
 
-The license terms are on the **License** page: **Read license terms** opens them in the desktop app, and other installs show where the file is.
+The editor is free, for personal use and individual self-hosting. The AI features (an AI working in your documents, chat, and local models) are free for the first 14 days, then need a one-time license key, which you buy and activate on the **License** page; without one, the editor keeps working and your documents are unaffected. The license terms are on the same page: **Read license terms** opens them in the desktop app, and other installs show where the file is.
 
 If your settings were saved by a newer version of Tandem, a banner at the top of Settings says "Some preferences were saved by a newer Tandem. Those controls are read-only here." You can still see those preferences, but this version can't change them.
 

@@ -13,6 +13,9 @@ request that shortens it (#2949).
   service was described as switched off; it has been live since 1.0, and the page now says which
   updates a trial, a license and an ended trial each get. The three `apply-changes` mentions went
   with Word support.
+- **The trial read as a trial of the whole app.** The editor is free with no time limit; the 14 days
+  and the price are for the AI features. The README, the guide, positioning and the licensing docs now
+  say both together, as does tandem.ink.
 - **Codex and OpenCode were missing.** Integrations, workflows, the CLI reference, data locations,
   positioning and the documentation hub named only the Claude apps, or said that nothing wakes the
   others. `tandem setup --target=` listed three of its four accepted values in two error messages.

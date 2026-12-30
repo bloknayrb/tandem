@@ -140,7 +140,8 @@ software's own licence doesn't grant is the worst version of this problem.
 
 ## 4. Trial
 
-- **14 days**, from first launch of a gate-active build.
+- **14 days** of the AI features, free, from first launch of a gate-active build. The editor
+  itself is free with no time limit.
 - The clock is a local timestamp with **no anti-rollback**, deliberately
   (ADR-040 §3). Deleting `trial.json` restarts it. This is a soft gate; the
   signed licence is the only hard one.

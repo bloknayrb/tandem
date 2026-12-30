@@ -114,7 +114,10 @@ and therefore no list of beta users to work from, so the cohort is the beta test
 
 ## The states Tandem can be in
 
-1. **Trial** — 14 days from first launch. Everything works. A banner counts down, and can
+**The editor is free in every one of them**, for personal use and individual self-hosting. The trial
+and the license are only about the AI features.
+
+1. **Trial** — the AI features are free for 14 days from first launch. A banner counts down, and can
    be put away for a few days or for good. The choice is kept per browser or
    desktop app (`tandem:trial-reminder` in localStorage). Settings → License keeps
    the buy link and the days left.
