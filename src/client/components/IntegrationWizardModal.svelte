@@ -752,7 +752,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
       aria-labelledby="iw-title"
       tabindex="-1"
       bind:this={dialogEl}
-      class="iw-dialog"
+      class="iw-dialog console-window"
       onkeydown={(e) => {
         // Handle Escape locally and stop it here so the window-level fallback
         // handler doesn't also fire close() (double-invoke). The early return
@@ -772,9 +772,9 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
       <header class="iw-header">
         <div class="iw-header-text">
           <h2 class="iw-title" id="iw-title">Connect your AI to Tandem</h2>
-          {#if wizard.step === "connect" && walkthrough}
+          {#if wizard.step === "connect" && walkthrough && wizard.startedWithSetup}
             <p class="iw-subtitle" data-testid="integration-wizard-walkthrough-intro">
-              Tandem 1.0: check how Tandem connects to your AI, then keep it or change it.
+              Check how Tandem connects to your AI, then keep it or change it.
             </p>
           {:else if wizard.step === "connect"}
             <p class="iw-subtitle">Works with Claude Code, Claude Desktop, OpenCode, and Codex.</p>

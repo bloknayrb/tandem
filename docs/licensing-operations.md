@@ -364,8 +364,8 @@ The flip choreography also actively misleads them if left alone:
   beta license that it's unnecessary, so they archive it and lose it.
 - **Post-flip**, the trial banner said only "N of 14 days left… Buy a license" —
   which reads as "you need to pay" to someone who was promised otherwise. It now
-  adds "Beta tester who sent feedback? Email support@tandem.ink for your free
-  license." (#2698).
+  adds "Sent beta feedback? Email support@tandem.ink for a free one." (#2698,
+  shortened 2026-12-30).
 
 Before flipping, decide and do:
 
@@ -754,8 +754,8 @@ Paddle accounts (live and sandbox are separate accounts), the Worker, its KV
 namespaces, and its secrets.
 
 > **This has run against a Paddle sandbox account (2026-10-21, #2244, and
-> 2026-12-10 to 13), not yet against the live account.** §8 ticks which of the
-> unverified facts (U1–U12) those runs settled. U1 is mitigated by the
+> 2026-12-10 to 13), and against the live account since the first live purchase
+> (2026-12-03).** §8 ticks which of the unverified facts (U1–U12) those runs settled. U1 is mitigated by the
 > asymmetric signature window below, not proven (whether a live retry carries a
 > fresh `ts` is still unknown).
 
@@ -2717,10 +2717,10 @@ that evidence.
       2026-12-03 amendment's fallback applies.
 - [ ] **Can a seller refund a buyer outside Paddle at all** under Paddle's
       seller terms? Record the answer in §7 for Bryan's case-by-case calls.
-- [ ] **Checkout copy states that a key is not for a shared or hosted
-      deployment** (moved here from `docs/licensing-terms.md` §7). /buy links
-      the Terms and the Refund Policy but doesn't state the rule; only Terms §4
-      does.
+- [x] **Checkout copy states that a key is not for a shared or hosted
+      deployment** (moved here from `docs/licensing-terms.md` §7). /buy says it
+      beside the checkout, in the words of Terms §4 (`data-shared-use-note` in
+      the website's `buy.astro`).
 - [x] **The live Worker sends the license email that tells pre-1.0 buyers
       where to ask for a late refund** (the `fix/license-email-refund-routing`
       change, #2661), redeployed before the first sale. The issuance Worker

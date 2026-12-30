@@ -143,7 +143,7 @@ export function registerDirtyObserver(docId: string, doc: Y.Doc): void {
  *    them, nothing calls `markClean`), so a mirrored `true` would be a dot with
  *    no code path able to clear it. Evaluated live, not latched at registration,
  *    so a promoted scratchpad (source flips upload→file, same docId/room) starts
- *    mirroring at its post-promote `markClean`.
+ *    mirroring at its post-promote `markCleanIfUnchanged`.
  *  - `withInternal` is the contract-correct helper: a server metadata broadcast,
  *    like `broadcastOpenDocs`. `withBrowser` is the ONLY channel-emitting origin,
  *    so it would fire a spurious channel event at Claude on every save.
@@ -239,8 +239,8 @@ export function markCleanIfUnchanged(docId: string, snapshot: number): boolean {
 
 /**
  * Mark a document clean unconditionally at its current version. Used when the
- * baseline is known-persisted (open from disk / post-promote) and there's no
- * in-flight async write to race against.
+ * baseline is known-persisted (open from disk) and there's no in-flight async
+ * write to race against.
  */
 export function markClean(docId: string): void {
   const state = getOrInit(docId);

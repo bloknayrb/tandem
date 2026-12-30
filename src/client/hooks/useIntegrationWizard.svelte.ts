@@ -310,8 +310,8 @@ export function createIntegrationWizard(
   // (non-reactive) because nothing renders them.
   let savedRecords = $state<IntegrationConfig[]>([]);
   /** `isSomethingSetUp` as this session's first finished `begin()` found it,
-   * `null` until then (#2453). Plain: nothing renders it. */
-  let startedWithSetup: boolean | null = null;
+   * `null` until then (#2453). State: the wizard's subtitle reads it. */
+  let startedWithSetup = $state<boolean | null>(null);
   /** Every ref the saved file holds: never deleted by the wizard's own
    * clean-ups, which exist for refs minted this session. */
   let persistedRefs = new Set<string>();

@@ -24,8 +24,9 @@ A copy-paste template lives at [.env.example](../.env.example) in the repo root.
 |---|---|---|
 | `TANDEM_NO_SAMPLE` | unset | Set to `1` to skip auto-opening `sample/welcome.md` on first run. The desktop app sets it for a start after which it opens files that were waiting. |
 | `TANDEM_CLAUDE_CMD` | `claude` | The Claude Code executable the auto-launcher spawns. A bare name is resolved against `PATH` (absolute entries only; on Windows only `<name>.exe`); a full path also works (it is quoted, so spaces are fine). A **relative** path is refused, because it would resolve against Tandem's Claude's working folder. Unset, the launcher also looks in the native installer's `~/.local/bin` after `PATH` (#2199). Set it if Claude Code is installed under a non-standard name, or on Windows to point past an npm wrapper the launcher can't start — see [troubleshooting](troubleshooting.md#tandem-cant-start-claude-on-windows-but-claude-works-in-a-terminal). |
+| `TANDEM_OPENCODE_CMD` | `opencode` | The OpenCode executable the desktop app starts when [OpenCode is the assistant Tandem runs](user-guide.md#using-opencode-instead). A bare name is looked up on `PATH`; a full path also works. It doesn't affect setup or `tandem doctor`, or an OpenCode you open yourself. |
 | `TANDEM_DISABLE_LAUNCHER` | unset | Set to `1` to disable the auto-launcher, which otherwise spawns and supervises Claude Code as a managed child process (HTTP mode only, when a `claude-code` integration is configured). Useful for running the server in isolation. |
-| `TANDEM_DISABLE_FIRST_RUN_WIZARD` | unset | Set to `1` to suppress the integration setup wizard's first-run auto-open. Useful for scripted/CI setups where the wizard would otherwise appear on a fresh profile. From the next release it also suppresses the one-time v1.0 setup walkthrough, and it wins over `TANDEM_FORCE_V1_WALKTHROUGH`. |
+| `TANDEM_DISABLE_FIRST_RUN_WIZARD` | unset | Set to `1` to suppress the integration setup wizard's first-run auto-open. Useful for scripted/CI setups where the wizard would otherwise appear on a fresh profile. It also suppresses the one-time v1.0 setup walkthrough, and it wins over `TANDEM_FORCE_V1_WALKTHROUGH`. |
 | `TANDEM_OPEN_FILE` | unset | Absolute path to a file the server should open on startup. Set by the Tauri runtime when Tandem is launched via an OS file association; not intended for manual use. |
 | `TANDEM_TAURI_SIDECAR` | unset | Set to `1` by the Tauri runtime when the server is running as a sidecar process. Suppresses noisy stderr logs in production builds. Not intended for manual use. |
 | `TANDEM_CHANNEL_DIST` | unset | Absolute path to the bundled channel-shim entry point, injected by the Tauri runtime so `tandem setup --apply --with-channel-shim` registers the shipped shim rather than a source checkout. Not intended for manual use. |
@@ -59,18 +60,20 @@ A copy-paste template lives at [.env.example](../.env.example) in the repo root.
 | Variable | Default | Description |
 |---|---|---|
 | `TANDEM_SENTRY_DSN` | unset | The **only** switch that turns crash reporting on. Set it to a [Sentry](https://sentry.io) or self-hosted [GlitchTip](https://glitchtip.com) DSN you control and Tandem reports crashes to *your* endpoint. The report text is scrubbed of home-directory paths, secrets, and document payloads; a desktop native-crash report also carries a minidump, scrubbed only in part: its environment, command line and open-file paths are removed, but raw thread stack memory and full module paths (which can name your user account) are not. Unset (the default), no crash-reporting code path is initialized at all. See [security.md](security.md#telemetry-none-by-default-crash-reporting-strictly-opt-in). |
-| `TANDEM_LICENSE_GATE` | unset | Set to `1` to force the licensing gate on in `tsx`/`vitest` runs, where the `__LICENSE_GATE_ENABLED__` build define is absent. Development and testing only — in shipped builds the gate is fixed at build time by `LICENSE_GATE_ENABLED` in `tsup.config.ts`, which stays off until v1.0. |
+| `TANDEM_LICENSE_GATE` | unset | Set to `1` to force the licensing gate on in `tsx`/`vitest` runs, where the `__LICENSE_GATE_ENABLED__` build define is absent. Development and testing only — in shipped builds the gate is fixed at build time by `LICENSE_GATE_ENABLED` in `tsup.config.ts`, which has been on since v1.0. |
 
 ### Development and tests only
 
-None of these is for everyday use. The first three do nothing in a release build, where the build fixes the value.
+None of these is for everyday use. Each row says whether a release build reads it.
 
 | Variable | Default | Description |
 |---|---|---|
 | `TANDEM_OWNERSHIP` | unset | Only in `tsx`/`vitest` runs: `1` turns multi-session document ownership on and any other value turns it off; unset, it follows the release literal, which is on since the flip (ADR-054). A release build ignores it. |
+| `TANDEM_ACP` | unset | Only in `tsx`/`vitest` runs: `1` lets Tandem run an assistant other than Claude Code, and any other value turns that off; unset, it follows the release literal, which is on (ADR-060). A release build ignores it. |
+| `TANDEM_CODEX_AGENT` | unset | The same, for running Codex. It has no effect while `TANDEM_ACP` is off. |
 | `TANDEM_CLIENT_CONFIG_HOME` | a scratch folder | A stand-in home folder for the Claude Code and Claude Desktop configs a server run from source reads and writes, so development never touches your real `~/.claude.json`. Ignored by a release build, which always uses your real home. Replaces the `client-config-home/` folder in [app data](data-locations.md#app-data-directory). |
-| `TANDEM_FORCE_V1_WALKTHROUGH` | unset | **From the next release.** Set to `1` to show the one-time v1.0 setup walkthrough on a build that is not v1.0, so a release candidate can be smoke-tested. Unlike the three above, a release build honours it. It can only switch the walkthrough on; `TANDEM_DISABLE_FIRST_RUN_WIZARD=1` wins. |
-| `TANDEM_LICENSE_RETRY_MS` | `30000` | How often the stdio bridge retries while Tandem refuses its AI for want of a licence. A test seam; floored at 1 second. |
+| `TANDEM_FORCE_V1_WALKTHROUGH` | unset | Set to `1` to show the one-time v1.0 setup walkthrough on a build that isn't a 1.0 or later release, such as a release candidate, so it can be smoke-tested. A packaged build honours it. It can only switch the walkthrough on; `TANDEM_DISABLE_FIRST_RUN_WIZARD=1` wins. |
+| `TANDEM_LICENSE_RETRY_MS` | `30000` | How often the stdio bridge retries while Tandem refuses its AI for want of a licence. A test seam, but a release build reads it too; floored at 1 second. |
 
 ## LAN exposure
 
@@ -86,7 +89,7 @@ The [auth token](glossary.md#auth-token) still exists. Tandem creates one on fir
 tandem rotate-token
 ```
 
-Generates a new 32-byte token for the npm install's `auth-token` file (never the desktop app's keychain token), posts it to `/api/rotate-token`, and updates Claude's MCP configs. The old token remains valid for a **60-second grace window** so connected clients can pick up the new value without a disconnect. Tokens are stored with mode `0o600`, written atomically (temp file + rename), and compared in constant time against a SHA-256 hash on each request.
+Generates a new 32-byte token for the npm install's `auth-token` file (never the desktop app's keychain token), posts it to `/api/rotate-token`, and updates Claude's MCP configs, and OpenCode's if you connected it. (Codex's entry holds no token.) The old token remains valid for a **60-second grace window** so connected clients can pick up the new value without a disconnect. Tokens are stored with mode `0o600`, written atomically (temp file + rename), and compared in constant time against a SHA-256 hash on each request.
 
 The CLI rolls the token file back if the server refuses the rotation, rather than leaving you on a credential the server will never accept.
 

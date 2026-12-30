@@ -408,7 +408,7 @@ one changes how a future run should be done:
   deliberately skipped bare `npx`, because Tandem emits that as a considered
   fallback; affected users had to re-run `tandem setup --apply`. The sweep now
   converges a bare-`npx` **Claude Desktop** entry onto the absolute pair, gated on
-  a recognised `env` and a durable bridge path, so from the next release this
+  a recognised `env` and a durable bridge path, so this
   finding no longer holds for that target. It still holds everywhere else — the
   entry in `~/.claude.json`, and any entry whose `env` Tandem did not write.
 - **A Windows matrix leg failing inside Azure Trusted Signing is a re-run, not a
