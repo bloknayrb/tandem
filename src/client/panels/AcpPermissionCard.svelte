@@ -12,8 +12,10 @@ import { blockedText, permissionAction, savingText } from "./acp-permission-text
  * - Everything is plain text, whole: nothing is cut off with an ellipsis.
  * - Allow works only once the card has been on screen for a moment and has been
  *   scrolled to its end, so a click meant for something else cannot give it,
- *   and nobody allows text they were not shown. While it is off, the card says
- *   why. It is never focused by us.
+ *   and nobody allows text they were not shown. The moment starts again when the
+ *   user comes back to the window, so the click that brings Tandem forward
+ *   cannot give it either. While it is off, the card says why. It is never
+ *   focused by us.
  * - Deny always works, also without a licence.
  */
 
@@ -51,6 +53,8 @@ let readToEnd = $state<string | null>(null);
 /** False while the chat is behind another tab: nobody can read the card then,
  *  and without a height it would measure as read to its end. */
 let onScreen = $state(false);
+/** How often the user came back to this window. */
+let returns = $state(0);
 
 const content = $derived(card ? `${card.requestId}:${card.digest}` : null);
 const allow = $derived(card?.options.find((o) => o.kind === "allow_once"));
@@ -59,14 +63,19 @@ const unread = $derived(readToEnd !== content);
 const mayAllow = $derived(!busy && !aiDisabled && !card?.blocked && settled === content && !unread);
 const saving = $derived(savingText(card?.target?.saving, agentName));
 
-const reasonId = $props.id();
-/** Why Allow is off, unless it only waits for the moment to pass. */
+const uid = $props.id();
+/** Why Allow stays off, whatever the user reads. */
 const off = $derived.by(() => {
-  if (!card) return null;
-  if (card.blocked) return { why: "blocked", text: blockedText(card.blocked, agentName) };
-  if (aiDisabled) return { why: "ai-off", text: AI_OFF_TITLE };
-  return unread ? { why: "unread", text: "Scroll to the end to turn on Allow once." } : null;
+  if (card?.blocked) return { why: "blocked", text: blockedText(card.blocked, agentName) };
+  return aiDisabled ? { why: "ai-off", text: AI_OFF_TITLE } : null;
 });
+/** That there is more to read, and what reading it does. */
+const more = $derived.by(() => {
+  if (!unread) return null;
+  return allow && !off ? "Scroll to the end to turn on Allow once." : "Scroll to see the rest.";
+});
+const moreId = `${uid}-more`;
+const offId = `${uid}-off`;
 
 /** Beside its name, so that a small change fits without scrolling. */
 function isShort(value: string): boolean {
@@ -74,11 +83,10 @@ function isShort(value: string): boolean {
 }
 
 $effect(() => {
+  void returns;
+  settled = null;
   const shown = onScreen ? content : null;
-  if (shown === null) {
-    settled = null;
-    return;
-  }
+  if (shown === null) return;
   const timer = setTimeout(() => {
     settled = shown;
   }, SETTLE_MS);
@@ -105,6 +113,8 @@ $effect(() => {
 });
 </script>
 
+<svelte:window onfocus={() => returns++} />
+
 {#if card || error}
   <div
     class="acp-perm-dock"
@@ -126,7 +136,7 @@ $effect(() => {
             tabindex="0"
             role="group"
             aria-label="What {agentName} wants to do"
-            aria-describedby={off?.why === "unread" ? reasonId : undefined}
+            aria-describedby={more ? moreId : undefined}
           >
             <div class="acp-perm-title" data-testid="acp-permission-title">
               {agentName} wants to {permissionAction(card.tool)}
@@ -154,17 +164,15 @@ $effect(() => {
               <div class="acp-perm-agent">{agentName} describes this as: {card.agentTitle}</div>
             {/if}
           </div>
-          {#if off?.why === "unread"}
+          {#if more}
             <!-- Over the text, not under it: a line of its own could be what makes a card too tall. -->
-            <div class="acp-perm-more" id={reasonId} data-testid="acp-permission-more">
-              {off.text}
-            </div>
+            <div class="acp-perm-more" id={moreId} data-testid="acp-permission-more">{more}</div>
           {/if}
         </div>
         {#if off?.why === "blocked"}
-          <div class="acp-perm-note" id={reasonId} data-testid="acp-permission-blocked">{off.text}</div>
+          <div class="acp-perm-note" id={offId} data-testid="acp-permission-blocked">{off.text}</div>
         {:else if off?.why === "ai-off"}
-          <div class="acp-perm-note" id={reasonId} data-testid="acp-permission-ai-off">{off.text}</div>
+          <div class="acp-perm-note" id={offId} data-testid="acp-permission-ai-off">{off.text}</div>
         {/if}
         <div class="acp-perm-actions">
           {#if allow}
@@ -173,8 +181,8 @@ $effect(() => {
               class="acp-perm-btn acp-perm-btn-allow"
               data-testid="acp-permission-btn-allow"
               disabled={!mayAllow}
-              title={off?.text}
-              aria-describedby={off ? reasonId : undefined}
+              title={off?.text ?? more}
+              aria-describedby={off ? offId : more ? moreId : undefined}
               onclick={() => onDecide(card.requestId, "selected", allow.optionId, card.digest)}
             >
               Allow once
@@ -240,6 +248,13 @@ $effect(() => {
     font-size: var(--tandem-text-xs);
     font-weight: 600;
     color: var(--tandem-fg);
+  }
+  /* Forced colors drop the gradient, and the hint would sit on bare text. */
+  @media (forced-colors: active) {
+    .acp-perm-more {
+      padding-top: 0;
+      background: Canvas;
+    }
   }
   .acp-perm-body {
     display: flex;

@@ -166,6 +166,30 @@ describe("AcpPermissionCard", () => {
     expect(card.allow().disabled).toBe(true);
   });
 
+  it("starts the moment again when the user comes back to the window", async () => {
+    const card = show();
+    await card.settle();
+    expect(card.allow().disabled).toBe(false);
+    await fireEvent.focus(window);
+    expect(card.allow().disabled).toBe(true);
+    await card.settle();
+    expect(card.allow().disabled).toBe(false);
+  });
+
+  it("says there is more to read also where reading it turns nothing on", async () => {
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(900);
+    const deny = makePermission().options.filter((o) => o.kind !== "allow_once");
+    for (const [over, props] of [
+      [{}, { aiDisabled: true }],
+      [{ blocked: "too-long" }, {}],
+      [{ options: deny }, {}],
+    ] as const) {
+      const card = show(over, props);
+      expect(card.find("more")?.textContent?.trim()).toBe("Scroll to see the rest.");
+      cleanup();
+    }
+  });
+
   it("allows a long card only once it was read to its end", async () => {
     vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(900);
     const card = show();
