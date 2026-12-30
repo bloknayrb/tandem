@@ -615,6 +615,61 @@ describe("auto-dismiss on deleted text", () => {
     expect(anchoredText(env, "a1")).toBe("beta");
   });
 
+  it("Ctrl+Z after deleting everything brings back every record it dismissed", async () => {
+    const words = Array.from({ length: 40 }, (_, i) => `word${i + 100}`);
+    const env = boundEditor(words.map((w) => `Before ${w} after.\n`).join("\n"));
+    for (const w of words) seed(env, w, w);
+    const um = undoManager(env.editor);
+    const back = () => words.filter((w) => anchoredText(env, w) === w).length;
+    const dismissed = () => words.filter((w) => env.get(w).status === "dismissed").length;
+    um.stopCapturing();
+    // Two steps, as the keys are: y-sync ignores a first change that empties the document.
+    env.editor.commands.selectAll();
+    env.editor.commands.deleteSelection();
+    await settle();
+    expect(dismissed()).toBe(words.length);
+    // One update brings them all back, and one takes them away again.
+    let updates = 0;
+    env.ydoc.on("update", () => {
+      updates += 1;
+    });
+    for (const [act, count] of [
+      ["undo", back],
+      ["redo", dismissed],
+      ["undo", back],
+    ] as const) {
+      updates = 0;
+      um[act]();
+      await settle();
+      expect([act, count()]).toEqual([act, words.length]);
+      expect(updates).toBeLessThanOrEqual(3);
+    }
+    expect(dismissed()).toBe(0);
+  });
+
+  it("a word pasted back does not reopen every record that was on such a word", async () => {
+    const ids = Array.from({ length: 30 }, (_, i) => `t${i}`);
+    const env = boundEditor(`${ids.map(() => "TODO here.\n").join("\n")}\nLast line.\n`);
+    const flat = pmDocFlatText(env.editor.state.doc);
+    let from = -1;
+    for (const id of ids) {
+      from = flat.indexOf("TODO", from + 1);
+      const range = { from: off(from), to: off(from + 4) };
+      const relRange = anchorFlatRange(env.ydoc, range.from, range.to) ?? undefined;
+      seed(env, id, "TODO", { range, relRange });
+    }
+    const to = pmRangeOf(env.editor, "Last").from - 1;
+    env.editor.view.dispatch(env.editor.state.tr.delete(1, to - 1).setMeta("uiEvent", "cut"));
+    await settle();
+    expect(ids.filter((id) => env.get(id).status === "dismissed")).toHaveLength(30);
+    const at = pmRangeOf(env.editor, "line").from;
+    env.editor.view.dispatch(
+      env.editor.state.tr.insertText("TODO ", at).setMeta("uiEvent", "paste"),
+    );
+    await settle();
+    expect(ids.filter((id) => env.get(id).status === "pending").length).toBeLessThanOrEqual(16);
+  });
+
   it("a paste of the same text after a plain delete does not bring the record back", async () => {
     const env = boundEditor("Alpha beta gamma.\n\nSecond line here.\n");
     seed(env, "a1", "beta");

@@ -48,8 +48,17 @@ export interface Remembered {
 /** How many past anchors a memo keeps; a longer undo walk loses the oldest. */
 const MAX_RELS = 8;
 
-/** How many records a tab remembers at once. */
-const MAX_MEMOS = 16;
+/**
+ * How many records a tab remembers for its undo: deleting everything can dismiss
+ * every comment in the document, and Ctrl+Z must bring them all back.
+ */
+export const MAX_REMEMBERED = 1000;
+
+/**
+ * How many are looked for as the user types or pastes. That goes by text alone, so
+ * one word put back must not reopen every comment that was on such a word.
+ */
+export const MAX_RETYPED = 16;
 
 /** Every text a memo will recognise, widest first. */
 export function memoTexts(memo: Remembered): string[] {
@@ -59,7 +68,7 @@ export function memoTexts(memo: Remembered): string[] {
 }
 
 /** Set `key` as the most recent entry, forgetting the oldest past `max`. */
-export function bounded<V>(map: Map<string, V>, key: string, value: V, max = MAX_MEMOS): void {
+export function bounded<V>(map: Map<string, V>, key: string, value: V, max: number): void {
   map.delete(key);
   map.set(key, value);
   for (const oldest of map.keys()) {
@@ -522,7 +531,8 @@ export function findRetype(
   flat: string,
   memo: Remembered,
   inserted: readonly DocumentRange[],
-  pasteOfCut = false,
+  pasteOfCut: boolean,
+  lookup: PmAnchorLookup,
 ): DocumentRange | null {
   if (inserted.length === 0) return null;
   // Only the widest text: the first character typed back is not "f" restored,
@@ -530,7 +540,7 @@ export function findRetype(
   const known = memoTexts(memo);
   const texts = known.filter((t) => !known.some((k) => k !== t && k.includes(t)));
   for (const rel of memo.rels) {
-    const at = relRangeToPmPositions(ydoc, doc, rel);
+    const at = relRangeToPmPositions(ydoc, doc, rel, lookup);
     if (!at || hasContent(doc, at.from, at.to)) continue;
     const p = pmPosToFlatOffset(doc, at.from);
     for (const text of texts) {
@@ -577,16 +587,16 @@ function findPasted(
 export function findUndone(
   ydoc: Y.Doc,
   doc: PmNode,
+  flat: string,
   memo: Remembered,
+  lookup: PmAnchorLookup,
 ): { range: DocumentRange; text: string } | null {
-  let flat: string | undefined;
   const texts = memoTexts(memo);
   for (const rel of memo.rels) {
-    const at = relRangeToPmPositions(ydoc, doc, rel);
+    const at = relRangeToPmPositions(ydoc, doc, rel, lookup);
     if (!at || at.from >= at.to) continue;
     const from = pmPosToFlatOffset(doc, at.from);
     const to = pmPosToFlatOffset(doc, at.to);
-    flat ??= pmDocFlatText(doc);
     const back = flat.slice(from, to);
     if (!texts.includes(back)) continue;
     for (const text of texts) {
