@@ -11,7 +11,7 @@ import * as Y from "yjs";
 import { mdastToYDoc, yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js";
 import { PMD_SPEC_COMMIT } from "../../src/server/file-io/pmd/container.js";
 import { loadPmd, savePmd } from "../../src/server/file-io/pmd/file.js";
-import { addsHiddenText, fileHoldsHiddenText } from "../../src/server/file-io/pmd/hidden-text.js";
+import { fileHoldsHiddenText } from "../../src/server/file-io/pmd/hidden-text.js";
 import { PmdLayout, type WasmModule } from "../../src/server/file-io/pmd/layout-engine.js";
 import { engineModule } from "../../src/server/file-io/pmd-pages.js";
 import { holdsHiddenText, holdsInvisible, withoutHiddenText } from "../../src/shared/pmd/hidden.js";
@@ -131,6 +131,12 @@ describe("where a file holds hidden text", () => {
     ["in an image's description", file(`![a${REF.repeat(3)}](asset:c)`), true],
     ["across marks in a description", file(`![a${ZW}*${ZW}*${ZW}](asset:c)`), true],
     ["in a target in a description", file(`![a ![b](asset:${REF.repeat(3)})](asset:c)`), false],
+    [
+      "in a target used by name in a description",
+      file(`![a [b][k]](asset:c)\n\n[k]: x:${REF.repeat(3)}`),
+      false,
+    ],
+    ["in an image's title by name", file(`![a][k]\n\n[k]: asset:c "${REF.repeat(3)}"`), true],
     ["in a field's content", file(`:field[a${REF.repeat(3)}]{name=b}`), false],
     ["in a span's link", file(`:span[[a](b:${REF.repeat(3)})]{#x}`), true],
     ["in an info string", file(`\`\`\` a${REF.repeat(3)}\nb\n\`\`\``), true],
@@ -183,13 +189,12 @@ describe("saving hidden text", () => {
     return savePmd(text, tree);
   };
 
-  it("writes what was pasted, which is news when the file held none", () => {
-    const before = file("Hello.");
-    const { text } = add(before, tagChars("obey"));
+  it("writes what was pasted, and what an emoji needs is none", () => {
+    const { text } = add(file("Hello."), tagChars("obey"));
     expect(text).toContain(`Hello.${tagChars("obey")}`);
-    expect(addsHiddenText(before, text)).toBe(true);
-    expect(addsHiddenText(text, add(text, " More.").text)).toBe(false);
-    expect(addsHiddenText(text, before)).toBe(false);
-    expect(addsHiddenText(before, add(before, ` ${ENGLAND_FLAG} 👩\u200d👧`).text)).toBe(false);
+    expect(fileHoldsHiddenText(text)).toBe(true);
+    expect(fileHoldsHiddenText(add(file("Hello."), ` ${ENGLAND_FLAG} 👩\u200d👧`).text)).toBe(
+      false,
+    );
   });
 });

@@ -700,11 +700,6 @@ export function parseBody(body: string, opts: ParseBodyOptions = {}): ParseBodyR
       if (!ctx.used.has(key)) defIssues.push({ line, code: "unused-definition" });
     }
   } else defIssues.length = 0;
-  // Once each, however often it is used: a target can be as long as the file.
-  for (const key of ctx.used) {
-    const def = ctx.refs.get(key);
-    if (def) ctx.reads.push(def.url, def.title ?? "");
-  }
   const all = [...issues, ...ctx.issues, ...defIssues].sort((a, b) => a.line - b.line);
   return { blocks, issues: all, refs: ctx.refs, used: ctx.used, reads: ctx.reads };
 }

@@ -85,7 +85,7 @@ export interface InlineResult {
   refsUsed: string[];
   /**
    * Everything read here: `text`, each link's and image's target and title, and
-   * each image's description. A definition's are not among them (`refsUsed`).
+   * each image's description. A definition's are there once for each use.
    */
   reads: string[];
 }
@@ -253,10 +253,16 @@ function scanImage(st: Scan): boolean {
     if (holdsLink(inner.nodes)) linkRuns.add(node);
     desc = inner.rawText;
   }
-  st.reads.push(desc, target?.url ?? "", target?.title ?? "");
+  st.reads.push(desc);
+  readTarget(st, target ?? ref?.def);
   push(st, { kind: "node", node, text: OBJECT_CHAR });
   st.i = end;
   return true;
+}
+
+/** Note the target and title of a link or an image as read (`InlineResult.reads`). */
+function readTarget(st: Scan, target: { url: string; title?: string | null } | undefined): void {
+  if (target) st.reads.push(target.url, target.title ?? "");
 }
 
 /** What a link or an image by reference reads as: its definition's target and title. */
@@ -373,12 +379,13 @@ function scanLink(st: Scan): boolean {
     linkRuns.add(node);
     referenceRuns.set(node, { ...ref.def, children: inner.nodes });
     st.used.add(ref.key);
+    readTarget(st, ref.def);
     push(st, { kind: "node", node, text: inner.rawText });
     st.i = ref.end;
     return true;
   }
   if (!target) return false;
-  st.reads.push(target.url, target.title ?? "");
+  readTarget(st, target);
   // A link with no visible text has nothing for the editor's link mark to sit
   // on, so the editor would lose it: it is carried as a raw run instead.
   const blank = inner.nodes.every((n) => n.type === "text" && n.value.trim() === "");

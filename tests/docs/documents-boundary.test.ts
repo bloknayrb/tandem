@@ -349,6 +349,8 @@ const FAN_IN = [
   //
   // Which symbols each may take is a separate, narrower question, kept in
   // `tests/server/documents-open.test.ts`'s SANCTIONED map.
+  // Whether the user has yet to hear that the saved file holds hidden text.
+  "server/mcp/pmd-save-branch.ts -> server/documents/hidden-text-told.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/pmd-comment-choice.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/pmd-comments-in.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/pmd-comments-out.ts (value) x1",
@@ -774,8 +776,6 @@ const FAN_OUT = [
   "server/documents/pmd-save.ts -> server/file-io/mdast-ydoc.ts (value) x1",
   "server/documents/pmd-save.ts -> server/file-io/pmd-adapter.ts (value) x1",
   "server/documents/pmd-save.ts -> server/file-io/pmd/file.ts (type) x1",
-  // The wording of the hidden-text notice, one with what opening a file says.
-  "server/documents/pmd-save.ts -> server/file-io/pmd/hidden-text.ts (value) x1",
   "server/documents/pmd-save.ts -> server/file-watcher.ts (value) x1",
   "server/documents/pmd-save.ts -> server/platform.ts (value) x1",
   "server/documents/pmd-save.ts -> server/yjs/provider.ts (value) x1",

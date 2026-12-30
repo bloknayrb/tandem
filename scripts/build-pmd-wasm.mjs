@@ -28,7 +28,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -158,7 +158,8 @@ try {
     }
     console.log(`pmd.wasm reproduces: ${sha256}`);
   } else {
-    copyFileSync(built, wasmPath);
+    // Its bytes only: cargo marks what it builds as a program.
+    writeFileSync(wasmPath, readFileSync(built));
     writeFileSync(noticesPath, notices);
     writeFileSync(pinPath, `${JSON.stringify({ ...pin, sha256 }, null, 2)}\n`);
     console.log(`wrote vendor/pmd-web/pmd.wasm: ${sha256}`);

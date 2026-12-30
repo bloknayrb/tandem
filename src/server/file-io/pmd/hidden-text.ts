@@ -27,7 +27,9 @@ function mayHide(source: string): boolean {
 /** Is there hidden text in a body or a comments section, as written or as read? */
 export function readsHidden(source: string, reads?: readonly string[]): boolean {
   if (holdsHiddenText(source)) return true;
-  return mayHide(source) && (reads ?? parseBody(source).reads).some(holdsHiddenText);
+  if (!mayHide(source)) return false;
+  // Once each: a definition's target is there for every use, and can be as long as the file.
+  return [...new Set(reads ?? parseBody(source).reads)].some(holdsHiddenText);
 }
 
 /**
@@ -43,13 +45,4 @@ export function fileHoldsHiddenText(text: string, bodyReads?: readonly string[])
   const body = bodyText(parsed.container);
   const comments = getSection(parsed.container, "comments")?.lines.join("\n") ?? "";
   return readsHidden(body, bodyReads) || readsHidden(comments);
-}
-
-/**
- * Did a save put hidden text into a file that had none? It is neither refused
- * nor taken out, since it is what the user pasted, and a file that had some
- * already said so when it was opened.
- */
-export function addsHiddenText(before: string, after: string): boolean {
-  return before !== after && fileHoldsHiddenText(after) && !fileHoldsHiddenText(before);
 }

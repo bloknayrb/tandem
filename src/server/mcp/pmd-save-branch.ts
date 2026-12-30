@@ -16,12 +16,14 @@ import {
 import { isEnvelopeUnread } from "../annotations/unread-envelope.js";
 import { readPendingConflict } from "../documents/conflict.js";
 import { markCleanIfUnchanged, snapshotDirtyVersion } from "../documents/dirty.js";
+import { hiddenTextIsNews } from "../documents/hidden-text-told.js";
 import { mirrorCommentChoice } from "../documents/pmd-comment-choice.js";
 import { syncFileComments } from "../documents/pmd-comments-in.js";
 import { countOutgoing, outgoingComments } from "../documents/pmd-comments-out.js";
 import { PmdSaveRefusal, savePmdToDisk } from "../documents/pmd-save.js";
 import { endReadOnlyFileEpisode } from "../documents/read-only-file.js";
 import type { OpenDoc } from "../documents/registry.js";
+import { hiddenTextNotice } from "../file-io/pmd/hidden-text.js";
 import { saveSession } from "../session/manager.js";
 import { EXTERNAL_CONFLICT_SKIP_REASON, type SaveResult } from "./save-result.js";
 
@@ -141,6 +143,10 @@ export async function savePmdBranch(
       ? EXTERNAL_CONFLICT_SKIP_REASON
       : (r.reason ?? "File modified externally");
     return { done: { status: "skipped", reason, skipCode: r.skipCode } };
+  }
+  // Claude's save answers Claude, so the user has not heard it from one.
+  if (hiddenTextIsNews(doc, r.hidden, source !== "mcp")) {
+    r.notices.push(hiddenTextNotice("The file now holds"));
   }
   // A comment whose place was not known while the text differed from the file's
   // has one again, and the save may have moved others.

@@ -59,8 +59,6 @@ export type PmdNotice =
    * (e.g. a heading pasted with its `{#id}`).
    */
   | { kind: "duplicate-ids"; count: number }
-  /** This save put hidden text (SPEC 4) into a file that had none (`addsHiddenText`). */
-  | { kind: "hidden-text" }
   | { kind: "comments-remapped"; counts: CommentRemapCounts };
 
 export class PmdFileError extends Error {

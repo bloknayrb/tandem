@@ -37,6 +37,7 @@ import { flagExternalConflict } from "../../src/server/documents/conflict.js";
 import { openFromDisk } from "../../src/server/documents/open.js";
 import { savePmdToDisk } from "../../src/server/documents/pmd-save.js";
 import { getOpenDocs } from "../../src/server/documents/registry.js";
+import { resolveExternalConflict } from "../../src/server/documents/reload-family.js";
 import { replaceContentAndReload } from "../../src/server/documents/replace-content.js";
 import {
   acquireReloadGuard,
@@ -245,6 +246,31 @@ describe(".pmd open, edit and Save", () => {
         times,
       );
       expect(said).not.toMatch(/[\u{e0000}-\u{e007f}]/u);
+    }
+  });
+
+  it("a save says so of what another program wrote while the document had unsaved edits", async () => {
+    const p = await writeFixture("hidden-meanwhile.pmd", FILE);
+    const { documentId } = await openFromDisk(p);
+    await appendWord("edited");
+    // Keep replaces the text on disk with the user's, and leaves the other sections.
+    await fs.writeFile(p, FILE.replace("title: Hello", `title: Hello${tagChars("x")}`), "utf-8");
+    const doc = getOrCreateDocument(documentId);
+    flagExternalConflict(documentId, doc, p, {
+      kind: "external-edit",
+      diskChanged: true,
+      detectedAt: Date.now(),
+    });
+    await resolveExternalConflict(documentId, "keep");
+    // Claude's save answers Claude, so the user's own still says it, once.
+    for (const [source, times] of [
+      ["mcp", 1],
+      ["manual", 1],
+      ["manual", 0],
+    ] as const) {
+      const said = JSON.stringify(await saveDocumentToDisk(documentId, source));
+      expect(said).toContain('"saved"');
+      expect(said.match(/now holds characters that can't be seen/g) ?? []).toHaveLength(times);
     }
   });
 

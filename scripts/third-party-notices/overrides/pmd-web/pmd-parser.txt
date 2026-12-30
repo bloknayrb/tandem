@@ -1,4 +1,4 @@
-Source: the Unicode License v3 as harfrust ships it, and https://creativecommons.org/licenses/by/4.0/legalcode.txt
+Source: the Unicode License v3 as harfrust ships it (with the years pmd-parser gives for its data), and https://creativecommons.org/licenses/by/4.0/legalcode.txt
 License: MIT AND Unicode-3.0 AND CC-BY-4.0
 Note: pmd-parser holds data of others beside its own MIT code. Its names of characters are from the HTML
 Standard (https://html.spec.whatwg.org/multipage/named-characters.html), Copyright © WHATWG (Apple, Google,
@@ -11,7 +11,7 @@ UNICODE LICENSE V3
 
 COPYRIGHT AND PERMISSION NOTICE
 
-Copyright © 1991-2026 Unicode, Inc.
+Copyright © 1991-2024 Unicode, Inc.
 
 NOTICE TO USER: Carefully read the following legal agreement. BY
 DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR

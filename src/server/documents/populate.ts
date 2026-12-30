@@ -34,6 +34,7 @@ import { deleteSession } from "../session/manager.js";
 import { applyAfterSwap, captureForSwap } from "./attribution.js";
 import { bumpContentGeneration } from "./content-generation.js";
 import { markClean } from "./dirty.js";
+import { hiddenTextIsNews } from "./hidden-text-told.js";
 import { noteReplacing, settle } from "./just-opened.js";
 import { endReadOnlyFileEpisode } from "./read-only-file.js";
 import { getOpenDocs, type OpenDoc } from "./registry.js";
@@ -68,6 +69,7 @@ async function prepareContent(format: string, source: string | Buffer): Promise<
  * `LoadIssue`s surface as deduped user-facing notifications.
  */
 function applyPreparedContent(doc: Y.Doc, prepared: Prepared, ctx: PopulateContext): void {
+  if (prepared.format === "pmd") hiddenTextIsNews(doc, prepared.hidden);
   const adapter = getAdapter(prepared.format);
   const applyIssues = adapter.apply(doc, prepared, { fileName: ctx.displayName });
   for (const issue of prepared.issues) notifyIssue(issue, ctx);
@@ -80,10 +82,12 @@ function applyPreparedContent(doc: Y.Doc, prepared: Prepared, ctx: PopulateConte
  * a reload must say so as an open does. Other formats' issues stay silent on
  * reload (`swapContent`).
  */
-export function notifyReloadIssues(prepared: Prepared, filePath: string): void {
+export function notifyReloadIssues(doc: Y.Doc, prepared: Prepared, filePath: string): void {
+  if (prepared.format !== "pmd") return;
+  hiddenTextIsNews(doc, prepared.hidden);
   // What is wrong with the file as a whole is told each time; the line count
   // alone would re-toast on every external edit.
-  if (prepared.format !== "pmd" || !(prepared.unsafe || prepared.hidden)) return;
+  if (!prepared.unsafe && !prepared.hidden) return;
   const ctx = { displayName: path.basename(filePath), dedupSource: path.resolve(filePath) };
   for (const issue of prepared.issues) notifyIssue(issue, ctx);
 }

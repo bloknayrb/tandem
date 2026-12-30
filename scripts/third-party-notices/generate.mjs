@@ -212,7 +212,16 @@ function walkFiles(dir) {
 
 // ── Overrides ───────────────────────────────────────────────────────────────
 
-const loadOverrides = (ecosystem) => readOverrides(join(OVERRIDES_DIR, ecosystem));
+/** Run one of lib.mjs's override steps, whose errors stop the build as this file's own do. */
+function orFail(step) {
+  try {
+    return step();
+  } catch (err) {
+    return fail(err.message);
+  }
+}
+
+const loadOverrides = (ecosystem) => orFail(() => readOverrides(join(OVERRIDES_DIR, ecosystem)));
 
 // ── npm ─────────────────────────────────────────────────────────────────────
 
@@ -525,7 +534,7 @@ function collectNpm() {
       `unused npm-inlined.json entries: ${unusedInlined.join(", ")} — no bundle contains them now. Delete them.`,
     );
   }
-  applyOverrides(components, loadOverrides("npm"), "npm");
+  orFail(() => applyOverrides(components, loadOverrides("npm"), "npm"));
 
   // Positive anchors: prove the tsup and Vite traces each still see real
   // packages AND that licence text is still being read, not merely names.
@@ -767,7 +776,9 @@ function applyNativeCode(crates, elsewhere) {
     if (!entry.why) fail(`native-code.json entry ${c.name} has no "why"`);
     used.add(c.name);
     if (entry.extraText) {
-      const extra = parseOverrideFile(join(OVERRIDES_DIR, entry.extraText), entry.extraText);
+      const extra = orFail(() =>
+        parseOverrideFile(join(OVERRIDES_DIR, entry.extraText), entry.extraText),
+      );
       c.texts = [
         ...c.texts,
         { file: `overrides/${entry.extraText}`, text: extra.text, vendored: true },
@@ -812,7 +823,7 @@ function collectCrates(triple) {
     crates.map((c) => c.name),
   );
   applyNativeCode(crates, elsewhere);
-  applyOverrides(crates, loadOverrides("cargo"), "cargo", elsewhere);
+  orFail(() => applyOverrides(crates, loadOverrides("cargo"), "cargo", elsewhere));
   const tauri = crates.find((c) => c.name === "tauri");
   if (!tauri) fail("anchor crate tauri not found — the cargo walk is broken");
   if (!tauri.texts.some((t) => t.text.includes("Apache License"))) {
