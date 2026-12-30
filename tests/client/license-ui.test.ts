@@ -40,7 +40,7 @@ describe("deriveLicenseUi", () => {
     expect(ui.aiNotice).toBeNull();
     expect(ui.showTrialBanner).toBe(true);
     expect(ui.trialDaysRemaining).toBe(9);
-    expect(ui.statusLabel).toBe("Trial — 9 days left");
+    expect(ui.statusLabel).toBe("Free trial of the AI features — 9 days left");
   });
 
   it("reads daysRemaining from the scrubbed (LAN) payload too, and singularizes", () => {
@@ -51,7 +51,7 @@ describe("deriveLicenseUi", () => {
       daysRemaining: 1,
     });
     expect(ui.trialDaysRemaining).toBe(1);
-    expect(ui.statusLabel).toBe("Trial — 1 day left");
+    expect(ui.statusLabel).toBe("Free trial of the AI features — 1 day left");
   });
 
   it("a trial with an unverifiable licence file still has no aiNotice", () => {

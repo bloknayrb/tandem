@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { parseChannelShimArgs, parseTargetArgs } from "../../src/cli/setup.js";
+import { parseChannelShimArgs, parseTargetArgs, TARGET_LIST } from "../../src/cli/setup.js";
+import { TARGET_KINDS } from "../../src/shared/integrations/contract.js";
 
 // `parseTargetArgs` is the pure core of `tandem setup --target=` handling.
 // The exit-on-all-invalid guard lives in `src/cli/index.ts` (an untested
@@ -38,6 +39,11 @@ describe("parseTargetArgs", () => {
     const { targets, unknown } = parseTargetArgs(["--target", "claude-code"]);
     expect(targets).toEqual([]);
     expect(unknown).toEqual([]);
+  });
+
+  // The two error messages kept their own list, and it missed Codex.
+  it("names every accepted value in the message about one that isn't", () => {
+    for (const kind of TARGET_KINDS) expect(TARGET_LIST).toContain(kind);
   });
 
   it("returns both empty when no --target is given (caller treats as 'all detected')", () => {
