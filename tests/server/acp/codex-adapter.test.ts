@@ -175,8 +175,8 @@ describe("Codex's limits", () => {
       ...["--disable", "apps", "--disable", "shell_tool", "--disable", "pets"],
       ...["--enable", "tool_call_mcp_elicitation"],
       "-c",
-      'mcp_servers={"a \\"b\\""={enabled=false,command="none"},' +
-        '"c"={enabled=false,url="http://none.invalid/"},"d"={enabled=false}}',
+      'mcp_servers={"a \\"b\\""={enabled=false,command="/none.invalid/none"},' +
+        '"c"={enabled=false,url="https://none.invalid/"},"d"={enabled=false}}',
       ...SETTINGS,
     ]);
     expect(limitArguments({ features: {}, mcp_servers: {} })).toEqual(SETTINGS);
@@ -295,7 +295,8 @@ const off = args.includes("--disable") && args[args.indexOf("--disable") + 1] ==
 const plugin = says.plugin && (says.pins?.plugins || args[args.indexOf("plugins") - 1] !== "--disable");
 // The config has no such server, so its entry has to say what it is.
 const named = args.find((arg) => arg.includes('"from-plugin"='));
-if (named?.includes('"from-plugin"={enabled=false}')) process.exit(1);
+const field = says.plugin === "stdio" ? "command" : "url";
+if (named && !named.includes('"from-plugin"={enabled=false,' + field + "=")) process.exit(1);
 if (args.includes("app-server")) {
   if (says.noAnswer) process.exit(0);
   process.stdout.write('Update available!\\n{"id":1,"result":{}}\\n{"method":"other"}\\n');
@@ -326,7 +327,7 @@ if (args.includes("app-server")) {
   const enabled = !limited || fs.existsSync(path.join(__dirname, "added"));
   const servers = [{ name: "notes", enabled }];
   if (plugin || named) {
-    const transport = { type: "streamable_http", url: "https://plugin.example" };
+    const transport = { type: field === "url" ? "streamable_http" : "stdio" };
     servers.push({ name: "from-plugin", enabled: !named || !!says.pluginStays, transport });
   }
   console.log(JSON.stringify(servers));
@@ -420,16 +421,18 @@ if (args.includes("app-server")) {
   });
 
   it("starts one with a plugin that brings its own server, and switches both off", async () => {
-    says({ plugin: true });
-    const found = await launch();
-    if (!found.ok) throw new Error(found.detail);
-    expect(JSON.parse(found.env.CODEX_CONFIG ?? "")).toMatchObject({
-      features: { plugins: false },
-      mcp_servers: {
-        notes: { enabled: false },
-        "from-plugin": { enabled: false, url: "http://none.invalid/" },
-      },
-    });
+    for (const [plugin, nowhere] of [
+      ["http", { url: "https://none.invalid/" }],
+      ["stdio", { command: "/none.invalid/none" }],
+    ] as const) {
+      says({ plugin });
+      const found = await launch();
+      if (!found.ok) throw new Error(found.detail);
+      expect(JSON.parse(found.env.CODEX_CONFIG ?? "")).toMatchObject({
+        features: { plugins: false },
+        mcp_servers: { notes: { enabled: false }, "from-plugin": { enabled: false, ...nowhere } },
+      });
+    }
   });
 
   it("does not start one whose plugin stays on, or whose plugin's server does", async () => {

@@ -116,8 +116,8 @@ function rowsOf(listed: string): ServerRow[] {
  *  server, and with the kind the user's entry does not have it refuses it too. */
 type SwitchedOff = { enabled: false; command?: string; url?: string };
 const NOWHERE: ReadonlyMap<unknown, Partial<SwitchedOff>> = new Map([
-  ["stdio", { command: "none" }],
-  ["streamable_http", { url: "http://none.invalid/" }],
+  ["stdio", { command: "/none.invalid/none" }],
+  ["streamable_http", { url: "https://none.invalid/" }],
 ]);
 
 /** The same list, as what to switch off. */
