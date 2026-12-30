@@ -118,7 +118,7 @@
     "ws": "^8.23.0",
     "@hono/node-server": "^2.1.6",
     "postcss": "^8.5.23",
-    "@tiptap/y-tiptap": "^3.0.9",
+    "@tiptap/y-tiptap": "3.0.9",
     "prosemirror-model": "^1.25.11",
     "prosemirror-state": "^1.4.4",
     "prosemirror-view": "^1.42.3",
