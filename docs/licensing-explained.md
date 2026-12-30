@@ -43,7 +43,7 @@ aliases: [How Tandem licensing works, Licensing explained, Licence system, AI ad
 
 ## The idea in four sentences
 
-You buy Tandem once. You get a **license key** by email — a long block of
+You buy a license for the AI features once. You get a **license key** by email — a long block of
 letters and numbers, plus a `tandem.license` file attached. You paste the key in
 (**double-clicking the file does nothing** — Tandem registers no `.license` file
 association; its only associations are `.md`/`.markdown`, `.txt` and `.html`,

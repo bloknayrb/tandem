@@ -168,17 +168,18 @@ describe("LicenseBanner live region", () => {
     await tick();
 
     expect(q(container, "license-banner-live")).toBe(before);
-    expect(before.textContent).toContain("left in your Tandem trial");
+    expect(before.textContent).toContain("left in your free trial of the AI features");
     notALiveRegion(q(container, "license-trial-banner"));
   });
 
   // #1521: the trial gates the AI, not editing, so the banner says so.
-  it("offers a license to keep Claude, not to keep editing", async () => {
+  it("offers a license to keep the AI, not to keep editing", async () => {
     licenseStore.set(trial(5));
     const { container } = render(LicenseBanner, { props: { onRemindersOff: () => {} } });
     await tick();
     const text = q(container, "license-trial-banner")?.textContent ?? "";
-    expect(text).toContain("to keep Claude when it ends");
+    expect(text).toContain("The editor is always free.");
+    expect(text).toContain("to keep the AI after that");
     expect(text).not.toContain("keep editing");
     // A literal, not TANDEM_PURCHASE_URL: the link must open the checkout, and
     // comparing against the constant would pass if it went back to the home page.

@@ -64,7 +64,7 @@ Usage:
   tandem activate <license|path>    Activate a signed license (string or file path)
   tandem deactivate                 Remove this device's license (local only; nothing
                                     is sent, no seat released)
-  tandem license                    Show the current license / trial status
+  tandem license                    Show your license, or the AI features trial
   tandem --uninstall-scrub          Remove Tandem's MCP entries, skill, and Cowork
                                     registration from Claude configs. Run it
                                     yourself before uninstalling — no uninstaller
