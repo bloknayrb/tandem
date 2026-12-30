@@ -54,6 +54,16 @@ describe("why a file has no pages", () => {
     expect(said("One.\n\n> a\n>\n> b 😀\n").path).toEqual([1, 1]);
   });
 
+  it.each([
+    ["[x](#nope)", "goes to a heading"],
+    ["[x](other.md)", "goes to another file"],
+    ["# T {#a}\n\n# U {#a}", "the same link name"],
+    ["![p](web.png)", "isn't inside the file"],
+    ["<b>x</b> y", "HTML"],
+  ])("says what is wrong with %s", (body, words) => {
+    expect(said(body).sentence).toContain(words);
+  });
+
   it("says which style is missing, not that the file has no fonts", () => {
     expect(said("One ***two*** three.").sentence).toBe(
       "Some of this text is bold italic, and the file carries no bold italic font for it (it asks for Noto Serif), so the pages can't be laid out.",
@@ -85,7 +95,8 @@ describe("why a file has no pages", () => {
   });
 
   it("says the file is wrong, not that Tandem can't yet, for an invalid file", () => {
-    const got = said("# A {#x}\n\n# B {#x}\n\n[c](#nope)");
+    const uneven = "| a |\n|---|\n| b | c |";
+    const got = said(`${uneven}\n\n${uneven}`);
     expect(got.sentence).toMatch(/isn't written the way the format expects/);
     expect(got.sentence).toMatch(/first of 2 problems/);
   });

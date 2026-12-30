@@ -304,6 +304,26 @@ What bounds that:
 A copy of the file under another name has no ids noted, so there the user's own comments show as
 notes someone else left.
 
+### A Markdown file copied to a `.pmd`
+
+**Save a copy as Portable Markdown** (`POST /api/pmd/copy`, then `/api/pmd/copy/save`) reads the
+pictures a document names and writes a new file from text anyone may have written. What bounds that:
+
+- **Only Tandem's own window asks for it**, by its exact origin (the test and its limits are #2410's
+  below), and no MCP tool can. Neither route takes a path: the document is named by id, and the copy
+  goes beside it under a name no file has. Something that passes that test without being the window
+  could have a copy made and opened beside a document already open, and read its picture names.
+- **Pictures come only from the document's own folder** and the folders inside it, by real path, so
+  neither `../` nor a link out of the folder reaches another file. A document in a home folder or at
+  the top of a drive gets none. Nothing is fetched from the web. This matters because the copy is
+  made to be given away: a document from someone else could name a picture the user never meant to
+  share. The window lists every picture that goes in, before anything is written.
+- **Pictures are rebuilt, not copied.** Only the parts that draw a PNG or JPEG are kept
+  (`file-io/pmd/picture-bytes.ts`), so a photo's place, time, and camera don't travel.
+- **The window gets counts, front matter field names, and picture addresses**, never the document's
+  text or a picture's bytes, and logs hold counts and fixed codes only.
+- **On Windows, a copy of an internet file is marked as one**, as a PDF is below.
+
 ### A `.pmd` exported as a PDF
 
 **Export as PDF** (`GET /api/pmd/pdf`) hands the user a file another program opens, built from text

@@ -74,7 +74,14 @@ export interface CopyReport {
 }
 
 /** How the copy lays out: its pages, or why there are none, or why that isn't known. */
-export type CopyPages = { count: number } | { problem: "characters" | "other" | "not-checked" };
+export type CopyPages =
+  | {
+      count: number;
+      /** Tables, and other places, wider than the page: cut off at its edge. */
+      wideTables: number;
+      wideLines: number;
+    }
+  | { problem: "characters" | "other" | "not-checked" };
 
 export interface PreparedCopy {
   /** Names this copy to `POST /api/pmd/copy/save`. */

@@ -32,7 +32,6 @@ import { stripBom, toLf } from "../file-io/line-endings.js";
 import { countUnwrittenMarks } from "../file-io/lost-marks.js";
 import { saveMarkdown } from "../file-io/markdown.js";
 import { besidePath, writeBeside } from "../file-io/new-file-beside.js";
-import type { PmdLayoutInfo } from "../file-io/pmd/layout-engine.js";
 import type { CopyPicture } from "../file-io/pmd/new-file/write.js";
 import { type CopyOutcome, cancelCopy, makeCopy } from "../file-io/pmd-new-file.js";
 import { sessionNamesNewestFirst } from "../session/manager.js";
@@ -146,8 +145,12 @@ const CHARACTER_PROBLEMS = new Set(["missing-glyph", "unsupported-script", "not-
 
 function pagesOf(pages: Extract<CopyOutcome, { ok: true }>["pages"]): CopyPages {
   if ("unknown" in pages) return { problem: "not-checked" };
-  if (pages.pages > 0) return { count: pages.pages };
-  const stops = pages.problems.filter((p: PmdLayoutInfo["problems"][number]) => !p.warning);
+  if (pages.pages > 0) {
+    const wide = pages.problems.filter((p) => p.code === "overfull-line");
+    const wideTables = wide.filter((p) => p.message.startsWith("a table")).length;
+    return { count: pages.pages, wideTables, wideLines: wide.length - wideTables };
+  }
+  const stops = pages.problems.filter((p) => !p.warning);
   return { problem: stops.some((p) => CHARACTER_PROBLEMS.has(p.code)) ? "characters" : "other" };
 }
 

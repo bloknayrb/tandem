@@ -164,6 +164,8 @@ export interface ActionDeps {
   openVersionHistory: (documentId: string) => void;
   /** Open Export comments for the active document. App refuses over another modal or in source view. */
   openCommentsExport: (documentId: string) => void;
+  /** Open "Save a copy as Portable Markdown" for a document. App refuses over another modal or in source view. */
+  openPmdCopy: (documentId: string) => void;
   toggleSoloMode: () => void;
   openFindBar: () => void;
   openFindBarTabs: () => void;

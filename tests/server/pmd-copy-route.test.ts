@@ -144,6 +144,13 @@ Ship it[^1]. See [the other](other.md).
 `;
 
 describe("a copy of a .md file", () => {
+  it("counts the tables and lines the page's edge cuts off", async () => {
+    const row = `|${Array(8).fill("averyveryverylongunbrokencell").join("|")}|`;
+    const table = [row, `|${Array(8).fill("---").join("|")}|`, row].join("\n");
+    const id = await open("wide.md", `${table}\n\n\`\`\`\n${"x".repeat(300)}\n\`\`\`\n`);
+    expect((await prepared(id)).pages).toEqual({ count: 1, wideTables: 1, wideLines: 1 });
+  });
+
   it("is reported, saved beside it, and opened; the original is untouched", async () => {
     const photo = path.join(import.meta.dirname, "../fixtures/pictures/photo.jpg");
     await fs.copyFile(photo, path.join(dir, "secret-photo.jpg"));
@@ -160,7 +167,7 @@ describe("a copy of a .md file", () => {
         pictures: { packed: 1, left: [{ url: "secret-gone.png", reason: "missing" }] },
       },
       included: [{ url: "secret-photo.jpg", bytes: expect.any(Number) }],
-      pages: { count: 1 },
+      pages: { count: 1, wideTables: 0, wideLines: 0 },
     });
     expect(await names()).toEqual([]);
 

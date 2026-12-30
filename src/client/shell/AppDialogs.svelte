@@ -1,7 +1,7 @@
 <script lang="ts">
 /**
  * The windows and overlays App.svelte mounts after the shell: Settings, the
- * context menu, Help, the three document modals, the setup wizard, the
+ * context menu, Help, the four document modals, the setup wizard, the
  * first-run model window, the file-open dialog, the command palette, toasts
  * and the activity tray. There is no wrapper element, so each one is still a
  * child of App's root in the same place. Source order here is layer order:
@@ -28,6 +28,7 @@ import FileOpenDialog from "../components/FileOpenDialog.svelte";
 import FirstRunModelPickerModal from "../components/FirstRunModelPickerModal.svelte";
 import HelpModal from "../components/HelpModal.svelte";
 import IntegrationWizardModal from "../components/IntegrationWizardModal.svelte";
+import PmdCopyModal from "../components/PmdCopyModal.svelte";
 import SettingsModal from "../components/SettingsModal.svelte";
 import ToastContainer from "../components/ToastContainer.svelte";
 import VersionHistoryModal from "../components/VersionHistoryModal.svelte";
@@ -99,6 +100,7 @@ let {
     | "compareTab"
     | "versionHistoryDocId"
     | "commentsExport"
+    | "pmdCopyTab"
     | "fileName"
     | "canCompare"
     | "close"
@@ -176,6 +178,24 @@ let {
   openPaths={yjsSync.tabs.map((t) => t.filePath)}
   onClose={docModals.close}
 />
+
+{#if docModals.pmdCopyTab}
+  {@const tab = docModals.pmdCopyTab}
+  <PmdCopyModal
+    documentId={tab.id}
+    fileName={tab.fileName}
+    ydoc={tab.ydoc}
+    onClose={docModals.close}
+    onSaved={(fileName) =>
+      notifications.push({
+        id: generateNotificationId(),
+        type: "general-error",
+        severity: "info",
+        message: `Saved a copy as ${fileName}; it is open in a new tab.`,
+        timestamp: Date.now(),
+      })}
+  />
+{/if}
 
 <!-- The server's own "Restored … from backup" notice (same dedupKey)
      coalesces with this toast in the tray. -->

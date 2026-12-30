@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Turn a Markdown file into a Portable Markdown (`.pmd`) file.** Run **Save a copy as Portable Markdown…** from the command palette, or right-click the tab in the desktop app. Pick Letter or A4, and Tandem shows how many pages it makes, which pictures go in, and what a `.pmd` can't hold before anything is saved. The copy lands beside the original with its pictures, fonts, and page layout inside, and opens in a new tab. The original isn't changed, and your comments and notes stay with it.
 - **Follow a margin comment's line all the way to its words.** Point at a card, or at the words it is about, and its line grows stronger and runs on under the text to those words. To see every line in full all the time, choose **All the time** in Settings → Panels & annotations → **Full line from a card to its words**.
 
 ### Changed

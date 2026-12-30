@@ -13,14 +13,19 @@ import type { CommentsExportSnapshot } from "../../src/client/panels/comments-ex
 import type { OpenTab } from "../../src/client/types.js";
 import type { TandemNotification } from "../../src/shared/types.js";
 
-const tab = (id: string) => ({ id, fileName: `${id}.md` }) as OpenTab;
+const tab = (id: string) => ({ id, fileName: `${id}.md`, format: "md", source: "file" }) as OpenTab;
 const SNAPSHOT = { items: [] } as unknown as CommentsExportSnapshot;
 
 let dispose: (() => void) | undefined;
 afterEach(() => dispose?.());
 
 function setup() {
-  const state = $state({ tabs: [tab("a"), tab("b")], active: "a", blocked: false, source: false });
+  const state = $state({
+    tabs: [tab("a"), tab("b")],
+    active: "a",
+    blocked: false,
+    source: null as string | null,
+  });
   const captureComments = vi.fn<(name: string) => CommentsExportSnapshot | null>(() => SNAPSHOT);
   const push = vi.fn<(n: TandemNotification) => void>();
   let modals!: ReturnType<typeof createDocumentModals>;
@@ -29,7 +34,7 @@ function setup() {
       getTabs: () => state.tabs,
       getActiveTabId: () => state.active,
       isBlocked: () => state.blocked,
-      isInSourceView: () => state.source,
+      isInSourceView: (id) => state.source === id,
       captureComments,
       push,
     });
@@ -55,12 +60,34 @@ describe("createDocumentModals", () => {
 
   it("never opens Compare over source view, whose stale draft would undo its Reload", () => {
     const { state, modals } = setup();
-    state.source = true;
+    state.source = "a";
     modals.openCompare("a");
     expect(modals.anyOpen).toBe(false);
-    state.source = false;
+    state.source = null;
     modals.openCompare("a");
     expect(modals.compareTab?.id).toBe("a");
+  });
+
+  it("makes a .pmd copy of any tab, but not of a draft only source view holds", () => {
+    const { state, modals, push } = setup();
+    state.source = "b";
+    modals.openPmdCopy("b");
+    expect(modals.anyOpen).toBe(false);
+    expect(push).toHaveBeenCalledOnce();
+    modals.openPmdCopy("a");
+    expect(modals.pmdCopyTab?.id).toBe("a");
+    modals.close();
+    state.source = null;
+    modals.openPmdCopy("b");
+    expect(modals.pmdCopyTab?.id).toBe("b");
+  });
+
+  it("says why no .pmd copy can be made of another kind of document", () => {
+    const { state, modals, push } = setup();
+    state.tabs = [{ ...tab("a"), source: "upload" }, tab("b")];
+    modals.openPmdCopy("a");
+    expect(modals.anyOpen).toBe(false);
+    expect(push.mock.calls[0][0].message).toContain("Only a Markdown file");
   });
 
   it("exports only the active document, which is the one it reads", () => {
@@ -95,10 +122,10 @@ describe("createDocumentModals", () => {
 
   it("says why it can't open: source view, a closed document, an editor still catching up", () => {
     const { state, modals, captureComments, push } = setup();
-    state.source = true;
+    state.source = "a";
     modals.openCommentsExport("a");
     modals.openVersionHistory("a");
-    state.source = false;
+    state.source = null;
     captureComments.mockReturnValue(null);
     modals.openCommentsExport("a");
     modals.openVersionHistory("gone");

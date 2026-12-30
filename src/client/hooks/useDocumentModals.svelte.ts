@@ -2,13 +2,14 @@ import { canCompareWithBackups } from "../../shared/constants";
 import type { TandemNotification } from "../../shared/types";
 import type { CommentsExportSnapshot } from "../panels/comments-export";
 import type { OpenTab } from "../types";
+import { canCopyAsPmd, PMD_COPY_KIND } from "../utils/pmd-copy";
 
 export interface DocumentModalsDeps {
   getTabs: () => readonly OpenTab[];
   getActiveTabId: () => string | null;
   /** Another exclusive surface (Settings, Help, a wizard, a picker) is up. */
   isBlocked: () => boolean;
-  isInSourceView: () => boolean;
+  isInSourceView: (documentId: string) => boolean;
   /** Freeze the active document's comments, or null when the editor isn't showing it yet. */
   captureComments: (fileName: string) => CommentsExportSnapshot | null;
   push: (notification: TandemNotification) => void;
@@ -17,12 +18,13 @@ export interface DocumentModalsDeps {
 type Open =
   | { kind: "version-history"; documentId: string }
   | { kind: "compare"; documentId: string }
+  | { kind: "pmd-copy"; documentId: string }
   | { kind: "comments-export"; documentId: string; snapshot: CommentsExportSnapshot };
 
 /**
  * The windows that belong to one document: Version history (ADR-057 PR 2),
- * Compare with the file on disk (PR 4) and Export comments. At most one is
- * open. Each is fixed to the document it was opened for, because Claude
+ * Compare with the file on disk (PR 4), Export comments and Save a copy as
+ * Portable Markdown. At most one is open. Each is fixed to the document it was opened for, because Claude
  * switching the active tab must not retarget a restore or change what an
  * approved export says; it closes if that document's tab goes away.
  *
@@ -56,9 +58,6 @@ export function createDocumentModals(deps: DocumentModalsDeps) {
   /** Not over another exclusive surface, this module's own included. */
   const unavailable = () => deps.isBlocked() || open !== null;
 
-  const inSourceView = (documentId: string) =>
-    documentId === deps.getActiveTabId() && deps.isInSourceView();
-
   const docIdOf = (kind: Open["kind"]) => (open?.kind === kind ? open.documentId : null);
 
   return {
@@ -82,6 +81,10 @@ export function createDocumentModals(deps: DocumentModalsDeps) {
     get compareTab() {
       return open?.kind === "compare" ? tab : undefined;
     },
+    /** The document a `.pmd` copy is being made of. */
+    get pmdCopyTab() {
+      return open?.kind === "pmd-copy" ? tab : undefined;
+    },
     get commentsExport() {
       return open?.kind === "comments-export" ? open.snapshot : null;
     },
@@ -102,9 +105,8 @@ export function createDocumentModals(deps: DocumentModalsDeps) {
         return;
       }
       // A restore from source view would be undone by the stale draft's next
-      // commit (see the conflict banner's mount comment in App.svelte). Source
-      // view is the active tab's state, so it only matters for the active document.
-      if (inSourceView(documentId)) {
+      // commit (see the conflict banner's mount comment in App.svelte).
+      if (deps.isInSourceView(documentId)) {
         say("version-history-source-view", "info", "Leave source view to use Version history.");
         return;
       }
@@ -118,8 +120,28 @@ export function createDocumentModals(deps: DocumentModalsDeps) {
      */
     openCompare(documentId: string): void {
       if (unavailable() || !deps.getTabs().some((t) => t.id === documentId)) return;
-      if (inSourceView(documentId)) return;
+      if (deps.isInSourceView(documentId)) return;
       open = { kind: "compare", documentId };
+    },
+
+    /**
+     * From the palette and a tab's right-click menu. The copy is made on the
+     * server from its own copy of the document, so any tab will do, but a
+     * draft in source view is not in there yet.
+     */
+    openPmdCopy(documentId: string): void {
+      if (unavailable()) return;
+      const target = deps.getTabs().find((t) => t.id === documentId);
+      if (!target) return;
+      if (!canCopyAsPmd(target)) {
+        say("pmd-copy-kind", "info", PMD_COPY_KIND);
+        return;
+      }
+      if (deps.isInSourceView(documentId)) {
+        say("pmd-copy-source-view", "info", "Leave source view to save a Portable Markdown copy.");
+        return;
+      }
+      open = { kind: "pmd-copy", documentId };
     },
 
     /** From the annotations panel and the palette. The active document only. */
@@ -130,7 +152,7 @@ export function createDocumentModals(deps: DocumentModalsDeps) {
       const target = deps.getTabs().find((t) => t.id === documentId);
       if (!target) return;
       // Quotes are read from the editor, which source view unmounts.
-      if (inSourceView(documentId)) {
+      if (deps.isInSourceView(documentId)) {
         say("comments-export-source-view", "info", "Leave source view to export comments.");
         return;
       }
