@@ -1,11 +1,17 @@
 /**
- * The .pmd code never spreads an array into a call's arguments, or passes
- * one through `apply`: every argument goes on the stack, so an array as long
+ * The server's .pmd file code (`src/server/file-io/pmd/`, `pmd-*.ts` beside
+ * it, `src/shared/pmd/`: everything that reads, saves and lays out a whole
+ * section) never spreads an array into a call's arguments, or passes one
+ * through `x.apply(_, arr)` or `Reflect.apply`/`construct`: every argument goes on the stack, so an array as long
  * as a file's section (about 120,000 elements on Node 22) throws "Maximum call
  * stack size exceeded". The 1.5.1 hand test found a 300,000-paragraph .pmd
  * that opened but could not be saved or laid out for that reason. Use
  * `pushAll` (`src/server/file-io/pmd/push-all.ts`) or a loop. Array literals
  * (`[...a]`) and object spread iterate without the stack and are allowed.
+ * Only those common forms are caught: `f["apply"](t, arr)` and
+ * `apply.call(f, t, arr)` are not, and none is in the code. The client's
+ * page-edit layout and `mcp/pmd-save-branch.ts` are not scanned; their
+ * spreads are over one block's pieces or a few notices.
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
