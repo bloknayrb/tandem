@@ -181,7 +181,7 @@ class Line {
       );
     } else if (name === "a" && href && !this.#link) {
       this.#link = { at: this.nodes.length, url: href };
-    } else if (!SILENT.has(name)) count(this.report, "html");
+    } else if (!SILENT.has(name)) count(this.report, HIDDEN.has(name) ? "html-hidden" : "html");
   }
 
   #endLink(): void {
@@ -220,11 +220,20 @@ export function inlineHtml(siblings: PhrasingContent[], report: CopyReport): Phr
       line.nodes.push(node);
       continue;
     }
+    // How the Markdown reader keeps a dollar sign written so as not to start a formula.
+    if (node.value === "\\$") {
+      line.nodes.push({ type: "text", value: "$" });
+      continue;
+    }
     for (const token of scanHtml(node.value)) {
-      line.tag(token);
-      if (token.kind !== "open" || !HIDDEN.has(token.name)) continue;
+      const hides = token.kind === "open" && HIDDEN.has(token.name);
       // With no closing tag among these, only the tag goes: hiding the rest would lose text.
-      if ((last.get(token.name) ?? -1) <= i) continue;
+      if (hides && (last.get(token.name) ?? -1) <= i) {
+        count(report, "html");
+        continue;
+      }
+      line.tag(token);
+      if (!hides) continue;
       do i++;
       while (closes(siblings[i]) !== token.name);
     }

@@ -24,7 +24,7 @@ export function cleanCharacters(text: string, report: CopyReport): string {
     return by;
   };
   const out = text
-    .replace(LINE_ENDS, " ")
+    .replace(LINE_ENDS, seen(" "))
     .replace(REMOVED, seen(""))
     .replace(NO_SCRIPT, seen("\uFFFD"));
   count(report, "character", gone);

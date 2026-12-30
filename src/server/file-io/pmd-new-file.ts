@@ -12,7 +12,7 @@
  */
 import type { Worker } from "node:worker_threads";
 import { MAX_FILE_SIZE } from "../../shared/constants.js";
-import { MAX_TREE_DEPTH, PARSE_TIME_LIMIT_MS } from "./md-parse.js";
+import { MAX_TREE_DEPTH, PARSE_HEAP_LIMIT_MB, PARSE_TIME_LIMIT_MS } from "./md-parse.js";
 import type { PmdLayoutInfo } from "./pmd/layout-engine.js";
 import type { CopyReport } from "./pmd/new-file/report.js";
 import type { PageSize } from "./pmd/new-file/starter.js";
@@ -54,7 +54,8 @@ type Answer = Extract<PagesReply, { ok: true }>;
 
 /** One job at a time on a worker of its own. */
 class CopyWorker {
-  readonly #w: Worker = spawnPagesWorker();
+  // It reads Markdown too, which takes more room than laying out.
+  readonly #w: Worker = spawnPagesWorker(PARSE_HEAP_LIMIT_MB);
   #waiting: { resolve(r: PagesReply): void; reject(err: unknown): void } | null = null;
   /** Set once, by whatever ended it first. */
   #dead: unknown = null;

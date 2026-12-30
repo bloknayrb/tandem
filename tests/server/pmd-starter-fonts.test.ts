@@ -56,6 +56,14 @@ describe("the starter fonts", () => {
     expect(families("🎉")).toEqual(expect.arrayContaining([...always, "Noto Emoji"]));
   });
 
+  it("say how many characters show as a box", () => {
+    const boxes = (text: string) => starterFor(text, "a4").boxes;
+    expect(boxes("Plain, Ж, 🎉, ✓, and\na\u0323 dot below.")).toBe(0);
+    expect(boxes("漢字, 漢 and 𠮷")).toBe(4);
+    // Marks that take no room are no boxes.
+    expect(boxes("葛\u{E0100}\u200D")).toBe(1);
+  });
+
   it("end every list with the boxes, for what nothing else draws", () => {
     const lists = starterFor("Ж🎉", "a4")
       .style.filter((l) => /^(body|pre, code) \{/.test(l))

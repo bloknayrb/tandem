@@ -64,8 +64,13 @@ export const FACES: readonly Face[] = [
   single("Tandem Box Emoji", "TandemBox-Regular-Emoji"),
 ];
 
+type Spans = [first: number, last: number][];
+
 interface Pin {
-  packs: Record<Pack, [first: number, last: number][]>;
+  /** What the faces that are always packed draw, or leave out because it takes no room. */
+  drawn: Spans;
+  /** What only a pack draws. */
+  packs: Record<Pack, Spans>;
   files: Record<string, string>;
 }
 
@@ -78,16 +83,24 @@ function fontsDir(): URL {
 
 const readPin = (): Pin => JSON.parse(readFileSync(new URL("pin.json", fontsDir()), "utf8"));
 
-/** The packs `text` needs: those holding a character the always-packed faces lack. */
-function packsFor(text: string, pin: Pin): Set<Pack> {
-  const points = new Set<number>();
-  for (const c of text) points.add(c.codePointAt(0) as number);
-  const uses = (pack: Pack) =>
-    pin.packs[pack].some(([first, last]) => {
-      for (const p of points) if (p >= first && p <= last) return true;
-      return false;
-    });
-  return new Set((["greek-cyrillic", "emoji"] as const).filter(uses));
+const within = (spans: Spans, p: number) => spans.some(([first, last]) => p >= first && p <= last);
+
+/** The packs `text` needs, and how many of its characters only the box faces draw. */
+function needsOf(text: string, pin: Pin): { packs: Set<Pack>; boxes: number } {
+  const uses = new Map<number, number>();
+  for (const c of text) {
+    const p = c.codePointAt(0) as number;
+    uses.set(p, (uses.get(p) ?? 0) + 1);
+  }
+  const packs = new Set<Pack>();
+  let boxes = 0;
+  for (const [p, times] of uses) {
+    if (p < 0x20 || within(pin.drawn, p)) continue;
+    const pack = (["greek-cyrillic", "emoji"] as const).find((k) => within(pin.packs[k], p));
+    if (pack) packs.add(pack);
+    else boxes += times;
+  }
+  return { packs, boxes };
 }
 
 function readFace(face: Face, pin: Pin): string {
@@ -126,12 +139,14 @@ th, td { padding: 3pt 6pt; }`.split("\n");
 export interface Starter {
   style: string[];
   fonts: { id: string; base64: string }[];
+  /** How many of the text's characters show as a box. */
+  boxes: number;
 }
 
 /** What a new file holding `text` starts with. */
 export function starterFor(text: string, pageSize: PageSize): Starter {
   const pin = readPin();
-  const packs = packsFor(text, pin);
+  const { packs, boxes } = needsOf(text, pin);
   const faces = FACES.filter((f) => !f.pack || packs.has(f.pack));
   const families = [...new Set(faces.map((f) => f.family))];
   const isCode = (family: string) => family.startsWith("Noto Sans Mono");
@@ -144,5 +159,6 @@ export function starterFor(text: string, pageSize: PageSize): Starter {
       ...look(pageSize, list(body), list([...families.filter(isCode), ...body])),
     ],
     fonts: faces.map((f) => ({ id: f.id, base64: readFace(f, pin) })),
+    boxes,
   };
 }

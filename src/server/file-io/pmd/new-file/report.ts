@@ -12,10 +12,13 @@ export type ChangeKind =
   | "link-heading"
   /** HTML tags dropped, their text kept. */
   | "html"
+  /** `<script>`, `<style>`, and `<template>`, dropped with what was in them. */
+  | "html-hidden"
   /** HTML comments, which showed nowhere, dropped. */
   | "html-comment"
   /** The words that show when the mouse is on a picture: not in the copy. */
   | "picture-title"
+  /** A footnote, however often it is referred to: now an item in a list at the end. */
   | "footnote"
   /** `> [!NOTE]`, now a quote with a bold label. */
   | "alert"
@@ -38,11 +41,13 @@ export interface CopyReport {
   changes: Partial<Record<ChangeKind, number>>;
   /** Names of the front matter properties a `.pmd` has no place for. */
   properties: string[];
+  /** Characters none of the fonts packed can draw, so the pages show a box for each. */
+  boxes: number;
   pictures: { packed: number; left: { url: string; reason: PictureReason }[] };
 }
 
 export function newReport(): CopyReport {
-  return { title: "", changes: {}, properties: [], pictures: { packed: 0, left: [] } };
+  return { title: "", changes: {}, properties: [], boxes: 0, pictures: { packed: 0, left: [] } };
 }
 
 export function count(report: CopyReport, kind: ChangeKind, by = 1): void {

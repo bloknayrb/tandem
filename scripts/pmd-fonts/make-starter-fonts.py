@@ -71,7 +71,7 @@ def ranges(*spans):
 
 LATIN = ranges(
     (0x20, 0x7E), (0xA0, 0x17F), (0x192, 0x192), (0x218, 0x21B), (0x2BB, 0x2DD),
-    (0x300, 0x30C), (0x1E80, 0x1E85), (0x1E9E, 0x1E9E), (0x1EA0, 0x1EF9), (0x2010, 0x2027),
+    (0x300, 0x36F), (0x1E80, 0x1E85), (0x1E9E, 0x1E9E), (0x1EA0, 0x1EF9), (0x2010, 0x2027),
     (0x2030, 0x205E), (0x2070, 0x209C), (0x20A0, 0x20BF), (0x2116, 0x2122), (0x2212, 0x2212),
     (0x2150, 0x218B), (0x2500, 0x259F), (0xFFFD, 0xFFFD),
 )  # fmt: skip
@@ -92,9 +92,10 @@ ZERO_WIDTH = ranges(
 )  # fmt: skip
 # Every BMP character but the controls, the surrogates and the noncharacters.
 BOX_BMP = ranges((0xA0, 0xD7FF), (0xE000, 0xFDCF), (0xFDF0, 0xFFFD))
-# Emoji and the other pictographs, mathematical letters, and the invisible tags.
-BOX_ASTRAL = ranges((0x1D400, 0x1D7FF), (0x1F000, 0x1FBFF))
-TAGS = ranges((0xE0020, 0xE007F))
+# The planes above: rare and ancient scripts, music, mathematical letters, emoji, rare Han.
+BOX_ASTRAL = ranges((0x10000, 0x1FBFF), (0x20000, 0x323AF))
+# The invisible tags, and the marks that choose between forms of a Han character.
+TAGS = ranges((0xE0020, 0xE007F), (0xE0100, 0xE01EF))
 
 
 def spans(chars):
@@ -184,8 +185,13 @@ def shared_array_cmap(zero, chars):
 
 
 def box_font(name, chars, zero):
+    # A format 12 table has a row for each run of characters whose glyphs follow on, so above the
+    # BMP there are 256 copies of each glyph, and a row for every 256 characters, not for every one.
+    copies = 1 if max(chars | zero) <= 0xFFFF else 256
+    boxes = [f"box{i}" for i in range(copies)]
+    nones = [f"none{i}" for i in range(copies)]
     fb = FontBuilder(1000, isTTF=True)
-    fb.setupGlyphOrder([".notdef", "box", "none"])
+    fb.setupGlyphOrder([".notdef", *boxes, *nones])
     fb.setupCharacterMap({})
     pen = TTGlyphPen(None)
     for x0, y0, x1, y1, back in ((60, 0, 540, 700, False), (110, 50, 490, 650, True)):
@@ -197,8 +203,10 @@ def box_font(name, chars, zero):
         pen.closePath()
     box = pen.glyph()
     empty = TTGlyphPen(None).glyph()
-    fb.setupGlyf({".notdef": box, "box": box, "none": empty})
-    fb.setupHorizontalMetrics({".notdef": (600, 60), "box": (600, 60), "none": (0, 0)})
+    fb.setupGlyf({".notdef": box, **dict.fromkeys(boxes, box), **dict.fromkeys(nones, empty)})
+    fb.setupHorizontalMetrics(
+        {".notdef": (600, 60), **dict.fromkeys(boxes, (600, 60)), **dict.fromkeys(nones, (0, 0))}
+    )
     fb.setupHorizontalHeader(ascent=800, descent=-200)
     fb.setupNameTable({
         "copyright": "Made for Tandem.",
@@ -225,7 +233,7 @@ def box_font(name, chars, zero):
         table.tableVersion = 0
         sub = CmapSubtable.newSubtable(12)
         sub.platformID, sub.platEncID, sub.format, sub.reserved, sub.length, sub.language = 3, 10, 12, 0, 0, 0
-        sub.cmap = {c: "none" if c in zero else "box" for c in sorted(chars | zero)}
+        sub.cmap = {c: (nones if c in zero else boxes)[c % copies] for c in sorted(chars | zero)}
         table.tables = [sub]
     font["cmap"] = table
     return save(font)
@@ -266,6 +274,8 @@ def build():
             }
             for n, (v, d) in SOURCES.items()
         ],
+        # What the faces in every copy draw, but for the boxes.
+        "drawn": spans(always | TAGS),
         # What only a pack draws: text holding one of these needs that pack.
         "packs": {
             "greek-cyrillic": spans(covered(files["NotoSerif-Regular-GreekCyrillic.ttf"]) - always),
@@ -278,10 +288,11 @@ def build():
 
 
 def compact(pin):
-    """The pin as JSON, each pack's pairs on one line."""
-    packs = {k: json.dumps(v) for k, v in pin["packs"].items()}
-    text = json.dumps({**pin, "packs": {k: f"@{k}@" for k in packs}}, indent=2)
-    for k, v in packs.items():
+    """The pin as JSON, each list of pairs on one line."""
+    lists = {k: json.dumps(v) for k, v in {"drawn": pin["drawn"], **pin["packs"]}.items()}
+    packs = {k: f"@{k}@" for k in pin["packs"]}
+    text = json.dumps({**pin, "drawn": "@drawn@", "packs": packs}, indent=2)
+    for k, v in lists.items():
         text = text.replace(f'"@{k}@"', v)
     return text + "\n"
 

@@ -177,12 +177,12 @@ class Converter {
       type: "paragraph",
       children: [{ type: "strong", children: [{ type: "text", value: name }] }],
     };
-    const after = { ...lead, value: lead.value.slice(m[0].length) };
-    const said: Paragraph = {
-      type: "paragraph",
-      children: [after, ...(first as Paragraph).children.slice(1)],
-    };
-    return { ...node, children: [label, ...this.blocks([said, ...rest])] as BlockContent[] };
+    const after = lead.value.slice(m[0].length);
+    const said: Inline = (first as Paragraph).children.slice(1);
+    if (after !== "") said.unshift({ ...lead, value: after });
+    // The mark may stand alone, its words in the paragraphs after it.
+    const lines: RootContent[] = said.length > 0 ? [{ type: "paragraph", children: said }] : [];
+    return { ...node, children: [label, ...this.blocks([...lines, ...rest])] as BlockContent[] };
   }
 
   /** The footnotes as a numbered list after a rule, those nothing refers to last. */
@@ -259,9 +259,9 @@ class Converter {
   }
 
   #cite(identifier: string): string {
-    count(this.report, "footnote");
     const had = this.#cited.get(identifier);
     if (had !== undefined) return `[${had}]`;
+    count(this.report, "footnote");
     this.#order.push(identifier);
     this.#cited.set(identifier, this.#order.length);
     return `[${this.#order.length}]`;
@@ -287,7 +287,7 @@ class Converter {
   }
 
   #image({ url, title, alt }: Image): Inline {
-    if (pictureKind(url) === "file") this.pictures.add(url);
+    if (url !== "" && pictureKind(url) === "file") this.pictures.add(url);
     return [{ type: "image", url, title: title && this.#text(title), alt: this.#text(alt ?? "") }];
   }
 }
@@ -336,7 +336,8 @@ export function placePictures(draft: Draft, answers: ReadonlyMap<string, Picture
     if (node.title && words !== node.title) count(draft.report, "picture-title");
     const text: Inline = [{ type: "text", value: words }];
     if (kind !== "web" || inLink) return text;
-    const url = clean(node.url.replace(/^\/\//, "https://"));
+    const url = clean(node.url.replace(/^\/\//, "https://")).trim();
+    if (!KEPT_LINK.test(url)) return text;
     return [{ type: "link", url, children: text } as Link];
   };
   const walk = (node: Nodes, inLink: boolean): Nodes => {

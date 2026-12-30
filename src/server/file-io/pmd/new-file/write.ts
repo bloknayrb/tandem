@@ -115,7 +115,8 @@ export function writeCopy(
   const tree = placePictures(draft, answers);
   if (isEmpty(tree)) return null;
   const container = writeBody(draft, tree);
-  const { style, fonts } = starterFor(bodyText(container), pageSize);
+  const { style, fonts, boxes } = starterFor(bodyText(container), pageSize);
+  draft.report.boxes = boxes;
   const { sections, ...rest } = withSection(container, "style", style);
   const assets = [...fonts.map((f) => assetSection(f.id, "font/ttf", f.base64)), ...packed];
   return {

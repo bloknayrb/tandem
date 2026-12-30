@@ -119,6 +119,7 @@ const PAGE_KILLERS: [what: string, source: string][] = [
   ["a protocol with nothing after it", "[x](https://)"],
   ["a picture not packed", "![x](x.png)"],
   ["a picture on the web", "![x](https://example.com/x.png)"],
+  ["a picture at half an address", "![x](https://) ![y](//) <img src='https://'>"],
   ["a picture in its address", "![x](data:image/png;base64,AAAA)"],
   ["a tag", "<kbd>x</kbd>"],
   ["a comment", "x<!-- hidden -->"],
@@ -133,6 +134,8 @@ const PAGE_KILLERS: [what: string, source: string][] = [
   ["Korean", "한국어"],
   ["emoji joined together", "👩‍👩‍👧"],
   ["a flag", "🇳🇴"],
+  ["a rare Chinese character", "𠮷 and 葛\u{E0100}"],
+  ["a musical sign", "𝄞"],
   ["a rare sign", "⌘ ⸙ ꙮ"],
   ["a formula", "$\\frac{a}{b}$"],
   ["a footnote", "x[^1]"],
@@ -267,7 +270,18 @@ describe("what is changed is counted", () => {
     ["a tag", "<kbd>x</kbd>", "x", { html: 1 }],
     ["a comment", "a <!-- note --> b", "a  b", { "html-comment": 1 }],
     ["a comment block", "<!-- note -->\n\na", "a", { "html-comment": 1 }],
-    ["a script", "a <script>x()</script>b", "a b", { html: 1 }],
+    ["a script", "a <script>x()</script>b", "a b", { "html-hidden": 1 }],
+    ["a template block", "<template><p>x</p></template>\n\na", "a", { "html-hidden": 1 }],
+    ["a style never closed", "a <style>b", "a b", { html: 1 }],
+    ["an alert's mark alone", "> [!NOTE]\n>\n> Text", "> **Note**\n>\n> Text", { alert: 1 }],
+    ["a dollar sign escaped", "Price: \\$x\\$", "Price: $x$", {}],
+    ["a line end from elsewhere", "a\u2028b", "a b", { character: 1 }],
+    [
+      "a footnote cited twice",
+      "a[^1] b[^1]\n\n[^1]: n",
+      "a\\[1\\] b\\[1\\]\n\n---\n\n1. n",
+      { footnote: 1 },
+    ],
     ["an alert", "> [!WARNING]\n> Hot.", "> **Warning**\n>\n> Hot.", { alert: 1 }],
     ["a break in a cell", "| a<br>b |\n|---|", "| a b |\n|--|", { break: 1 }],
     ["a formula", "a $x^2$ b", "a $x^2$ b", { math: 1 }],
@@ -339,7 +353,7 @@ describe("what is changed is counted", () => {
     expect(body).toBe(
       "a\\[1\\] c\\[2\\] d\\[1\\]\n\n---\n\n1. Second.\n2. First, see\\[3\\].\n3. Third.\n4. Unused.",
     );
-    expect(report.changes).toEqual({ footnote: 5 });
+    expect(report.changes).toEqual({ footnote: 4 });
   });
 
   it("writes a formula block as code", () => {
@@ -440,6 +454,11 @@ describe("pictures", () => {
       "![x](a.png) ![y](a.png) <img src='b/c.jpg'> ![z](https://e.com/z.png) ![w](//e.com/w.png) ![v](data:image/png;base64,AA) ![r]\n\n[r]: d.png",
     );
     expect(pictures).toEqual(["a.png", "b/c.jpg", "d.png"]);
+  });
+
+  it("asks for no file where the address is empty", () => {
+    expect(read("![x]()").pictures).toEqual([]);
+    expect(good("![x]()").body).toBe("x");
   });
 
   it("packs the same bytes once, wherever the picture stands", () => {
