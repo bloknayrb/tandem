@@ -179,7 +179,7 @@ describe("LicenseBanner live region", () => {
     await tick();
     const text = q(container, "license-trial-banner")?.textContent ?? "";
     expect(text).toContain("The editor is always free.");
-    expect(text).toContain("to keep the AI after that");
+    expect(text).toContain("to keep the AI,");
     expect(text).not.toContain("keep editing");
     // A literal, not TANDEM_PURCHASE_URL: the link must open the checkout, and
     // comparing against the constant would pass if it went back to the home page.
@@ -193,8 +193,8 @@ describe("LicenseBanner live region", () => {
     const { container } = render(LicenseBanner, { props: { onRemindersOff: () => {} } });
     await tick();
     const text = q(container, "license-trial-banner")?.textContent ?? "";
-    expect(text).toContain("Beta tester who sent feedback?");
-    expect(text).toContain("for your free license");
+    expect(text).toContain("Sent beta feedback?");
+    expect(text).toContain("for a free one");
     const link = q(container, "license-trial-beta");
     expect(link?.getAttribute("href")).toBe(`mailto:${TANDEM_SUPPORT_EMAIL}`);
   });

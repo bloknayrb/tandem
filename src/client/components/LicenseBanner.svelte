@@ -90,21 +90,23 @@ const snoozeDays = $derived(trialSnoozeDays(ui.trialDaysRemaining));
             target="_blank"
             rel="noopener noreferrer">Buy a license</a
           >
-          to keep the AI after that, or activate one in Settings → License.
-          <!-- The README promises beta testers who sent feedback a free license
+          to keep the AI, or activate one in Settings → License.
+          <!-- Every word counts here: one more line of banner at 1200x800 and the
+               Console theme loses its key column (console-keys.spec.ts).
+               The README promises beta testers who sent feedback a free license
                (ADR-040), signed by hand on request. Without this line the banner
                points such a tester at the purchase link. `target="_blank"` as
                for the buy link: the desktop WebView has no handler for a
                same-window `mailto:` navigation, and the editor's own links
                reach the mail client through `window.open` (`openHref`). -->
-          Beta tester who sent feedback? Email
+          Sent beta feedback? Email
           <a
             class="license-trial-banner__buy"
             data-testid="license-trial-beta"
             href={`mailto:${TANDEM_SUPPORT_EMAIL}`}
             target="_blank"
             rel="noopener noreferrer">{TANDEM_SUPPORT_EMAIL}</a
-          > for your free license.
+          > for a free one.
         {/if}
       </span>
       {#if !unverifiable}

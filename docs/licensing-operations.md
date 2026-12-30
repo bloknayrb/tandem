@@ -364,8 +364,8 @@ The flip choreography also actively misleads them if left alone:
   beta license that it's unnecessary, so they archive it and lose it.
 - **Post-flip**, the trial banner said only "N of 14 days left… Buy a license" —
   which reads as "you need to pay" to someone who was promised otherwise. It now
-  adds "Beta tester who sent feedback? Email support@tandem.ink for your free
-  license." (#2698).
+  adds "Sent beta feedback? Email support@tandem.ink for a free one." (#2698,
+  shortened 2026-12-30).
 
 Before flipping, decide and do:
 

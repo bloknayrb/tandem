@@ -284,7 +284,7 @@ type ModalScope = {
  * banner makes the waiver stale and the run red, which is the review prompt.
  */
 const TRIAL_BANNER_TEXT =
-  '[data-testid="license-trial-banner"] <span.license-trial-banner__text> "of 14 days left in your free trial of the AI features. The editor is always free.  to keep the AI after that, or activate one in Settings → License. Beta tester who sent feedback? Email  for your free license."';
+  '[data-testid="license-trial-banner"] <span.license-trial-banner__text> "of 14 days left in your free trial of the AI features. The editor is always free.  to keep the AI, or activate one in Settings → License. Sent beta feedback? Email  for a free one."';
 function trialBannerWaiver(popover: string, by: RegExp): IncompleteWaiver {
   return {
     reason: `the trial banner, partly under the open ${popover}; measured unobscured on app chrome`,
