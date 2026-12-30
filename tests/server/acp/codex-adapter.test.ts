@@ -285,6 +285,9 @@ const says = JSON.parse(fs.readFileSync(path.join(__dirname, "says.json"), "utf8
 if (args[0] === "--version") { console.log(says.version); process.exit(0); }
 const limited = args.includes("-c") && !says.ignoresLimits;
 const off = args.includes("--disable") && args[args.indexOf("--disable") + 1] === "shell_tool";
+const plugin = says.plugin && args[args.indexOf("plugins") - 1] !== "--disable";
+// A server the config does not have, once its plugin is off.
+if (!plugin && args.some((arg) => arg.includes('"from-plugin"='))) process.exit(1);
 if (args.includes("app-server")) {
   if (says.noAnswer) process.exit(0);
   process.stdout.write('Update available!\\n{"id":1,"result":{}}\\n{"method":"other"}\\n');
@@ -308,11 +311,14 @@ if (args.includes("app-server")) {
   if (says.listsNothing) process.exit(0);
   console.log("shell_tool  stable  " + (says.ignoresLimits || !off));
   console.log("tool_call_mcp_elicitation  stable  true");
+  if (says.plugin) console.log("plugins  stable  " + plugin);
   for (const name of says.keepsOn ?? []) console.log(name + "  stable  true");
 } else {
   if (says.broken) { console.error("bad config: secret-value"); process.exit(1); }
   const enabled = !limited || fs.existsSync(path.join(__dirname, "added"));
-  console.log(JSON.stringify([{ name: "notes", enabled }]));
+  const servers = [{ name: "notes", enabled }];
+  if (plugin) servers.push({ name: "from-plugin", enabled: true });
+  console.log(JSON.stringify(servers));
 }
 `;
   const says = (over: object = {}) =>
@@ -400,6 +406,17 @@ if (args.includes("app-server")) {
     says({ version: "codex-cli 1.7.0", keepsOn: ["brand_new"], noRequirements: true });
     expect(await launch()).toMatchObject({ ok: true });
     log.mockRestore();
+  });
+
+  it("starts one with a plugin that brings its own server", async () => {
+    says({ plugin: true });
+    const found = await launch();
+    if (!found.ok) throw new Error(found.detail);
+    expect(JSON.parse(found.env.CODEX_CONFIG ?? "")).toMatchObject({
+      features: { plugins: false },
+      mcp_servers: { notes: { enabled: false } },
+    });
+    expect(found.env.CODEX_CONFIG).not.toContain("from-plugin");
   });
 
   it("starts one whose config has a dead name switched off, not one switched on", async () => {

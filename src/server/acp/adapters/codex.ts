@@ -138,8 +138,11 @@ async function resolveLaunch(
   }
   let limits: CodexLimits;
   try {
-    const [known, configured] = await Promise.all([features(cli), servers(cli)]);
-    limits = codexLimits(known.keys(), configured.keys());
+    const known = [...(await features(cli)).keys()];
+    // With plugins off already: Codex refuses a config that names a server which
+    // only a plugin brings, even to switch it off.
+    const configured = await servers(cli, limitArguments(codexLimits(known, [])));
+    limits = codexLimits(known, configured.keys());
   } catch {
     return UNREADABLE;
   }
