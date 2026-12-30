@@ -764,7 +764,7 @@ describe("ACP pure view helpers & App wiring pins", () => {
     const stopped = (over: Partial<AcpStatusResponse> = {}) =>
       acpStatusView(makeStatus({ state: "stopped", ...over }), 0, true);
     expect(stopped()).toMatchObject({ tone: "muted", detail: "It starts when you write to it." });
-    // Writing to it starts nothing while the setup window is still open.
+    // Writing to it starts nothing before the first setup is finished.
     expect(stopped({ waitsForSetup: true })?.detail).toBe(
       "It can start once you finish setting up Tandem.",
     );
