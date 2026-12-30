@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import {
   type CopyRequest,
-  canCopyAsPmd,
   preparePmdCopy,
+  saveAsNote,
   savePmdCopy,
   usualPageSize,
 } from "../../src/client/utils/pmd-copy";
@@ -15,7 +15,7 @@ import {
   leftPictures,
   pagesSentences,
 } from "../../src/client/utils/pmd-copy-words";
-import type { ChangeKind, CopyReport, PreparedCopy } from "../../src/shared/pmd/copy";
+import { type ChangeKind, canCopyAsPmd, type PreparedCopy } from "../../src/shared/pmd/copy";
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => {
@@ -54,7 +54,9 @@ describe("preparePmdCopy", () => {
   it.each([
     [{ error: "CANNOT_COPY", reason: "empty" }, 422, "nothing in this document"],
     [{ error: "CANNOT_COPY", reason: "too-deep" }, 422, "nested deeper"],
-    [{ error: "CANNOT_COPY", reason: "toString" }, 422, "just now"],
+    [{ error: "CANNOT_COPY", reason: "installed" }, 422, "came with Tandem"],
+    [{ error: "CANNOT_COPY", reason: "superseded" }, 409, "Another Tandem window"],
+    [{ error: "CANNOT_COPY", reason: "toString" }, 422, "couldn't make"],
     [{ error: "UNAVAILABLE", reason: "not-loaded" }, 503, "still opening"],
     [{ error: "FORBIDDEN" }, 403, "just now"],
   ])("puts %j in words", async (body, status, words) => {
@@ -74,11 +76,30 @@ describe("preparePmdCopy", () => {
 describe("savePmdCopy", () => {
   it.each([
     [{ data: { documentId: "x", fileName: "a.pmd" } }, 200, { kind: "saved", fileName: "a.pmd" }],
-    [{ error: "CANNOT_COPY", reason: "gone" }, 409, { kind: "gone" }],
     [
-      { error: "PERMISSION_DENIED", message: "No room." },
-      403,
-      { kind: "failed", message: "No room." },
+      { data: { documentId: null, fileName: "a.pmd" } },
+      200,
+      { kind: "unopened", fileName: "a.pmd" },
+    ],
+    [
+      { error: "CANNOT_COPY", reason: "gone" },
+      409,
+      { kind: "again", message: expect.stringContaining("expired") },
+    ],
+    [
+      { error: "CANNOT_COPY", reason: "changed" },
+      409,
+      { kind: "again", message: expect.stringContaining("has changed") },
+    ],
+    [
+      { error: "CANNOT_COPY", reason: "full" },
+      409,
+      { kind: "failed", message: expect.stringContaining("disk is full") },
+    ],
+    [
+      { error: "INTERNAL", message: "ENOENT /home/me/x" },
+      500,
+      { kind: "failed", message: "The copy couldn't be saved. Try again." },
     ],
   ])("reads %j", async (body, status, outcome) => {
     fetchMock.mockResolvedValueOnce(answer(body, status));
@@ -108,11 +129,18 @@ it("offers the copy for Markdown files on disk alone", () => {
   expect(canCopyAsPmd({ format: "txt", source: "file" })).toBe(false);
 });
 
+it("points from Save As to the copy only where there can be one", () => {
+  expect(saveAsNote("/a/b.pmd", "md", "md")).toContain("Save a copy as Portable Markdown");
+  expect(saveAsNote("/a/b.pmd", "md", "txt")).not.toContain("Portable Markdown");
+  expect(saveAsNote("/a/b.html", "md", "md")).toContain("only .md and .txt");
+});
+
 describe("the words", () => {
-  const report = (over: Partial<CopyReport> = {}): CopyReport => ({
-    title: "",
+  type Report = PreparedCopy["report"];
+  const report = (over: Partial<Report> = {}): Report => ({
     changes: {},
     properties: [],
+    boxes: 0,
     pictures: { packed: 0, left: [] },
     ...over,
   });
@@ -132,6 +160,7 @@ describe("the words", () => {
       "link-file": true,
       "link-heading": true,
       html: true,
+      "html-hidden": true,
       "html-comment": true,
       "picture-title": true,
       footnote: true,
@@ -140,6 +169,7 @@ describe("the words", () => {
       "front-matter-as-code": true,
       mark: true,
       "editor-mark": true,
+      "merged-cell": true,
       break: true,
       character: true,
     };
@@ -158,7 +188,7 @@ describe("the words", () => {
       }),
     );
     expect(line.name).not.toContain("\u202E");
-    expect(line.name.length).toBeLessThan(100);
+    expect(line.name.length).toBeLessThan(210);
     const [said] = changeSentences(report({ properties: Array(9).fill("a\u202Eb") }));
     expect(said).not.toContain("\u202E");
     expect(said).toContain("and 3 more");
@@ -167,8 +197,8 @@ describe("the words", () => {
   it("show a picture's name as it is on disk, and its size", () => {
     const copy = {
       included: [
-        { url: "my%20photo.jpg", bytes: 300 },
-        { url: "100%.png", bytes: 3 * 1024 * 1024 },
+        { file: "my photo.jpg", bytes: 300 },
+        { file: "100%.png", bytes: 3 * 1024 * 1024 },
       ],
     } as PreparedCopy;
     expect(includedPictures(copy)).toEqual([
@@ -177,13 +207,32 @@ describe("the words", () => {
     ]);
   });
 
+  it("name a picture that goes along in full, however long its path", () => {
+    const file = `${"deep/".repeat(80)}private.jpg`;
+    const [line] = includedPictures({ included: [{ file, bytes: 1 }] } as PreparedCopy);
+    expect(line.name).toContain(file);
+  });
+
+  it("stop listing left-out pictures at a length a window can hold", () => {
+    const left = Array.from({ length: 1203 }, (_, i) => ({
+      url: `${i}.png`,
+      reason: "web" as const,
+    }));
+    const lines = leftPictures(report({ pictures: { packed: 0, left } }));
+    expect(lines).toHaveLength(201);
+    expect(lines[200].name).toBe("And 1,003 more.");
+  });
+
   it("say what of the pages won't show", () => {
-    expect(pagesSentences({ count: 1, wideTables: 0, wideLines: 0 })).toEqual(["1 page."]);
-    expect(pagesSentences({ count: 4, wideTables: 2, wideLines: 1 })).toEqual([
+    expect(pagesSentences({ count: 1, wideTables: 0, wideLines: 0 }, 0)).toEqual(["1 page."]);
+    expect(pagesSentences({ count: 1, wideTables: 0, wideLines: 0 }, 1)[1]).toMatch(
+      /^1 character shows as a box .* The words are in the file\.$/,
+    );
+    expect(pagesSentences({ count: 4, wideTables: 2, wideLines: 1 }, 0)).toEqual([
       "4 pages.",
-      "2 tables are wider than the page and will be cut off at its edge.",
-      "1 long line of code or unbroken text is wider than the page and will be cut off at its edge.",
+      "2 tables are too wide for the page. They run into the margin and may be cut off.",
+      "Code or unbroken text is too wide for its space in 1 place. It runs into the margin and may be cut off.",
     ]);
-    expect(pagesSentences({ problem: "characters" })[0]).toContain("All of the words are in");
+    expect(pagesSentences({ problem: "characters" }, 0)[0]).toContain("All of the words are in");
   });
 });

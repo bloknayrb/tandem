@@ -121,7 +121,7 @@ The source is shown on its own when the list can't show it: TOML front matter (`
 
 Select some text and click **Link** on the selection popup or the formatting bar to open a small link editor: type or paste the address in the `https://` field and click **Apply** (or press `Enter`), or **Cancel** to back out. With the caret in an existing link, the same button opens the editor on that link; clear the field and apply to remove the link. In the desktop app, right-clicking a link also offers **Edit Link…** and **Remove Link**.
 
-Clicking a link to a web page opens it in your default browser. A relative link to another Markdown, plain-text or HTML file opens that file in a new Tandem tab, resolved from the current document's folder; a relative link in a document that hasn't been saved to disk yet.
+Clicking a link to a web page opens it in your default browser. A relative link to another Markdown, plain-text or HTML file opens that file in a new Tandem tab, resolved from the current document's folder. A link that climbs above the top of the drive is refused, and so is a relative link in a document that hasn't been saved to disk yet.
 
 ### Copy and Paste
 
@@ -361,15 +361,21 @@ beside the original, with a number after its name if that name is taken, and ope
   other. Your comments, notes, and highlights stay with the original, and a suggestion you haven't
   accepted isn't in the copy.
 - **Pictures** go in from the document's own folder and the folders inside it, if they are PNG or
-  JPEG. Hidden details such as where a photo was taken are taken out. A picture on the web becomes a
-  link, because Tandem doesn't download it.
+  JPEG. The window lists each file by its real name. Hidden details such as where a photo was taken
+  are taken out; its color profile stays, so the colors look right. A picture on the web becomes a
+  link, because Tandem doesn't download it. A document in your home folder gets no pictures.
 - **What a `.pmd` can't hold is changed to the nearest thing it can**, and the window lists each kind
   with a count. Footnotes become a numbered list at the end, formulas are shown as you typed them,
-  callouts become quotes, and links to other files become plain text.
+  callouts become quotes, merged table cells become single ones, and links to other files become
+  plain text.
 - **Fonts** for Latin, Greek, and Cyrillic text go into the file, so it looks the same on every
   computer. Chinese, Japanese, and Korean characters show as boxes on the pages. Tandem can't lay
   out Arabic, Hebrew, Hindi, Thai, or Burmese text yet, so a copy with any has no pages to show. In
   both cases the words are in the file.
+- **If you change the original while the window is open**, Tandem makes the copy again before saving,
+  so what you save is what the window described.
+- **A file that came with Tandem**, such as the sample document, has to be saved somewhere of your own
+  first: an update could remove a copy made beside it.
 - **A scratchpad or an uploaded file** has to be saved as a Markdown file first, with Save As.
 
 ### Line breaks in plain text

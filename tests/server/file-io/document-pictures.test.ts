@@ -1,5 +1,6 @@
 import {
   copyFileSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
@@ -9,7 +10,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, parse } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
+
+vi.mock(import("node:fs"), async (importOriginal) => {
+  const real = await importOriginal();
+  return { ...real, lstatSync: vi.fn(real.lstatSync) as unknown as typeof real.lstatSync };
+});
+
 import {
   pictureFolder,
   picturePlace,
@@ -142,6 +149,20 @@ describe("readDocumentPictures", () => {
     ]);
   });
 
+  it("names the file itself, however the address is written", async () => {
+    const read1 = async (url: string) => {
+      const [p] = await read([url]);
+      return "file" in p ? p.file : p;
+    };
+    expect(await read1("./img//my%20photo.jpg?holiday.png#cat.png")).toBe("img/my photo.jpg");
+    expect(await read1("%70hoto.jpg")).toBe("photo.jpg");
+  });
+
+  it.skipIf(process.platform === "win32")("names the file a link leads to", async () => {
+    symlinkSync(join(docs, "img", "my photo.jpg"), join(docs, "harmless.jpg"));
+    expect(await read(["harmless.jpg"])).toMatchObject([{ file: "img/my photo.jpg" }]);
+  });
+
   it("stops at the room there is, and goes on with what still fits", async () => {
     const [small] = await read(["photo.jpg"]);
     const room = "base64" in small ? small.base64.length : 0;
@@ -158,10 +179,18 @@ describe("readDocumentPictures", () => {
     expect(got.slice(200)).toEqual(["too-many", "too-many"]);
   });
 
-  it("answers `time` past its limit, and stops when nobody waits", async () => {
-    const late = await answers(["photo.jpg", "tagged.png"], { timeLimitMs: 0 });
-    expect(late.at(-1)).toBe("time");
+  it("stops when nobody waits", async () => {
     expect(await read(["photo.jpg"], { signal: AbortSignal.abort() })).toEqual([]);
+  });
+
+  it("answers `time` in a list of names that aren't there, and looks up only so many", async () => {
+    const urls = Array.from({ length: 1003 }, (_, i) => `none-${i}.png`);
+    expect((await answers(urls, { timeLimitMs: 1 })).slice(990, 1000)).toEqual(
+      Array(10).fill("time"),
+    );
+    const all = await answers(urls);
+    expect(all.slice(0, 1000).every((a) => a === "missing")).toBe(true);
+    expect(all.slice(1000)).toEqual(Array(3).fill("too-many"));
   });
 });
 
@@ -173,5 +202,19 @@ describe("pictureFolder", () => {
     expect(pictureFolder(root, join(docs, ".git"))).toBeNull();
     expect(pictureFolder(parse(docs).root, docs)).toBeNull();
     expect(pictureFolder(join(docs, "none"))).toBeNull();
+  });
+
+  it("knows the home folder by itself, not only by its name", () => {
+    // What a disk without case, or a short name, does to `homedir()`: the same
+    // folder under a name that compares unlike. A bind mount would be another.
+    const other = join(root, "other-name");
+    mkdirSync(other);
+    expect(pictureFolder(docs, other)).toBe(docs);
+    const lstat = vi.mocked(lstatSync);
+    const actual = lstat.getMockImplementation() as (...args: unknown[]) => unknown;
+    lstat.mockImplementation(((p: unknown, o: unknown) =>
+      actual(p === other ? docs : p, o)) as never);
+    expect(pictureFolder(docs, other)).toBeNull();
+    lstat.mockImplementation(actual as never);
   });
 });

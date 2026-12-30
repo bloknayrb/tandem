@@ -12,6 +12,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { SAVEABLE_FORMATS } from "../../shared/constants.js";
 import type { EditableTier } from "../../shared/editable-tier.js";
+import { pathBelow } from "../file-io/path-below.js";
 import { expandShortNames } from "../file-io/short-names.js";
 import { findRepoFile } from "../mcp/repo-files.js";
 import { isTauriSidecar } from "../platform.js";
@@ -48,12 +49,12 @@ function placeInInstall(filePath: string): string | null | undefined {
   if (installRoot === "unread") installRoot = findInstallRoot();
   if (installRoot === null) return null;
   if (installRoot === undefined) return undefined;
-  // macOS volumes usually ignore case and `path.relative` does not (on Windows it does).
-  const fold = (p: string) => (process.platform === "darwin" ? p.toLowerCase() : p);
-  const rel = path.relative(fold(installRoot), fold(filePath));
-  const outside = rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel);
-  return outside ? null : rel;
+  return pathBelow(installRoot, filePath);
 }
+
+/** Whether an update or a reinstall can take the file's folder away, `sample/` included. */
+export const isInInstallFolder = (filePath: string): boolean =>
+  typeof placeInInstall(filePath) === "string";
 
 /**
  * A file inside the installed app opens read-only however it is opened, so

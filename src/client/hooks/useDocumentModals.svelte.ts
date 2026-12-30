@@ -1,8 +1,9 @@
 import { canCompareWithBackups } from "../../shared/constants";
+import { canCopyAsPmd } from "../../shared/pmd/copy";
 import type { TandemNotification } from "../../shared/types";
 import type { CommentsExportSnapshot } from "../panels/comments-export";
 import type { OpenTab } from "../types";
-import { canCopyAsPmd, PMD_COPY_KIND } from "../utils/pmd-copy";
+import { PMD_COPY_KIND } from "../utils/pmd-copy";
 
 export interface DocumentModalsDeps {
   getTabs: () => readonly OpenTab[];
@@ -138,7 +139,11 @@ export function createDocumentModals(deps: DocumentModalsDeps) {
         return;
       }
       if (deps.isInSourceView(documentId)) {
-        say("pmd-copy-source-view", "info", "Leave source view to save a Portable Markdown copy.");
+        say(
+          `pmd-copy-source-view:${documentId}`,
+          "info",
+          `Leave source view in ${target.fileName} to save a Portable Markdown copy.`,
+        );
         return;
       }
       open = { kind: "pmd-copy", documentId };

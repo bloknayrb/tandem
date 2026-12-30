@@ -317,12 +317,18 @@ pictures a document names and writes a new file from text anyone may have writte
   neither `../` nor a link out of the folder reaches another file. A document in a home folder or at
   the top of a drive gets none. Nothing is fetched from the web. This matters because the copy is
   made to be given away: a document from someone else could name a picture the user never meant to
-  share. The window lists every picture that goes in, before anything is written.
+  share. The window lists every file that goes in by its real path below the folder, not by the
+  address in the text, which can be written to look like another one, before anything is written.
 - **Pictures are rebuilt, not copied.** Only the parts that draw a PNG or JPEG are kept
-  (`file-io/pmd/picture-bytes.ts`), so a photo's place, time, and camera don't travel.
-- **The window gets counts, front matter field names, and picture addresses**, never the document's
-  text or a picture's bytes, and logs hold counts and fixed codes only.
-- **On Windows, a copy of an internet file is marked as one**, as a PDF is below.
+  (`file-io/pmd/picture-bytes.ts`), so a photo's place, time, and camera don't travel. The color profile does,
+  because the colors are wrong without it; it can name the device or program that made it.
+- **The window gets counts, front matter field names, the names of the picture files that go in, and
+  the addresses of those left out**, never the document's text or a picture's bytes, and logs hold
+  counts and fixed codes only.
+- **The new file takes on nothing Tandem keeps for another one.** Its name is one Tandem remembers
+  nothing under, and opening it skips the search that hands a renamed file its comments back.
+- **On Windows, the copy is marked as from the internet when the original still carries the mark**,
+  as a PDF is below. Some programs drop the mark when they save, and then neither has it.
 
 ### A `.pmd` exported as a PDF
 

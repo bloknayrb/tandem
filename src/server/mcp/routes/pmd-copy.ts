@@ -3,10 +3,9 @@ import type { CopyRefusal, PageSize } from "../../../shared/pmd/copy.js";
 import { assertLoopbackForMutation } from "../../integrations/api-routes.js";
 import { type OwnWindowPolicy, refuseNotOwnWindow } from "../../models/own-window.js";
 import { applyUserOpenDefault } from "../../ownership/changes.js";
-import { getDocument } from "../../yjs/provider.js";
 import { copyableDoc, prepareCopy, saveCopy } from "../pmd-copy.js";
 import { sendApiError } from "./_shared.js";
-import { covers, MAX_SV_CHARS } from "./pmd-pages.js";
+import { caughtUpDoc } from "./pmd-pages.js";
 
 /**
  * "Save a copy as Portable Markdown" (`mcp/pmd-copy.ts`), for a `.md` file.
@@ -19,7 +18,8 @@ import { covers, MAX_SV_CHARS } from "./pmd-pages.js";
  * window that gives up on the request ends the work.
  *
  * POST /api/pmd/copy/save `{ token }`: write that copy beside its original,
- * under a name nobody has, and open it. No path is accepted (#1654).
+ * under a name nobody has, and open it. Answers `{ data: SavedCopy }`, or why
+ * not (`SaveRefusal`). No path is accepted (#1654), and none is logged.
  *
  * Tandem's own window only, by its exact origin, like `pmd-comments.ts`: the
  * second writes a file, and the first names the pictures in the document's
@@ -58,18 +58,8 @@ export function makePmdCopyHandler(policy: OwnWindowPolicy | undefined) {
     if (typeof sv !== "string" || typeof pictures !== "boolean") {
       return badRequest(res, "sv must be a string and pictures true or false.");
     }
-    const doc = getDocument(open.id);
-    if (!doc) {
-      // The room is not loaded yet (just after a restart) or is being swapped.
-      res.status(503).json({ error: "UNAVAILABLE", reason: "not-loaded" });
-      return;
-    }
-    const covered = sv.length > MAX_SV_CHARS ? true : covers(doc, sv);
-    if (covered === null) return badRequest(res, "A state vector is required.");
-    if (!covered) {
-      res.json({ behind: true });
-      return;
-    }
+    const doc = caughtUpDoc(res, open.id, sv);
+    if (!doc) return;
     // "close" also follows a finished answer, which leaves the copy held.
     const unwanted = new AbortController();
     res.once("close", () => {
@@ -100,7 +90,7 @@ export function makePmdCopySaveHandler(policy: OwnWindowPolicy | undefined) {
         return;
       }
       // The user's own new file: ownership's default rule, as for a convert (#2358).
-      applyUserOpenDefault(saved.documentId);
+      if (saved.documentId !== null) applyUserOpenDefault(saved.documentId);
       res.json({ data: saved });
     } catch (err: unknown) {
       sendApiError(res, err);

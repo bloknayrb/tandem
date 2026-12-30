@@ -6,12 +6,13 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  besidePath,
   carryInternetMark,
+  freeNameBeside,
   writeBeside,
 } from "../../../src/server/file-io/new-file-beside.js";
 
@@ -23,13 +24,17 @@ beforeEach(() => {
   source = join(dir, "v1.2 notes.md");
   writeFileSync(source, "# Notes");
 });
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
+afterEach(() => {
+  vi.restoreAllMocks();
+  rmSync(dir, { recursive: true, force: true });
+});
 
 describe("writeBeside", () => {
   it("numbers a name that is in use, by a file or by `taken`", async () => {
-    expect(besidePath(source, ".pmd")).toBe(join(dir, "v1.2 notes.pmd"));
+    expect(await freeNameBeside(source, ".pmd")).toBe("v1.2 notes.pmd");
     writeFileSync(join(dir, "v1.2 notes.pmd"), "other");
     const taken = async (p: string) => p.endsWith("-1.pmd");
+    expect(await freeNameBeside(source, ".pmd", taken)).toBe("v1.2 notes-2.pmd");
     const target = await writeBeside(source, ".pmd", "new", taken);
     expect(target).toBe(join(dir, "v1.2 notes-2.pmd"));
     expect(readFileSync(target, "utf8")).toBe("new");
@@ -39,6 +44,37 @@ describe("writeBeside", () => {
   it.skipIf(WIN)("counts a link to nothing as a name in use, and never replaces it", async () => {
     symlinkSync(join(dir, "nowhere"), join(dir, "v1.2 notes.pmd"));
     expect(await writeBeside(source, ".pmd", "new")).toBe(join(dir, "v1.2 notes-1.pmd"));
+  });
+
+  it("leaves alone a file that took the name after it was found free", async () => {
+    const first = join(dir, "v1.2 notes.pmd");
+    const target = await writeBeside(source, ".pmd", "new", async (p) => {
+      if (p === first) writeFileSync(first, "theirs");
+      return false;
+    });
+    expect(target).toBe(join(dir, "v1.2 notes-1.pmd"));
+    expect(readFileSync(first, "utf8")).toBe("theirs");
+  });
+
+  it("gives two at once a file each", async () => {
+    const [a, b] = await Promise.all(["one", "two"].map((t) => writeBeside(source, ".pmd", t)));
+    expect(a).not.toBe(b);
+    expect([readFileSync(a, "utf8"), readFileSync(b, "utf8")]).toEqual(["one", "two"]);
+  });
+
+  it("leaves nothing behind when the write fails", async () => {
+    const full = Object.assign(new Error("full"), { code: "ENOSPC" });
+    vi.spyOn(fs, "rename").mockRejectedValue(full);
+    await expect(writeBeside(source, ".pmd", "new")).rejects.toBe(full);
+    expect(readdirSync(dir)).toEqual(["v1.2 notes.md"]);
+  });
+
+  it("carries the internet mark", async () => {
+    // Off Windows the stream is an ordinary file name.
+    vi.spyOn(process, "platform", "get").mockReturnValue("win32");
+    writeFileSync(`${source}:Zone.Identifier`, "[ZoneTransfer]\r\nZoneId=3\r\n");
+    const target = await writeBeside(source, ".pmd", "new");
+    expect(readFileSync(`${target}:Zone.Identifier`, "utf8")).toContain("ZoneId=3");
   });
 });
 

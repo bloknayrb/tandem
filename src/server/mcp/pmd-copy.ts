@@ -4,8 +4,8 @@
  *
  * The first makes the whole file and says what it lost on the way; the second
  * writes those bytes, so what is saved is what was reported. Nothing of the
- * document goes back to the window but its name, counts, and the addresses of
- * its pictures.
+ * document goes back to the window but its name, counts, the names of its
+ * front matter fields, and those of its pictures.
  *
  * One copy is held at a time, for five minutes: the window shows one, and asks
  * for another whenever a choice in it changes. The original is never written.
@@ -15,26 +15,26 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type * as Y from "yjs";
 import { MAX_FILE_SIZE } from "../../shared/constants.js";
-import type {
-  CopyPages,
-  CopyRefusal,
-  CopyReport,
-  PageSize,
-  PreparedCopy,
+import {
+  type CopyPages,
+  type CopyRefusal,
+  type CopyReport,
+  canCopyAsPmd,
+  type PageSize,
+  type PreparedCopy,
+  type SavedCopy,
+  type SaveRefusal,
 } from "../../shared/pmd/copy.js";
-import { docHash } from "../annotations/doc-hash.js";
-import { commentChoice } from "../annotations/pmd-comment-store.js";
-import { envelopeFilePresent } from "../annotations/store.js";
-import { openFromDisk } from "../documents/open.js";
+import { isInInstallFolder } from "../documents/editable-tier.js";
 import { getOpenDocs, type OpenDoc } from "../documents/registry.js";
-import { readDocumentPictures } from "../file-io/document-pictures.js";
+import { type ReadPicture, readDocumentPictures } from "../file-io/document-pictures.js";
 import { stripBom, toLf } from "../file-io/line-endings.js";
-import { countUnwrittenMarks } from "../file-io/lost-marks.js";
+import { countUnwritten, type Unwritten } from "../file-io/lost-marks.js";
 import { saveMarkdown } from "../file-io/markdown.js";
-import { besidePath, writeBeside } from "../file-io/new-file-beside.js";
-import type { CopyPicture } from "../file-io/pmd/new-file/write.js";
 import { type CopyOutcome, cancelCopy, makeCopy } from "../file-io/pmd-new-file.js";
-import { sessionNamesNewestFirst } from "../session/manager.js";
+import { changesOf } from "../yjs/content-changes.js";
+import { getDocument } from "../yjs/provider.js";
+import { newFileName, openNewFile, writeNewFile } from "./new-file-tab.js";
 
 export const COPY_KEPT_MS = 5 * 60_000;
 
@@ -45,7 +45,9 @@ interface Held {
   token: string;
   documentId: string;
   text: string;
-  expires: number;
+  /** What it was made from: the content of `doc` after this many changes. */
+  doc: Y.Doc;
+  changes: number;
 }
 
 let held: Held | null = null;
@@ -59,7 +61,7 @@ function hold(copy: Held | null): void {
   if (!copy) return;
   dropLater = setTimeout(() => {
     held = null;
-  }, copy.expires - Date.now());
+  }, COPY_KEPT_MS);
   dropLater.unref();
 }
 
@@ -76,10 +78,10 @@ export interface CopyChoices {
   pictures: boolean;
 }
 
-/** The open `.md` file `id` names, or undefined. Scratchpads and uploads have no folder. */
+/** The open `.md` file `id` names, or undefined. */
 export function copyableDoc(id: unknown): OpenDoc | undefined {
   const open = typeof id === "string" ? getOpenDocs().get(id) : undefined;
-  return open?.format === "md" && open.source === "file" ? open : undefined;
+  return canCopyAsPmd(open) ? open : undefined;
 }
 
 /**
@@ -94,15 +96,18 @@ export async function prepareCopy(
   unwanted: AbortSignal,
 ): Promise<PreparedCopy | CopyRefusal> {
   dropCopy();
+  // The new file would go with the folder at the next update.
+  if (isInInstallFolder(open.filePath)) return "installed";
   const mine = newest;
   unwanted.addEventListener("abort", () => {
     if (mine === newest) dropCopy();
   });
   const { id: documentId, filePath } = open;
   const markdown = stripBom(toLf(saveMarkdown(doc)));
-  const unwritten = countUnwrittenMarks(doc);
+  const unwritten = countUnwritten(doc);
+  const changes = changesOf(doc);
   const maxChars = Math.max(0, MAX_FILE_SIZE - FONTS_RESERVE - 2 * Buffer.byteLength(markdown));
-  let read: CopyPicture[] = [];
+  let read: ReadPicture[] = [];
   const made = await makeCopy({
     markdown,
     name: path.basename(filePath, path.extname(filePath)),
@@ -114,31 +119,40 @@ export async function prepareCopy(
       return read;
     },
   });
+  // Where it can't be told, the save says why.
+  const fileName = await newFileName(filePath, ".pmd").catch(
+    () => `${path.basename(filePath, path.extname(filePath))}.pmd`,
+  );
   if (mine !== newest) return "superseded";
   if (!made.ok) return refusal(made.reason);
   const token = randomUUID();
-  hold({ token, documentId, text: made.text, expires: Date.now() + COPY_KEPT_MS });
+  hold({ token, documentId, text: made.text, doc, changes });
+  const { title: _, ...report } = withUnwritten(made.report, unwritten);
   return {
     token,
-    fileName: path.basename(besidePath(filePath, ".pmd")),
-    report: withUnwritten(made.report, unwritten),
+    fileName,
+    report,
     included: included(read, made.report),
     pages: pagesOf(made.pages),
   };
 }
 
-function withUnwritten(report: CopyReport, count: number): CopyReport {
-  if (count === 0) return report;
-  return { ...report, changes: { ...report.changes, "editor-mark": count } };
+function withUnwritten(report: CopyReport, { marks, mergedCells }: Unwritten): CopyReport {
+  const changes = { ...report.changes };
+  if (marks > 0) changes["editor-mark"] = marks;
+  if (mergedCells > 0) changes["merged-cell"] = mergedCells;
+  return { ...report, changes };
 }
 
-function included(read: readonly CopyPicture[], report: CopyReport): PreparedCopy["included"] {
+/** Each file once, whatever addresses name it. */
+function included(read: readonly ReadPicture[], report: CopyReport): PreparedCopy["included"] {
   const left = new Set(report.pictures.left.map((p) => p.url));
-  return read.flatMap((p) =>
-    "base64" in p && !left.has(p.url)
-      ? [{ url: p.url, bytes: Buffer.byteLength(p.base64, "base64") }]
-      : [],
-  );
+  const files = new Map<string, number>();
+  for (const p of read) {
+    if (!("base64" in p) || left.has(p.url)) continue;
+    files.set(p.file ?? p.url, Buffer.byteLength(p.base64, "base64"));
+  }
+  return [...files].map(([file, bytes]) => ({ file, bytes }));
 }
 
 const CHARACTER_PROBLEMS = new Set(["missing-glyph", "unsupported-script", "not-implemented"]);
@@ -167,14 +181,6 @@ function refusal(reason: Extract<CopyOutcome, { ok: false }>["reason"]): CopyRef
   }
 }
 
-/** Why a prepared copy could not be saved: it is no longer held, or its original is closed. */
-export type SaveRefusal = "gone" | "closed";
-
-export interface SavedCopy {
-  documentId: string;
-  fileName: string;
-}
-
 /**
  * Write the held copy beside its original and open it. The copy is taken
  * before the first await, so a second press writes nothing, and given back
@@ -183,39 +189,43 @@ export interface SavedCopy {
 export async function saveCopy(token: string): Promise<SavedCopy | SaveRefusal> {
   if (!held || held.token !== token) return "gone";
   const copy = held;
-  // The document as it is now: it may have been renamed or closed since.
-  const open = copyableDoc(copy.documentId);
   hold(null);
+  // The document as it is now: it may have been renamed, closed, or changed since.
+  const open = copyableDoc(copy.documentId);
   if (!open) return "closed";
+  if (getDocument(open.id) !== copy.doc || changesOf(copy.doc) !== copy.changes) return "changed";
   const mine = newest;
   let target: string;
   try {
-    target = await writeBeside(open.filePath, ".pmd", copy.text, isRemembered);
+    target = await writeNewFile(open.filePath, ".pmd", copy.text);
   } catch (err) {
     if (mine === newest) hold(copy);
-    throw err;
+    return whyUnsaved(err);
   }
   const fileName = path.basename(target);
   try {
-    const opened = await openFromDisk(target);
-    return { documentId: opened.documentId, fileName };
+    return { documentId: (await openNewFile(target)).documentId, fileName };
   } catch (err) {
-    console.warn("[PMD] the new copy did not open:", (err as NodeJS.ErrnoException).code);
-    throw Object.assign(new Error(`${fileName} was saved, but Tandem couldn't open it.`), {
-      code: "OPEN_FAILED",
-    });
+    console.warn("[PMD] the new copy did not open:", codeOf(err));
+    return { documentId: null, fileName };
   }
 }
 
-/**
- * Whether Tandem still holds something for a path no file is at: a tab, or the
- * comments, the comment answer, or the unsaved edits of a file deleted since.
- * A new file there would take them on as its own.
- */
-async function isRemembered(candidate: string): Promise<boolean> {
-  const hash = docHash(candidate);
-  if ([...getOpenDocs().values()].some((d) => docHash(d.filePath) === hash)) return true;
-  if (commentChoice(candidate) !== undefined) return true;
-  if (await envelopeFilePresent(hash)) return true;
-  return (await sessionNamesNewestFirst(candidate)).length > 0;
+/** Node's own message would name the file, so only its code is logged. */
+const codeOf = (err: unknown) => (err as NodeJS.ErrnoException).code ?? "unknown";
+
+const WRITE_FAILURES: Record<string, SaveRefusal> = {
+  PERMISSION_DENIED: "denied",
+  EROFS: "denied",
+  ENOSPC: "full",
+  EDQUOT: "full",
+  ENOENT: "no-folder",
+  ENOTDIR: "no-folder",
+  ENAMETOOLONG: "long-name",
+};
+
+function whyUnsaved(err: unknown): SaveRefusal {
+  const code = codeOf(err);
+  console.warn("[PMD] the new copy was not saved:", code);
+  return Object.hasOwn(WRITE_FAILURES, code) ? WRITE_FAILURES[code] : "failed";
 }

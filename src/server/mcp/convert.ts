@@ -1,8 +1,7 @@
-import { openFromDisk } from "../documents/open.js";
-import { writeBeside } from "../file-io/new-file-beside.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
 import { extractMarkdown } from "./document-model.js";
 import { getCurrentDoc } from "./document-service.js";
+import { openNewFile, writeNewFile } from "./new-file-tab.js";
 
 export interface ConvertResult {
   outputPath: string;
@@ -52,11 +51,11 @@ export async function convertToMarkdown(documentId?: string): Promise<ConvertRes
     );
   }
 
-  const resolvedOutput = await writeBeside(docState.filePath, ".md", markdown);
+  const resolvedOutput = await writeNewFile(docState.filePath, ".md", markdown);
 
   // Open the new file in Tandem — include outputPath in error if this fails
   try {
-    const openResult = await openFromDisk(resolvedOutput);
+    const openResult = await openNewFile(resolvedOutput);
     return {
       outputPath: resolvedOutput,
       documentId: openResult.documentId,

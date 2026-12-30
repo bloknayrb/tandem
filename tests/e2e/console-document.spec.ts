@@ -167,6 +167,14 @@ for (const set of COLOR_SETS) {
       ["comments export", () => command("Export comments"), ".console-window"],
       ["version history", () => command("Version history"), ".console-window"],
       [
+        "copy as .pmd",
+        async () => {
+          await command("Save a copy as Portable");
+          await expect(page.getByTestId("pmd-copy-report")).toBeVisible({ timeout: 20_000 });
+        },
+        ".console-window",
+      ],
+      [
         "connect an AI",
         () =>
           page.evaluate(() => {

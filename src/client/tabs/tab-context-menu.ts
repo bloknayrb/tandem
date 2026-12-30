@@ -7,8 +7,8 @@
 
 import type { ManagedAgentKind } from "../../shared/acp/contract";
 import { isScratchpadPath, isUploadPath } from "../../shared/paths";
+import { canCopyAsPmd } from "../../shared/pmd/copy";
 import { managedAgentKind } from "../status/tandem-agent.svelte";
-import { canCopyAsPmd } from "../utils/pmd-copy";
 
 /**
  * Closed set of tab action ids Rust may emit back over `context-menu-action`.

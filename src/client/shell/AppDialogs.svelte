@@ -132,6 +132,15 @@ let {
   /** The context menu closed: the rails re-check whether to stay floated. */
   onContextMenuClosed: () => void;
 } = $props();
+
+const sayCopy = (severity: "info" | "warning", message: string) =>
+  notifications.push({
+    id: generateNotificationId(),
+    type: "general-error",
+    severity,
+    message,
+    timestamp: Date.now(),
+  });
 </script>
 
 <SettingsModal
@@ -187,13 +196,8 @@ let {
     ydoc={tab.ydoc}
     onClose={docModals.close}
     onSaved={(fileName) =>
-      notifications.push({
-        id: generateNotificationId(),
-        type: "general-error",
-        severity: "info",
-        message: `Saved a copy as ${fileName}; it is open in a new tab.`,
-        timestamp: Date.now(),
-      })}
+      sayCopy("info", `Saved a copy as ${fileName}; it is open in a new tab.`)}
+    onProblem={(message) => sayCopy("warning", message)}
   />
 {/if}
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { countUnwrittenMarks } from "../../../src/server/file-io/lost-marks.js";
+import { countUnwritten } from "../../../src/server/file-io/lost-marks.js";
 import { saveMarkdown } from "../../../src/server/file-io/markdown.js";
 
 /** A document of paragraphs, the last run of each marked with the given marks. */
@@ -19,12 +19,12 @@ function docWith(...paragraphs: Record<string, unknown>[]): Y.Doc {
   return doc;
 }
 
-describe("countUnwrittenMarks", () => {
+describe("countUnwritten", () => {
   it.each(["underline", "highlight", "superscript", "subscript", "highlight--x9"])(
     "counts %s, which a Markdown save leaves out",
     (mark) => {
       const doc = docWith({ [mark]: {} }, {}, { [mark]: {} });
-      expect(countUnwrittenMarks(doc)).toBe(2);
+      expect(countUnwritten(doc)).toEqual({ marks: 2, mergedCells: 0 });
       expect(saveMarkdown(doc)).toBe("> plain marked\n>\n> plain marked\n>\n> plain marked\n");
     },
   );
@@ -33,8 +33,21 @@ describe("countUnwrittenMarks", () => {
     "does not count %s, which it writes",
     (mark) => {
       const doc = docWith({ [mark]: mark === "link" ? { href: "https://a.test" } : {} });
-      expect(countUnwrittenMarks(doc)).toBe(0);
+      expect(countUnwritten(doc)).toEqual({ marks: 0, mergedCells: 0 });
       expect(saveMarkdown(doc)).not.toBe("> plain marked\n");
     },
   );
+
+  it("counts merged table cells", () => {
+    const doc = new Y.Doc();
+    const row = new Y.XmlElement("tableRow");
+    doc.getXmlFragment("default").insert(0, [row]);
+    const cells = [{}, { colspan: 1, rowspan: 1 }, { colspan: 2 }, { rowspan: 3 }].map((attrs) => {
+      const cell = new Y.XmlElement("tableCell");
+      for (const [k, v] of Object.entries(attrs)) cell.setAttribute(k, v as never);
+      return cell;
+    });
+    row.insert(0, cells);
+    expect(countUnwritten(doc)).toEqual({ marks: 0, mergedCells: 2 });
+  });
 });

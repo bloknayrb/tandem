@@ -33,7 +33,6 @@ import {
   type LauncherSettingsPatch,
   parseLauncherSettings,
 } from "../../shared/launcher/contract.js";
-import { isPmdPath } from "../../shared/pmd/path.js";
 import { SAVE_ERROR_CODE_SUFFIX_EXEMPT } from "../components/activityCenter.js";
 import { handFocusToEditor } from "../editor/focus-handover.js";
 import { clearDriftNudgeOptOut, driftNudgeOptedOut } from "../status/cwdDriftDismiss.svelte.js";
@@ -44,7 +43,7 @@ import { resolveDefaultDirectory } from "../utils/default-directory.js";
 import { downloadBlob } from "../utils/download-blob.js";
 import { API_BASE } from "../utils/fileUpload.js";
 import { AI_OFF_TITLE, aiOffCopy } from "../utils/license-ui.js";
-import { SAVE_AS_PMD } from "../utils/pmd-copy.js";
+import { saveAsNote } from "../utils/pmd-copy.js";
 import { addRecentFile, loadRecentFiles, saveRecentFiles } from "../utils/recentFiles.js";
 import { DOCUMENT_MODAL_ACTIONS } from "./document-modals.js";
 import { type ActionDeps, notifyUser, runBoundAction } from "./executor.js";
@@ -288,7 +287,8 @@ export async function triggerSaveAs(opts: SaveAsOptions): Promise<boolean> {
   saveAsInflight = true;
   try {
     if (isTauriRuntime()) {
-      const saved = await runTauriSaveAs(activeDocId, notify, defaultName ?? "Scratchpad.md");
+      const name = defaultName ?? "Scratchpad.md";
+      const saved = await runTauriSaveAs(activeDocId, notify, name, sourceFormat);
       if (!saved) handFocusToEditor(null);
       return saved;
     } else {
@@ -299,15 +299,11 @@ export async function triggerSaveAs(opts: SaveAsOptions): Promise<boolean> {
   }
 }
 
-const otherExtensionNote = (selected: string, format: SaveAsFormat): string =>
-  isPmdPath(selected)
-    ? SAVE_AS_PMD
-    : `Saving as ${format.toUpperCase()} — only .md and .txt are supported.`;
-
 async function runTauriSaveAs(
   activeDocId: string,
   notify: SaveAsOptions["notify"],
   defaultName: string,
+  sourceFormat: string | undefined,
 ): Promise<boolean> {
   let selected: string | null;
   try {
@@ -336,7 +332,7 @@ async function runTauriSaveAs(
   const format: SaveAsFormat = lower.endsWith(".txt") ? "txt" : "md";
   const normalizedPath = normalizeSaveAsExtension(selected, format);
   if (normalizedPath !== selected) {
-    notify("info", otherExtensionNote(selected, format));
+    notify("info", saveAsNote(selected, format, sourceFormat));
   }
 
   try {

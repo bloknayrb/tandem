@@ -27,14 +27,29 @@ vi.mock(import("../../src/server/file-watcher"), async (importOriginal) => ({
   suppressNextChange: vi.fn(),
 }));
 
-import { docHash } from "../../src/server/annotations/doc-hash.js";
+// The real ones, unless a test puts an answer in their place.
+vi.mock(import("../../src/server/file-io/pmd-new-file"), async (importOriginal) => {
+  const real = await importOriginal();
+  return { ...real, makeCopy: vi.fn(real.makeCopy) };
+});
+vi.mock(import("../../src/server/file-io/document-pictures"), async (importOriginal) => {
+  const real = await importOriginal();
+  return { ...real, readDocumentPictures: vi.fn(real.readDocumentPictures) };
+});
+
+import { contentHash, docHash } from "../../src/server/annotations/doc-hash.js";
 import { setCommentChoice } from "../../src/server/annotations/pmd-comment-store.js";
+import { type AnnotationDocV1, SCHEMA_VERSION } from "../../src/server/annotations/schema.js";
 import { envelopePath } from "../../src/server/annotations/store.js";
+import { _setInstallRootForTests } from "../../src/server/documents/editable-tier.js";
 import { openFromDisk, openScratchpad } from "../../src/server/documents/open.js";
 import { getOpenDocs } from "../../src/server/documents/registry.js";
 import { addDoc } from "../../src/server/documents/registry-testing.js";
+import { readDocumentPictures } from "../../src/server/file-io/document-pictures.js";
 import { parseContainer } from "../../src/server/file-io/pmd/container.js";
+import { type CopyOutcome, makeCopy } from "../../src/server/file-io/pmd-new-file.js";
 import { shutdownPmdPages } from "../../src/server/file-io/pmd-pages.js";
+import { convertToMarkdown } from "../../src/server/mcp/convert.js";
 import { closeDocumentById } from "../../src/server/mcp/document-service.js";
 import { COPY_KEPT_MS } from "../../src/server/mcp/pmd-copy.js";
 import {
@@ -46,10 +61,11 @@ import { SESSION_DIR } from "../../src/server/platform.js";
 import { anchoredRange } from "../../src/server/positions.js";
 import { saveSession } from "../../src/server/session/manager.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
-import { Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
+import { MAX_FILE_SIZE, Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
 import { withBrowser } from "../../src/shared/origins.js";
-import type { PreparedCopy } from "../../src/shared/pmd/copy.js";
+import type { PreparedCopy, SavedCopy } from "../../src/shared/pmd/copy.js";
 import { toFlatOffset } from "../../src/shared/positions/types.js";
+import { annRecord } from "../helpers/annotation-fixtures.js";
 import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
 import { clearOpenDocs } from "../helpers/doc-service.js";
 
@@ -161,12 +177,12 @@ describe("a copy of a .md file", () => {
       token: expect.any(String),
       fileName: "plan.pmd",
       report: {
-        title: "The plan",
         changes: { footnote: 1, "link-file": 1 },
         properties: ["status"],
+        boxes: 0,
         pictures: { packed: 1, left: [{ url: "secret-gone.png", reason: "missing" }] },
       },
-      included: [{ url: "secret-photo.jpg", bytes: expect.any(Number) }],
+      included: [{ file: "secret-photo.jpg", bytes: expect.any(Number) }],
       pages: { count: 1, wideTables: 0, wideLines: 0 },
     });
     expect(await names()).toEqual([]);
@@ -230,6 +246,47 @@ describe("a copy of a .md file", () => {
     expect(copy.pages).toEqual({ problem: "characters" });
   });
 
+  it("names the file a picture is read from, not what the address looks like", async () => {
+    const photo = path.join(import.meta.dirname, "../fixtures/pictures/photo.jpg");
+    await fs.copyFile(photo, path.join(dir, "private.jpg"));
+    const id = await open("a.md", "![x](./%70rivate.jpg?logo.png) ![y](private.jpg)");
+    expect((await prepared(id)).included).toEqual([
+      { file: "private.jpg", bytes: expect.any(Number) },
+    ]);
+  });
+
+  it("gives the pictures the room the rest of the file leaves", async () => {
+    const id = await open("a.md", `![x](a.png) ${"word ".repeat(1000)}`);
+    vi.mocked(readDocumentPictures).mockClear();
+    await prepared(id);
+    const { maxChars } = vi.mocked(readDocumentPictures).mock.calls[0][0];
+    expect(maxChars).toBeLessThanOrEqual(MAX_FILE_SIZE - 3 * 1024 * 1024 - 10_000);
+    expect(maxChars).toBeGreaterThan(MAX_FILE_SIZE / 2);
+  });
+
+  it("refuses a file in Tandem's own folder, which an update replaces", async () => {
+    const id = await open("a.md", "Text.");
+    _setInstallRootForTests(dir);
+    try {
+      expect(await ask(prepare, choices(id))).toMatchObject({
+        status: 422,
+        body: { error: "CANNOT_COPY", reason: "installed" },
+      });
+    } finally {
+      _setInstallRootForTests("unread");
+    }
+  });
+
+  it.each<[Extract<CopyOutcome, { ok: false }>["reason"], number]>([
+    ["too-large", 413],
+    ["time", 503],
+    ["too-deep", 422],
+  ])("answers %s with %i", async (reason, status) => {
+    const id = await open("a.md", "Text.");
+    vi.mocked(makeCopy).mockResolvedValueOnce({ ok: false, reason });
+    expect(await ask(prepare, choices(id))).toMatchObject({ status, body: { reason } });
+  });
+
   it("refuses a document with nothing to put on a page", async () => {
     const id = await open("a.md", "<!-- nothing -->");
     expect(await ask(prepare, choices(id))).toMatchObject({
@@ -268,7 +325,98 @@ describe("the name it is saved under", () => {
   });
 });
 
+describe("a new file with the words of one that is gone", () => {
+  /** The kept comments of a file no longer there, whose text was `text`. */
+  async function leaveComments(name: string, text: string): Promise<string> {
+    const filePath = path.join(dir, name);
+    const envelope: AnnotationDocV1 = {
+      schemaVersion: SCHEMA_VERSION,
+      docHash: docHash(filePath),
+      meta: { filePath, lastUpdated: Date.now(), contentHash: contentHash(text) },
+      annotations: [annRecord({ type: "note", author: "user", content: "MARKER" })],
+      tombstones: [],
+      replies: [],
+    };
+    const file = envelopePath(envelope.docHash);
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, JSON.stringify(envelope));
+    return file;
+  }
+  const notes = (id: string) => getOrCreateDocument(id).getMap(Y_MAP_ANNOTATIONS).size;
+
+  it("does not take on that file's notes, as a copy or by Save As", async () => {
+    const kept = await leaveComments("gone.pmd", "Same words.");
+    const id = await open("a.md", "Other words.");
+    withBrowser(getOrCreateDocument(id), () => {
+      const p = getOrCreateDocument(id).getXmlFragment("default").get(0) as Y.XmlElement;
+      const text = p.get(0) as Y.XmlText;
+      text.delete(0, "Other".length);
+      text.insert(0, "Same", {});
+    });
+    const copy = await prepared(id);
+    const saved = (await ask(save, { token: copy.token })).body.data as SavedCopy;
+    expect(notes(saved.documentId as string)).toBe(0);
+
+    const converted = await convertToMarkdown(saved.documentId as string);
+    expect(notes(converted.documentId)).toBe(0);
+    await fs.access(kept);
+
+    // Opened by the user, the same words do find them: the file may have been renamed.
+    await fs.writeFile(path.join(dir, "b.md"), "Same words.");
+    expect(notes((await openFromDisk(path.join(dir, "b.md"))).documentId)).toBe(1);
+  });
+});
+
 describe("one copy at a time", () => {
+  it("is written once, however often Save is pressed", async () => {
+    const copy = await prepared(await open("a.md", "Text."));
+    const both = await Promise.all([1, 2].map(() => ask(save, { token: copy.token })));
+    expect(both.map((a) => a.status)).toEqual([200, 409]);
+    expect(await names()).toEqual(["a.pmd"]);
+  });
+
+  it("is not saved once the document has changed", async () => {
+    const id = await open("a.md", "Text.");
+    const copy = await prepared(id);
+    const doc = getOrCreateDocument(id);
+    withBrowser(doc, () => {
+      const p = doc.getXmlFragment("default").get(0) as Y.XmlElement;
+      (p.get(0) as Y.XmlText).insert(0, "More. ", {});
+    });
+    expect((await ask(save, { token: copy.token })).body).toMatchObject({ reason: "changed" });
+    expect(await names()).toEqual([]);
+  });
+
+  it("does not come back after a failed write when a newer one was asked for", async () => {
+    const id = await open("a.md", "Text.");
+    const old = await prepared(id);
+    let fail!: (e: Error) => void;
+    vi.spyOn(fs, "rename").mockReturnValueOnce(new Promise((_, no) => (fail = no)));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const saving = ask(save, { token: old.token });
+    const { token } = await prepared(id);
+    expect(fs.rename).toHaveBeenCalled();
+    fail(Object.assign(new Error("full"), { code: "ENOSPC" }));
+    expect((await saving).body).toMatchObject({ reason: "full" });
+    expect((await ask(save, { token: old.token })).body).toMatchObject({ reason: "gone" });
+    expect((await ask(save, { token })).status).toBe(200);
+  });
+
+  it("is reported as saved when it could not be opened", async () => {
+    const copy = await prepared(await open("a.md", "Text."));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const read = fs.readFile as (...args: unknown[]) => Promise<unknown>;
+    vi.spyOn(fs, "readFile").mockImplementation((async (...args: unknown[]) => {
+      if (String(args[0]).endsWith("a.pmd")) {
+        throw Object.assign(new Error("held"), { code: "EBUSY" });
+      }
+      return read(...args);
+    }) as never);
+    const answer = await ask(save, { token: copy.token });
+    expect(answer.body.data).toEqual({ documentId: null, fileName: "a.pmd" });
+    expect(await names()).toEqual(["a.pmd"]);
+  });
+
   it("is the newest one asked for", async () => {
     const id = await open("a.md", "Text.");
     const first = ask(prepare, choices(id));
@@ -308,9 +456,13 @@ describe("one copy at a time", () => {
     const rename = vi
       .spyOn(fs, "rename")
       .mockRejectedValueOnce(Object.assign(new Error("full"), { code: "ENOSPC" }));
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    expect((await ask(save, { token: copy.token })).status).toBe(500);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(await ask(save, { token: copy.token })).toMatchObject({
+      status: 409,
+      body: { error: "CANNOT_COPY", reason: "full" },
+    });
     expect(rename).toHaveBeenCalled();
+    expect(warn.mock.calls.join()).not.toContain(dir);
     expect(await names()).toEqual([]);
     expect((await ask(save, { token: copy.token })).status).toBe(200);
     expect(await names()).toEqual(["a.pmd"]);

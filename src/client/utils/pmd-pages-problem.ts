@@ -127,7 +127,7 @@ function named(char: string): string {
 const standsAlone = (char: string) => !/[\p{C}\p{Z}\p{M}]/u.test(char);
 
 /** Text from the file, safe inside a sentence: no control or direction marks, isolated, and short. */
-function fromFile(text: string, max: number): string {
+export function fromFile(text: string, max: number): string {
   const chars = [...clean(text)];
   const cut = chars.length > max ? `${chars.slice(0, max).join("").trimEnd()}…` : chars.join("");
   return `\u2068${cut}\u2069`;

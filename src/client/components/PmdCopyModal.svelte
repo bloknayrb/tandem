@@ -1,8 +1,8 @@
 <script lang="ts">
-import { onDestroy, onMount } from "svelte";
+import { onDestroy, onMount, tick } from "svelte";
 import type * as Y from "yjs";
-import { Y_MAP_DOCUMENT_META, Y_MAP_EXTERNAL_CONFLICT } from "../../shared/constants";
 import type { PageSize, PreparedCopy } from "../../shared/pmd/copy";
+import { createExternalConflict } from "../hooks/useExternalConflict.svelte";
 import { trapTab } from "../utils/focus-trap.js";
 import { preparePmdCopy, savePmdCopy, usualPageSize } from "../utils/pmd-copy";
 import {
@@ -28,6 +28,8 @@ interface Props {
   onClose: () => void;
   /** The copy is saved, and open in a tab of its own. */
   onSaved: (fileName: string) => void;
+  /** It went wrong after the window had gone, so there is nowhere here to say so. */
+  onProblem: (message: string) => void;
 }
 
 const SIZES = [
@@ -35,7 +37,7 @@ const SIZES = [
   { value: "a4", label: "A4" },
 ] as const;
 
-let { documentId, fileName, ydoc, onClose, onSaved }: Props = $props();
+let { documentId, fileName, ydoc, onClose, onSaved, onProblem }: Props = $props();
 
 let pageSize = $state<PageSize>(usualPageSize(navigator.language));
 let pictures = $state(true);
@@ -44,21 +46,27 @@ let attempt = $state(0);
 let made = $state.raw<PreparedCopy | { failed: string } | null>(null);
 let saving = $state(false);
 let status = $state<{ failed: boolean; message: string } | null>(null);
+/** The name of a copy that is saved but would not open: there is nothing left to do here. */
+let unopened = $state<string | null>(null);
+/** The document has shown a picture, so the choice stays while the copy is made again. */
+let sawPictures = $state(false);
 let dialogEl: HTMLElement | null = $state(null);
+let mainButton: HTMLElement | null = $state(null);
+/** Why the copy is being made again, said once it is there to check. */
+let whyAgain = "";
 let destroyed = false;
 
 const copy = $derived(made && !("failed" in made) ? made : null);
 const failure = $derived(made && "failed" in made ? made.failed : null);
 const changes = $derived(copy ? changeSentences(copy.report) : []);
-const pages = $derived(copy ? pagesSentences(copy.pages) : []);
+const pages = $derived(copy ? pagesSentences(copy.pages, copy.report.boxes) : []);
 const put = $derived(copy ? includedPictures(copy) : []);
 const left = $derived(copy ? leftPictures(copy.report) : []);
-/** Offered once the copy has shown there are any, and kept once turned off. */
-const offerPictures = $derived(put.length > 0 || !pictures);
 
 const announced = $derived.by(() => {
-  if (status) return status.message;
+  if (unopened) return didNotOpen(unopened);
   if (failure) return failure;
+  if (status) return status.message;
   return copy ? `The copy is ready. ${pages.join(" ")}` : "Making the copy…";
 });
 
@@ -66,7 +74,13 @@ const announced = $derived.by(() => {
 const docId = $derived(documentId);
 const doc = $derived(ydoc);
 /** The file changed on disk and the user hasn't chosen yet which one to keep. */
-const conflict = $derived(doc.getMap(Y_MAP_DOCUMENT_META).has(Y_MAP_EXTERNAL_CONFLICT));
+const question = createExternalConflict(
+  () => doc,
+  () => docId,
+);
+
+const didNotOpen = (name: string) =>
+  `The copy was saved as ${name}, but Tandem couldn't open it. You can open it from the original's folder.`;
 
 $effect(() => {
   void attempt;
@@ -75,7 +89,14 @@ $effect(() => {
   preparePmdCopy({ documentId: docId, ydoc: doc, pageSize, pictures }, abort.signal).then(
     (answer) => {
       if (abort.signal.aborted) return;
-      made = typeof answer === "string" ? { failed: answer } : answer;
+      if (typeof answer === "string") {
+        made = { failed: answer };
+      } else {
+        made = answer;
+        if (answer.included.length > 0) sawPictures = true;
+        if (whyAgain) status = { failed: false, message: whyAgain };
+      }
+      whyAgain = "";
     },
     () => {
       // Aborted: a newer request, or the window is gone.
@@ -115,7 +136,14 @@ onDestroy(() => {
 /** A choice changed, or the user asked again: what was said is about the copy before. */
 function again(change: () => void) {
   status = null;
+  whyAgain = "";
   change();
+}
+
+function tryAgain() {
+  again(() => attempt++);
+  // The button that was pressed is gone until there is an answer.
+  dialogEl?.focus();
 }
 
 async function save() {
@@ -124,19 +152,31 @@ async function save() {
   status = null;
   const outcome = await savePmdCopy(copy.token);
   if (outcome.kind === "saved") onSaved(outcome.fileName);
-  if (destroyed) return;
+  if (destroyed) {
+    if (outcome.kind === "unopened") onProblem(didNotOpen(outcome.fileName));
+    if (outcome.kind === "failed") onProblem(outcome.message);
+    if (outcome.kind === "again") onProblem("The copy was out of date, so it wasn't saved.");
+    return;
+  }
   saving = false;
   if (outcome.kind === "saved") {
     onClose();
-  } else if (outcome.kind === "gone") {
+  } else if (outcome.kind === "again") {
+    whyAgain = outcome.message;
     attempt++;
-    status = {
-      failed: false,
-      message: "That copy had expired, so Tandem made it again. Check it, then press Save copy.",
-    };
+    dialogEl?.focus();
   } else {
-    status = { failed: true, message: outcome.message };
+    if (outcome.kind === "unopened") unopened = outcome.fileName;
+    else status = { failed: true, message: outcome.message };
+    // A disabled button loses the focus.
+    await tick();
+    mainButton?.focus();
   }
+}
+
+/** A list long enough to scroll must take the focus, or the keyboard can't reach the rest of it. */
+function reachable(list: HTMLElement) {
+  if (list.scrollHeight > list.clientHeight) list.tabIndex = 0;
 }
 
 /** True only for a click whose press also began on the backdrop, not a text-selection drag out of the dialog. */
@@ -144,9 +184,7 @@ let pressedOnBackdrop = false;
 </script>
 
 {#snippet names(label: string, list: PictureLine[], which: "in" | "out")}
-  <!-- A long list scrolls, so it must take the focus. -->
-  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-  <ul class="names" aria-label={label} tabindex={list.length > 5 ? 0 : undefined} data-testid="pmd-copy-pictures-{which}">
+  <ul class="names" aria-label={label} use:reachable data-testid="pmd-copy-pictures-{which}">
     {#each list as { name, note }}
       <li>{name} <span class="note">{note}</span></li>
     {/each}
@@ -170,7 +208,7 @@ let pressedOnBackdrop = false;
     aria-labelledby="pmd-copy-title"
     tabindex="-1"
     bind:this={dialogEl}
-    class="pmd-copy"
+    class="pmd-copy console-window"
     data-testid="pmd-copy-modal"
     onclick={(e) => e.stopPropagation()}
     onkeydown={(e) => {
@@ -191,13 +229,29 @@ let pressedOnBackdrop = false;
         ×
       </button>
     </header>
+    {#if unopened}
+      <div class="modal-content">
+        <p class="text" data-testid="pmd-copy-unopened">{didNotOpen(unopened)}</p>
+      </div>
+      <footer class="modal-footer">
+        <button
+          type="button"
+          class="btn btn--primary"
+          data-testid="pmd-copy-done"
+          bind:this={mainButton}
+          onclick={onClose}
+        >
+          Close
+        </button>
+      </footer>
+    {:else}
     <div class="modal-content">
       <p class="text">
         A .pmd is one file with its pictures, fonts, and page layout inside. This is a separate
         copy: it saves only when you press Save, and later changes to the original don't reach it.
         Your comments and notes stay with the original.
       </p>
-      {#if conflict}
+      {#if question.conflict}
         <p class="text" data-testid="pmd-copy-conflict">
           This file has also changed on disk. The copy is made from what's on your screen.
         </p>
@@ -219,7 +273,7 @@ let pressedOnBackdrop = false;
             </label>
           {/each}
         </div>
-        {#if offerPictures}
+        {#if sawPictures}
           <label>
             <input
               type="checkbox"
@@ -280,7 +334,8 @@ let pressedOnBackdrop = false;
           type="button"
           class="btn btn--primary"
           data-testid="pmd-copy-again"
-          onclick={() => again(() => attempt++)}
+          bind:this={mainButton}
+          onclick={tryAgain}
         >
           Try again
         </button>
@@ -289,6 +344,7 @@ let pressedOnBackdrop = false;
           type="button"
           class="btn btn--primary"
           data-testid="pmd-copy-save"
+          bind:this={mainButton}
           disabled={!copy || saving}
           onclick={save}
         >
@@ -296,6 +352,7 @@ let pressedOnBackdrop = false;
         </button>
       {/if}
     </footer>
+    {/if}
   </div>
 </div>
 
@@ -346,9 +403,7 @@ let pressedOnBackdrop = false;
     font-size: 16px;
     font-weight: 600;
     color: var(--tandem-fg);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .modal-close {
@@ -410,6 +465,9 @@ let pressedOnBackdrop = false;
     align-items: center;
     gap: var(--tandem-space-2);
     cursor: pointer;
+  }
+  .choices input {
+    accent-color: var(--tandem-accent);
   }
 
   .names {

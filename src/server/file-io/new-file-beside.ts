@@ -7,21 +7,19 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
-import { resolveAppDataDir } from "../platform.js";
-import { snapshotBeforeFirstWrite } from "./doc-backup.js";
 import { atomicWrite, derivedFileModeCeiling } from "./index.js";
 
 /**
  * Classify a "no permission on the output directory" failure, whichever syscall
  * happened to trip on it.
  *
- * `findAvailablePath`'s probe and `atomicWrite`'s write are two
- * mouths of ONE funnel: Tandem cannot write beside the document. Which fails
- * first is ACL-shape- and platform-dependent, so classifying only one leaves
- * the other reporting the same user-visible cause as something else. Measured
- * on Windows 11 (26200), unprivileged: with `icacls <dir> /deny <sid>:(WD,AD)`
- * (the ORDINARY read-but-not-write directory) the probe answers ENOENT and
- * the failure lands on `atomicWrite`'s writeFile as EPERM.
+ * `firstFree`'s probe, the empty file `reserve` makes, and `atomicWrite`'s
+ * write are mouths of ONE funnel: Tandem cannot write beside the document.
+ * Which fails first is ACL-shape- and platform-dependent, so classifying only
+ * one leaves the others reporting the same user-visible cause as something
+ * else. Measured on Windows 11 (26200), unprivileged: with `icacls <dir> /deny
+ * <sid>:(WD,AD)` (the ORDINARY read-but-not-write directory) the probe answers
+ * ENOENT and the failure lands on the first write as EPERM.
  *
  * Unclassified, that falls into `_shared.ts`'s shared `EBUSY`/`EPERM` → 423
  * arm, whose detail `sendApiError` OVERRIDES with "File is locked by another
@@ -56,24 +54,29 @@ async function exists(candidate: string): Promise<boolean> {
     return true;
   } catch (err: unknown) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return false;
-    // Second mouth of the funnel (see `asOutputPermissionError`).
+    // One mouth of the funnel (see `asOutputPermissionError`).
     throw asOutputPermissionError(err, path.dirname(candidate));
   }
 }
 
+/** Rules out a name no file holds. */
+type Taken = (candidate: string) => Promise<boolean>;
+
 /**
- * `basePath`, or it with `-1`, `-2`, etc. before the extension if that name is
- * in use. `taken` rules out a name no file holds.
+ * `<source's name><ext>` in its folder, or `-1`, `-2`, etc.: the first that no
+ * file has, that `taken` allows, and that `claim` gets.
  */
-async function findAvailablePath(
-  basePath: string,
-  taken: (candidate: string) => Promise<boolean> = async () => false,
+async function firstFree(
+  source: string,
+  ext: string,
+  taken: Taken,
+  claim: Taken = async () => true,
 ): Promise<string> {
-  const ext = path.extname(basePath);
-  const stem = basePath.slice(0, basePath.length - ext.length);
+  const base = path.join(path.dirname(source), path.basename(source, path.extname(source)));
   for (let n = 0; n < MAX_ATTEMPTS; n++) {
-    const candidate = n === 0 ? basePath : `${stem}-${n}${ext}`;
-    if (!(await exists(candidate)) && !(await taken(candidate))) return candidate;
+    const candidate = `${base}${n === 0 ? "" : `-${n}`}${ext}`;
+    if (await exists(candidate)) continue;
+    if (!(await taken(candidate)) && (await claim(candidate))) return candidate;
   }
   throw Object.assign(
     new Error(`Could not find an available filename after ${MAX_ATTEMPTS} attempts.`),
@@ -81,39 +84,54 @@ async function findAvailablePath(
   );
 }
 
+const nobody: Taken = async () => false;
+
+/** The name `writeBeside` would use now. */
+export const freeNameBeside = async (
+  source: string,
+  ext: string,
+  taken: Taken = nobody,
+): Promise<string> => path.basename(await firstFree(source, ext, taken));
+
 /**
- * Write `text` beside `source` as `<its name><ext>`, or `-1`, `-2`, etc.
- * Answers the path. A folder that can't be written throws `PERMISSION_DENIED`.
+ * Write `text` beside `source` under the first free name and answer the path.
+ * No file is replaced: the name is taken with an empty file, which fails if
+ * another program was quicker, and the text then lands on that one, whole or
+ * not at all. A folder that can't be written throws `PERMISSION_DENIED`.
  */
 export async function writeBeside(
   source: string,
   ext: string,
   text: string,
-  taken?: (candidate: string) => Promise<boolean>,
+  taken: Taken = nobody,
 ): Promise<string> {
-  const target = await findAvailablePath(besidePath(source, ext), taken);
-  // Best-effort TOCTOU: a file created between the check and this write would
-  // be clobbered. The snapshot no-ops while the path is (still) free, so it only
-  // costs anything in exactly the racy case.
+  // #2266: the output is the document's content, so it is no more readable
+  // to group/other than the source document (owner keeps read/write).
+  const maxMode = await derivedFileModeCeiling(source);
+  const target = await firstFree(source, ext, taken, (p) => reserve(p, maxMode));
   try {
-    await snapshotBeforeFirstWrite(target, { appDataDir: resolveAppDataDir() });
-    // #2266: the output is the document's content, so it is no more readable
-    // to group/other than the source document (owner keeps read/write).
-    await atomicWrite(target, text, { maxMode: await derivedFileModeCeiling(source) });
+    await atomicWrite(target, text, { maxMode });
   } catch (err: unknown) {
-    // The other mouth of the funnel, and the more reachable one: a directory the
-    // user can read but not write. See `asOutputPermissionError`. Non-permission
-    // write failures (ENOSPC, EROFS, …) re-raise unchanged and stay
-    // INTERNAL_ERROR / 500, which is right.
+    await fs.unlink(target).catch(() => {});
+    // Another mouth of the funnel. Non-permission write failures (ENOSPC, …)
+    // re-raise unchanged.
     throw asOutputPermissionError(err, path.dirname(target));
   }
   await carryInternetMark(source, target);
   return target;
 }
 
-/** `source`'s own name with another extension, in its folder. */
-export const besidePath = (source: string, ext: string): string =>
-  path.join(path.dirname(source), `${path.basename(source, path.extname(source))}${ext}`);
+/** Make an empty file there; false when something else got the name first. */
+async function reserve(candidate: string, maxMode: number | undefined): Promise<boolean> {
+  try {
+    await fs.writeFile(candidate, "", { flag: "wx", mode: maxMode ?? 0o666 });
+    return true;
+  } catch (err: unknown) {
+    if ((err as NodeJS.ErrnoException).code === "EEXIST") return false;
+    // The most reachable mouth: a directory the user can read but not write.
+    throw asOutputPermissionError(err, path.dirname(candidate));
+  }
+}
 
 /** A real mark is a few hundred bytes. */
 const MAX_MARK_BYTES = 64 * 1024;

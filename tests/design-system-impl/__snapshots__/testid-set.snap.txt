@@ -512,6 +512,7 @@ pmd-copy-cancel
 pmd-copy-changes
 pmd-copy-close
 pmd-copy-conflict
+pmd-copy-done
 pmd-copy-failure
 pmd-copy-live
 pmd-copy-making
@@ -522,6 +523,7 @@ pmd-copy-report
 pmd-copy-save
 pmd-copy-size-{*}
 pmd-copy-status
+pmd-copy-unopened
 pmd-edit-note
 pmd-page
 pmd-pages-problem

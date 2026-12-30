@@ -312,7 +312,6 @@ const FAN_IN = [
   "server/mcp/close-keep.ts -> server/documents/dirty.ts (value) x1",
   "server/mcp/close-keep.ts -> server/documents/keep-unsaved.ts (value) x1",
   "server/mcp/close-keep.ts -> server/documents/registry.ts (type) x1",
-  "server/mcp/convert.ts -> server/documents/open.ts (value) x1",
   "server/mcp/document-service.ts -> server/documents/dirty.ts (value) x1",
   // x2: document-service.ts both imports from the registry AND re-exports
   // fifteen of its symbols. That facade is why callers spent two units
@@ -349,8 +348,12 @@ const FAN_IN = [
   //
   // Which symbols each may take is a separate, narrower question, kept in
   // `tests/server/documents-open.test.ts`'s SANCTIONED map.
-  // The .pmd copy of a .md file: the open original, and the open of the copy.
-  "server/mcp/pmd-copy.ts -> server/documents/open.ts (value) x1",
+  // A document's content as a new file (a `.pmd` copy, Save As on a `.pmd`):
+  // whether a tab has the name, and the open of what was written.
+  "server/mcp/new-file-tab.ts -> server/documents/open.ts (value) x1",
+  "server/mcp/new-file-tab.ts -> server/documents/registry.ts (value) x1",
+  // The .pmd copy of a .md file: the open original, and whether it is Tandem's own file.
+  "server/mcp/pmd-copy.ts -> server/documents/editable-tier.ts (value) x1",
   "server/mcp/pmd-copy.ts -> server/documents/registry.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/pmd-comment-choice.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/pmd-comments-in.ts (value) x1",
@@ -596,6 +599,8 @@ const FAN_OUT = [
   "server/documents/block-count.ts -> server/file-io/index.ts (type) x1",
   // #2621 review: an over-limit session's edits are kept as
   // a backup (the adapter serializes them, a notice says where they went).
+  // Whether a file is in the install folder, by name.
+  "server/documents/editable-tier.ts -> server/file-io/path-below.ts (value) x1",
   "server/documents/editable-tier.ts -> server/file-io/short-names.ts (value) x1",
   "server/documents/editable-tier.ts -> server/mcp/repo-files.ts (value) x1",
   "server/documents/editable-tier.ts -> server/platform.ts (value) x1",

@@ -164,7 +164,7 @@ const CENSUS: Acknowledged[] = [
     count: 1,
     rearm: "n/a",
     reason:
-      "always a NEW file via findAvailablePath, never an overwrite; openFromDisk wires its watcher after",
+      "always over the empty NEW file its own `reserve` just made, never another's; openFromDisk wires its watcher after",
   },
   {
     file: "server/session/manager.ts",

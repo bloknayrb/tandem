@@ -12,19 +12,26 @@
  *
  * Nothing here is logged: the addresses are the user's.
  */
-import { type BigIntStats, constants as fsConstants } from "node:fs";
+import { type BigIntStats, constants as fsConstants, lstatSync } from "node:fs";
 import fs from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import type { PictureReason } from "../../shared/pmd/copy.js";
 import { validateRenameFilename } from "./filename-safety.js";
+import { pathBelow } from "./path-below.js";
 import { MAX_IMAGES, MAX_TOTAL_PIXELS } from "./pmd/assets.js";
 import type { CopyPicture } from "./pmd/new-file/write.js";
 import { cleanPicture } from "./pmd/picture-bytes.js";
+import { readAll } from "./regular-file.js";
 import { screenedRealPath } from "./screened-real-path.js";
+import { expandShortNames } from "./short-names.js";
 
 /** For all of a document's pictures. A file kept in the cloud is downloaded by reading it. */
 const TIME_LIMIT_MS = 20_000;
+
+/** Addresses looked up, found or not: far more than fit, and few enough to list. */
+const MAX_LOOKED_UP = 5 * MAX_IMAGES;
 
 export interface PictureRequest {
   /** The document's own path. */
@@ -36,38 +43,40 @@ export interface PictureRequest {
   timeLimitMs?: number;
 }
 
+/**
+ * A picture read, with the file it came from: its path below the document's
+ * folder, links resolved and `/` between names. An address can be written to
+ * look like another one, so this is what the user is shown.
+ */
+export type ReadPicture = CopyPicture & { file?: string };
+
 /** Each address answered, in order; the rest are left out once `signal` aborts. */
-export async function readDocumentPictures(request: PictureRequest): Promise<CopyPicture[]> {
+export async function readDocumentPictures(request: PictureRequest): Promise<ReadPicture[]> {
   const { urls, signal, timeLimitMs = TIME_LIMIT_MS } = request;
   const folder = pictureFolder(path.dirname(request.filePath));
   if (!folder) return urls.map((url) => ({ url, reason: "folder" }));
   const late = AbortSignal.any([signal, AbortSignal.timeout(timeLimitMs)]);
+  // A read that hangs is left behind.
+  const outOfTime = new Promise<Answer>((resolve) => {
+    late.addEventListener("abort", () => resolve({ reason: "time" }), { once: true });
+  });
   const budget = { left: MAX_IMAGES, chars: request.maxChars, pixels: MAX_TOTAL_PIXELS };
-  const out: CopyPicture[] = [];
-  for (const url of urls) {
+  const out: ReadPicture[] = [];
+  for (const [i, url] of urls.entries()) {
+    // Looking up a name is synchronous, and one that isn't there needs no
+    // read: without this pause a long list would hold the server and the timer.
+    await nextTurn();
     if (signal.aborted) break;
-    out.push({ url, ...(await orLate(() => readOne(folder, url, budget), late)) });
+    if (i >= MAX_LOOKED_UP) out.push({ url, reason: "too-many" });
+    else if (late.aborted) out.push({ url, reason: "time" });
+    else out.push({ url, ...(await Promise.race([readOne(folder, url, budget), outOfTime])) });
   }
   return out;
 }
 
-type Answer = { type: "image/png" | "image/jpeg"; base64: string } | { reason: PictureReason };
-
-/** `read`'s answer, or "time" once `late` fires; a read that hangs is left behind. */
-async function orLate(read: () => Promise<Answer>, late: AbortSignal): Promise<Answer> {
-  const time: Answer = { reason: "time" };
-  if (late.aborted) return time;
-  let onLate = () => {};
-  const fired = new Promise<Answer>((resolve) => {
-    onLate = () => resolve(time);
-    late.addEventListener("abort", onLate, { once: true });
-  });
-  try {
-    return await Promise.race([read(), fired]);
-  } finally {
-    late.removeEventListener("abort", onLate);
-  }
-}
+type Answer =
+  | { type: "image/png" | "image/jpeg"; base64: string; file: string }
+  | { reason: PictureReason };
 
 interface Budget {
   left: number;
@@ -81,7 +90,9 @@ async function readOne(folder: string, url: string, budget: Budget): Promise<Ans
   if (budget.left === 0) return { reason: "too-many" };
   const real = screenedRealPath(path.join(folder, ...place.names));
   if (!real) return { reason: "missing" };
-  if (!isInside(folder, real)) return { reason: "outside" };
+  // A short name (`GIT~1`) could stand for a hidden folder's.
+  const { path: long, failed } = expandShortNames(real);
+  if (failed || !isVisiblyBelow(folder, long)) return { reason: "outside" };
   const bytes = await readPlainFile(real, budget.chars);
   if (!Buffer.isBuffer(bytes)) return bytes;
   const picture = cleanPicture(bytes);
@@ -93,7 +104,8 @@ async function readOne(folder: string, url: string, budget: Budget): Promise<Ans
   budget.left--;
   budget.chars -= base64.length;
   budget.pixels -= picture.pixels;
-  return { type: picture.type, base64 };
+  const file = path.relative(folder, long).split(path.sep).join("/");
+  return { type: picture.type, base64, file };
 }
 
 /**
@@ -117,14 +129,7 @@ async function readPlainFile(
     const named = await fs.lstat(real, { bigint: true });
     if (!isSameFile(named, opened)) return { reason: "outside" };
     if (opened.size > BigInt(maxBytes)) return { reason: "too-large" };
-    const bytes = Buffer.alloc(Number(opened.size));
-    let n = 0;
-    while (n < bytes.length) {
-      const { bytesRead } = await handle.read(bytes, n, bytes.length - n, n);
-      if (bytesRead === 0) break;
-      n += bytesRead;
-    }
-    return bytes.subarray(0, n);
+    return (await readAll(handle, { mtimeMs: 0, size: Number(opened.size) })).bytes;
   } catch (err) {
     return { reason: (err as NodeJS.ErrnoException).code === "ENOENT" ? "missing" : "unreadable" };
   } finally {
@@ -144,16 +149,33 @@ export function pictureFolder(dir: string, home = homedir()): string | null {
   const real = screenedRealPath(dir);
   if (!real || path.parse(real).root === real) return null;
   const realHome = screenedRealPath(home);
-  if (realHome && (realHome === real || isInside(real, realHome, { hidden: true }))) return null;
-  return real;
+  return realHome && holds(real, realHome) ? null : real;
 }
 
-/** Whether `p` is below `folder`, with no hidden folder or file on the way unless `hidden`. */
-function isInside(folder: string, p: string, { hidden = false } = {}): boolean {
-  const down = path.relative(folder, p);
-  if (down === "" || path.isAbsolute(down)) return false;
-  const names = down.split(path.sep);
-  return names[0] !== ".." && (hidden || !names.some((n) => n.startsWith(".")));
+/**
+ * Whether `folder` is `p` or a folder above it. By the folders themselves and
+ * not only their names: one folder can be written with other capitals or, on
+ * Windows, by a short name.
+ */
+function holds(folder: string, p: string): boolean {
+  if (pathBelow(folder, p) !== null) return true;
+  try {
+    const stat = lstatSync(folder, { bigint: true });
+    // Some network drives number every folder 0.
+    if (stat.ino === 0n) return false;
+    for (let at = p; ; at = path.dirname(at)) {
+      if (isSameFile(lstatSync(at, { bigint: true }), stat)) return true;
+      if (path.dirname(at) === at) return false;
+    }
+  } catch {
+    return true;
+  }
+}
+
+/** Whether `p` is a file below `folder`, with no hidden folder or file on the way. */
+function isVisiblyBelow(folder: string, p: string): boolean {
+  const down = pathBelow(folder, p);
+  return !!down && !down.split(path.sep).some((n) => n.startsWith("."));
 }
 
 /**

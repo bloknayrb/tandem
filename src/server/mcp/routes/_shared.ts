@@ -167,7 +167,7 @@ const API_ERRORS: Readonly<Record<string, { status: number; label?: string }>> =
   COMMENTS_UNREAD: { status: 409 },
   RELOAD_IN_PROGRESS: { status: 409, label: "RELOAD_IN_PROGRESS" },
   EXTERNAL_CONFLICT: { status: 409, label: "EXTERNAL_CONFLICT" },
-  // `findAvailablePath` (new-file-beside.ts) exhausted its numbered-suffix budget.
+  // `firstFree` (new-file-beside.ts) exhausted its numbered-suffix budget.
   // Its own label, not folded onto EXTERNAL_CONFLICT: the two are different
   // conditions ("the file changed under us" vs. "every candidate name was
   // already taken") and a caller can only act on CONFLICT by renaming, not

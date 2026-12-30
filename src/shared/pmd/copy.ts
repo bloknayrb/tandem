@@ -2,7 +2,7 @@
  * What "Save a copy as Portable Markdown" tells its window (`POST /api/pmd/copy`):
  * what a Markdown document loses or changes on its way into a new `.pmd`.
  * Counts and fixed kinds only, apart from the title, `properties` and the
- * pictures' addresses, which name the user's own things to the user: none of
+ * pictures' names, which name the user's own things to the user: none of
  * those is ever logged.
  */
 
@@ -33,6 +33,8 @@ export type ChangeKind =
   | "mark"
   /** Underlined, highlighted, raised, or lowered text, which Markdown has no way to hold: now plain. */
   | "editor-mark"
+  /** A merged table cell, which neither Markdown nor a `.pmd` made from it can hold: now single cells. */
+  | "merged-cell"
   /** A line break in a table cell or a heading, now a space. */
   | "break"
   /** Characters no page can show (control, private-use, unassigned). */
@@ -45,7 +47,7 @@ export type PictureReason =
   /** Written into the address itself. */
   | "data"
   | "missing"
-  /** Outside the document's folder, reached through a link on disk, or in a hidden place. */
+  /** Outside the document's folder, by its address or through a link on disk, or in a hidden place. */
   | "outside"
   /** Neither PNG nor JPEG. */
   | "format"
@@ -88,14 +90,19 @@ export interface PreparedCopy {
   token: string;
   /** The name it will be saved under, unless that is taken by then. */
   fileName: string;
-  report: CopyReport;
-  /** The pictures put in, and the size of each as it stands in the copy. */
-  included: { url: string; bytes: number }[];
+  report: Omit<CopyReport, "title">;
+  /**
+   * The picture files put in: each one's path below the document's folder, not
+   * the address in the text, and its size as it stands in the copy.
+   */
+  included: { file: string; bytes: number }[];
   pages: CopyPages;
 }
 
 /** Why no copy was made. */
 export type CopyRefusal =
+  /** The file is in Tandem's own folder, which an update replaces. */
+  | "installed"
   /** Nothing to put on a page. */
   | "empty"
   | "too-large"
@@ -105,3 +112,27 @@ export type CopyRefusal =
   /** A newer request took its place. */
   | "superseded"
   | "failed";
+
+/** Why a prepared copy could not be saved. */
+export type SaveRefusal =
+  /** It is no longer held: too old, saved already, or a newer one took its place. */
+  | "gone"
+  /** The document has changed since it was made. */
+  | "changed"
+  /** The document is closed, so there is no folder to save beside. */
+  | "closed"
+  | "denied"
+  | "full"
+  | "no-folder"
+  | "long-name"
+  | "failed";
+
+export interface SavedCopy {
+  fileName: string;
+  /** Null when it was saved but could not be opened. */
+  documentId: string | null;
+}
+
+/** Whether a copy can be made of an open document: a scratchpad or an upload has no folder. */
+export const canCopyAsPmd = (doc?: { format?: string; source?: "file" | "upload" }): boolean =>
+  doc?.format === "md" && doc.source === "file";
