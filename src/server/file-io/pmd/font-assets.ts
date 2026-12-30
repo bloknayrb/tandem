@@ -25,6 +25,7 @@ import {
   serializeContainer,
 } from "./container.js";
 import { FILE_FACES_MAX, FILE_FONTS_MAX_BYTES, rebuildFile } from "./fonts/rebuild.js";
+import { pushAll } from "./push-all.js";
 
 const FONT_TYPES = new Set(["font/ttf", "font/otf"]);
 
@@ -80,7 +81,7 @@ export function fontAssetSignature(container: PmdContainer): string {
   for (const section of container.sections) {
     if (section.name !== "asset") continue;
     parts.push(section.marker);
-    if (FONT_TYPES.has(section.marker.split(" ")[2] ?? "")) parts.push(...section.lines);
+    if (FONT_TYPES.has(section.marker.split(" ")[2] ?? "")) pushAll(parts, section.lines);
   }
   return parts.join("\n");
 }

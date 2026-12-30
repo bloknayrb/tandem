@@ -3,6 +3,7 @@ import type { Node as PmNode } from "@tiptap/pm/model";
 import type * as Y from "yjs";
 import type { Annotation } from "../../shared/types.js";
 import { type DrawnBox, drawnBox, firstRowSpan } from "../editor/drawn-box.js";
+import { drawableRanges } from "../editor/extensions/annotation.js";
 import { annotationToPmRange, pmAnchorLookup } from "../positions.js";
 
 export interface MarginPositions {
@@ -11,7 +12,8 @@ export interface MarginPositions {
   /**
    * Where the leader line meets the text: just under the first row of the anchored
    * text, from the same origin. Only for drawing. Cards are placed, crowded and
-   * spread by `byId`; a row's height must not move them.
+   * spread by `byId`; a row's height must not move them. Missing for one whose
+   * words are gone: it keeps its card, and a line would lead to other text.
    */
   readonly rowYById: ReadonlyMap<string, number>;
   /** Where the words are, for each line that runs on to them. */
@@ -49,7 +51,7 @@ export interface CreateMarginPositionsOpts {
 
 export interface ComputeResult {
   positions: Map<string, number>;
-  /** See `MarginPositions.rowYById`. Same keys as `positions`. */
+  /** See `MarginPositions.rowYById`. `recompute` then takes out the ones without a mark. */
   rowYs: Map<string, number>;
   /** Annotations whose range resolved (i.e. we tried to read coords). */
   attempted: number;
@@ -212,13 +214,16 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
     const lookup = pmAnchorLookup(ydoc, pmDoc);
     const seen = new Map<Element, DrawnBox>();
     const ranges = new Map<string, PmRange>();
+    const isDrawable = drawableRanges(pmDoc);
+    const wordless: string[] = [];
     found = { doc: pmDoc, ranges };
     const boxes = new Map<PmRange, DrawnBox>();
     const { positions, rowYs, attempted, thrown } = _computeNextPositionsForTesting(
       annotations,
       (ann) => {
         const range = annotationToPmRange(ann, pmDoc, ydoc, lookup);
-        if (range && ann.status === "pending") ranges.set(ann.id, range);
+        if (range && !isDrawable(ann, range)) wordless.push(ann.id);
+        else if (range && ann.status === "pending") ranges.set(ann.id, range);
         return range;
       },
       (range) => {
@@ -228,6 +233,8 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
       },
       () => layer.getBoundingClientRect().top,
     );
+
+    for (const id of wordless) rowYs.delete(id);
 
     if (attempted > 0 && thrown === attempted) {
       console.warn(
