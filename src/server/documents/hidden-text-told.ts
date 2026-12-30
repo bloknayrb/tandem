@@ -16,11 +16,7 @@ import { generateNotificationId } from "../../shared/utils.js";
 import { getAdapter } from "../file-io/index.js";
 import { hiddenTextNotice, mayHide } from "../file-io/pmd/hidden-text.js";
 import { readRegularFile } from "../file-io/regular-file.js";
-import {
-  onOwnWindowConnected,
-  ownWindowSubscriberCount,
-  pushNotification,
-} from "../notifications.js";
+import { onNextOwnWindow, ownWindowSubscriberCount, pushNotification } from "../notifications.js";
 import { getDocument } from "../yjs/provider.js";
 import { getOpenDocs } from "./registry.js";
 
@@ -40,7 +36,7 @@ export const hiddenTextIsTold = (doc: Y.Doc): void => void told.add(doc);
 /** A notice has just been pushed: the user has heard if there was a window to show it. */
 export function toldInWindow(doc: Y.Doc, filePath: string): void {
   if (ownWindowSubscriberCount() > 0) told.add(doc);
-  else waiting.add(filePath);
+  else waitForWindow(filePath);
 }
 
 /** Say so in the editor, by name: the file may not be the one on show. */
@@ -68,7 +64,7 @@ export function copyHiddenTextTold(from: Y.Doc, to: Y.Doc): void {
  * answers. Best effort: the document is open whatever becomes of this.
  */
 export async function checkHiddenText(doc: Y.Doc, filePath: string): Promise<void> {
-  if (ownWindowSubscriberCount() === 0) waiting.add(filePath);
+  if (ownWindowSubscriberCount() === 0) waitForWindow(filePath);
   else await check(doc, filePath);
 }
 
@@ -94,6 +90,11 @@ function openAt(filePath: string): Y.Doc | undefined {
   return undefined;
 }
 
+function waitForWindow(filePath: string): void {
+  if (waiting.size === 0) onNextOwnWindow(() => void tellWaiting());
+  waiting.add(filePath);
+}
+
 /** One file after another: a document the user opens meanwhile is not behind them all. */
 async function tellWaiting(): Promise<void> {
   const files = [...waiting];
@@ -103,5 +104,3 @@ async function tellWaiting(): Promise<void> {
     if (doc) await check(doc, filePath);
   }
 }
-
-onOwnWindowConnected(() => void tellWaiting());

@@ -16,8 +16,8 @@ const subscribers = new Set<NotificationCallback>();
 /** The subset of `subscribers` that are Tandem's own window (see `subscribe`). */
 const ownWindowSubscribers = new Set<NotificationCallback>();
 
-/** Called each time one of Tandem's own windows starts to listen. */
-const ownWindowListeners = new Set<() => void>();
+/** To call when one of Tandem's own windows next starts to listen. */
+let awaitingOwnWindow: (() => void)[] = [];
 
 /** Push a notification to the buffer and notify all subscribers. */
 export function pushNotification(notification: TandemNotification): void {
@@ -49,7 +49,8 @@ export function subscribe(
   if (opts.ownWindow === true) {
     ownWindowSubscribers.add(cb);
     // After the caller has set its stream up.
-    for (const listener of ownWindowListeners) setImmediate(listener);
+    for (const act of awaitingOwnWindow) setImmediate(act);
+    awaitingOwnWindow = [];
   }
   return () => {
     subscribers.delete(cb);
@@ -64,10 +65,10 @@ export function ownWindowSubscriberCount(): number {
   return ownWindowSubscribers.size;
 }
 
-/** Be told each time one of Tandem's own windows starts to listen, for what a
- *  push could not reach anyone with. For the life of the process. */
-export function onOwnWindowConnected(listener: () => void): void {
-  ownWindowListeners.add(listener);
+/** Do something once, when one of Tandem's own windows next starts to listen:
+ *  for what a push now would reach nobody with. */
+export function onNextOwnWindow(act: () => void): void {
+  awaitingOwnWindow.push(act);
 }
 
 /** Get current buffer contents (for testing or replay). */
