@@ -69,6 +69,12 @@ describe("fetchPdf", () => {
     expect(failureMessage(429, { error: "BUSY" })).toMatch(/Another PDF/);
     expect(failureMessage(409, { error: "CANNOT_MERGE" })).toMatch(/unsaved edits/);
     expect(failureMessage(413, null)).toMatch(/too large/);
+    expect(failureMessage(422, { error: "CANNOT_EXPORT", reason: "refused" })).toMatch(
+      /Pages view/,
+    );
+    expect(failureMessage(422, { error: "CANNOT_EXPORT", reason: "trap" })).not.toMatch(
+      /Pages view/,
+    );
     expect(failureMessage(503, null)).toMatch(/Try again/);
     expect(failureMessage(404, { error: "FILE_GONE" })).toMatch(/can't find this file/);
   });
