@@ -14,6 +14,7 @@ import {
 } from "../../shared/constants.js";
 import { isPmdPath } from "../../shared/pmd/path.js";
 import { isDeterministicAnnotationId } from "../session/manager.js";
+import { withoutAnchorText } from "./anchor-text.js";
 import { ENVELOPE_FILENAME_RE } from "./doc-hash.js";
 import { tombstoneDeletesRow } from "./pick-winner.js";
 import { filesWithComments } from "./pmd-comment-store.js";
@@ -47,7 +48,8 @@ import {
  *     the tutorial seeds back every 30 untouched days;
  *   - **kept** when it is already that trimmed file (no write every 30 days),
  *     when this process cannot rewrite it, or when it holds what the user did
- *     with a `.pmd`'s own comments (`holdsPmdDecision`).
+ *     with a `.pmd`'s own comments (`holdsPmdDecision`). A kept file loses the
+ *     document's text (`withoutAnchorText`), which counts as trimmed.
  *
  * Gates: in read-only mode (another instance holds `store.lock`) the sweep
  * touches nothing, like compaction, the temp reaper and the backup sweep. A
@@ -262,15 +264,19 @@ async function sweepOneEnvelope(
   try {
     const stat = await fs.stat(filePath);
     if (now - stat.mtimeMs <= SESSION_MAX_AGE) return "skipped";
+    const raw = await fs.readFile(filePath, "utf-8");
+    const docHash = file.slice(0, -".json".length);
     // Its comments are in the `.pmd` too, where only these records say whose they are.
-    if (inFile.has(file.slice(0, -".json".length))) return "kept";
-    const action = classifyStaleEnvelope(file, await fs.readFile(filePath, "utf-8"));
+    const action = inFile.has(docHash) ? "keep" : classifyStaleEnvelope(file, raw);
     if (action === "unlink") {
       await fs.unlink(filePath);
       return "cleaned";
     }
-    if (action === "keep" || !isStoreLockHeld()) return "kept";
-    return await trimEnvelope(file, action);
+    if (!isStoreLockHeld()) return "kept";
+    if (action !== "keep") return await trimEnvelope(file, action.trim);
+    // The document's own text is not kept past the 30 days.
+    const textless = withoutAnchorText(raw);
+    return textless ? await trimEnvelope(file, { ...textless, docHash }) : "kept";
   } catch (err) {
     // ENOENT is benign — another tandem instance racing the same GC got
     // there first. Anything else (permissions, locks, I/O) points at a
@@ -292,12 +298,9 @@ async function sweepOneEnvelope(
  * user as a failed save, and does not count toward disabling the document's
  * annotation writes when it is next opened.
  */
-async function trimEnvelope(
-  file: string,
-  action: { trim: AnnotationDocV1; bytes: string },
-): Promise<SweepResult> {
+async function trimEnvelope(file: string, trim: AnnotationDocV1): Promise<SweepResult> {
   try {
-    await writeEnvelopeUnreported(action.trim);
+    await writeEnvelopeUnreported(trim);
     return "trimmed";
   } catch (err) {
     console.error(`[Tandem] cleanupOrphanedAnnotationFiles: failed to trim ${file}:`, err);
@@ -310,7 +313,7 @@ export function logOrphanSweep(counts: SweepCounts): void {
   const { cleaned, trimmed, raced, failed } = counts;
   if (cleaned > 0) console.error(`[Tandem] Cleaned up ${cleaned} orphaned annotation file(s)`);
   if (trimmed > 0)
-    console.error(`[Tandem] Trimmed ${trimmed} stale annotation file(s) to their deletion records`);
+    console.error(`[Tandem] Trimmed ${trimmed} stale annotation file(s) to what must be kept`);
   if (raced > 0) console.error(`[Tandem] ${raced} orphaned annotation file(s) cleaned by peer`);
   if (failed > 0)
     console.error(`[Tandem] Failed to clean up ${failed} orphaned annotation file(s) — see above`);

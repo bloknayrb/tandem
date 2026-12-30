@@ -22,6 +22,7 @@ import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import type { Annotation } from "../../src/shared/types";
+import { noLeaders } from "../helpers/margin-leaders";
 import { range } from "../helpers/positions";
 
 // No entries: the themed menu (#1370) asks for its items and draws nothing.
@@ -224,6 +225,8 @@ function mountMarginColumn(annotations: Annotation[]) {
       annotations,
       isTargetLost: () => false,
       positions: new Map(annotations.map((a, i) => [a.id, 100 + i * 120])),
+      rowYs: new Map(),
+      leaders: noLeaders,
       side: "right",
       mode: "full",
       width: 240,

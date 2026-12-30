@@ -12,12 +12,13 @@ import {
   codexConfig,
   codexEnv,
   codexLimits,
-  isTestedCodex,
+  isTooOldCodex,
+  leftOn,
   limitArguments,
   limitsHold,
+  OLDEST_CODEX,
   parseFeatures,
   parseServers,
-  TESTED_CODEX,
 } from "./codex-policy.js";
 import type {
   AcpAgentAdapter,
@@ -28,7 +29,7 @@ import type {
 } from "./types.js";
 
 /**
- * Codex over ACP (ADR-060), checked against codex 0.179.0 and 0.180.0.
+ * Codex over ACP (ADR-060), checked against codex 0.165 to 0.181.
  *
  * Codex does not speak ACP itself. `codex-acp` (Agent Client Protocol project,
  * Apache-2.0), one JavaScript file that ships with Tandem, does it for the
@@ -88,15 +89,23 @@ function environmentsFile(env: NodeJS.ProcessEnv, workdir: string): AcpRefusal |
     : null;
 }
 
+/** Each start asks twice, and the answer seldom changes. */
+let lastLeftOn = "";
+
 /** Codex's own word that the limits are in effect. */
 async function checkLimits(codex: CodexCli, limits: CodexLimits): Promise<AcpRefusal | null> {
   const args = limitArguments(limits);
-  const now = await Promise.all([
+  const [on, connected, settings] = await Promise.all([
     features(codex, args),
     servers(codex, args),
-    codex.config(...args),
+    codex.settings(...args),
   ]);
-  return limitsHold(...now)
+  const names = leftOn(on).join(", ");
+  if (names !== "" && names !== lastLeftOn) {
+    console.error(`[Tandem] Codex leaves these features on: ${names}`);
+  }
+  lastLeftOn = names;
+  return limitsHold({ features: on, servers: connected, ...settings })
     ? null
     : refused(
         "config-conflict",
@@ -121,10 +130,10 @@ async function resolveLaunch(
   } catch {
     return refused("cli-unusable", "Codex did not report its version.");
   }
-  if (!isTestedCodex(version)) {
+  if (isTooOldCodex(version)) {
     return refused(
       "unsupported-version",
-      `Tandem was tested with Codex ${TESTED_CODEX.join(" and ")}. Yours: ${version}`,
+      `Tandem works with Codex ${OLDEST_CODEX} and later. Yours: ${version}`,
     );
   }
   let limits: CodexLimits;

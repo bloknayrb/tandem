@@ -121,6 +121,7 @@ describe("handleRename — success + error mapping", () => {
     { code: "NOT_RENAMABLE", status: 409 },
     { code: "ALREADY_EXISTS", status: 409 },
     { code: "RENAME_IN_PROGRESS", status: 409 },
+    { code: "COMMENTS_UNREAD", status: 409 },
     { code: "INVALID_NAME", status: 400 },
     { code: "EXTENSION_MISMATCH", status: 400 },
     { code: "PATH_REJECTED", status: 400 },

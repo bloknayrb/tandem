@@ -74,7 +74,8 @@
  *
  * A record whose old range came from a LIVE relRange (`ok`/`updated`) or from a
  * stored range `refreshRange` verified (`attached`/`repaired`, or a `degraded`
- * whose stored range still holds its snapshot) is TRUSTED: its old text is
+ * whose stored range still holds its snapshot; not one whose live ends have met:
+ * its text was deleted, `lostText`) is TRUSTED: its old text is
  * `oldText.slice(range)`, and that slice — not the creation-time `textSnapshot`,
  * which predates any edit the editor made inside a live anchor — is the probe.
  * The stored snapshot is left as it is, so `snapshotContradicts` still refuses an
@@ -105,7 +106,6 @@
 import { diffLines } from "diff";
 import type * as Y from "yjs";
 import { Y_MAP_ANNOTATIONS } from "../../shared/constants.js";
-import { isDetached } from "../../shared/detached.js";
 import { type DocumentRange, toFlatOffset } from "../../shared/positions/types.js";
 import { atMapKey, sanitizeAnnotation } from "../../shared/sanitize.js";
 import {
@@ -115,6 +115,7 @@ import {
 } from "../../shared/snapshot.js";
 import { splitsSurrogatePair } from "../../shared/surrogates.js";
 import type { Annotation } from "../../shared/types.js";
+import { anchoredPlace } from "../annotations/anchor-text.js";
 import { docHash } from "../annotations/doc-hash.js";
 import { reconcileAnnotationKeys } from "../annotations/key-identity.js";
 import { isFreshKey } from "../annotations/legacy-envelope.js";
@@ -128,7 +129,14 @@ import {
   rangeReader,
   storedRangeStillMatches,
 } from "../positions.js";
-import { detachedPlace, type Hunk, touchedHunks } from "./touched-hunks.js";
+import {
+  atWordEdge,
+  detachedPlace,
+  type Hunk,
+  lostText,
+  returned,
+  touchedHunks,
+} from "./touched-hunks.js";
 
 /**
  * Edit-distance budget, in LINES, before the diff gives up. Past it `diffLines`
@@ -209,7 +217,7 @@ export function lineHunks(oldText: string, newText: string): Hunk[] {
   const out: Hunk[] = [];
   for (const h of raw) {
     const narrowed = narrowHunk(oldText, newText, dropSentinel(h, oldText.length, newText.length));
-    if (narrowed) out.push(narrowed);
+    if (narrowed) out.push(atWordEdge(narrowed, h, oldText, newText));
   }
   return out;
 }
@@ -400,24 +408,15 @@ function clampRange(range: DocumentRange, length: number): DocumentRange {
 
 /** A record's old range, read (never written) off the OLD fragment. `trusted`: module header. */
 function entryFor(raw: unknown, ann: Annotation, read: RangeRead, oldText: string): RemapEntry {
-  const result = read(ann);
-  switch (result.kind) {
-    case "ok":
-    case "updated":
-    case "attached":
-    case "repaired":
-      return {
-        id: ann.id,
-        raw,
-        ann,
-        oldRange: clampRange(result.annotation.range, oldText.length),
-        trusted: true,
-        liveResolved: result.kind === "ok" || result.kind === "updated",
-      };
-    case "degraded":
-    case "failed":
-      return storedEntry(raw, ann, oldText);
+  const stored = storedEntry(raw, ann, oldText);
+  const live = anchoredPlace(ann, read);
+  if (live) {
+    const oldRange = clampRange(live, oldText.length);
+    return { ...stored, oldRange, trusted: !lostText(ann, oldRange), liveResolved: true };
   }
+  const { kind, annotation } = read(ann);
+  if (kind === "degraded" || kind === "failed") return stored;
+  return { ...stored, oldRange: clampRange(annotation.range, oldText.length), trusted: true };
 }
 
 /** An entry built from the stored range alone — trusted only when it holds its snapshot. */
@@ -432,7 +431,7 @@ function storedEntry(raw: unknown, ann: Annotation, oldText: string): RemapEntry
 }
 
 /** `hash` is `docHash(filePath)`, computed once per pass by the caller. */
-function sanitizeFor(raw: unknown, hash: string): Annotation | null {
+export function sanitizeFor(raw: unknown, hash: string): Annotation | null {
   if (!hasRangeShape(raw)) return null;
   try {
     return sanitizeAnnotation(raw as Annotation, (event) => relaySanitizationEvent(hash, event));
@@ -611,7 +610,7 @@ function liveTwinIndex(remap: ReloadRemap): Map<string, RemapEntry> {
   return index;
 }
 
-function sameAnchor(a: unknown, b: unknown): boolean {
+export function sameAnchor(a: unknown, b: unknown): boolean {
   const pick = (v: unknown) => {
     const r = v as { range?: unknown; relRange?: unknown } | null;
     return JSON.stringify([r?.range ?? null, r?.relRange ?? null]);
@@ -688,12 +687,12 @@ export function remapOne(
     return withRange(ann, anchored.range, anchored.fullyAnchored ? anchored.relRange : undefined);
   };
 
-  // Detached by an earlier reload: only its text coming back moves it off its point.
-  const place = isDetached(ann) ? detachedPlace(ann, oldRange, hunks, newText) : null;
+  // Its text went before this: only that text coming back moves it off its point.
+  const place = lostText(ann, oldRange) ? detachedPlace(ann, oldRange, hunks, newText) : null;
   if (place) {
     return place.from === place.to
       ? withRange(ann, place, undefined)
-      : anchorOrKeep(place.from, place.to);
+      : returned(anchorOrKeep(place.from, place.to));
   }
 
   const truncated = !trusted && isSnapshotTruncated(ann);

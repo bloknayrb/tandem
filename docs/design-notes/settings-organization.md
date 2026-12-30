@@ -363,7 +363,7 @@ sources. These are field names for implementation, never strings to expose in th
 | General | `defaultSaveDirectory`, separate `createUserName` and desktop `createAutostart` with its checkbox resync and error handling |
 | Appearance | `theme`, `systemLightVariant`, `accentHue`, `density`, `uniformTabWidth` |
 | Editor | `textSize`, `editorMeasure`, `editorFont`, `fontByExtension`, `formattingBarVisible`, `selectionToolbar`, `spellcheck`, `smartTypography`, `showRawMarkdown`, `sourceViewLineWrap`, `scrollPill` |
-| Panels & annotations | `primaryTab`, `railHoverReveal`, `soloRailHidden`, `marginView`, `hideMarginWithRightPanel`, `showAuthorship`, `showComments`, `showHighlights`, `showNotes`. Preserve interaction with `decorationsMuted`. |
+| Panels & annotations | `primaryTab`, `railHoverReveal`, `soloRailHidden`, `marginView`, `hideMarginWithRightPanel`, `marginLineReach`, `showAuthorship`, `showComments`, `showHighlights`, `showNotes`. Preserve interaction with `decorationsMuted`. |
 | Accessibility | `highContrast`, `reduceMotion`, `annotationPatterns` |
 | Notifications | `chatNotifications`, `chatNotificationContent`, `chatAttentionFlash`, `chatSeenWhenVisible`, `chatSound`, `chatSoundVolume` and independent `consoleSoundSettings` |
 | Shortcuts | `customShortcuts` and existing fixed catalogs |
