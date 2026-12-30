@@ -13,6 +13,8 @@ aliases: [Reviews, Review index, Audits]
 
 Newest first. One line per file or folder, taken from its opening lines.
 
+- [2026-12-30-docs-audit.md](2026-12-30-docs-audit.md): the live docs and screenshots checked against
+  1.5.1: what was out of date, what was missing, and the check that stops one kind coming back.
 - [2026-11-28-context-audit-2481-after.md](2026-11-28-context-audit-2481-after.md): the context
   audit of #2481 rerun on the slimmed CLAUDE.md set (ADR-058 step 10): about 2.3k fewer startup
   tokens, the same fix coverage, and two documentation gaps fixed.
