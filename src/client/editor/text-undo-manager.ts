@@ -317,6 +317,7 @@ function popStep(um: Y.UndoManager, type: "undo" | "redo"): StackItem | null {
   let changedParentTypes: Y.Transaction["changedParentTypes"] = new Map();
   const flag = type === "undo" ? "undoing" : "redoing";
   um[flag] = true;
+  const newest = um[to].at(-1);
   try {
     // The manager is the origin, as in Yjs: that is how y-tiptap knows an undo.
     um.doc.transact((tr) => {
@@ -332,8 +333,10 @@ function popStep(um: Y.UndoManager, type: "undo" | "redo"): StackItem | null {
     }, um);
     const step = um.currStackItem;
     if (step === null) return null;
-    for (const [binding, selection] of selections) {
-      um[to].at(-1)?.meta.set(binding, selection);
+    // None is added when nothing visible changed: the newest is an earlier step's.
+    const opposite = um[to].at(-1);
+    if (opposite !== newest) {
+      for (const [binding, selection] of selections) opposite?.meta.set(binding, selection);
     }
     um.emit("stack-item-popped", [{ stackItem: step, type, changedParentTypes, origin: um }, um]);
     return step;

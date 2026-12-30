@@ -506,6 +506,29 @@ describe("undo gives back what was there", () => {
     expect(fragment.toString()).toBe("<p>two</p>");
   });
 
+  it("the cursor of an earlier step, when an undo in between changed nothing", () => {
+    const { editor, um, server, ydoc } = open("Two words.\n\nThree.\n\nOne.");
+    const one = at(editor, "One");
+    editor.view.dispatch(editor.state.tr.delete(one, one + 1));
+    um.stopCapturing();
+    editor.view.dispatch(
+      editor.state.tr.delete(one - 1, one + 4).insertText("zq", at(editor, "words")),
+    );
+    editor.commands.setTextSelection(at(editor, "hree"));
+    editor.commands.undo();
+    expect(blocks(editor)).toEqual(["Two words.", "Three.", "ne."]);
+    // Another client deletes the paragraph the next step changed.
+    Y.applyUpdate(server, Y.encodeStateAsUpdate(ydoc));
+    server.getXmlFragment("default").delete(2, 1);
+    Y.applyUpdate(ydoc, Y.encodeStateAsUpdate(server));
+    editor.commands.setTextSelection(at(editor, "wo words"));
+    editor.commands.undo();
+    expect([um.undoStack.length, um.redoStack.length]).toEqual([0, 1]);
+    editor.commands.redo();
+    expect(blocks(editor)).toEqual(["Two zqwords.", "Three."]);
+    expect(cursor(editor)).toBe(at(editor, "hree"));
+  });
+
   it("neighbours in order when their parent was copied too", () => {
     const { fragment, um, edit } = twoClients((f) => f.insert(0, [element("q")]));
     const quote = () => fragment.get(0) as Y.XmlElement;

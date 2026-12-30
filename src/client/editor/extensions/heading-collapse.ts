@@ -380,9 +380,10 @@ function foldsOver(
 }
 
 /**
- * `collapsed` without the sections that hide a cursor an undo or redo has just
- * moved into them, or the user would type where they can't see. One that left
- * the cursor where it was, hidden or not, opens nothing.
+ * `collapsed` without the sections that hide the cursor since this undo or redo,
+ * or the user would type where they can't see: it moved the cursor into them, or
+ * took away the heading that kept the cursor's paragraph out of them. A cursor
+ * that was hidden before opens nothing.
  */
 function openAfterUndo(
   tr: Transaction,
