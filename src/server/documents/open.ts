@@ -152,7 +152,7 @@ import {
 } from "./registry.js";
 import { remapEnvelopeWins } from "./reload-remap.js";
 import { moveShortNameRecords, rewriteMovedEnvelope } from "./short-name-records.js";
-import { moveStaleAnchors, type StaleAnchors } from "./stale-session-anchors.js";
+import { findStaleText, type StaleAnchors } from "./stale-session-anchors.js";
 import { rescueStrandedEdits, withdrawStrandedNotice } from "./stranded-edits.js";
 import { assertPreparedFits, assertSourceFits, fileTooLargeError } from "./sync-state-cap.js";
 import { wireFileWatcher } from "./watcher.js";
@@ -627,7 +627,7 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
   });
   const restoredFromSession = restore.restored;
   await restoreAttribution(doc, restore, resolved);
-  const stale = await moveStaleAnchors(doc, restore, resolved, format);
+  const stale = await findStaleText(doc, restore, resolved, format);
   await finalizeDocOpen(id, doc, resolved, fileName, format, readOnly, stale);
   if (movedEnvelope) await rewriteMovedEnvelope(id, doc, resolved);
 

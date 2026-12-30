@@ -475,12 +475,15 @@
          composes with cards that already carry an inline opacity (e.g.
          accepted cards at 0.6) rather than being clamped by it. Highlights
          are intentionally excluded — they're user-owned color flags.
-         Cards only: the marks in the text carry the same attribute and have
-         their own fade below, and the two together left 20%. */
+         Cards and their leader lines only: the marks in the text carry the
+         same attribute and have their own fade below, and the two together
+         left 20%. */
       [data-tandem-mode="solo"] .tandem-annotation-card[data-annotation-type="comment"],
       [data-tandem-mode="solo"] .tandem-annotation-card[data-annotation-type="note"],
       [data-tandem-mode="solo"] [data-testid="margin-column-left"] .margin-bubble,
-      [data-tandem-mode="solo"] [data-testid="margin-column-right"] .margin-bubble {
+      [data-tandem-mode="solo"] [data-testid="margin-column-right"] .margin-bubble,
+      [data-tandem-mode="solo"] [data-testid="margin-leaders-left"],
+      [data-tandem-mode="solo"] [data-testid="margin-leaders-right"] {
         filter: opacity(0.45);
         transition: filter 200ms ease;
       }
@@ -493,14 +496,18 @@
       body.tandem-reduce-motion [data-tandem-mode="solo"] .tandem-annotation-card[data-annotation-type="comment"],
       body.tandem-reduce-motion [data-tandem-mode="solo"] .tandem-annotation-card[data-annotation-type="note"],
       body.tandem-reduce-motion [data-tandem-mode="solo"] [data-testid="margin-column-left"] .margin-bubble,
-      body.tandem-reduce-motion [data-tandem-mode="solo"] [data-testid="margin-column-right"] .margin-bubble {
+      body.tandem-reduce-motion [data-tandem-mode="solo"] [data-testid="margin-column-right"] .margin-bubble,
+      body.tandem-reduce-motion [data-tandem-mode="solo"] [data-testid="margin-leaders-left"],
+      body.tandem-reduce-motion [data-tandem-mode="solo"] [data-testid="margin-leaders-right"] {
         transition: none;
       }
       @media (prefers-reduced-motion: reduce) {
         [data-tandem-mode="solo"] .tandem-annotation-card[data-annotation-type="comment"],
         [data-tandem-mode="solo"] .tandem-annotation-card[data-annotation-type="note"],
         [data-tandem-mode="solo"] [data-testid="margin-column-left"] .margin-bubble,
-        [data-tandem-mode="solo"] [data-testid="margin-column-right"] .margin-bubble {
+        [data-tandem-mode="solo"] [data-testid="margin-column-right"] .margin-bubble,
+        [data-tandem-mode="solo"] [data-testid="margin-leaders-left"],
+        [data-tandem-mode="solo"] [data-testid="margin-leaders-right"] {
           transition: none;
         }
       }

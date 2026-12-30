@@ -77,8 +77,9 @@ describe("parseMarkdownTree (#2610)", () => {
   it(
     "refuses a file past the memory limit as FILE_TOO_LARGE, without crashing",
     async () => {
-      // A watchdog enforces the budget even where a process-wide
-      // --max-old-space-size voids `resourceLimits`.
+      // Refused at 64 MB plus the headroom, 576; this file needs over 1,600.
+      // A watchdog does it, so a process-wide --max-old-space-size, which voids
+      // `resourceLimits`, changes nothing.
       await expect(
         parseMarkdownTree("x\n\n".repeat(200_000), { heapLimitMb: 64 }),
       ).rejects.toMatchObject({ code: "FILE_TOO_LARGE", reason: "parse-memory" });

@@ -321,6 +321,34 @@ describe("SettingsCollaborationTab hide-margins-with-panel checkbox", () => {
   });
 });
 
+describe("SettingsCollaborationTab line-to-words choice", () => {
+  function renderWith(readOnly: boolean, marginView: boolean) {
+    const ctx = makeCtx(readOnly);
+    ctx.settings = { ...ctx.settings, marginView };
+    const { container } = render(SettingsCollaborationTab, { props: ctx });
+    const radio = (which: string) =>
+      byTestId(container, `margin-line-reach-${which}-btn`) as HTMLButtonElement;
+    return { ctx, radio };
+  }
+
+  it("starts on mouse over and writes the other choice", () => {
+    const { ctx, radio } = renderWith(false, true);
+    expect(radio("hover").getAttribute("aria-checked")).toBe("true");
+    radio("always").click();
+    expect(ctx.onUpdate).toHaveBeenCalledWith({ marginLineReach: "always" });
+  });
+
+  it.each([
+    { why: "margin cards are off", readOnly: false, marginView: false },
+    { why: "settings are read-only", readOnly: true, marginView: true },
+  ])("is inert while $why", ({ readOnly, marginView }) => {
+    const { ctx, radio } = renderWith(readOnly, marginView);
+    expect(radio("always").getAttribute("aria-disabled")).toBe("true");
+    radio("always").click();
+    expect(ctx.onUpdate).not.toHaveBeenCalled();
+  });
+});
+
 describe("settings-readonly-banner (modal-level)", () => {
   function renderModal(readOnlyStore: boolean) {
     return render(SettingsModal, {
@@ -513,6 +541,7 @@ describe("settings radiogroups — keyboard path honours readOnly (#1964)", () =
       // dead click. One call per radio: a group whose clicks are all inert
       // would otherwise hide behind a sibling group that still writes.
       const ctx = makeCtx(false);
+      ctx.settings = { ...ctx.settings, marginView: true }; // else its own group is greyed
       const { container } = render(host.component, { props: ctx });
       await tick();
 

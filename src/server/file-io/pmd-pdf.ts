@@ -12,6 +12,7 @@
 import { MAX_FILE_SIZE } from "../../shared/constants.js";
 import { MAX_PMD_SAVE_COMMENTS } from "./md-parse.js";
 import {
+  deathOf,
   endWorker,
   engineModule,
   LAYOUT_TIME_LIMIT_MS,
@@ -48,9 +49,9 @@ async function run(diskText: string, editedJson: string): Promise<PdfOutcome> {
   try {
     const reply = await new Promise<PagesReply>((resolve, reject) => {
       const timer = setTimeout(() => reject(new PmdPagesError("time")), LAYOUT_TIME_LIMIT_MS);
-      const crashed = () => {
+      const crashed = (err: unknown) => {
         clearTimeout(timer);
-        reject(new PmdPagesError("crashed"));
+        reject(deathOf(err));
       };
       w.once("error", crashed);
       w.once("messageerror", crashed);

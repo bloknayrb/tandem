@@ -20,6 +20,7 @@ describe("formatRenameErrorMessage", () => {
     ["NOT_RENAMABLE", "Only on-disk files can be renamed; scratchpads and uploads use Save As."],
     ["PATH_REJECTED", "The destination path was rejected."],
     ["RENAME_IN_PROGRESS", "A save is in progress; try again."],
+    ["COMMENTS_UNREAD", "Close it, open it again, and then rename it."],
     ["SAVE_IN_PROGRESS", "A save is in progress; try again."],
   ])("does not append the suffix for the semantic code %s", (error, message) => {
     expect(formatRenameErrorMessage({ error, message }, 409)).toBe(message);

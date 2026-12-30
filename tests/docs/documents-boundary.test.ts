@@ -320,6 +320,7 @@ const FAN_IN = [
   // the open path look like it depended on a subsystem it does not touch.
   // The deduped version of this list could not see the second statement.
   "server/mcp/document-service.ts -> server/documents/registry.ts (value) x2",
+  "server/mcp/document-service.ts -> server/documents/rename-blocked.ts (value) x1",
   "server/mcp/document.ts -> server/documents/open.ts (value) x1",
   // The reload family's four consumers, reaching it by its name on the seam.
   //
@@ -451,6 +452,7 @@ const FAN_OUT = [
   "server/documents/pmd-comments-in.ts -> server/annotations/pmd-comment-store.ts (value) x1",
   "server/documents/pmd-comments-in.ts -> server/annotations/schema.ts (value) x1",
   "server/documents/pmd-comments-in.ts -> server/annotations/sync.ts (value) x1",
+  "server/documents/pmd-comments-in.ts -> server/annotations/unread-envelope.ts (value) x1",
   "server/documents/pmd-comments-in.ts -> server/file-io/md-parse.ts (value) x1",
   "server/documents/pmd-comments-in.ts -> server/file-io/mdast-ydoc.ts (value) x1",
   "server/documents/pmd-comments-in.ts -> server/file-io/pmd-adapter.ts (value) x1",
@@ -491,6 +493,11 @@ const FAN_OUT = [
   "server/documents/annotation-wiring.ts -> server/annotations/rename-recovery.ts (value) x1",
   "server/documents/annotation-wiring.ts -> server/annotations/store.ts (value) x1",
   "server/documents/annotation-wiring.ts -> server/annotations/sync.ts (value) x1",
+  "server/documents/annotation-wiring.ts -> server/annotations/unread-envelope.ts (value) x1",
+  "server/documents/annotation-wiring.ts -> server/startup-notices.ts (value) x1",
+  // Why a document can't be renamed for the moment.
+  "server/documents/rename-blocked.ts -> server/annotations/unread-envelope.ts (value) x1",
+  "server/documents/annotation-wiring.ts -> server/events/file-sync-registry.ts (value) x1",
   "server/documents/annotation-wiring.ts -> server/events/queue.ts (value) x1",
   // #1800: the fallback-anchor repair helper. ONE statement covering both
   // symbols (collectAnnotations + refreshAllRanges re-exported from one
@@ -630,7 +637,18 @@ const FAN_OUT = [
   "server/documents/stranded-edits.ts -> shared/utils.ts (value) x1",
   // PR 2816 review: a file closed at the model-6 upgrade has no session, so its
   // old text is read from the file and checked against the envelope's hash.
+  // Places a closed file's comments by the text kept in its annotation file,
+  // so it reads that file's field, the document's flat text and the resolver.
+  "server/documents/closed-file-anchors.ts -> server/annotations/anchor-text.ts (value) x1",
+  "server/documents/closed-file-anchors.ts -> server/annotations/doc-hash.ts (value) x1",
+  "server/documents/closed-file-anchors.ts -> server/annotations/schema.ts (type) x1",
+  "server/documents/closed-file-anchors.ts -> server/mcp/document-model.ts (value) x1",
+  "server/documents/closed-file-anchors.ts -> server/positions.ts (value) x1",
+  "server/documents/closed-file-anchors.ts -> shared/constants.ts (value) x1",
+  "server/documents/closed-file-anchors.ts -> shared/sanitize.ts (value) x1",
+  "server/documents/closed-file-anchors.ts -> shared/types.ts (type) x1",
   "server/documents/stale-session-anchors.ts -> server/annotations/doc-hash.ts (value) x1",
+  "server/documents/stale-session-anchors.ts -> server/annotations/schema.ts (value) x1",
   "server/documents/stale-session-anchors.ts -> server/annotations/store.ts (value) x1",
   "server/documents/stale-session-anchors.ts -> server/file-io/line-endings.ts (value) x1",
   "server/documents/stale-session-anchors.ts -> server/file-io/markdown.ts (value) x1",
@@ -696,6 +714,7 @@ const FAN_OUT = [
   // the annotation hash, the migration log and the position module. It reads
   // `sanitizeAnnotation` from `shared/sanitize.ts` directly, so the watcher's
   // old `-> mcp/annotations.ts` edge is gone rather than moved.
+  "server/documents/reload-remap.ts -> server/annotations/anchor-text.ts (value) x1",
   "server/documents/reload-remap.ts -> server/annotations/doc-hash.ts (value) x1",
   "server/documents/reload-remap.ts -> server/annotations/key-identity.ts (value) x1",
   "server/documents/reload-remap.ts -> server/annotations/legacy-envelope.ts (value) x1",
@@ -720,9 +739,10 @@ const FAN_OUT = [
   "server/documents/reload-remap.ts -> shared/sanitize.ts (value) x1",
   "server/documents/reload-remap.ts -> shared/snapshot.ts (value) x1",
   "server/documents/reload-remap.ts -> shared/surrogates.ts (value) x1",
-  "server/documents/reload-remap.ts -> shared/detached.ts (value) x1",
   "server/documents/reload-remap.ts -> shared/types.ts (type) x1",
   // Text a reload took away, found again by the one that brings it back (1.5).
+  "server/documents/touched-hunks.ts -> shared/detached.ts (value) x1",
+  "server/documents/touched-hunks.ts -> shared/surrogates.ts (value) x1",
   "server/documents/touched-hunks.ts -> shared/cuts-word.ts (value) x1",
   "server/documents/touched-hunks.ts -> shared/positions/types.ts (value) x1",
   "server/documents/touched-hunks.ts -> shared/snapshot.ts (value) x1",
