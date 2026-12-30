@@ -443,6 +443,43 @@ export function renderSection(key, title, components) {
   return lines.join("\n");
 }
 
+const familyKey = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** The licence texts a font folder may hold, by the start of their name. */
+const FONT_LICENCES = {
+  OFL: { title: /SIL OPEN FONT LICENSE/i, name: "SIL Open Font License" },
+  CC0: { title: /CC0 1\.0 Universal/i, name: "CC0 1.0" },
+};
+
+/**
+ * What is wrong with the licences of the fonts in one shipped folder, whose
+ * files are `files`. Each font needs its family's text beside it:
+ * `inter-tight-latin.woff2` needs `OFL-InterTight.txt`, and
+ * `NotoSerif-Bold.ttf` needs `OFL-NotoSerif.txt`. Anything but fonts, their
+ * texts and `pin.json` is a problem too: nothing else looks at these folders.
+ */
+export function fontLicenceProblems(files, read) {
+  const texts = new Map();
+  const fonts = [];
+  const problems = [];
+  for (const f of files) {
+    const text = /^(OFL|CC0)-([^/]+)\.txt$/.exec(f);
+    if (text) {
+      const { title, name } = FONT_LICENCES[text[1]];
+      texts.set(familyKey(text[2]), f);
+      if (!title.test(read(f))) problems.push(`${f} is not a ${name} text`);
+    } else if (/^[^/]+\.(woff2?|ttf|otf)$/.test(f)) fonts.push(f);
+    else if (f !== "pin.json") problems.push(`${f} is neither a font nor a font's licence`);
+  }
+  if (fonts.length === 0) problems.push("there are no fonts");
+  const style = /-(?:latin(?:-ext)?|(?:Regular|Italic|Bold|BoldItalic)(?:-[A-Za-z]+)?)$/;
+  for (const f of fonts) {
+    const family = familyKey(f.replace(/\.[^.]+$/, "").replace(style, ""));
+    if (!texts.has(family)) problems.push(`${f} has no licence text for its family beside it`);
+  }
+  return problems;
+}
+
 /** The licence file that ships beside the reply-sound recordings. */
 export const CHIME_LICENCE_PATH = "chimes/LICENSE-VCSL.txt";
 

@@ -1,0 +1,62 @@
+{
+  "tool": "scripts/pmd-fonts/make-starter-fonts.py",
+  "sources": [
+    {
+      "package": "@expo-google-fonts/noto-serif",
+      "version": "0.4.2",
+      "tarball": "https://registry.npmjs.org/@expo-google-fonts/noto-serif/-/noto-serif-0.4.2.tgz",
+      "integrity": "sha512-1xvAYegrtpCuPPunSyhvhV9FHWEzCWjikEoUJkvHt+WWvt+h7lKr+vkXNpqwFQM4W3KjXOccfLd5s04xLMjjDQ=="
+    },
+    {
+      "package": "@expo-google-fonts/noto-sans-mono",
+      "version": "0.4.2",
+      "tarball": "https://registry.npmjs.org/@expo-google-fonts/noto-sans-mono/-/noto-sans-mono-0.4.2.tgz",
+      "integrity": "sha512-Am5TeZeLlqPiDbWH71OprS/LZTuWwvpZ0cEObA9I3/FO2uhZEHgbp+fm/3aDPbEiMNr7xN8YpUAnuyBGuEeHoQ=="
+    },
+    {
+      "package": "@expo-google-fonts/noto-sans-math",
+      "version": "0.4.2",
+      "tarball": "https://registry.npmjs.org/@expo-google-fonts/noto-sans-math/-/noto-sans-math-0.4.2.tgz",
+      "integrity": "sha512-Kgj0kKibznTLYcbpR8Tk2ybr76uMOyrlyoP5F9G+0UiJzAMA4zG/XIlrgXKzfFGERhA0Rc3vbwDeeTxwXPlaYg=="
+    },
+    {
+      "package": "@expo-google-fonts/noto-sans-symbols-2",
+      "version": "0.4.1",
+      "tarball": "https://registry.npmjs.org/@expo-google-fonts/noto-sans-symbols-2/-/noto-sans-symbols-2-0.4.1.tgz",
+      "integrity": "sha512-jFymG5s4OLlXpy9E9FQvSXpSnf43BIYcJiPXEHSw6LFNvbahkjmUWb/cj4vsX/KdUksGLTPbjB9iRuu8L3yJ8A=="
+    },
+    {
+      "package": "@expo-google-fonts/noto-emoji",
+      "version": "0.4.8",
+      "tarball": "https://registry.npmjs.org/@expo-google-fonts/noto-emoji/-/noto-emoji-0.4.8.tgz",
+      "integrity": "sha512-zuq8xBS8nfdgqHXIwfdotQNObA22aMLdPJbFmzJt1AUjbBE4hP/K3az/GftD3e2/JTzRnX30C5lmpuNkVewRlA=="
+    }
+  ],
+  "packs": {
+    "greek-cyrillic": [[880, 887], [890, 895], [900, 906], [908, 908], [910, 929], [931, 993], [1008, 1327], [7936, 7957], [7960, 7965], [7968, 8005], [8008, 8013], [8016, 8023], [8025, 8025], [8027, 8027], [8029, 8029], [8031, 8061], [8064, 8116], [8118, 8132], [8134, 8147], [8150, 8155], [8157, 8175], [8178, 8180], [8182, 8190]],
+    "emoji": [[8419, 8419], [8505, 8505], [9195, 9196], [9200, 9200], [9410, 9410], [9766, 9766], [9770, 9770], [9774, 9775], [9784, 9786], [9800, 9811], [9851, 9851], [9874, 9879], [9881, 9881], [9883, 9884], [9895, 9895], [9904, 9905], [9934, 9934], [9961, 9962], [9968, 9973], [9975, 9978], [9981, 9981], [9989, 9989], [9994, 9994], [10013, 10013], [10017, 10017], [10024, 10024], [10060, 10060], [10062, 10062], [10068, 10069], [10133, 10135], [10160, 10160], [10175, 10175], [10548, 10549], [12336, 12336], [12349, 12349], [12951, 12951], [12953, 12953], [126980, 126980], [127183, 127183], [127344, 127345], [127358, 127359], [127374, 127374], [127377, 127386], [127462, 127487], [127489, 127490], [127514, 127514], [127535, 127535], [127538, 127546], [127568, 127569], [127744, 127777], [127780, 127891], [127894, 127895], [127897, 127899], [127902, 127984], [127987, 127989], [127991, 128253], [128255, 128317], [128329, 128334], [128336, 128359], [128367, 128368], [128371, 128378], [128391, 128391], [128394, 128397], [128400, 128400], [128405, 128406], [128420, 128421], [128424, 128424], [128433, 128434], [128444, 128444], [128450, 128452], [128465, 128467], [128476, 128478], [128481, 128481], [128483, 128483], [128488, 128488], [128495, 128495], [128499, 128499], [128506, 128591], [128640, 128709], [128715, 128722], [128725, 128729], [128732, 128741], [128745, 128745], [128747, 128748], [128752, 128752], [128755, 128764], [128992, 129003], [129008, 129008], [129292, 129338], [129340, 129349], [129351, 129535], [129648, 129660], [129664, 129734], [129736, 129736], [129740, 129757], [129759, 129771], [129775, 129786], [917552, 917561], [917601, 917626], [917631, 917631], [1041637, 1041646], [1042476, 1042476], [1042478, 1042487]]
+  },
+  "files": {
+    "CC0-TandemBox.txt": "7c5501c7f27d726a7100595ef7cc521800460d8236c7a08ab67284f4e1cfd66c",
+    "NotoEmoji-Regular.ttf": "5b75ac495e87bf0bb128a69ed74ebafdb4b9a02cd1dc991b012aa28037d71177",
+    "NotoSansMath-Regular.ttf": "7bbe37fe1ba4bb27335a25e71c9dcaf2c5da3998f60d6b9ae8d2b86869f6b4f6",
+    "NotoSansMono-Regular-GreekCyrillic.ttf": "210b1eb9323919414a36136b11836f9a746e8834ec1f55c7567d5487ef7c9410",
+    "NotoSansMono-Regular.ttf": "9d0241bd71bdc738722475e09836c34986d46893d417a3bc1cc3a46407498ca2",
+    "NotoSansSymbols2-Regular.ttf": "f2bdf20acb5f98d03d7c2dccc372107873587aac5bc8f017484ffe56572572c3",
+    "NotoSerif-Bold-GreekCyrillic.ttf": "6b72047b1da0ab87e65ce915ec2a00bba4ac9cff73a39dde30d47440f050bfef",
+    "NotoSerif-Bold.ttf": "19426816937b38f65d1f4d2ffb4c08d8ec9ead885389e5c04a8d63199b3e1759",
+    "NotoSerif-BoldItalic-GreekCyrillic.ttf": "242b053abd2b6fc6404b8fcd7ccd490cae54499c8c20241c1eecf2e9d05276d7",
+    "NotoSerif-BoldItalic.ttf": "c1679a551b1cfc7f3f2fd5abed35989c0c134373663c0c74a6a32033438172ad",
+    "NotoSerif-Italic-GreekCyrillic.ttf": "7c479ee7960ded8a735b6efa97bf247869926de1c7245d8d8992fe1e7c30bb0b",
+    "NotoSerif-Italic.ttf": "9fea2bc66d47cde86bf701857667f74dd246b5770d20ab4d83db690baeb69be4",
+    "NotoSerif-Regular-GreekCyrillic.ttf": "7aa6fce4f99a7216ad0a8d9289aaa2d598924f148aba36bfafa32fe4d3931fff",
+    "NotoSerif-Regular.ttf": "392f3d1d3c23e2951b6fc362516ef40201031b2938fb0d95020d4d9fc7f1acad",
+    "OFL-NotoEmoji.txt": "500bb1ccf43df7bbb522112f9133a52b16e1c35e809632f5d8609b179152de5b",
+    "OFL-NotoSansMath.txt": "403a95275b469061b7d4371c328e0ada3bc7d63328abe2e88aad5cd243b2fe21",
+    "OFL-NotoSansMono.txt": "cee9892f9f0cc8fe882c9e9537ee6a89621d86ee7ceaf70b02e2b2b1c25c061a",
+    "OFL-NotoSansSymbols2.txt": "b118dd41337806a5d4797052c77caf3bd096aed783e5eb21b4d11154351e1ac0",
+    "OFL-NotoSerif.txt": "cee9892f9f0cc8fe882c9e9537ee6a89621d86ee7ceaf70b02e2b2b1c25c061a",
+    "TandemBox-Regular-Emoji.ttf": "0aaf8318d2cf67123268ed798b35ecf8f4c48191fb1b24f9d7e3a4eaced4ea7a",
+    "TandemBox-Regular.ttf": "324ddf45c4128bafb9f9636acdb0f3324acfe844db77542c90596e26c88c37a9"
+  }
+}

@@ -50,6 +50,7 @@ const REACHABLE = [
   "src/server/file-io/pmd/save.ts",
   "src/server/file-io/pmd/signature.ts",
   "src/server/file-io/pmd/table.ts",
+  "src/server/file-io/pmd/trim-lines.ts",
   "src/server/file-io/pmd/view-data.ts",
   "src/server/file-io/pmd/write-definitions.ts",
   "src/server/file-io/pmd/write-items.ts",
@@ -107,7 +108,7 @@ function reachable(entry: string): string[] {
 /**
  * The `.pmd` pages worker (`pmd-pages-worker.ts`) is held to the same rule. It
  * runs the save merge for live pages, so it reaches the save library; apart
- * from its own engine, hit and PDF-check modules it reaches nothing the parse
+ * from its own engine, hit, PDF-check and new-file modules it reaches nothing the parse
  * worker does not.
  */
 const PAGES_ENTRY = "src/server/file-io/pmd-pages-worker.ts";
@@ -154,6 +155,17 @@ const PAGES_REACHABLE = [
   "src/server/file-io/pmd/layout-engine.ts",
   "src/server/file-io/pmd/layout-hits.ts",
   "src/server/file-io/pmd/leading-label.ts",
+  "src/server/file-io/pmd/locate.ts",
+  "src/server/file-io/pmd/new-file/characters.ts",
+  "src/server/file-io/pmd/new-file/convert.ts",
+  "src/server/file-io/pmd/new-file/front-matter.ts",
+  "src/server/file-io/pmd/new-file/headings.ts",
+  "src/server/file-io/pmd/new-file/html.ts",
+  "src/server/file-io/pmd/new-file/job.ts",
+  "src/server/file-io/pmd/new-file/marks.ts",
+  "src/server/file-io/pmd/new-file/report.ts",
+  "src/server/file-io/pmd/new-file/starter.ts",
+  "src/server/file-io/pmd/new-file/write.ts",
   "src/server/file-io/pmd/normalize.ts",
   "src/server/file-io/pmd/page-strip.ts",
   "src/server/file-io/pmd/pair.ts",
@@ -167,6 +179,7 @@ const PAGES_REACHABLE = [
   "src/server/file-io/pmd/save.ts",
   "src/server/file-io/pmd/signature.ts",
   "src/server/file-io/pmd/table.ts",
+  "src/server/file-io/pmd/trim-lines.ts",
   "src/server/file-io/pmd/write-definitions.ts",
   "src/server/file-io/pmd/write-items.ts",
   "src/server/file-io/pmd/write-marks.ts",
@@ -223,6 +236,16 @@ describe("pages worker import graph", () => {
       "src/server/file-io/pmd/fonts/tables.ts",
       "src/server/file-io/pmd/layout-engine.ts",
       "src/server/file-io/pmd/layout-hits.ts",
+      "src/server/file-io/pmd/new-file/characters.ts",
+      "src/server/file-io/pmd/new-file/convert.ts",
+      "src/server/file-io/pmd/new-file/front-matter.ts",
+      "src/server/file-io/pmd/new-file/headings.ts",
+      "src/server/file-io/pmd/new-file/html.ts",
+      "src/server/file-io/pmd/new-file/job.ts",
+      "src/server/file-io/pmd/new-file/marks.ts",
+      "src/server/file-io/pmd/new-file/report.ts",
+      "src/server/file-io/pmd/new-file/starter.ts",
+      "src/server/file-io/pmd/new-file/write.ts",
       "src/server/file-io/pmd/page-strip.ts",
       "src/server/file-io/pmd/pdf-check.ts",
       "src/server/file-io/pmd/pdf-read.ts",

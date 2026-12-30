@@ -65,6 +65,7 @@ import {
   chimeLicenceProblems,
   classifyLicence,
   findVendoredLicenceFiles,
+  fontLicenceProblems,
   hasFullLicenceText,
   licenceCovered,
   licenceFullyCovered,
@@ -106,6 +107,8 @@ const ENGINE_FILES = new Set([
  */
 const HB_DIR = join(REPO, "vendor", "harfbuzz-subset");
 const HB_LABEL = "font rebuild (server/file-io/harfbuzz-subset/harfbuzz-subset.wasm)";
+/** The fonts a new `.pmd` starts with, copied by tsup beside the pages worker. */
+const STARTER_FONTS = "server/file-io/pmd-starter-fonts";
 const ENGINE_NOTICES = join(REPO, "vendor", "pmd-web", "notices.json");
 const ENGINE_LABEL = "page-layout engine (server/pmd-web/pmd.wasm)";
 const ENGINE_TITLE =
@@ -353,10 +356,14 @@ function collectBundleModules() {
     // a split chunk ships too. Each must carry the sourcemap tsup writes in the
     // same pass, which is what lists its inputs.
     const files = walkFiles(dir);
+    const inDist = (f) => relative(DIST, f).split("\\").join("/");
     const strays = files.filter(
       (f) =>
-        !/\.[cm]?js(\.map)?$/.test(f) && !ENGINE_FILES.has(relative(DIST, f).split("\\").join("/")),
+        !/\.[cm]?js(\.map)?$/.test(f) &&
+        !ENGINE_FILES.has(inDist(f)) &&
+        !inDist(f).startsWith(`${STARTER_FONTS}/`),
     );
+    if (name === "server") checkFontLicences(join(DIST, STARTER_FONTS));
     if (strays.length > 0) {
       fail(
         `dist/${name}/ holds files no sourcemap describes: ${strays.map((f) => relative(REPO, f)).join(", ")}`,
@@ -398,6 +405,15 @@ function collectCodexAcpModules(dir) {
   return [join(host, "package.json"), ...bundled];
 }
 
+/** Every font in the folder has its licence beside it and nothing else is there, or the build stops. */
+function checkFontLicences(dir) {
+  const names = walkFiles(dir).map((f) => relative(dir, f).split("\\").join("/"));
+  const read = (f) => readFileSync(join(dir, f), "utf8");
+  for (const problem of fontLicenceProblems(names, read)) {
+    fail(`${relative(REPO, dir)}: ${problem}`);
+  }
+}
+
 function collectClientModules(dir) {
   const tracePath = join(TRACE_DIR, "client.json");
   if (!existsSync(tracePath)) {
@@ -408,23 +424,12 @@ function collectClientModules(dir) {
   const { chunks } = JSON.parse(readFileSync(tracePath, "utf8"));
   const onDisk = walkFiles(dir).map((f) => relative(dir, f).split("\\").join("/"));
   // The header says each font's OFL text ships in the client's fonts/ folder; hold it to that.
-  // Pairs by family: inter-tight-latin.woff2 needs OFL-InterTight.txt.
-  const family = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
-  const ofl = new Map(
-    onDisk
-      .filter((f) => /^fonts\/OFL-[^/]+\.txt$/.test(f))
-      .map((f) => [family(f.slice("fonts/OFL-".length, -".txt".length)), f]),
-  );
-  for (const f of ofl.values()) {
-    if (!/SIL OPEN FONT LICENSE/i.test(readFileSync(join(dir, f), "utf8"))) {
-      fail(`dist/client/${f} is not an SIL Open Font License text`);
-    }
-  }
-  for (const f of onDisk.filter((x) => /^fonts\/[^/]+\.(woff2?|ttf|otf)$/.test(x))) {
-    const name = family(f.slice("fonts/".length).replace(/-latin.*$|\.[^.]+$/, ""));
-    if (!ofl.has(name)) fail(`dist/client/${f} has no OFL text for its family beside it`);
-  }
-  if (onDisk.some((f) => /^assets\/KaTeX_[^/]+\.woff2$/.test(f)) && !ofl.has("katex")) {
+  const fonts = join(dir, "fonts");
+  if (existsSync(fonts)) checkFontLicences(fonts);
+  if (
+    onDisk.some((f) => /^assets\/KaTeX_[^/]+\.woff2$/.test(f)) &&
+    !onDisk.includes("fonts/OFL-KaTeX.txt")
+  ) {
     fail("dist/client/assets has KaTeX fonts, but fonts/OFL-KaTeX.txt is missing");
   }
   // Likewise the reply sounds' CC0 licence file, which must name every clip.
@@ -1077,7 +1082,8 @@ function header(kind, extra = [], extraNotes = []) {
     "not Tandem's: each component is included under its own licence, whose text follows.",
     "",
     "Not repeated here: the bundled fonts' licences (SIL Open Font License 1.1), which ship",
-    "in the client's fonts/ folder; and the reply-sound recordings,",
+    "in the client's fonts/ folder and the server's pmd-starter-fonts/ folder; Tandem's own",
+    "box font, CC0 1.0, whose text is in the latter; and the reply-sound recordings,",
     "excerpts of the Versilian Community Sample Library dedicated to the public domain under",
     "CC0 1.0, credited in the client's chimes/LICENSE-VCSL.txt.",
     ...extraNotes,
