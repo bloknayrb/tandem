@@ -32,7 +32,6 @@ import { changedOnDiskSince, readPendingConflict } from "../documents/conflict.j
 import {
   clearDirtyState,
   isDirty,
-  markClean,
   markCleanIfUnchanged,
   snapshotDirtyVersion,
 } from "../documents/dirty.js";
@@ -773,6 +772,8 @@ export async function saveDocumentAsToDisk(
   try {
     const doc = getOrCreateDocument(docId);
 
+    // Text typed from here on is not in the file: it keeps the document dirty.
+    let written = snapshotDirtyVersion(docId);
     const output = adapter.save(doc);
 
     // The file shouldn't exist yet (we're saving as new), but if it does,
@@ -829,26 +830,14 @@ export async function saveDocumentAsToDisk(
     // back. Flattening first meant a failed `atomicWrite` (permissions, ENOSPC,
     // vanished path) returned an error having already split the user's scratchpad
     // and re-anchored its annotations, with the document still `.md` and still
-    // unsaved. Found in review. It must still precede `saveSession` below, so the
-    // persisted snapshot matches the bytes on disk.
+    // unsaved. It must still precede the session below, which then matches the file.
     //
-    // `withInternal`, not `withFileSync`. The two have identical skip profiles, so
-    // this is a labelling choice — and per ADR-031 the helper choice IS the
-    // contract, which is why it is worth getting right. `FILE_SYNC_ORIGIN` means
-    // "an echo from the durable-annotation file-writer or the watcher reload path";
-    // this is a server-internal content restructure, which is what
-    // `INTERNAL_ORIGIN` enumerates. Neither generates channel events.
+    // `withInternal`, not `withFileSync`: a server-internal content restructure,
+    // not an echo from a file (ADR-031). Neither generates channel events.
     if (isPlaintextFormat(format)) {
+      const unchanged = snapshotDirtyVersion(docId) === written;
       withInternal(doc, () => flattenPlaintextBreaks(doc));
-    }
-
-    // Persist a session for the promoted path so a restart restores the
-    // newly-saved doc rather than dropping content on the floor.
-    try {
-      await saveSession(resolved, format, doc);
-    } catch (err) {
-      // Session persistence is best-effort; the disk write is the contract.
-      console.error("[SaveAs] saveSession failed for", resolved, err);
+      if (unchanged) written = snapshotDirtyVersion(docId); // The same bytes.
     }
 
     // Capture the pre-promote upload:// path BEFORE `addDoc` overwrites it.
@@ -859,7 +848,7 @@ export async function saveDocumentAsToDisk(
     // Promote in place — keep the Hocuspocus room ID, swap source/filePath/format.
     const fileName = path.basename(resolved);
     // The registry write cannot be deferred to where the broadcast used to sit:
-    // `markClean` below reads this entry's `source` via `isDirtyMirrorEligible`,
+    // `markCleanIfUnchanged` below reads this entry's `source` via `isDirtyMirrorEligible`,
     // and a stale "upload" would silently suppress the dirty mirror for a
     // now-real file. So the write stays here and the PUBLISH moves to the end of
     // the prepare block — otherwise clients would see the promoted identity
@@ -874,48 +863,57 @@ export async function saveDocumentAsToDisk(
     const promoted = updateDocumentWhenReady(
       { id: docId, filePath: resolved, format, readOnly: false, source: "file" },
       async () => {
-        // Refresh meta + dirty-tracking baseline. `withFileSync` is the right
-        // origin per ADR-031 — this is post-save bookkeeping (the file-writer
-        // echo), not user-intent (`withMcp`) and not setup (`withInternal`).
-        const meta = doc.getMap(Y_MAP_DOCUMENT_META);
-        const now = Date.now();
-        withFileSync(doc, () => {
-          meta.set("format", format);
-          meta.set("fileName", fileName);
-          meta.set(Y_MAP_SAVED_AT_VERSION, now);
-        });
+        try {
+          // Refresh meta + dirty-tracking baseline. `withFileSync` is the right
+          // origin per ADR-031 — this is post-save bookkeeping (the file-writer
+          // echo), not user-intent (`withMcp`) and not setup (`withInternal`).
+          const meta = doc.getMap(Y_MAP_DOCUMENT_META);
+          const now = Date.now();
+          withFileSync(doc, () => {
+            meta.set("format", format);
+            meta.set("fileName", fileName);
+            meta.set(Y_MAP_SAVED_AT_VERSION, now);
+          });
 
-        // Re-key the durable annotation store to the promoted path. Scratchpads
-        // open WITHOUT a file-sync context (openScratchpad skips wireAnnotationStore
-        // — ephemeral docs shouldn't orphan JSON on close). Once promoted to a real
-        // file, annotations SHOULD persist under `docHash(resolved)`, so wire the
-        // store now. wireAnnotationStore runs loadAndMerge (no prior on-disk state
-        // for a fresh path) and registers the file-sync context keyed to the new
-        // docHash, so annotations created post-promote serialize under the real
-        // path's key and reload on reopen-by-path. Best-effort: a wiring failure
-        // must not fail the save (the disk write is the contract), and the helper
-        // itself swallows + surfaces its own errors via the notification bus.
-        //
-        // Note (#827 review, flush Low): wireAnnotationStore → setFileSyncContext
-        // disposes any prior file-sync context with phase "close" WITHOUT flushing
-        // its debounced writes. For a SECOND Save-As on the same doc that would
-        // drop unflushed annotations — but the `source === "upload"` gate above
-        // closes that window: the first promote flips `source` to "file", so a
-        // second Save-As is rejected with NOT_PROMOTABLE before reaching here. The
-        // first promote is safe because a scratchpad/upload doc has no prior
-        // file-sync context to dispose (openScratchpad skips wireAnnotationStore).
-        await wireAnnotationStore(docId, doc, resolved);
+          // Re-key the durable annotation store to the promoted path. Scratchpads
+          // open WITHOUT a file-sync context (openScratchpad skips wireAnnotationStore
+          // — ephemeral docs shouldn't orphan JSON on close). Once promoted to a real
+          // file, annotations SHOULD persist under `docHash(resolved)`, so wire the
+          // store now. wireAnnotationStore runs loadAndMerge (no prior on-disk state
+          // for a fresh path) and registers the file-sync context keyed to the new
+          // docHash, so annotations created post-promote serialize under the real
+          // path's key and reload on reopen-by-path. Best-effort: a wiring failure
+          // must not fail the save (the disk write is the contract), and the helper
+          // itself swallows + surfaces its own errors via the notification bus.
+          //
+          // Note (#827 review, flush Low): wireAnnotationStore → setFileSyncContext
+          // disposes any prior file-sync context with phase "close" WITHOUT flushing
+          // its debounced writes. For a SECOND Save-As on the same doc that would
+          // drop unflushed annotations — but the `source === "upload"` gate above
+          // closes that window: the first promote flips `source` to "file", so a
+          // second Save-As is rejected with NOT_PROMOTABLE before reaching here. The
+          // first promote is safe because a scratchpad/upload doc has no prior
+          // file-sync context to dispose (openScratchpad skips wireAnnotationStore).
+          await wireAnnotationStore(docId, doc, resolved);
 
-        // The doc is now a real file — its channel observers were attached as an
-        // upload doc (uploadDoc: true → annotation/reply events suppressed). Re-
-        // attach as a non-upload doc so post-promote annotations reach Claude.
-        attachObservers(docId, doc);
+          // The doc is now a real file — its channel observers were attached as an
+          // upload doc (uploadDoc: true → annotation/reply events suppressed). Re-
+          // attach as a non-upload doc so post-promote annotations reach Claude.
+          attachObservers(docId, doc);
+        } finally {
+          // Clean, so autosave doesn't write the same bytes again (#851), unless
+          // someone typed during the save: then autosave writes that.
+          markCleanIfUnchanged(docId, written);
 
-        // The promoted doc's body was just written to disk, so its dirty baseline
-        // is the current content — clear the flag so the next autosave pass doesn't
-        // immediately re-write it (#851). attachObservers re-registered the body
-        // observer above (preserving the version counter), so mark clean here.
-        markClean(docId);
+          // So a restart restores it. Last (#1750), marked dirty when it holds
+          // text the file lacks: the upload's session, deleted below, is no backup.
+          try {
+            await saveSession(resolved, format, doc, { dirty: isDirty(docId) });
+          } catch (err) {
+            // Session persistence is best-effort; the disk write is the contract.
+            console.error("[SaveAs] saveSession failed for", resolved, err);
+          }
+        }
       },
     );
 

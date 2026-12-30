@@ -1,3 +1,4 @@
+import { moveSavedCollapsed } from "../editor/extensions/heading-collapse.js";
 import type { OpenTab } from "../types.js";
 
 /**
@@ -59,7 +60,8 @@ type ServerMetadata = Pick<
 
 /**
  * A kept tab with the server's metadata for it, or the same object when nothing
- * drifted: preserving identity avoids needless rerenders.
+ * drifted: preserving identity avoids needless rerenders. Folded sections are
+ * stored by path and go along here: a tab in the background has no editor.
  */
 export function withServerMetadata<T extends ServerMetadata>(
   tab: T,
@@ -83,5 +85,6 @@ export function withServerMetadata<T extends ServerMetadata>(
   ) {
     return tab;
   }
+  if (filePath !== tab.filePath) moveSavedCollapsed(tab.filePath, filePath);
   return { ...tab, fileName, filePath, format, readOnly, source, editable };
 }
