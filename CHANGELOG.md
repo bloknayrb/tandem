@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **When Codex or OpenCode asks to save, the card says what Deny does.** Tandem saves Markdown and plain-text files by itself about once a minute, so a change you had already allowed still reached the file after you denied the save, while Codex said that saving was canceled. The card now says so before you choose, and both are told to say it too, and to ask to save only when you want that. When Tandem saves has not changed.
+- **It is clear why "Allow once" is off.** It turns on when you have seen the whole request, and now the card says that there is more to read. A change of a word or two fits without scrolling.
+- **"Allow once" no longer turns on for a request you have not seen.** If Codex or OpenCode asked while the chat was behind the **Annotations** tab, a long request counted as read to its end, so **Allow once** was already on when you opened the chat.
 - **`tandem setup` lists all four apps when `--target` is wrong.** The message named three of the four values it accepts. It now lists them all.
 
 ## [1.5.1] - 2026-12-30

@@ -97,10 +97,17 @@ class MockEventSource {
 }
 
 describe("AcpPermissionCard", () => {
-  beforeEach(() => void vi.useFakeTimers());
+  let height = 200;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    height = 200;
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => height);
+  });
   afterEach(() => {
     cleanup();
     vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   const show = (over: Partial<AcpPermissionRequestView> = {}, props: object = {}) => {
@@ -161,19 +168,62 @@ describe("AcpPermissionCard", () => {
 
   it("allows a long card only once it was read to its end", async () => {
     vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(900);
-    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(200);
-    try {
-      const card = show();
-      await card.settle();
-      expect(card.allow().disabled).toBe(true);
-      expect(card.container.textContent).toContain("Scroll to the end");
-      const body = card.container.querySelector(".acp-perm-body")!;
-      body.scrollTop = 700;
-      await fireEvent.scroll(body);
-      expect(card.allow().disabled).toBe(false);
-    } finally {
-      vi.restoreAllMocks();
-    }
+    const card = show();
+    await card.settle();
+    expect(card.allow().disabled).toBe(true);
+    // The button says why it is off, by the line that says there is more.
+    const more = card.find("more")!;
+    expect(more.textContent?.trim()).toBe("Scroll to the end to turn on Allow once.");
+    expect(card.allow().getAttribute("aria-describedby")).toBe(more.id);
+    expect(card.allow().title).toBe(more.textContent?.trim());
+    const body = card.container.querySelector(".acp-perm-body")!;
+    body.scrollTop = 700;
+    await fireEvent.scroll(body);
+    expect(card.allow().disabled).toBe(false);
+    expect(card.find("more")).toBeNull();
+    expect(card.allow().hasAttribute("aria-describedby")).toBe(false);
+  });
+
+  it("does not count a card as shown or read while the chat is behind another tab", async () => {
+    let resized = () => {};
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: () => void) {
+          resized = cb;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    let whole = 0;
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(() => whole);
+    height = 0;
+    const card = show();
+    await card.settle();
+    expect(card.allow().disabled).toBe(true);
+
+    // The tab opens on a card that is too tall to show whole.
+    [height, whole] = [200, 900];
+    resized();
+    await card.settle();
+    expect(card.allow().disabled).toBe(true);
+    expect(card.find("more")).not.toBeNull();
+
+    // One that fits still waits for its moment on screen, each time it appears.
+    whole = 200;
+    resized();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(card.allow().disabled).toBe(false);
+    height = 0;
+    resized();
+    await vi.advanceTimersByTimeAsync(0);
+    height = 200;
+    resized();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(card.allow().disabled).toBe(true);
+    await card.settle();
+    expect(card.allow().disabled).toBe(false);
   });
 
   it.each(["waiting-for-details", "too-long", "unknown-target", "details-disagree"] as const)(
@@ -194,6 +244,25 @@ describe("AcpPermissionCard", () => {
     expect(card.allow().disabled).toBe(true);
     expect(card.deny().disabled).toBe(false);
     expect(card.find("waiting")?.textContent?.trim()).toBe("2 more waiting");
+    expect(card.find("ai-off")?.textContent?.trim()).toBe("AI features are off");
+    expect(card.allow().getAttribute("aria-describedby")).toBe(card.find("ai-off")?.id);
+  });
+
+  it("says on a save what Deny does and doesn't do to the file", () => {
+    const save = (saving?: "by-itself" | "when-asked") => {
+      const target = { name: "plan.md", detail: "/home/u/plan.md", saving };
+      const { find } = show({ tool: "tandem_save", fields: [], target });
+      const text = find("saving")?.textContent?.trim();
+      cleanup();
+      return text;
+    };
+    expect(save("by-itself")).toBe(
+      "Tandem normally saves this file by itself about once a minute, including changes you allowed. Deny only stops OpenCode from saving it now.",
+    );
+    expect(save("when-asked")).toBe(
+      "Tandem doesn't save this kind of file by itself. If you deny, the file stays as it is until it is saved.",
+    );
+    expect(save()).toBeUndefined();
   });
 
   it("has words for every tool that asks", () => {
