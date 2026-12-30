@@ -42,6 +42,8 @@ test("a read-only file becomes editable and its edits reach the disk", async ({ 
   await expect(editor).toContainText("Locked text.");
   await expect(editor).toHaveAttribute("contenteditable", "false");
 
+  await expect(page.getByRole("button", { name: /^Bold/ }).first()).toBeDisabled();
+
   const button = page.getByTestId("make-editable-btn");
   await expect(button).toHaveText("Make editable");
   await button.click();
@@ -50,7 +52,8 @@ test("a read-only file becomes editable and its edits reach the disk", async ({ 
   await expect(editor).toHaveAttribute("contenteditable", "true");
   await expect(page.locator(".toast-card")).toContainText("You can edit locked.md now.");
 
-  await editor.click();
+  await expect(page.getByRole("button", { name: /^Bold/ }).first()).toBeEnabled();
+  // No click: the editor has the focus the button had.
   await page.keyboard.press("End");
   await page.keyboard.type(" Typed.");
   await page.keyboard.press("ControlOrMeta+s");
