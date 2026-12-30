@@ -7,11 +7,13 @@
 import type * as Y from "yjs";
 import { Y_MAP_DOCUMENT_META, Y_MAP_EXTERNAL_CONFLICT } from "../../shared/constants.js";
 import { withMcp } from "../../shared/origins.js";
+import { docHash } from "../annotations/doc-hash.js";
 import {
   type CommentChoice,
   commentChoice,
   recordCommentIds,
 } from "../annotations/pmd-comment-store.js";
+import { isEnvelopeUnread } from "../annotations/unread-envelope.js";
 import { readPendingConflict } from "../documents/conflict.js";
 import { markCleanIfUnchanged, snapshotDirtyVersion } from "../documents/dirty.js";
 import { mirrorCommentChoice } from "../documents/pmd-comment-choice.js";
@@ -98,6 +100,18 @@ function heldNotice(held: number): string[] {
 }
 
 /**
+ * Only the user's own save touches the file's comments, once they have answered
+ * whether theirs go in (`pmd-comment-store.ts`). Claude's never does. Nor does
+ * one that lacks the saved comments, since it would take them out of the file.
+ */
+function commentsTouched(filePath: string, byUser: boolean) {
+  return {
+    answered: byUser ? commentChoice(filePath) : undefined,
+    mayTouch: byUser && !isEnvelopeUnread(docHash(filePath)),
+  };
+}
+
+/**
  * The `.pmd` branch of `saveDocumentToDisk`: a result to return now (skipped, or
  * saved with nothing to write), or the notices of a write to finish as usual.
  */
@@ -115,9 +129,8 @@ export async function savePmdBranch(
     source: "auto-save" | "manual" | "mcp";
   },
 ): Promise<{ done: SaveResult } | { notices?: string[] }> {
-  // Only the user's own save touches the file's comments, once they have said
-  // whether theirs go in (`pmd-comment-store.ts`). Claude's never does.
-  const choice = source === "manual" ? commentChoice(docState.filePath) : undefined;
+  const { answered, mayTouch } = commentsTouched(docState.filePath, source === "manual");
+  const choice = mayTouch ? answered : undefined;
   const ids = await notedFor(doc, docState.filePath, choice);
   // No await from here to `savePmdToDisk`'s own snapshot of the tree.
   const out = placed(doc, choice, ids);
@@ -132,11 +145,11 @@ export async function savePmdBranch(
   // A comment whose place was not known while the text differed from the file's
   // has one again, and the save may have moved others.
   syncFileComments(id, docState.filePath);
-  if (source === "manual") {
+  if (mayTouch) {
     mirrorCommentChoice(doc, docState.filePath, choice ? undefined : waiting(doc));
   }
   if (out) r.notices.push(...heldNotice(out.held));
-  else if (choice) r.notices.push("The comments in the file were left as they are.");
+  else if (answered) r.notices.push("The comments in the file were left as they are.");
   const notices = r.notices.length > 0 ? r.notices : undefined;
   if (r.kind === "unchanged") {
     // Nothing written: the file already holds this text, so the saved-at

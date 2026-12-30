@@ -9,7 +9,7 @@
 
 import path from "path";
 import type * as Y from "yjs";
-import type { Annotation } from "../../shared/types.js";
+import type { Annotation, TandemNotification } from "../../shared/types.js";
 import { generateNotificationId } from "../../shared/utils.js";
 import { docHash } from "../annotations/doc-hash.js";
 import { type OlderHash, recoverRenamedEnvelope } from "../annotations/rename-recovery.js";
@@ -20,10 +20,16 @@ import {
   queueClosingSnapshot,
   type SyncContext,
 } from "../annotations/sync.js";
+import { isEnvelopeUnread, noteEnvelopeUnread } from "../annotations/unread-envelope.js";
 import { getFileSyncContextForDoc } from "../events/file-sync-registry.js";
 import { getFileSyncContext, setFileSyncContext } from "../events/queue.js";
 import { collectAnnotations, refreshAllRanges } from "../mcp/annotations.js";
 import { pushNotification } from "../notifications.js";
+import {
+  addStartupNotice,
+  isStartupRestoreInProgress,
+  removeStartupNotice,
+} from "../startup-notices.js";
 import { placeClosedFileAnchors } from "./closed-file-anchors.js";
 import { notifyDetached, type RemappedRecords } from "./detached-notice.js";
 import { syncFileComments } from "./pmd-comments-in.js";
@@ -122,11 +128,35 @@ export async function persistEnvelopeNow(id: string, doc: Y.Doc, filePath: strin
  * was saved (`clean`) is first snapshotted again: typing moves the comments
  * without writing them, and the next open places them by the text kept there.
  */
-export function closeAnnotationStore(doc: Y.Doc, filePath: string, clean: boolean): Promise<void> {
+export function closeAnnotationStore(
+  id: string,
+  doc: Y.Doc,
+  filePath: string,
+  clean: boolean,
+): Promise<void> {
+  removeStartupNotice(wireNoticeKey(id));
   const ctx = clean ? getFileSyncContextForDoc(doc) : undefined;
   if (ctx) queueClosingSnapshot(ctx);
   return closeStore(docHash(filePath));
 }
+
+/** The store is wired and saving by now, so what fails here must not say it isn't. */
+function afterWiring(
+  id: string,
+  doc: Y.Doc,
+  filePath: string,
+  placed: RemappedRecords | undefined,
+): void {
+  try {
+    // After the merge, so the notes already here and the removals are known.
+    syncFileComments(id, filePath);
+    notifyDetached(id, doc, placed);
+  } catch (err) {
+    console.error("[Tandem] After wiring the comments of %s (%s):", id, filePath, err);
+  }
+}
+
+const wireNoticeKey = (id: string) => `annotation-wire:${id}`;
 
 /**
  * Wire a document's annotations to the durable per-doc store.
@@ -169,9 +199,8 @@ export async function wireAnnotationStore(
     olderHash?: OlderHash;
   },
 ): Promise<{ wired: boolean }> {
+  const hash = docHash(filePath);
   try {
-    const hash = docHash(filePath);
-
     // Rename recovery (#313): on a genuine first open, if no envelope with rows
     // exists at this document's path-hash, the file may have been renamed (new
     // path -> new hash), orphaning its annotations. Try to re-associate an
@@ -204,15 +233,17 @@ export async function wireAnnotationStore(
     const cleanup = await loadAndMerge(ctx, {
       migrateTombstonesFrom: opts?.migrateTombstonesFrom,
       afterMerge: (ids, file) => {
-        if (opts?.afterMerge) return opts.afterMerge(ids);
+        // A reload's remap knows the comments this document had. Ones it lacked
+        // until now are placed as a closed file's are, by the text kept with them.
+        if (opts?.afterMerge && !isEnvelopeUnread(hash)) return opts.afterMerge(ids);
         placed = placeClosedFileAnchors(doc, filePath, file, opts?.older);
         return placed !== undefined;
       },
     });
     setFileSyncContext(id, ctx, cleanup);
-    // After the merge, so the notes already here and the removals are known.
-    syncFileComments(id, filePath);
-    notifyDetached(id, doc, placed);
+    noteEnvelopeUnread(hash, false);
+    removeStartupNotice(wireNoticeKey(id));
+    afterWiring(id, doc, filePath, placed);
     return { wired: true };
   } catch (err) {
     // Annotations are additive durability — never block a doc open. But a
@@ -221,14 +252,19 @@ export async function wireAnnotationStore(
     // the notification bus (deduped per-file so a per-route retry storm
     // doesn't flood the UI).
     console.error("[Tandem] wireAnnotationStore failed for %s (%s):", id, filePath, err);
-    pushNotification({
+    // Whatever failed, the document may lack the file's comments now.
+    noteEnvelopeUnread(hash, true);
+    const notice: TandemNotification = {
       id: generateNotificationId(),
       type: "save-error",
       severity: "warning",
-      message: `Annotations for ${path.basename(filePath) || id} are not being saved this session. See server log.`,
-      dedupKey: `annotation-wire:${id}`,
+      message: `Tandem couldn't load the saved comments of ${path.basename(filePath) || id}. Some may be missing, and nothing you add or change in the margin is being saved. The file they are in was left as it was: close the document and open it again to try once more.`,
+      dedupKey: wireNoticeKey(id),
       timestamp: Date.now(),
-    });
+    };
+    pushNotification(notice);
+    // Nobody is connected yet to hear it live (#1662).
+    if (isStartupRestoreInProgress()) addStartupNotice(notice);
     // Signal the internal failure to callers that care (#1057). `wired:false`
     // means setFileSyncContext did NOT run, so the prior file-sync context (if
     // any) is still registered and live. renameDocument uses this to fire its

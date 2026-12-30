@@ -164,6 +164,7 @@ const API_ERRORS: Readonly<Record<string, { status: number; label?: string }>> =
   NOT_RENAMABLE: { status: 409 },
   ALREADY_EXISTS: { status: 409 },
   RENAME_IN_PROGRESS: { status: 409 },
+  COMMENTS_UNREAD: { status: 409 },
   RELOAD_IN_PROGRESS: { status: 409, label: "RELOAD_IN_PROGRESS" },
   EXTERNAL_CONFLICT: { status: 409, label: "EXTERNAL_CONFLICT" },
   // `findAvailablePath` (convert.ts) exhausted its numbered-suffix budget.

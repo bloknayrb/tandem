@@ -22,12 +22,9 @@ import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
 import { docHash } from "../annotations/doc-hash.js";
 import { dropAliasLedger, forgetKeyMismatchReports } from "../annotations/key-identity.js";
 import { moveCommentChoice } from "../annotations/pmd-comment-store.js";
+import { foldOldEnvelope } from "../annotations/rename-fold.js";
 import { closeStore, createStore } from "../annotations/store.js";
-import {
-  mergeEnvelopeForward,
-  migrateTombstoneLedger,
-  persistSnapshot,
-} from "../annotations/sync.js";
+import { migrateTombstoneLedger, persistSnapshot } from "../annotations/sync.js";
 import { carryThreadFieldsTrustOnRename } from "../annotations/thread-answers-trust.js";
 import { closeAnnotationStore, wireAnnotationStore } from "../documents/annotation-wiring.js";
 import { forgetClosed, rememberOnClose } from "../documents/closed-attribution.js";
@@ -57,6 +54,7 @@ import {
   isWritableOnDisk,
   noteFileWritable,
 } from "../documents/read-only-file.js";
+import { renameBlocked } from "../documents/rename-blocked.js";
 import { leavesEditsBehind, settleFailedRestore } from "../documents/restore-failure.js";
 import { partitionByRestoreWindow, RESTORE_WINDOW_MS } from "../documents/restore-window.js";
 import { restoreScratchpads } from "../documents/scratchpad-session.js";
@@ -1177,14 +1175,9 @@ export async function renameDocument(docId: string, newName: string): Promise<Re
   }
 
   // Share the per-doc save lock so auto-save / tandem_save can't race the rename.
-  if (savingDocs.has(docId)) {
-    return {
-      status: "error",
-      reason: "A save is in progress; try again.",
-      errorCode: "RENAME_IN_PROGRESS",
-    };
-  }
   const oldHash = docHash(oldPath);
+  const blocked = renameBlocked(savingDocs.has(docId), oldHash);
+  if (blocked) return blocked;
   const newHash = docHash(newPath);
   const format = docState.format;
 
@@ -1318,34 +1311,11 @@ export async function renameDocument(docId: string, newName: string): Promise<Re
     // envelope written next is tombstone-complete.
     migrateTombstoneLedger(oldHash, newHash);
 
-    // Fold 0 (#1040 × #1041 regression): the RMW snapshot below reads ONLY the
-    // live Y.Doc. A durable annotation that is NEWER in the OLD file envelope than
-    // in the live map (e.g. a note flushed at rev 2 then diverged to rev 1 via a
-    // `withInternal` write the durable-sync observer skipped) would be DROPPED by
-    // that pure-live snapshot, and the subsequent re-wire's `loadAndMerge` — now
-    // reading the clobbered new-hash envelope — finds nothing newer than live, so
-    // the file-newer record is lost on rename. Fold the OLD envelope's alive
-    // records forward into the live doc FIRST (file-wins by rev) so the winning
-    // record lands in the RMW snapshot. The old envelope still exists here (RMW
-    // step 2 removes it last). Best-effort: a read/merge failure must not flip the
-    // committed rename to "error" — at worst we degrade to the prior live-only
-    // snapshot. In the common case (live == file) this is an idempotent no-op.
-    // Safe FS sink (CodeQL js/path-injection): `oldPath` is the registry's
-    // server-managed `docState.filePath`, and the envelope is read/written under
-    // `docHash(oldPath)` — a fixed-length hash with no path component. No
-    // user-controlled string reaches this store's filesystem path; an alert here
-    // is a false positive (dismiss per issue #1042).
-    let oldFileMarked = false;
-    try {
-      const oldFile = await createStore(oldHash, { filePath: oldPath }).load();
-      oldFileMarked = oldFile.meta.threadAnswersTrusted === true;
-      mergeEnvelopeForward(doc, oldFile, newHash);
-    } catch (err) {
-      console.error("[Rename] old-envelope fold-forward failed for %s:", docId, err);
-    }
+    // Fold 0: what only the old file holds, before the snapshot below reads the doc.
+    const old = await foldOldEnvelope(doc, oldPath, newHash);
     // #2360: the thread fields' trust moves BEFORE the RMW snapshot, which carries
     // its marker, and only from a marked, trusted old envelope.
-    carryThreadFieldsTrustOnRename(oldHash, newHash, oldFileMarked);
+    carryThreadFieldsTrustOnRename(oldHash, newHash, old.marked);
     await moveCommentChoice(oldHash, newHash);
 
     // RMW step 1: write the NEW envelope from the live Y.Maps + migrated ledger,
@@ -1418,13 +1388,13 @@ export async function renameDocument(docId: string, newName: string): Promise<Re
     //     reports `wired:false` instead of swallowing silently). In both, the
     //     oldHash observer is still live and `rewired` is false, so the guard
     //     fires and the internal-throw steal vector is closed.
-    // clear() also drops any pending write the old store may still hold, so
+    // remove() also drops any pending write the old store may still hold, so
     // nothing re-creates it afterward.
     if (!rewired) {
       clearFileSyncContext(docId);
     }
     try {
-      await createStore(oldHash, { filePath: oldPath }).clear();
+      await old.remove();
     } catch (err) {
       console.error("[Rename] envelope RMW (remove old) failed for %s:", docId, err);
     }
@@ -1699,7 +1669,7 @@ export async function closeDocumentById(
   // registered the context under, so flushing it first is correct; it is a
   // harmless no-op for ephemeral docs that have no store.
   try {
-    await closeAnnotationStore(closingDoc, docState.filePath, !isDirty(safeId));
+    await closeAnnotationStore(safeId, closingDoc, docState.filePath, !isDirty(safeId));
   } catch (err) {
     console.error("[Tandem] closeDocumentById: closeStore failed for %s:", safeId, err);
   }

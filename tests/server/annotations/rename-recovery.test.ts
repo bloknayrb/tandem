@@ -27,6 +27,7 @@ import {
   loadAndMerge,
   resetForTesting as resetSyncForTesting,
 } from "../../../src/server/annotations/sync.js";
+import { setWriteRetryForTesting } from "../../../src/server/annotations/write-retry.js";
 import { wireAnnotationStore } from "../../../src/server/documents/annotation-wiring.js";
 import { clearFileSyncContext } from "../../../src/server/events/queue.js";
 import { extractText } from "../../../src/server/mcp/document-model.js";
@@ -112,6 +113,39 @@ describe("recoverRenamedEnvelope", () => {
 
     // Annotations were injected into the Y.Doc.
     expect(doc.getMap(Y_MAP_ANNOTATIONS).size).toBe(1);
+  });
+
+  it("waits for a held envelope, also in a folder with one that can never be read", async () => {
+    const body = "Words of a file that was renamed.";
+    const oldPath = path.join(env.tmpRoot, "held-old.md");
+    await writeEnvelope(buildEnvelope(oldPath, body));
+    const held = path.join(annotationsDir(), `${docHash(oldPath)}.json`);
+    const never = path.join(annotationsDir(), `${"0".repeat(64)}.json`);
+    await fs.writeFile(never, "{}");
+    const sleep = vi.fn(async () => {});
+    setWriteRetryForTesting({ enabled: true, sleep });
+    let holds = 0;
+    const read = fs.readFile as (...args: unknown[]) => Promise<unknown>;
+    const spy = vi.spyOn(fs, "readFile").mockImplementation((async (...args: unknown[]) => {
+      if (args[0] === never || (args[0] === held && holds-- > 0)) {
+        throw Object.assign(new Error("EPERM"), { code: "EPERM" });
+      }
+      return read(...args);
+    }) as never);
+    const open = (name: string, text: string) => {
+      const file = path.join(env.tmpRoot, name);
+      return recoverRenamedEnvelope(makeDoc(text), docHash(file), file);
+    };
+    try {
+      expect(await open("other.md", "Another file.")).toBe(false);
+      expect(sleep).toHaveBeenCalledTimes(3);
+      holds = 1;
+      expect(await open("held-new.md", body)).toBe(true);
+      expect(sleep).toHaveBeenCalledTimes(4);
+    } finally {
+      spy.mockRestore();
+      setWriteRetryForTesting(undefined);
+    }
   });
 
   it("does NOT steal annotations when the old path still exists (copy, not rename)", async () => {
