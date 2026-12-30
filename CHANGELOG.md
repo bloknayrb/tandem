@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The tutorial's examples in `welcome.md` point at the right words again**, also in a copy where they had slipped.
 - **A comment whose words were deleted no longer jumps to the same words elsewhere when the file is reloaded.** Accepting such a suggestion would have changed the wrong sentence. Nor is a comment whose place isn't certain drawn over other words any more: its card still shows the text it is about.
 - **A file too large to read no longer risks stopping Tandem (#2870).** Tandem refuses a Markdown or `.pmd` file that needs too much memory, but now and then Node ended the whole server at that moment instead. Tandem now stops well before the point where that can happen (with the npm install, on Node 22.16 or later). A `.pmd` whose pages need too much memory says it is too large to lay out, where the window used to try again every half minute.
+- **The first click in the text after you select a margin card moves the cursor.** With a quick click it stayed at the comment's words, so what you typed next went there.
+- **A heading's collapse arrow works while a card sits in the left margin.** The empty part of the margin lay over the arrow and took the click.
+- **A margin card whose text is gone no longer has a line.** The line led to other text.
 - **Changing the text size keeps your place.** Making the text larger or smaller part way through a long document used to scroll you away from what you were reading. The same text now stays at the top.
 - **Delete no longer cuts an emoji in half.** An emoji typed by another program, such as an automation tool, could leave a "�" behind when you deleted it. Emoji already in your documents are covered too, but a "�" that is already in the text stays.
 

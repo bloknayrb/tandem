@@ -16,16 +16,7 @@ const TEXT = "alpha bravo charlie";
 let cleanUp: (() => void) | undefined;
 afterEach(() => cleanUp?.());
 
-/** For each marked piece of the text, the comment that pointing at it means. */
-async function pieces(ranges: Record<string, string>): Promise<[string, string | null][]> {
-  const ydoc = new Y.Doc();
-  loadMarkdown(ydoc, `${TEXT}\n`);
-  const comments = Object.entries(ranges).map(([id, words]) => {
-    const from = TEXT.indexOf(words);
-    const range = { from, to: from + words.length };
-    const base = { id, author: "user", type: "comment", content: "x", timestamp: 0 };
-    return { ...base, status: "pending", range } as unknown as Annotation;
-  });
+async function mount(ydoc: Y.Doc, comments: Annotation[]) {
   for (const c of comments) ydoc.getMap(Y_MAP_ANNOTATIONS).set(c.id, c);
   const editor = new Editor({
     extensions: [
@@ -52,6 +43,20 @@ async function pieces(ranges: Record<string, string>): Promise<[string, string |
   };
   flushSync();
   await new Promise((resolve) => requestAnimationFrame(resolve));
+  return { margin, editor };
+}
+
+/** For each marked piece of the text, the comment that pointing at it means. */
+async function pieces(ranges: Record<string, string>): Promise<[string, string | null][]> {
+  const ydoc = new Y.Doc();
+  loadMarkdown(ydoc, `${TEXT}\n`);
+  const comments = Object.entries(ranges).map(([id, words]) => {
+    const from = TEXT.indexOf(words);
+    const range = { from, to: from + words.length };
+    const base = { id, author: "user", type: "comment", content: "x", timestamp: 0 };
+    return { ...base, status: "pending", range } as unknown as Annotation;
+  });
+  const { margin, editor } = await mount(ydoc, comments);
   expect(margin.idAt(document.createElement("span"))).toBeNull();
   return [...editor.view.dom.querySelectorAll("[data-annotation-id]")].map((mark) => [
     mark.textContent ?? "",
@@ -76,5 +81,31 @@ describe("the comment that a mark in the text belongs to", () => {
     expect(await pieces({ long: TEXT, short: "bravo" })).toEqual(expected);
     cleanUp?.();
     expect(await pieces({ short: "bravo", long: TEXT })).toEqual(expected);
+  });
+});
+
+describe("a comment whose words are not where it stands", () => {
+  it("keeps its card's place, and gets no line and no mark", async () => {
+    const ydoc = new Y.Doc();
+    loadMarkdown(ydoc, `${TEXT}\n`);
+    const at = (id: string, from: number, to: number, textSnapshot: string) =>
+      ({
+        ...{ id, author: "user", type: "comment", content: "x", timestamp: 0 },
+        ...{ status: "pending", range: { from, to }, textSnapshot },
+      }) as unknown as Annotation;
+    const comments = [
+      at("right", 0, 5, "alpha"),
+      at("other-words", 6, 11, "delta"),
+      at("point", 12, 12, "gone"),
+    ];
+    const { margin, editor } = await mount(ydoc, comments);
+    // happy-dom draws nothing: every place is the same one.
+    editor.view.coordsAtPos = () => ({ top: 10, bottom: 30, left: 5, right: 5 });
+    editor.view.dispatch(editor.state.tr);
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect([...margin.byId.keys()]).toEqual(["right", "other-words", "point"]);
+    expect([...margin.rowYById.keys()]).toEqual(["right"]);
+    const marked = [...editor.view.dom.querySelectorAll("[data-annotation-id]")];
+    expect(marked.map((mark) => mark.getAttribute("data-annotation-id"))).toEqual(["right"]);
   });
 });

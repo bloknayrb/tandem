@@ -2138,15 +2138,61 @@ test("a bubble says when a reload took its text away", async ({ page }) => {
   );
   await expect(bubble).toHaveCount(1);
   await expect(bubble.getByTestId(/^anchor-gone-/)).toHaveCount(0);
+  const line = page.locator("[data-testid='margin-leaders-right'] [data-annotation-id]");
+  await expect(line).not.toHaveCount(0);
 
   const text = fs.readFileSync(filePath, "utf-8");
   fs.writeFileSync(filePath, text.replace(TITLE_TEXT, "Another name"));
   await expect(page.locator(".tiptap")).toContainText("Another name", { timeout: 10_000 });
   await expect(bubble.getByTestId(/^anchor-gone-/)).toBeVisible();
+  // Any line would lead to other text.
+  await expect(line).toHaveCount(0);
+  await bubble.hover();
+  await expect(page.getByTestId("margin-leader-lit")).toHaveCount(0);
 
   // A dot in the narrowest band, like any other.
   await page.setViewportSize({ width: 750, height: 800 });
   await expect(bubble.locator(".is-density-stub")).toBeVisible();
   await expect(bubble.getByTestId(/^anchor-gone-/)).toHaveCount(1);
   await expect(bubble.getByTestId(/^anchor-gone-/)).toBeHidden();
+});
+
+test("the first click in the text after selecting a card moves the caret there", async ({
+  page,
+}) => {
+  const filePath = path.join(tmpDir, "sample.md");
+  fs.writeFileSync(filePath, `# ${TITLE_TEXT}\n\nFirst one here.\n\nSecond one here.\n`);
+  await mcp.callTool("tandem_open", { filePath });
+  const made = (await mcp.callTool("tandem_comment", {
+    from: 16,
+    to: 21,
+    text: "About the first",
+    textSnapshot: "First",
+  })) as { data: { annotationId: string } };
+  await openWideWithMargins(page);
+  const card = marginCard(page, made.data.annotationId);
+  const text = page.locator(".tiptap p");
+  await expect(card).toBeVisible();
+  // Down and up at once: the browser reports the new selection a frame later.
+  await card.click({ position: { x: 60, y: 40 } });
+  await expect(page.locator(".tiptap")).toBeFocused();
+  await text.nth(1).click({ position: { x: 2, y: 10 } });
+  await page.keyboard.type("Now ");
+  await expect(text.nth(1)).toHaveText("Now Second one here.");
+  await expect(text.nth(0)).toHaveText("First one here.");
+});
+
+test("a heading's collapse arrow can be clicked beside cards in the left margin", async ({
+  page,
+}) => {
+  await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample.md") });
+  await mcp.callTool("tandem_comment", { from: TITLE_FROM, to: TITLE_TO, text: "On the right" });
+  await openWideWithMargins(page);
+  await seedNoteViaPopup(page, "A note on the left");
+  await expect(page.getByTestId("margin-column-left")).toBeAttached();
+  const heading = page.locator(".tiptap h1").first();
+  await heading.hover();
+  // Not `force`: the click fails when something else is on top.
+  await heading.getByTestId("heading-chevron").click({ timeout: 3_000 });
+  await expect(page.locator(".tandem-heading-collapsed-hidden")).not.toHaveCount(0);
 });
