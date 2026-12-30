@@ -7,6 +7,14 @@ import { randomUUID } from "node:crypto";
 import type { JSONRPCMessage } from "@modelcontextprotocol/server";
 import { AI_REFUSAL_RECONNECT_HINT, LICENSE_REQUIRED } from "../shared/license-copy.js";
 
+/** What a session that started while Tandem was down is told; it never gets the server's instructions. */
+export function serverDownMessage(kind: string): string {
+  return kind === "unreachable"
+    ? "Tandem server not running. Start the desktop app or run `tandem start`. Until then, " +
+        "don't change a document the user has open in Tandem another way unless they ask."
+    : "Tandem server unhealthy (check host logs).";
+}
+
 /**
  * The JSON-RPC `error` object of a licence refusal, or `undefined`. Keyed ONLY
  * on the wire payload's `data.error === "LICENSE_REQUIRED"`: this bundle has no

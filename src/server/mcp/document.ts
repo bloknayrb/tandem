@@ -114,26 +114,6 @@ export function isFullyQualifiedPath(
  */
 type SaveSkipReason = SkipCode | "upload" | "read-only";
 
-/**
- * Why a tool is refusing to mutate a read-only document, for the tools gated on
- * `readOnly` ALONE (#1798). Those gates fire for the read-only `CHANGELOG.md`
- * and every upload too, so one dictated cause would be false for most callers:
- * `md` is perfectly writable, it is this particular document that is not.
- *
- * The unsaveable arm deliberately states the consequence rather than naming
- * `AUTO_SAVE_FORMATS`/`EXPLICIT_SAVE_FORMATS` — a user-facing string that names a
- * symbol goes stale silently on a rename, and the test asserting it goes with
- * it. The wording is the client's own copy for the same condition, so the two
- * surfaces say the same thing about the same document.
- *
- * `remedy` is a full capitalized sentence.
- */
-function readOnlyToolMessage(format: string, remedy: string): string {
-  return canSaveToDisk(format)
-    ? `Document is read-only. ${remedy}`
-    : `Document is read-only (${format}) — this format cannot be written back to disk. ${remedy}`;
-}
-
 import {
   attachItems,
   findListTarget,
@@ -162,6 +142,7 @@ import {
   writeTarget,
 } from "./owned-op.js";
 import { noteClaudeActivity } from "./presence-expiry.js";
+import { readOnlyError } from "./read-only-error.js";
 import {
   getErrorMessage,
   lockOrPermissionCode,
@@ -372,9 +353,7 @@ function editEarlyRefusal(documentId: string | undefined, newText: string): McpT
   const docState = getCurrentDoc(documentId);
   if (!docState) return noClaim(noDocumentError());
   if (docState.readOnly) {
-    return noClaim(
-      mcpError("READ_ONLY", readOnlyToolMessage(docState.format, "Use annotations instead.")),
-    );
+    return noClaim(readOnlyError(docState.format, canSaveToDisk(docState.format)));
   }
 
   // #1460: enforce what this tool's own description claims — a newline
@@ -413,7 +392,7 @@ function editListEarlyRefusal(documentId: string | undefined): McpToolResult | n
   const docState = getCurrentDoc(documentId);
   if (!docState) return noClaim(noDocumentError());
   if (docState.readOnly) {
-    return noClaim(mcpError("READ_ONLY", "Document is read-only — cannot edit lists."));
+    return noClaim(readOnlyError(docState.format, canSaveToDisk(docState.format)));
   }
   const refusal = listFormatRefusal(docState.format);
   if (refusal) return noClaim(mcpError("FORMAT_ERROR", refusal));
@@ -449,7 +428,7 @@ export function registerDocumentTools(server: ToolHost): void {
 
   server.tool(
     "tandem_open",
-    "Open an existing file in the Tandem editor as a tab and make it the active document; returns a documentId. filePath must be fully qualified (on Windows, starting with a drive letter; anything else returns INVALID_PATH) and the file must already exist — this tool never creates one. Opening a file that is already open switches to its existing tab without reloading it; pass force=true to reload from disk. .html files open read-only (annotate them, don't edit). A Portable Markdown (.pmd) file opens its body text for editing; its other sections (styles, images, comments) stay in the file, and it is saved only by tandem_save. This does not launch, show or focus the editor window: the user sees the tab the next time they look at a running editor." +
+    "Open an existing file in the Tandem editor as a tab and make it the active document; returns a documentId. filePath must be fully qualified (on Windows, starting with a drive letter; anything else returns INVALID_PATH) and the file must already exist — this tool never creates one. Opening a file that is already open switches to its existing tab without reloading it; pass force=true to reload from disk, only when the user asks: it discards unsaved edits. .html files open read-only (annotate them, don't edit). A Portable Markdown (.pmd) file opens its body text for editing; its other sections (styles, images, comments) stay in the file, and it is saved only by tandem_save. This does not launch, show or focus the editor window: the user sees the tab the next time they look at a running editor." +
       ownedDescription(OPEN_OWNERSHIP_NOTE),
     {
       filePath: z.string().describe("Absolute path to the file to open"),
@@ -1139,9 +1118,7 @@ export function registerDocumentTools(server: ToolHost): void {
         const docState = getCurrentDoc(documentId);
         if (!docState) return noClaim(noDocumentError());
         if (docState.readOnly) {
-          return noClaim(
-            mcpError("READ_ONLY", readOnlyToolMessage(docState.format, "Cannot append content.")),
-          );
+          return noClaim(readOnlyError(docState.format, canSaveToDisk(docState.format)));
         }
         if (docState.format !== "md") {
           return noClaim(
@@ -1309,12 +1286,14 @@ export function registerDocumentTools(server: ToolHost): void {
             if (result.skipCode === "EXTERNAL_CONFLICT") {
               // Name the document — with several open, "a conflict" isn't
               // actionable — and name BOTH exits. The banner is the normal one, but
-              // it needs a browser/desktop client; in stdio there is none, and
-              // pointing only at it would describe a remedy the caller cannot
-              // reach. tandem_open force:true works in either mode.
+              // it needs a browser/desktop client, and Tandem cannot tell whether
+              // one is attached (ADR-057), so the text states no condition about it.
+              // tandem_open force:true works either way, but it discards the user's
+              // edits, so the offer carries its own "only if the user asks": a
+              // client without the skill has no other place to read that.
               return mcpError(
                 "EXTERNAL_CONFLICT",
-                `${r.filePath} changed on disk while it had unsaved edits. The session was saved, but the disk save was blocked. The user resolves this with Keep or Reload in the editor's banner; if no editor is attached, tandem_open with force: true reloads from disk and discards the unsaved edits (annotations are kept and re-anchored).`,
+                `${r.filePath} changed on disk while it had unsaved edits. The session was saved, but the disk save was blocked. The choice is the user's: tell them, and they pick Keep or Reload in the editor's banner. Only if the user asks you to reload, call tandem_open with force: true: it loads the version on disk and discards the unsaved edits, after keeping them as a backup (named in backupKept). Annotations are kept, but some may lose their place.`,
                 { documentId: r.docId, filePath: r.filePath },
               );
             }

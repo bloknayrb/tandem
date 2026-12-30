@@ -724,7 +724,8 @@ describe("a refusal decided by the arguments or by a fact fixed at open (ownersh
 
 /**
  * Every `noClaim(` in each tool file, in source order: the code it marks,
- * `<noDocumentError>` for the shared not-open answer, `<refused>` where the
+ * `<noDocumentError>` for the shared not-open answer, `<readOnlyError>` for the
+ * shared `READ_ONLY` one, `<refused>` where the
  * mark is conditional (a range refusal decided by the offsets; a
  * `renameDocument` refusal in `RENAME_NEVER_CLAIMS`), `<mcpError>` for the
  * reply seam's refusal, whose code is computed. A mark added, dropped or
@@ -751,10 +752,10 @@ describe("a refusal decided by the arguments or by a fact fixed at open (ownersh
  */
 const DOCUMENT_MARKS = [
   "<noDocumentError>",
-  "READ_ONLY",
+  "<readOnlyError>",
   "INVALID_ARGUMENT",
   "<noDocumentError>",
-  "READ_ONLY",
+  "<readOnlyError>",
   "FORMAT_ERROR",
   "<noDocumentError>",
   "INVALID_RANGE",
@@ -763,7 +764,7 @@ const DOCUMENT_MARKS = [
   "<refused>",
   "INVALID_ARGUMENT",
   "<noDocumentError>",
-  "READ_ONLY",
+  "<readOnlyError>",
   "FORMAT_ERROR",
   "FILE_TOO_LARGE",
   "<noDocumentError>",

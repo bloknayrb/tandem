@@ -65,7 +65,8 @@ export const AI_REFUSAL_UNLICENSED_MESSAGE =
  * A refusal mid-session needs no hint: the next call heals on its own.
  */
 export const AI_REFUSAL_RECONNECT_HINT =
-  "Once that is done, reconnect Tandem in your AI client (in Claude Code, run /mcp).";
+  "Once that is done, reconnect Tandem in your AI client (in Claude Code, run /mcp). " +
+  "Until then, don't change a document the user has open in Tandem another way unless they ask.";
 
 /**
  * The local-model loop's stderr line for the unlicensed refusal. Its own copy

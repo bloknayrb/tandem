@@ -16,11 +16,8 @@
 import type { Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CHANNEL_INSTRUCTIONS } from "../../src/channel/instructions.js";
-import {
-  closeMcpSession,
-  SERVER_INSTRUCTIONS,
-  startMcpServerHttp,
-} from "../../src/server/mcp/server.js";
+import { closeMcpSession, startMcpServerHttp } from "../../src/server/mcp/server.js";
+import { SERVER_INSTRUCTIONS } from "../../src/server/mcp/server-instructions.js";
 import { allocPort } from "../helpers/alloc-port.js";
 import { type ListedTool, listToolsOverHttp } from "../helpers/mcp-http-tools-list.js";
 import { allMcpSource, registeredToolNames } from "../helpers/mcp-source.js";
