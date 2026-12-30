@@ -1,7 +1,8 @@
 import { Extension } from "@tiptap/core";
 import type { Node as PmNode } from "@tiptap/pm/model";
-import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { type EditorState, Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
+import { ySyncPluginKey } from "@tiptap/y-tiptap";
 
 /**
  * Heading section collapse (basic scope, issue #650).
@@ -363,6 +364,47 @@ function sectionEnd(doc: PmNode, headings: HeadingEntry[], index: number): numbe
   return headings.slice(index + 1).find((h) => h.level <= level)?.pos ?? doc.content.size;
 }
 
+/** The headings whose collapsed section hides `pos`. */
+function foldsOver(
+  doc: PmNode,
+  headings: HeadingEntry[],
+  collapsed: ReadonlySet<string>,
+  pos: number,
+): HeadingEntry[] {
+  return headings.filter(
+    (h, i) =>
+      collapsed.has(h.hash) &&
+      h.pos + (doc.nodeAt(h.pos)?.nodeSize ?? 0) <= pos &&
+      pos < sectionEnd(doc, headings, i),
+  );
+}
+
+/**
+ * `collapsed` without the sections that hide a cursor an undo or redo has just
+ * moved into them, or the user would type where they can't see. One that left
+ * the cursor where it was, hidden or not, opens nothing.
+ */
+function openAfterUndo(
+  tr: Transaction,
+  prev: HeadingCollapseState,
+  old: EditorState,
+  headings: HeadingEntry[],
+  collapsed: Set<string>,
+  filePath: string | null,
+): Set<string> {
+  const sync = tr.getMeta(ySyncPluginKey) as { isUndoRedoOperation?: boolean } | undefined;
+  if (!sync?.isUndoRedoOperation || collapsed.size === 0) return collapsed;
+  if (foldsOver(old.doc, prev.headings, prev.collapsed, old.selection.head).length > 0) {
+    return collapsed;
+  }
+  const over = foldsOver(tr.doc, headings, collapsed, tr.selection.head);
+  if (over.length === 0) return collapsed;
+  const next = new Set(collapsed);
+  for (const { hash } of over) next.delete(hash);
+  saveCollapsed(filePath, next);
+  return next;
+}
+
 /**
  * Expand every collapsed section that hides `pos`, before scrolling to it.
  *
@@ -373,13 +415,7 @@ function sectionEnd(doc: PmNode, headings: HeadingEntry[], index: number): numbe
 export function expandSectionsAround(view: EditorView, pos: number): void {
   const state = headingCollapseKey.getState(view.state);
   if (!state) return;
-  const hiding = state.headings.filter(
-    (h, i) =>
-      state.collapsed.has(h.hash) &&
-      h.pos + (view.state.doc.nodeAt(h.pos)?.nodeSize ?? 0) <= pos &&
-      pos < sectionEnd(view.state.doc, state.headings, i),
-  );
-  for (const { hash } of hiding) {
+  for (const { hash } of foldsOver(view.state.doc, state.headings, state.collapsed, pos)) {
     const meta: HeadingCollapseMeta = { type: "toggle", hash };
     view.dispatch(view.state.tr.setMeta(headingCollapseKey, meta));
   }
@@ -481,7 +517,7 @@ export const HeadingCollapseExtension = Extension.create<HeadingCollapseOptions>
               hasSeenContent: headings.length > 0,
             };
           },
-          apply(tr, prev, _oldState, newState) {
+          apply(tr, prev, oldState, newState) {
             const meta = tr.getMeta(headingCollapseKey) as HeadingCollapseMeta | undefined;
 
             // Toggle: flip the hash in/out of the collapsed set, persist, rebuild.
@@ -540,6 +576,8 @@ export const HeadingCollapseExtension = Extension.create<HeadingCollapseOptions>
             if (prev.hasSeenContent) {
               collapsed = reconcileOnEdit(prev.headings, headings, prev.collapsed, filePath);
             }
+
+            collapsed = openAfterUndo(tr, prev, oldState, headings, collapsed, filePath);
 
             return {
               collapsed,

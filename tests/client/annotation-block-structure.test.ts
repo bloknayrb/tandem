@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
 
 import { type ChainedCommands, Editor } from "@tiptap/core";
-import Collaboration from "@tiptap/extension-collaboration";
 import { yUndoPluginKey } from "@tiptap/y-tiptap";
 import { afterEach, describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
 import { AnnotationAutoDismiss } from "../../src/client/editor/extensions/annotation-auto-dismiss";
+import { editorCollaboration } from "../../src/client/editor/extensions/collaboration";
 import {
   flatOffsetToPmPos,
   pmDocFlatText,
@@ -58,7 +58,7 @@ function commented(
   const editor = new Editor({
     extensions: [
       ...buildSchemaExtensions(),
-      Collaboration.configure({ document: ydoc }),
+      editorCollaboration(ydoc),
       AnnotationAutoDismiss.configure({ ydoc }),
     ],
   });

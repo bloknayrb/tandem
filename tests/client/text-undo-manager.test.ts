@@ -1,0 +1,762 @@
+// @vitest-environment happy-dom
+
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { Editor } from "@tiptap/core";
+import Collaboration from "@tiptap/extension-collaboration";
+import { ySyncPluginKey, yUndoPluginKey } from "@tiptap/y-tiptap";
+import { afterEach, describe, expect, it } from "vitest";
+import * as Y from "yjs";
+import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
+import { editorCollaboration } from "../../src/client/editor/extensions/collaboration";
+import {
+  HeadingCollapseExtension,
+  headingCollapseKey,
+} from "../../src/client/editor/extensions/heading-collapse";
+import { TextUndoManager } from "../../src/client/editor/text-undo-manager";
+import { loadMarkdown } from "../../src/server/file-io/markdown";
+import { posOfWord } from "../helpers/pos-of-word";
+import { mulberry32 } from "../helpers/prng";
+
+/**
+ * Undo gives back exactly the document, and the cursor, there was before the
+ * step. Checked on the real editor binding, with the shortest known case and
+ * with random editing sessions: the fault needs an undone deletion to be edited
+ * again, which nobody would think to write down as a case.
+ *
+ * `UNDO_FUZZ_RUNS=2000 npx vitest run tests/client/text-undo-manager.test.ts --testTimeout=600000`
+ * runs more sessions. With `UNDO_FUZZ_STOCK=1` they run on Yjs's own manager,
+ * which fails about one in ten (2026-12-30).
+ */
+
+const RUNS = Number(process.env.UNDO_FUZZ_RUNS ?? 30);
+const STOCK = process.env.UNDO_FUZZ_STOCK === "1";
+
+const live: { editor: Editor; ydoc: Y.Doc }[] = [];
+const closeAll = () => {
+  for (const { editor, ydoc } of live.splice(0)) {
+    editor.destroy();
+    ydoc.destroy();
+  }
+  document.body.innerHTML = "";
+};
+afterEach(closeAll);
+
+/**
+ * An editor on a document another client wrote, as the server does. The ids are
+ * set, not left random: they order concurrent inserts, and a run must repeat.
+ */
+function open(markdown: string, ids = { server: 1, editor: 2 }, stock = STOCK) {
+  const server = new Y.Doc();
+  server.clientID = ids.server;
+  loadMarkdown(server, markdown);
+  const ydoc = new Y.Doc();
+  ydoc.clientID = ids.editor;
+  Y.applyUpdate(ydoc, Y.encodeStateAsUpdate(server));
+  const element = document.body.appendChild(document.createElement("div"));
+  const editor = new Editor({
+    element,
+    extensions: [
+      ...buildSchemaExtensions(),
+      HeadingCollapseExtension,
+      stock ? Collaboration.configure({ document: ydoc }) : editorCollaboration(ydoc),
+    ],
+  });
+  live.push({ editor, ydoc });
+  editor.view.focus();
+  const { undoManager: um } = yUndoPluginKey.getState(editor.state) as {
+    undoManager: Y.UndoManager;
+  };
+  return { server, ydoc, editor, um };
+}
+
+const blocks = (editor: Editor) => {
+  const out: string[] = [];
+  editor.state.doc.descendants((node) => {
+    if (node.isTextblock) out.push(node.textContent);
+    return !node.isTextblock;
+  });
+  return out;
+};
+/** The document, without the marks on a line break: Yjs cannot store those. */
+const snapshot = (editor: Editor) =>
+  JSON.stringify(editor.getJSON(), (_key, value) =>
+    value?.type === "hardBreak" ? { type: value.type } : value,
+  );
+const cursor = ({ state }: Editor) => state.selection.head;
+const selected = ({ state }: Editor) =>
+  state.doc.textBetween(state.selection.from, state.selection.to);
+/** Every step undone. Bounded, so a manager that never runs out fails here. */
+function undoAll(editor: Editor, um: Y.UndoManager) {
+  for (let i = 0; um.undoStack.length > 0; i++) {
+    if (i > 500) throw new Error("undo never ran out");
+    editor.commands.undo();
+  }
+}
+
+const at = (editor: Editor, word: string) => posOfWord(editor.state.doc, word);
+
+/** The same session for the same seed. */
+function random(seed: number) {
+  const next = mulberry32(seed);
+  return { next, below: (n: number) => Math.floor(next() * n) };
+}
+type Random = ReturnType<typeof random>;
+
+/** A random cursor place in a text block; `start` for the block's beginning. */
+function randomPlace(editor: Editor, r: Random, start = false): number {
+  const places: number[] = [];
+  editor.state.doc.descendants((node, pos) => {
+    if (!node.isTextblock) return true;
+    for (let i = 0; i <= (start ? 0 : node.content.size); i++) places.push(pos + 1 + i);
+    return false;
+  });
+  return places[r.below(places.length)];
+}
+
+function selectSome(editor: Editor, r: Random) {
+  const [from, to] = [randomPlace(editor, r), randomPlace(editor, r)].sort((a, b) => a - b);
+  editor.commands.setTextSelection({ from, to });
+}
+
+type Action = [
+  name: string,
+  weight: number,
+  place: "in" | "start" | "range",
+  run: (e: Editor, r: Random) => void,
+];
+const ACTIONS: Action[] = [
+  ["enter", 5, "in", (e) => e.commands.keyboardShortcut("Enter")],
+  ["join", 4, "start", (e) => e.commands.keyboardShortcut("Backspace")],
+  ["type", 4, "in", (e, r) => e.view.dispatch(e.state.tr.insertText("xyzw".slice(r.below(4))))],
+  ["delete", 2, "range", (e) => e.commands.deleteSelection()],
+  ["bold", 1, "range", (e) => e.commands.toggleBold()],
+  ["heading", 1, "in", (e) => e.commands.toggleHeading({ level: 2 })],
+  ["bullets", 1, "in", (e) => e.commands.toggleBulletList()],
+  ["quote", 1, "in", (e) => e.commands.toggleBlockquote()],
+  ["code", 1, "in", (e) => e.commands.toggleCodeBlock()],
+  ["break", 1, "in", (e) => e.commands.setHardBreak()],
+  [
+    "paste",
+    1,
+    "in",
+    (e) => e.commands.insertContent("<p>Pasted a.</p><ul><li>Pasted b.</li></ul>"),
+  ],
+];
+const BAG = ACTIONS.flatMap((action) => Array<Action>(action[1]).fill(action));
+
+/** One random edit. The cursor is placed first, as its own change, like a click. */
+function randomEdit(editor: Editor, r: Random): { name: string; cursor: number } {
+  const [name, , place, run] = BAG[r.below(BAG.length)];
+  if (place === "range") selectSome(editor, r);
+  else editor.commands.setTextSelection(randomPlace(editor, r, place === "start"));
+  const from = cursor(editor);
+  run(editor, r);
+  return { name, cursor: from };
+}
+
+const idsFor = (seed: number) => (seed % 2 ? { server: 1, editor: 2 } : { server: 2, editor: 1 });
+
+/**
+ * A random session of edits, undos, and redos, then undo to the start. Returns
+ * the first undo or redo that did not give back what was there, if any.
+ */
+function walk(
+  r: Random,
+  session: {
+    now: () => string;
+    edit: () => { name: string; changed: boolean };
+    go: (type: "undo" | "redo") => void;
+  },
+): string | null {
+  const past: string[] = [];
+  const future: string[] = [];
+  const log: string[] = [];
+  const go = (type: "undo" | "redo") => {
+    const [from, to] = type === "undo" ? [past, future] : [future, past];
+    const want = from.pop();
+    to.push(session.now());
+    session.go(type);
+    log.push(type);
+    const got = session.now();
+    return got === want ? null : `${log.join(" ")}\n  got  ${got}\n  want ${want}`;
+  };
+  let fault: string | null = null;
+  for (let i = 5 + r.below(35); i > 0 && !fault; i--) {
+    const pick = r.next();
+    if (pick < 0.28 && past.length > 0) fault = go("undo");
+    else if (pick < 0.38 && future.length > 0) fault = go("redo");
+    else {
+      const before = session.now();
+      const { name, changed } = session.edit();
+      log.push(name);
+      if (!changed) continue;
+      past.push(before);
+      future.length = 0;
+    }
+  }
+  while (!fault && past.length > 0) fault = go("undo");
+  return fault;
+}
+
+const DOCS = {
+  "one paragraph": "One two three four five.",
+  "a mixed document":
+    "# Title here\n\nPara one **two** three.\n\n- item one\n- item two\n\n> quoted words here\n\n| a b | c d |\n| --- | --- |\n| e f | g h |\n\nLast words end.",
+};
+const MIXED = DOCS["a mixed document"];
+
+const stockManager = (fragment: Y.XmlFragment) =>
+  new Y.UndoManager(fragment, { trackedOrigins: new Set([ySyncPluginKey]) });
+const ourManager = (fragment: Y.XmlFragment) => new TextUndoManager(fragment);
+
+function syncDocs(a: Y.Doc, b: Y.Doc) {
+  Y.applyUpdate(b, Y.encodeStateAsUpdate(a, Y.encodeStateVector(b)));
+  Y.applyUpdate(a, Y.encodeStateAsUpdate(b, Y.encodeStateVector(a)));
+}
+
+/** Plain Yjs, no editor: the user's document with its undo manager, and another client's. */
+function twoClients(plant: (f: Y.XmlFragment) => void, ids = { server: 1, editor: 2 }) {
+  const [mine, theirs] = [new Y.Doc(), new Y.Doc()];
+  mine.clientID = ids.editor;
+  theirs.clientID = ids.server;
+  const [fragment, server] = [mine, theirs].map((d) => d.getXmlFragment("default"));
+  const sync = () => syncDocs(mine, theirs);
+  plant(server);
+  sync();
+  const um = (STOCK ? stockManager : ourManager)(fragment);
+  const edit = (change: () => void) => {
+    um.stopCapturing();
+    mine.transact(change, ySyncPluginKey);
+  };
+  return { fragment, um, edit, server, sync };
+}
+
+/** `<name>`, holding a text node when `text` is given. */
+function element(name: string, text?: string): Y.XmlElement {
+  const el = new Y.XmlElement(name);
+  if (text !== undefined) {
+    const node = new Y.XmlText();
+    el.insert(0, [node]);
+    node.insert(0, text);
+  }
+  return el;
+}
+
+const plant = (f: Y.XmlFragment) =>
+  f.insert(0, [element("p", "one two"), element("q"), element("p", "three")]);
+
+const dump = (node: Y.XmlFragment | Y.XmlText): string =>
+  node instanceof Y.XmlText
+    ? JSON.stringify(node.toDelta())
+    : node instanceof Y.XmlElement
+      ? `<${node.nodeName} ${JSON.stringify(Object.entries(node.getAttributes()).sort())}>${node.toArray().map((c) => dump(c as Y.XmlElement))}</>`
+      : node
+          .toArray()
+          .map((c) => dump(c as Y.XmlElement))
+          .join("\n");
+
+const elementsIn = (root: Y.XmlFragment) =>
+  [...root.createTreeWalker((node) => node instanceof Y.XmlElement)] as Y.XmlElement[];
+const textsIn = (root: Y.XmlFragment) =>
+  [...root.createTreeWalker((node) => node instanceof Y.XmlText)] as unknown as Y.XmlText[];
+
+/** One random change anywhere under `root`; returns its name. */
+function randomChange(root: Y.XmlFragment, r: Random): string {
+  const elements = elementsIn(root);
+  const texts = textsIn(root);
+  const pick = r.next();
+  const parents = [root, ...elements.filter((e) => !(e.get(0) instanceof Y.XmlText))];
+  const parent = parents[r.below(parents.length)];
+  if (pick < 0.15 || texts.length === 0) {
+    const block = r.next() < 0.3 ? element("q") : element("p", "new");
+    parent.insert(r.below(parent.length + 1), [block]);
+    return "block";
+  }
+  if (pick < 0.3 && parent.length > 0) {
+    const i = r.below(parent.length);
+    parent.delete(i, 1 + r.below(parent.length - i));
+    return "remove";
+  }
+  if (pick < 0.45) {
+    const el = elements[r.below(elements.length)];
+    if (r.next() < 0.7) el.setAttribute("k", String(r.below(9)));
+    else el.removeAttribute("k");
+    return "attribute";
+  }
+  const text = texts[r.below(texts.length)];
+  const i = r.below(text.length + 1);
+  if (pick < 0.7 || i === text.length) text.insert(i, "abcdefgh".slice(r.below(7)));
+  else if (pick < 0.9) text.delete(i, 1 + r.below(text.length - i));
+  else text.format(i, 1 + r.below(text.length - i), { bold: r.next() < 0.5 ? true : null });
+  return "text";
+}
+
+/** A plain Y.Text with one undo step per change. */
+function plainText(make: (fragment: Y.XmlFragment) => Y.UndoManager) {
+  const ydoc = new Y.Doc();
+  const fragment = ydoc.getXmlFragment("default");
+  const text = new Y.XmlText();
+  fragment.insert(0, [text]);
+  const um = make(fragment);
+  const edit = (change: () => void) => {
+    um.stopCapturing();
+    ydoc.transact(change, ySyncPluginKey);
+  };
+  return { text, um, edit };
+}
+
+/** Type, delete it all, undo, type inside what came back, then undo all of it. */
+function editWhatAnUndoBroughtBack(make: Parameters<typeof plainText>[0]) {
+  const { text, um, edit } = plainText(make);
+  edit(() => text.insert(0, "abcdef"));
+  edit(() => text.delete(0, 6));
+  um.undo();
+  edit(() => text.insert(3, "Z"));
+  um.undo();
+  expect(text.toString()).toBe("abcdef");
+  um.undo();
+  return text.toString();
+}
+
+describe("the faults in the libraries", () => {
+  it("Yjs still leaves text behind: when this fails, look at text-undo-manager.ts again", () => {
+    expect(editWhatAnUndoBroughtBack(stockManager)).toBe("def");
+  });
+
+  it("the editor's undo manager does not", () => {
+    expect(editWhatAnUndoBroughtBack(ourManager)).toBe("");
+  });
+
+  it("y-tiptap still misplaces the cursor: when this fails, look at aimCursor again", () => {
+    const cursorAfterUndo = (stock: boolean) => {
+      const { editor, um } = open("One two three.\n\nBelow.", undefined, stock);
+      editor.commands.setTextSelection(at(editor, "two"));
+      editor.commands.insertContent("zq");
+      um.stopCapturing();
+      editor.commands.setTextSelection(at(editor, "Below"));
+      editor.commands.undo();
+      return cursor(editor) - at(editor, "two");
+    };
+    expect(cursorAfterUndo(false)).toBe(0);
+    expect(cursorAfterUndo(true)).not.toBe(0);
+  });
+});
+
+describe("undo gives back what was there", () => {
+  it("the shortest case that left a paragraph behind", () => {
+    const { editor, um } = open("One two three four five.");
+    const step = (run: () => void) => {
+      um.stopCapturing();
+      run();
+    };
+    step(() => editor.chain().setTextSelection(at(editor, "three")).splitBlock().run());
+    step(() => editor.commands.insertContent("zq"));
+    step(() => editor.chain().setTextSelection(at(editor, "zq")).joinBackward().run());
+    expect(blocks(editor)).toEqual(["One two zqthree four five."]);
+    editor.commands.undo();
+    editor.commands.undo();
+    step(() => editor.chain().setTextSelection(at(editor, "five")).splitBlock().run());
+    expect(blocks(editor)).toEqual(["One two ", "three four ", "five."]);
+    undoAll(editor, um);
+    expect(blocks(editor)).toEqual(["One two three four five."]);
+  });
+
+  it("the cursor, each time, and again on redo", () => {
+    const { editor, um } = open("Above.\n\nOne two three.\n\nBelow.");
+    const middle = at(editor, "two");
+    editor.commands.setTextSelection(middle);
+    editor.commands.splitBlock();
+    const split = cursor(editor);
+    um.stopCapturing();
+    editor.commands.setTextSelection(at(editor, "Below"));
+    editor.commands.insertContent("zq");
+    editor.commands.undo();
+    expect(cursor(editor)).toBe(at(editor, "Below"));
+    editor.commands.undo();
+    expect(cursor(editor)).toBe(middle);
+    // Nothing is left over for the next change to move the cursor with.
+    editor.commands.setTextSelection(1);
+    editor.commands.redo();
+    expect(cursor(editor)).not.toBe(split);
+    editor.commands.undo();
+    expect(cursor(editor)).toBe(1);
+  });
+
+  it("a cursor after deleted words, not the words selected for the next key to replace", () => {
+    const { editor, um } = open("One two three.\n\nBelow.");
+    editor.commands.setTextSelection({ from: at(editor, "two"), to: at(editor, " three") });
+    editor.commands.deleteSelection();
+    um.stopCapturing();
+    editor.commands.setTextSelection(at(editor, "Below"));
+    editor.commands.undo();
+    expect(blocks(editor)).toEqual(["One two three.", "Below."]);
+    expect(cursor(editor)).toBe(at(editor, " three"));
+    expect(selected(editor)).toBe("");
+  });
+
+  it("the selection itself when it has not moved since", () => {
+    const { editor } = open("One two three.");
+    editor.commands.setTextSelection({ from: at(editor, "two"), to: at(editor, " three") });
+    editor.commands.toggleBold();
+    editor.commands.undo();
+    expect(selected(editor)).toBe("two");
+  });
+
+  it("the cursor in front of the text an Enter had pushed down", () => {
+    const { editor } = open("- item one\n- item two");
+    const start = at(editor, "item one");
+    editor.commands.setTextSelection(start);
+    editor.commands.keyboardShortcut("Enter");
+    editor.commands.undo();
+    expect(cursor(editor)).toBe(start);
+  });
+
+  it("no cursor move while the user is writing somewhere else", () => {
+    const { editor, um } = open("One two three.\n\nBelow.");
+    editor.commands.setTextSelection(at(editor, "two"));
+    editor.commands.insertContent("zq");
+    um.stopCapturing();
+    editor.commands.setTextSelection({ from: at(editor, "Below"), to: at(editor, ".") + 9 });
+    const words = selected(editor);
+    expect(words).not.toBe("");
+    document.body.appendChild(document.createElement("input")).focus();
+    editor.commands.undo();
+    expect(blocks(editor)[0]).toBe("One two three.");
+    expect(selected(editor)).toBe(words);
+  });
+
+  it("no cursor move when another client removed the paragraph it was in", () => {
+    const { editor, um, server, ydoc } = open("First.\n\nSecond.\n\nThird.");
+    editor.commands.setTextSelection(at(editor, "Second"));
+    um.stopCapturing();
+    // The step changes another paragraph too, so there is still something to undo.
+    const second = at(editor, "Second");
+    editor.view.dispatch(
+      editor.state.tr.insertText("zq", at(editor, "Third")).delete(second, second + 1),
+    );
+    editor.commands.setTextSelection(at(editor, "irst"));
+    server.getXmlFragment("default").delete(1, 1);
+    Y.applyUpdate(ydoc, Y.encodeStateAsUpdate(server));
+    editor.commands.undo();
+    expect(blocks(editor)).toEqual(["First.", "Third."]);
+    expect(cursor(editor)).toBe(at(editor, "irst"));
+  });
+
+  it("a cursor the user can see: the folded section it is in opens", () => {
+    const { editor, um } = open("# One\n\nInside.\n\n# Two\n\nOutside.");
+    editor.commands.setTextSelection(at(editor, "Inside"));
+    editor.commands.insertContent("zq");
+    um.stopCapturing();
+    const fold = () => headingCollapseKey.getState(editor.state);
+    const hash = fold()?.headings[0].hash as string;
+    editor.commands.setTextSelection(at(editor, "Outside"));
+    editor.view.dispatch(editor.state.tr.setMeta(headingCollapseKey, { type: "toggle", hash }));
+    expect(fold()?.collapsed.has(hash)).toBe(true);
+    editor.commands.undo();
+    expect(cursor(editor)).toBe(at(editor, "Inside"));
+    expect(fold()?.collapsed.has(hash)).toBe(false);
+  });
+
+  it("but keeps what the AI wrote in a paragraph the undo takes away", () => {
+    const { editor, server, ydoc } = open("One two three.");
+    editor.chain().setTextSelection(at(editor, "three")).splitBlock().run();
+    Y.applyUpdate(server, Y.encodeStateAsUpdate(ydoc));
+    const [, second] = textsIn(server.getXmlFragment("default"));
+    second.insert(second.length, " CLAUDE");
+    Y.applyUpdate(ydoc, Y.encodeStateAsUpdate(server));
+    editor.commands.undo();
+    expect(blocks(editor)).toEqual(["One two three.", " CLAUDE"]);
+  });
+
+  it("after a listener throws, the next undo still runs", () => {
+    const { text, um, edit } = plainText(ourManager);
+    edit(() => text.insert(0, "one"));
+    edit(() => text.insert(3, "two"));
+    const fail = () => {
+      text.unobserve(fail);
+      throw new Error("a listener failed");
+    };
+    text.observe(fail);
+    expect(() => um.undo()).toThrow("a listener failed");
+    um.undo();
+    expect(text.toString()).toBe("");
+  });
+
+  it("an undo whose paragraph another client deleted does nothing, and does not throw", () => {
+    const { fragment, um, edit, server, sync } = twoClients((f) => {
+      f.insert(0, [element("p", "one"), element("p", "two")]);
+    });
+    const text = (i: number) => (fragment.get(i) as Y.XmlElement).get(0) as Y.XmlText;
+    edit(() => {
+      text(0).delete(0, 1);
+      text(1).delete(0, 1);
+    });
+    edit(() => fragment.delete(0, 1));
+    um.undo();
+    edit(() => text(0).insert(0, "x"));
+    um.undo();
+    // Clears the redo steps, so nothing holds on to the paragraph's copy.
+    edit(() => text(1).insert(0, "y"));
+    um.undo();
+    sync();
+    server.delete(0, 1);
+    sync();
+    um.undo();
+    expect(fragment.toString()).toBe("<p>two</p>");
+  });
+
+  it("neighbours in order when their parent was copied too", () => {
+    const { fragment, um, edit } = twoClients((f) => f.insert(0, [element("q")]));
+    const quote = () => fragment.get(0) as Y.XmlElement;
+    edit(() => quote().insert(0, [element("a"), element("b")]));
+    edit(() => quote().delete(0, 1));
+    um.undo();
+    edit(() => quote().insert(1, [element("x")]));
+    edit(() => quote().delete(2, 1));
+    edit(() => fragment.delete(0, 1));
+    um.undo();
+    um.undo();
+    expect(fragment.toString()).toBe("<q><a></a><x></x><b></b></q>");
+  });
+
+  it("an attribute whose later value was undone, and nothing else with it", () => {
+    const { fragment, um, edit } = twoClients((f) => f.insert(0, [element("p", "text")]));
+    const p = fragment.get(0) as Y.XmlElement;
+    const text = p.get(0) as Y.XmlText;
+    edit(() => text.insert(0, "early "));
+    edit(() => p.setAttribute("k", "1"));
+    edit(() => p.removeAttribute("k"));
+    edit(() => p.setAttribute("k", "2"));
+    um.undo();
+    edit(() => text.insert(0, "x"));
+    um.undo();
+    um.undo();
+    expect(fragment.toString()).toBe('<p k="1">early text</p>');
+  });
+
+  it("an attribute of a paragraph that was itself brought back, for every client", () => {
+    const { fragment, um, edit, server, sync } = twoClients((f) => f.insert(0, [element("p")]));
+    const p = () => fragment.get(0) as Y.XmlElement;
+    edit(() => p().setAttribute("k", "1"));
+    edit(() => p().setAttribute("k", "2"));
+    edit(() => fragment.delete(0, 1));
+    um.undo();
+    um.undo();
+    sync();
+    expect([fragment, server].map(String)).toEqual(['<p k="1"></p>', '<p k="1"></p>']);
+  });
+
+  it("an attribute another client has set since, left as they set it", () => {
+    const { fragment, um, edit, server, sync } = twoClients((f) => f.insert(0, [element("p")]));
+    const p = fragment.get(0) as Y.XmlElement;
+    edit(() => p.setAttribute("k", "1"));
+    edit(() => p.setAttribute("k", "2"));
+    sync();
+    (server.get(0) as Y.XmlElement).setAttribute("k", "theirs");
+    sync();
+    um.undo();
+    expect(p.getAttribute("k")).toBe("theirs");
+  });
+
+  it("a first block, after what another client put in front of the next one", () => {
+    const { fragment, um, edit, server, sync } = twoClients(
+      (f) => {
+        const quote = element("q");
+        f.insert(0, [quote]);
+        quote.insert(0, [element("a"), element("b")]);
+      },
+      { server: 2, editor: 1 },
+    );
+    edit(() => (fragment.get(0) as Y.XmlElement).delete(0, 1));
+    edit(() => fragment.delete(0, 1));
+    um.undo();
+    sync();
+    (server.get(0) as Y.XmlElement).insert(0, [element("theirs")]);
+    sync();
+    um.undo();
+    expect(fragment.toString()).toBe("<q><theirs></theirs><a></a><b></b></q>");
+  });
+
+  it("only the text: not other data written along with it, nor a change kept out of history", () => {
+    const { fragment, um, edit } = twoClients(plant);
+    const other = (fragment.doc as Y.Doc).getMap("other");
+    const start = dump(fragment);
+    edit(() => {
+      fragment.insert(0, [element("p", "new")]);
+      other.set("a", 1);
+    });
+    um.undo();
+    expect(dump(fragment)).toBe(start);
+    expect(other.toJSON()).toEqual({ a: 1 });
+
+    const { editor } = open("One.");
+    editor.view.dispatch(editor.state.tr.insertText("zq", 1).setMeta("addToHistory", false));
+    editor.commands.undo();
+    expect(blocks(editor)).toEqual(["zqOne."]);
+  });
+
+  it("random changes to nested blocks, text, marks, and attributes", () => {
+    const faults: string[] = [];
+    for (let seed = 1; seed <= RUNS * 10; seed++) {
+      const r = random(seed * 7919);
+      const { fragment, um, edit } = twoClients(plant, idsFor(seed));
+      const fault = walk(r, {
+        now: () => dump(fragment),
+        edit: () => {
+          let name = "";
+          const steps = um.undoStack.length;
+          edit(() => {
+            name = randomChange(fragment, r);
+          });
+          return { name, changed: um.undoStack.length > steps };
+        },
+        go: (type) => um[type](),
+      });
+      if (fault) faults.push(`seed ${seed}: ${fault}`);
+    }
+    expect(faults).toEqual([]);
+  });
+
+  it("random changes while another client changes and deletes the same blocks", () => {
+    for (let seed = 1; seed <= RUNS * 10; seed++) {
+      const r = random(seed * 104729);
+      const { fragment, um, edit, server, sync } = twoClients(plant, idsFor(seed));
+      const log: string[] = [];
+      try {
+        for (let i = 5 + r.below(40); i > 0; i--) {
+          const pick = r.next();
+          if (pick < 0.2) um.undo();
+          else if (pick < 0.3) um.redo();
+          else if (pick < 0.5) {
+            if (r.next() < 0.6) sync();
+            log.push(`their ${randomChange(server, r)}`);
+            if (r.next() < 0.6) sync();
+          } else edit(() => log.push(randomChange(fragment, r)));
+        }
+        for (let i = 0; um.undoStack.length > 0 && i < 500; i++) um.undo();
+      } catch (error) {
+        throw new Error(`seed ${seed}: ${log.join(" ")}`, { cause: error });
+      }
+      sync();
+      expect(dump(fragment), `seed ${seed}`).toBe(dump(server));
+    }
+  });
+
+  it.each(Object.entries(DOCS))("random editing in %s, one step at a time", (_name, markdown) => {
+    const faults: string[] = [];
+    let moves = 0;
+    let strayCursors = 0;
+    for (let seed = 1; seed <= RUNS; seed++) {
+      const r = random(seed * 7919);
+      const { editor, um } = open(markdown, idsFor(seed));
+      // Where the cursor was for each step that can be undone, and redone.
+      const past: number[] = [];
+      const future: number[] = [];
+      const fault = walk(r, {
+        now: () => snapshot(editor),
+        edit: () => {
+          const doc = snapshot(editor);
+          um.stopCapturing();
+          const { name, cursor } = randomEdit(editor, r);
+          const changed = snapshot(editor) !== doc;
+          if (changed) {
+            past.push(cursor);
+            future.length = 0;
+          }
+          return { name: `${name}@${cursor}`, changed };
+        },
+        go: (type) => {
+          const [from, to] = type === "undo" ? [past, future] : [future, past];
+          to.push(cursor(editor));
+          editor.commands[type]();
+          moves++;
+          if (cursor(editor) !== from.pop()) strayCursors++;
+        },
+      });
+      if (fault) faults.push(`seed ${seed}: ${fault}`);
+      closeAll();
+    }
+    expect(faults).toEqual([]);
+    // Mostly a deletion that ended inside a table: the cursor stays at its start.
+    expect(strayCursors).toBeLessThan(moves / 100);
+  });
+
+  it("steps that merge several quick edits", () => {
+    const faults: string[] = [];
+    for (let seed = 1; seed <= RUNS; seed++) {
+      const r = random(seed * 104729);
+      const { editor, um } = open(MIXED, idsFor(seed));
+      const start = snapshot(editor);
+      const log: string[] = [];
+      for (let i = 10 + r.below(40); i > 0; i--) {
+        const pick = r.next();
+        if (pick < 0.15) editor.commands.undo();
+        else if (pick < 0.2) editor.commands.redo();
+        else {
+          if (pick < 0.5) um.stopCapturing();
+          log.push(randomEdit(editor, r).name);
+        }
+      }
+      undoAll(editor, um);
+      if (snapshot(editor) !== start) {
+        faults.push(`seed ${seed}: ${log.join(" ")}\n  got  ${snapshot(editor)}`);
+      }
+      closeAll();
+    }
+    expect(faults).toEqual([]);
+  });
+
+  it("while another client writes in the same blocks", () => {
+    const faults: string[] = [];
+    const letters = (text: string) => [...text].sort().join("").trim();
+    for (let seed = 1; seed <= RUNS; seed++) {
+      const r = random(seed * 15485863);
+      const { editor, um, ydoc, server } = open(MIXED, idsFor(seed));
+      const start = blocks(editor).join("");
+      const sync = () => syncDocs(ydoc, server);
+      const log: string[] = [];
+      for (let i = 5 + r.below(30); i > 0; i--) {
+        const pick = r.next();
+        if (pick < 0.25) {
+          sync();
+          const texts = textsIn(server.getXmlFragment("default"));
+          if (texts.length === 0) continue;
+          const text = texts[r.below(texts.length)];
+          text.insert(r.below(text.length + 1), "§");
+          sync();
+          log.push("theirs");
+        } else if (pick < 0.5) editor.commands.undo();
+        else if (pick < 0.6) editor.commands.redo();
+        else {
+          um.stopCapturing();
+          log.push(randomEdit(editor, r).name);
+        }
+      }
+      undoAll(editor, um);
+      sync();
+      // The user's letters are gone and the file's are all here, once. Not in
+      // order: a block the user split and the other client wrote in stays split.
+      if (letters(blocks(editor).join("").replaceAll("§", "")) !== letters(start)) {
+        faults.push(`seed ${seed}: ${log.join(" ")}\n  got  ${blocks(editor)}`);
+      }
+      const [mine, theirs] = [ydoc, server].map((d) => d.getXmlFragment("default").toString());
+      if (mine !== theirs) faults.push(`seed ${seed}: the two copies differ`);
+      closeAll();
+    }
+    expect(faults).toEqual([]);
+  });
+});
+
+it("nothing else in the client sets up Collaboration or an undo manager", () => {
+  const root = join(import.meta.dirname, "../../src/client");
+  const users = readdirSync(root, { recursive: true, encoding: "utf8" })
+    .filter((file) => /\.(ts|svelte)$/.test(file))
+    .filter((file) =>
+      /extension-collaboration"|new (Y\.)?UndoManager\(|yUndoPlugin\(/.test(
+        readFileSync(join(root, file), "utf8"),
+      ),
+    )
+    .map((file) => file.replaceAll("\\", "/"));
+  expect(users).toEqual(["editor/extensions/collaboration.ts"]);
+});
