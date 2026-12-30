@@ -75,7 +75,7 @@ describe("a save card and the autosave", () => {
 
   it("says a .pmd is written only when asked, and the autosave leaves it alone", async () => {
     const filePath = path.join(dir, "plan.pmd");
-    await fs.copyFile("tests/fixtures/pmd/invoice.pmd", filePath);
+    await fs.copyFile(new URL("../../fixtures/pmd/invoice.pmd", import.meta.url), filePath);
     const before = await fs.readFile(filePath);
     const { documentId } = await openFromDisk(filePath);
     append(documentId);

@@ -177,15 +177,19 @@ describe("AcpPermissionCard", () => {
   });
 
   it("says there is more to read also where reading it turns nothing on", async () => {
-    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(900);
+    let whole = 900;
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(() => whole);
     const deny = makePermission().options.filter((o) => o.kind !== "allow_once");
     for (const [over, props] of [
       [{}, { aiDisabled: true }],
       [{ blocked: "too-long" }, {}],
       [{ options: deny }, {}],
     ] as const) {
-      const card = show(over, props);
-      expect(card.find("more")?.textContent?.trim()).toBe("Scroll to see the rest.");
+      whole = 900;
+      expect(show(over, props).find("more")?.textContent?.trim()).toBe("Scroll to see the rest.");
+      cleanup();
+      whole = 200;
+      expect(show(over, props).find("more")).toBeNull();
       cleanup();
     }
   });
