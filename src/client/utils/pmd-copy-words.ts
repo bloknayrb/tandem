@@ -79,6 +79,7 @@ const LEFT: Record<PictureReason, string> = {
   "too-many": "Past the 200 pictures one copy can take.",
   time: "Reading it took too long.",
   folder: "The document is in a home folder or at the top of a drive. Give it a folder of its own.",
+  "no-folder": "This document isn't open from a folder, so Tandem can't look for it.",
   off: "Left out by you.",
 };
 

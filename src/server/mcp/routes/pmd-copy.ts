@@ -1,14 +1,15 @@
 import type { Request, Response } from "express";
-import type { CopyRefusal, PageSize } from "../../../shared/pmd/copy.js";
+import type { CopyRefusal, PageSize, SavedCopy, SaveRefusal } from "../../../shared/pmd/copy.js";
+import { isPmdPath } from "../../../shared/pmd/path.js";
 import { assertLoopbackForMutation } from "../../integrations/api-routes.js";
 import { type OwnWindowPolicy, refuseNotOwnWindow } from "../../models/own-window.js";
 import { applyUserOpenDefault } from "../../ownership/changes.js";
-import { copyableDoc, prepareCopy, saveCopy } from "../pmd-copy.js";
+import { copyableDoc, copyText, openSavedCopy, prepareCopy, saveCopy } from "../pmd-copy.js";
 import { sendApiError } from "./_shared.js";
 import { caughtUpDoc } from "./pmd-pages.js";
 
 /**
- * "Save a copy as Portable Markdown" (`mcp/pmd-copy.ts`), for a `.md` file.
+ * "Save a copy as Portable Markdown" (`mcp/pmd-copy.ts`), for a Markdown document.
  *
  * POST /api/pmd/copy `{ documentId, sv, pageSize: "letter" | "a4", pictures }`:
  * make the copy and hold it. Answers `{ data: PreparedCopy }`: a token for it,
@@ -19,11 +20,18 @@ import { caughtUpDoc } from "./pmd-pages.js";
  *
  * POST /api/pmd/copy/save `{ token }`: write that copy beside its original,
  * under a name nobody has, and open it. Answers `{ data: SavedCopy }`, or why
- * not (`SaveRefusal`). No path is accepted (#1654), and none is logged.
+ * not (`SaveRefusal`). No path to write to is accepted (#1654).
  *
- * Tandem's own window only, by its exact origin, like `pmd-comments.ts`: the
- * second writes a file, and the first names the pictures in the document's
- * folder. No tool can do either.
+ * POST /api/pmd/copy/text `{ token }`: that copy itself, `{ data: { text } }`,
+ * for a document with no folder to save in. The user picks the place, in the
+ * desktop app's own save window or as a browser's download.
+ *
+ * POST /api/pmd/copy/open `{ filePath }`: open the file saved there as a new
+ * one, which `/api/open` can't be told. Answers `{ data: SavedCopy }`.
+ *
+ * Tandem's own window only, by its exact origin, like `pmd-comments.ts`: they
+ * write a file, hand out its text, and name the pictures in the document's
+ * folder. No tool can do any of it, and no path is logged.
  */
 export const PMD_COPY_OWN_WINDOW_MESSAGE = "Only Tandem's own window can make this copy.";
 
@@ -53,7 +61,7 @@ export function makePmdCopyHandler(policy: OwnWindowPolicy | undefined) {
     if (refused(req, res, policy)) return;
     const { documentId, sv, pageSize, pictures } = (req.body ?? {}) as Record<string, unknown>;
     const open = copyableDoc(documentId);
-    if (!open) return badRequest(res, "documentId must name an open Markdown file.");
+    if (!open) return badRequest(res, "documentId must name an open Markdown document.");
     if (!isPageSize(pageSize)) return badRequest(res, 'pageSize must be "letter" or "a4".');
     if (typeof sv !== "string" || typeof pictures !== "boolean") {
       return badRequest(res, "sv must be a string and pictures true or false.");
@@ -85,15 +93,41 @@ export function makePmdCopySaveHandler(policy: OwnWindowPolicy | undefined) {
     if (typeof token !== "string") return badRequest(res, "token must be a string.");
     try {
       const saved = await saveCopy(token);
-      if (typeof saved === "string") {
-        res.status(409).json({ error: "CANNOT_COPY", reason: saved });
-        return;
-      }
-      // The user's own new file: ownership's default rule, as for a convert (#2358).
-      if (saved.documentId !== null) applyUserOpenDefault(saved.documentId);
-      res.json({ data: saved });
+      if (typeof saved === "string") unsaved(res, saved);
+      else sendSaved(res, saved);
     } catch (err: unknown) {
       sendApiError(res, err);
     }
   };
+}
+
+export function makePmdCopyTextHandler(policy: OwnWindowPolicy | undefined) {
+  return (req: Request, res: Response): void => {
+    if (refused(req, res, policy)) return;
+    const { token } = (req.body ?? {}) as Record<string, unknown>;
+    if (typeof token !== "string") return badRequest(res, "token must be a string.");
+    const copy = copyText(token);
+    if (typeof copy === "string") unsaved(res, copy);
+    else res.json({ data: copy });
+  };
+}
+
+export function makePmdCopyOpenHandler(policy: OwnWindowPolicy | undefined) {
+  return async (req: Request, res: Response): Promise<void> => {
+    if (refused(req, res, policy)) return;
+    const { filePath } = (req.body ?? {}) as Record<string, unknown>;
+    if (typeof filePath !== "string" || !isPmdPath(filePath)) {
+      return badRequest(res, "filePath must name a .pmd file.");
+    }
+    sendSaved(res, await openSavedCopy(filePath));
+  };
+}
+
+const unsaved = (res: Response, reason: SaveRefusal) =>
+  void res.status(409).json({ error: "CANNOT_COPY", reason });
+
+function sendSaved(res: Response, saved: SavedCopy): void {
+  // The user's own new file: ownership's default rule, as for a convert (#2358).
+  if (saved.documentId !== null) applyUserOpenDefault(saved.documentId);
+  res.json({ data: saved });
 }

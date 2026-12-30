@@ -34,8 +34,8 @@ const TIME_LIMIT_MS = 20_000;
 const MAX_LOOKED_UP = 5 * MAX_IMAGES;
 
 export interface PictureRequest {
-  /** The document's own path. */
-  filePath: string;
+  /** The document's own path, or null when it is not a file in a folder. */
+  filePath: string | null;
   urls: readonly string[];
   /** Room for all the pictures together, as base64. */
   maxChars: number;
@@ -54,8 +54,12 @@ export type ReadPicture = CopyPicture & { file?: string };
 /** Each address answered, in order; the rest are left out once `signal` aborts. */
 export async function readDocumentPictures(request: PictureRequest): Promise<ReadPicture[]> {
   const { urls, signal, timeLimitMs = TIME_LIMIT_MS } = request;
-  const folder = pictureFolder(path.dirname(request.filePath));
-  if (!folder) return urls.map((url) => ({ url, reason: "folder" }));
+  const { filePath } = request;
+  const folder = filePath === null ? null : pictureFolder(path.dirname(filePath));
+  if (!folder) {
+    const reason = filePath === null ? "no-folder" : "folder";
+    return urls.map((url) => ({ url, reason }));
+  }
   const late = AbortSignal.any([signal, AbortSignal.timeout(timeLimitMs)]);
   // A read that hangs is left behind.
   const outOfTime = new Promise<Answer>((resolve) => {

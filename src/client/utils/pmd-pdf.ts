@@ -1,18 +1,13 @@
 import type * as Y from "yjs";
 import { API_PMD_PDF } from "../../shared/api-paths.js";
-import { isTauriRuntime } from "../tauri/runtime";
-import { logClientWarning } from "./client-log";
 import { readDefaultSaveDirectory } from "./default-directory";
-import { downloadBlob } from "./download-blob";
 import { API_BASE } from "./fileUpload.js";
+import { saveWhereChosen } from "./native-save";
 import { STILL_BEHIND, untilCaughtUp } from "./pmd-pages.js";
 
 /**
  * Export an open `.pmd` as a PDF (pmd-render PDF export plan): the server lays
  * out the text a save would write now and checks the PDF; this side saves it.
- * On the desktop the native side opens the Save dialog and writes the file
- * (`save_pdf_export`), so this window never names a path to write to; in a
- * browser the PDF is downloaded.
  */
 
 export type PmdPdfOutcome =
@@ -20,15 +15,6 @@ export type PmdPdfOutcome =
   | { kind: "downloaded" }
   | { kind: "cancelled" }
   | { kind: "failed"; message: string };
-
-const SAVE_FAILURE: Record<string, string> = {
-  busy: "A save window is already open.",
-  "open-document": "That file is open in Tandem. Choose another name.",
-  exists: "A file with that name already exists. Choose another name.",
-  "not-a-file": "That name belongs to a link or a folder. Choose another name.",
-  "write-failed": "The PDF couldn't be written there. Try another folder.",
-  "not-a-pdf": "The PDF couldn't be saved.",
-};
 
 export interface PmdPdfRequest {
   documentId: string;
@@ -131,27 +117,21 @@ export function folderOf(filePath: string): string | null {
 }
 
 async function savePdf(pdf: Blob, req: PmdPdfRequest): Promise<PmdPdfOutcome> {
-  if (!isTauriRuntime()) {
-    downloadBlob(pdf, `${req.stem}.pdf`, "application/pdf");
-    return { kind: "downloaded" };
-  }
-  try {
-    const { invoke } = await import("@tauri-apps/api/core");
-    const fileName = await invoke<string | null>("save_pdf_export", {
-      stem: req.stem,
-      // The document's own folder, as a PDF usually sits beside its source.
-      startDir: (req.filePath && folderOf(req.filePath)) || readDefaultSaveDirectory(),
-      contentsB64: await base64(pdf),
-      openPaths: req.openPaths,
-      sourcePath: req.filePath,
-    });
-    return fileName === null ? { kind: "cancelled" } : { kind: "saved", fileName };
-  } catch (err) {
-    logClientWarning("pmd-pdf", "save-failed", err);
-    const message =
-      typeof err === "string" && Object.hasOwn(SAVE_FAILURE, err) ? SAVE_FAILURE[err] : undefined;
-    return { kind: "failed", message: message ?? "The PDF couldn't be saved." };
-  }
+  const saved = await saveWhereChosen({
+    save: async (invoke) =>
+      invoke<string | null>("save_pdf_export", {
+        stem: req.stem,
+        // The document's own folder, as a PDF usually sits beside its source.
+        startDir: (req.filePath && folderOf(req.filePath)) || readDefaultSaveDirectory(),
+        contentsB64: await base64(pdf),
+        openPaths: req.openPaths,
+        sourcePath: req.filePath,
+      }),
+    download: { content: pdf, fileName: `${req.stem}.pdf`, mime: "application/pdf" },
+    unwritten: "The PDF couldn't be written there. Try another folder.",
+    failed: "The PDF couldn't be saved.",
+  });
+  return saved.kind === "saved" ? { kind: "saved", fileName: saved.answer } : saved;
 }
 
 async function base64(blob: Blob): Promise<string> {

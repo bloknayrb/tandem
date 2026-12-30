@@ -15,6 +15,7 @@
  * where they are used; never destructure one, or its getters are read once.
  */
 import type { Editor as TiptapEditor } from "@tiptap/core";
+import { isScratchpadPath } from "../../shared/paths.js";
 import type { Annotation } from "../../shared/types.js";
 import { generateNotificationId } from "../../shared/utils";
 import { triggerSave } from "../actions/builtin.svelte";
@@ -133,6 +134,9 @@ let {
   onContextMenuClosed: () => void;
 } = $props();
 
+const stillUnsaved = (filePath: string) =>
+  isScratchpadPath(filePath) ? " The scratchpad is still open, and it still isn't saved." : "";
+
 const sayCopy = (severity: "info" | "warning", message: string) =>
   notifications.push({
     id: generateNotificationId(),
@@ -193,10 +197,15 @@ const sayCopy = (severity: "info" | "warning", message: string) =>
   <PmdCopyModal
     documentId={tab.id}
     fileName={tab.fileName}
+    filePath={tab.filePath}
+    openPaths={yjsSync.tabs.map((t) => t.filePath)}
     ydoc={tab.ydoc}
     onClose={docModals.close}
     onSaved={(fileName) =>
-      sayCopy("info", `Saved a copy as ${fileName}; it is open in a new tab.`)}
+      sayCopy(
+        "info",
+        `Saved a copy as ${fileName}; it is open in a new tab.${stillUnsaved(tab.filePath)}`,
+      )}
     onProblem={(message) => sayCopy("warning", message)}
   />
 {/if}

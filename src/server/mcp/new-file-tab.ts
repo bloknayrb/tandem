@@ -5,9 +5,9 @@
  * by its name (`isRemembered`) nor by its text (`justWritten`).
  */
 import { docHash } from "../annotations/doc-hash.js";
-import { commentChoice } from "../annotations/pmd-comment-store.js";
+import { commentChoice, forgetCommentChoice } from "../annotations/pmd-comment-store.js";
 import { envelopeFilePresent } from "../annotations/store.js";
-import { type OpenSuccess, openFromDisk } from "../documents/open.js";
+import { type OpenSuccess, openFromDisk, resolveOpenPath } from "../documents/open.js";
 import { getOpenDocs } from "../documents/registry.js";
 import { freeNameBeside, writeBeside } from "../file-io/new-file-beside.js";
 import { sessionNamesNewestFirst } from "../session/manager.js";
@@ -22,6 +22,17 @@ export const newFileName = (source: string, ext: string): Promise<string> =>
 
 export const openNewFile = (target: string): Promise<OpenSuccess> =>
   openFromDisk(target, { justWritten: true });
+
+/**
+ * Open the new file the user saved where they chose (`comments_export.rs`), so
+ * under a name Tandem may remember. The one answer that matters is forgotten
+ * first: with it, the next save would put the comments into a file the user
+ * has not been asked about. Throws, and opens nothing, when it can't be.
+ */
+export async function openChosenFile(filePath: string): Promise<OpenSuccess> {
+  await forgetCommentChoice(resolveOpenPath(filePath));
+  return openNewFile(filePath);
+}
 
 /**
  * Whether Tandem still holds something for a path no file is at: a tab, or the

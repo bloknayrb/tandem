@@ -1,17 +1,20 @@
-//! Saving an export the WebView made: a document's comments (roadmap: "Export
-//! your comments from the app") as `.md`, and a `.pmd` as `.pdf`. The WebView
-//! makes the contents; this module owns the save dialog and the write: the
+//! Saving a file the WebView hands over: a document's comments (roadmap: "Export
+//! your comments from the app") as `.md`, a `.pmd` as `.pdf`, and a Markdown
+//! document's copy as `.pmd`. The WebView passes the contents; this module owns the save dialog and the write: the
 //! WebView suggests a folder and a name, and only the user's own click in the
 //! native dialog chooses the target.
 //!
 //! Rules a change here can break:
-//! - Only the kind's own extension (`.md`, `.pdf`) is ever written. App data
+//! - Only the kind's own extension (`.md`, `.pdf`, `.pmd`) is ever written. App data
 //!   holds `.json` settings that a write from the WebView must not reach
 //!   (docs/security.md, #2410).
 //! - A path the WebView sends (`start_dir`, `open_paths`) is screened for UNC
 //!   *before* any filesystem call, because touching a share sends the user's
 //!   credential hash (#1417).
 //! - A file open in Tandem is never replaced: that is the document under review.
+//! - A `.pmd` never replaces any file: it is a new document, and Tandem opens it
+//!   as one. That is also why a network share is refused for it before the write:
+//!   Tandem opens nothing there.
 
 use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
@@ -28,6 +31,8 @@ const FALLBACK_STEM: &str = "document";
 const MAX_STEM_BYTES: usize = 200;
 /// The largest PDF the WebView may hand over, decoded.
 const MAX_PDF_BYTES: usize = 32 * 1024 * 1024;
+/// The largest file Tandem opens: `MAX_FILE_SIZE` in `src/shared/constants.ts`.
+const MAX_PMD_BYTES: usize = 16 * 1024 * 1024;
 
 /// What is being saved: the dialog's words and the one extension written.
 struct Kind {
@@ -35,6 +40,8 @@ struct Kind {
     filter: &'static str,
     ext: &'static str,
     suffix: &'static str,
+    /// A document Tandem opens next, so never over a file or on a network share.
+    new_document: bool,
 }
 
 const COMMENTS: Kind = Kind {
@@ -42,6 +49,7 @@ const COMMENTS: Kind = Kind {
     filter: "Markdown",
     ext: "md",
     suffix: "-comments",
+    new_document: false,
 };
 
 const PDF: Kind = Kind {
@@ -49,17 +57,26 @@ const PDF: Kind = Kind {
     filter: "PDF",
     ext: "pdf",
     suffix: "",
+    new_document: false,
 };
 
-/// Error codes. Their user-facing copy is in `src/client/utils/save-comments-export.ts`
-/// and, for the PDF export (`not-a-pdf` included), `src/client/utils/pmd-pdf.ts`'s
-/// `SAVE_FAILURE`: change both.
+const PMD: Kind = Kind {
+    title: "Save a copy as Portable Markdown",
+    filter: "Portable Markdown",
+    ext: "pmd",
+    suffix: "",
+    new_document: true,
+};
+
+/// Error codes. Their user-facing copy is in `src/client/utils/native-save.ts`.
 const BUSY: &str = "busy";
 const OPEN_DOCUMENT: &str = "open-document";
 const EXISTS: &str = "exists";
 const NOT_A_FILE: &str = "not-a-file";
 const WRITE_FAILED: &str = "write-failed";
 const NOT_A_PDF: &str = "not-a-pdf";
+const NOT_A_PMD: &str = "not-a-pmd";
+const NETWORK: &str = "network";
 
 static DIALOG_OPEN: AtomicBool = AtomicBool::new(false);
 
@@ -91,7 +108,8 @@ pub(crate) async fn save_comments_export(
     contents: String,
     open_paths: Vec<String>,
 ) -> Result<Option<String>, String> {
-    save(window, &COMMENTS, stem, start_dir, contents.into_bytes(), open_paths, None).await
+    let target = save(window, &COMMENTS, stem, start_dir, contents.into_bytes(), open_paths, None);
+    Ok(target.await?.as_deref().map(leaf_of))
 }
 
 /// Save a `.pmd`'s PDF. `contents_b64` is the PDF in base64 (one IPC string,
@@ -107,7 +125,25 @@ pub(crate) async fn save_pdf_export(
     source_path: Option<String>,
 ) -> Result<Option<String>, String> {
     let contents = decode_pdf(&contents_b64).map_err(|code| code.to_string())?;
-    save(window, &PDF, stem, start_dir, contents, open_paths, source_path).await
+    let target = save(window, &PDF, stem, start_dir, contents, open_paths, source_path);
+    Ok(target.await?.as_deref().map(leaf_of))
+}
+
+/// Save a Markdown document's `.pmd` copy, whose text the server made. Answers
+/// the whole path, because the WebView opens the file next. `source_path` is
+/// the document's own file, as for a PDF.
+#[tauri::command]
+pub(crate) async fn save_pmd_copy(
+    window: tauri::Window,
+    stem: String,
+    start_dir: Option<String>,
+    contents: String,
+    open_paths: Vec<String>,
+    source_path: Option<String>,
+) -> Result<Option<String>, String> {
+    check_pmd(&contents)?;
+    let target = save(window, &PMD, stem, start_dir, contents.into_bytes(), open_paths, source_path);
+    Ok(target.await?.map(|path| path.to_string_lossy().into_owned()))
 }
 
 async fn save(
@@ -118,7 +154,7 @@ async fn save(
     contents: Vec<u8>,
     open_paths: Vec<String>,
     zone_source: Option<String>,
-) -> Result<Option<String>, String> {
+) -> Result<Option<PathBuf>, String> {
     let in_flight = InFlight::claim().ok_or(BUSY)?;
     tauri::async_runtime::spawn_blocking(move || {
         let _in_flight = in_flight;
@@ -162,6 +198,21 @@ fn decode_pdf(b64: &str) -> Result<Vec<u8>, &'static str> {
         return Err(NOT_A_PDF);
     }
     Ok(bytes)
+}
+
+/// Whether the text from the WebView is a `.pmd` Tandem can open again.
+fn check_pmd(contents: &str) -> Result<(), &'static str> {
+    if contents.len() > MAX_PMD_BYTES || !contents.starts_with("%PMD-") {
+        return Err(NOT_A_PMD);
+    }
+    Ok(())
+}
+
+fn leaf_of(target: &Path) -> String {
+    target
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 /// On Windows, `Some(3)` when the source file came from the internet or an
@@ -289,7 +340,7 @@ fn write_export(
     contents: &str,
     open_paths: &[String],
 ) -> Result<String, &'static str> {
-    write_kind(&COMMENTS, chosen, contents.as_bytes(), open_paths, None)
+    write_kind(&COMMENTS, chosen, contents.as_bytes(), open_paths, None).map(|p| leaf_of(&p))
 }
 
 fn write_kind(
@@ -298,8 +349,11 @@ fn write_kind(
     contents: &[u8],
     open_paths: &[String],
     zone: Option<u8>,
-) -> Result<String, &'static str> {
+) -> Result<PathBuf, &'static str> {
     let (target, confirmed) = target_for(kind, chosen)?;
+    if kind.new_document && is_unc_or_network_path(&target.to_string_lossy()) {
+        return Err(NETWORK);
+    }
     if is_open_document(&target, open_paths) {
         return Err(OPEN_DOCUMENT);
     }
@@ -307,7 +361,7 @@ fn write_kind(
     if existing.as_ref().is_some_and(|meta| !meta.is_file()) {
         return Err(NOT_A_FILE);
     }
-    if confirmed {
+    if confirmed && !kind.new_document {
         replace_file(&target, contents, existing.as_ref(), zone)?;
     } else {
         create_file(&target, contents, None, zone).map_err(|e| match e.kind() {
@@ -315,10 +369,7 @@ fn write_kind(
             _ => WRITE_FAILED,
         })?;
     }
-    Ok(target
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default())
+    Ok(target)
 }
 
 /// Create `path` and write it whole, or leave nothing behind. On Unix a file
@@ -554,10 +605,10 @@ mod tests {
         let d = dir();
         assert_eq!(suggested_name_for(&PDF, "Report"), "Report.pdf");
         let written = write_kind(&PDF, &d.path().join("models.json"), b"%PDF-1.7", &[], None);
-        assert_eq!(written.unwrap(), "models.json.pdf");
+        assert_eq!(leaf_of(&written.unwrap()), "models.json.pdf");
         assert_eq!(
-            write_kind(&PDF, &d.path().join("x.PDF"), b"%PDF-1.7", &[], None).unwrap(),
-            "x.PDF"
+            write_kind(&PDF, &d.path().join("x.PDF"), b"%PDF-1.7", &[], None),
+            Ok(d.path().join("x.PDF"))
         );
         assert_eq!(names(d.path()), ["models.json.pdf", "x.PDF"]);
     }
@@ -570,6 +621,32 @@ mod tests {
         assert_eq!(decode_pdf(&b64(b"<html>")), Err(NOT_A_PDF));
         assert_eq!(decode_pdf("not base64!"), Err(NOT_A_PDF));
         assert_eq!(decode_pdf(&"A".repeat(MAX_PDF_BYTES / 3 * 4 + 8)), Err(NOT_A_PDF));
+    }
+
+    /// It is opened as a new document, so it must be one, and be where Tandem can open it.
+    #[test]
+    fn a_pmd_copy_replaces_nothing_and_stays_off_the_network() {
+        let d = dir();
+        let save = |chosen: &Path| write_kind(&PMD, chosen, b"%PMD-0.1", &[], None);
+        let taken = d.path().join("plan.pmd");
+        assert_eq!(save(&taken), Ok(taken.clone()));
+        fs::write(&taken, "mine").unwrap();
+        assert_eq!(save(&taken), Err(EXISTS), "though the dialog asked about replacing it");
+        assert_eq!(save(&d.path().join("plan")), Err(EXISTS));
+        assert_eq!(fs::read_to_string(&taken).unwrap(), "mine");
+        for share in [r"\\host\share\plan.pmd", "//host/share/plan.pmd", r"\\?\UNC\host\share\plan"] {
+            assert_eq!(save(Path::new(share)), Err(NETWORK), "{share}");
+        }
+        assert_eq!(save(&d.path().join("models.json")), Ok(d.path().join("models.json.pmd")));
+        assert_eq!(names(d.path()), ["models.json.pmd", "plan.pmd"]);
+    }
+
+    #[test]
+    fn only_a_pmd_tandem_could_open_is_accepted_from_the_webview() {
+        assert_eq!(suggested_name_for(&PMD, "Scratchpad"), "Scratchpad.pmd");
+        assert_eq!(check_pmd("%PMD-0.1\n"), Ok(()));
+        assert_eq!(check_pmd("# Notes"), Err(NOT_A_PMD));
+        assert_eq!(check_pmd(&format!("%PMD-{}", "a".repeat(MAX_PMD_BYTES))), Err(NOT_A_PMD));
     }
 
     #[test]

@@ -3,8 +3,14 @@ import { onDestroy, onMount, tick } from "svelte";
 import type * as Y from "yjs";
 import type { PageSize, PreparedCopy } from "../../shared/pmd/copy";
 import { createExternalConflict } from "../hooks/useExternalConflict.svelte";
+import { isTauriRuntime } from "../tauri/runtime";
 import { trapTab } from "../utils/focus-trap.js";
-import { preparePmdCopy, savePmdCopy, usualPageSize } from "../utils/pmd-copy";
+import {
+  preparePmdCopy,
+  savePmdCopy,
+  savePmdCopyWhereChosen,
+  usualPageSize,
+} from "../utils/pmd-copy";
 import {
   changeSentences,
   includedPictures,
@@ -16,14 +22,18 @@ import LiveRegion from "./LiveRegion.svelte";
 
 /**
  * Save a copy as Portable Markdown: a new `.pmd` made from one open Markdown
- * file, beside it. The copy is made on opening and again for every choice, and
- * Save writes the one described here. Mounted only while open, so each opening
- * starts afresh.
+ * document. The copy is made on opening and again for every choice, and Save
+ * writes the one described here: beside the original, or where the user says
+ * when it has no folder (a scratchpad, an upload) or can't be written there.
+ * Mounted only while open, so each opening starts afresh.
  */
 
 interface Props {
   documentId: string;
   fileName: string;
+  /** Of the original, and of every open document, for the native save window. */
+  filePath: string;
+  openPaths: readonly string[];
   ydoc: Y.Doc;
   onClose: () => void;
   /** The copy is saved, and open in a tab of its own. */
@@ -37,7 +47,10 @@ const SIZES = [
   { value: "a4", label: "A4" },
 ] as const;
 
-let { documentId, fileName, ydoc, onClose, onSaved, onProblem }: Props = $props();
+let { documentId, fileName, filePath, openPaths, ydoc, onClose, onSaved, onProblem }: Props =
+  $props();
+
+const desktop = isTauriRuntime();
 
 let pageSize = $state<PageSize>(usualPageSize(navigator.language));
 let pictures = $state(true);
@@ -46,8 +59,10 @@ let attempt = $state(0);
 let made = $state.raw<PreparedCopy | { failed: string } | null>(null);
 let saving = $state(false);
 let status = $state<{ failed: boolean; message: string } | null>(null);
-/** The name of a copy that is saved but would not open: there is nothing left to do here. */
-let unopened = $state<string | null>(null);
+/** The copy is saved but not open: there is nothing left to do here but read this. */
+let ended = $state<{ how: "unopened" | "downloaded"; message: string } | null>(null);
+/** Saving beside the original was refused, so the user says where. */
+let elsewhere = $state(false);
 /** The document has shown a picture, so the choice stays while the copy is made again. */
 let sawPictures = $state(false);
 let dialogEl: HTMLElement | null = $state(null);
@@ -57,6 +72,7 @@ let whyAgain = "";
 let destroyed = false;
 
 const copy = $derived(made && !("failed" in made) ? made : null);
+const choosing = $derived(elsewhere || copy?.beside === false);
 const failure = $derived(made && "failed" in made ? made.failed : null);
 const changes = $derived(copy ? changeSentences(copy.report) : []);
 const pages = $derived(copy ? pagesSentences(copy.pages, copy.report.boxes) : []);
@@ -64,7 +80,7 @@ const put = $derived(copy ? includedPictures(copy) : []);
 const left = $derived(copy ? leftPictures(copy.report) : []);
 
 const announced = $derived.by(() => {
-  if (unopened) return didNotOpen(unopened);
+  if (ended) return ended.message;
   if (failure) return failure;
   if (status) return status.message;
   return copy ? `The copy is ready. ${pages.join(" ")}` : "Making the copy…";
@@ -80,7 +96,10 @@ const question = createExternalConflict(
 );
 
 const didNotOpen = (name: string) =>
-  `The copy was saved as ${name}, but Tandem couldn't open it. You can open it from the original's folder.`;
+  `The copy was saved as ${name}, but Tandem couldn't open it. You can open it from its folder.`;
+
+const downloaded = (name: string) =>
+  `The copy was downloaded as ${name}. To edit it and see its pages, open it in Tandem by its full path. Browse opens a read-only copy without pages.`;
 
 $effect(() => {
   void attempt;
@@ -150,11 +169,14 @@ async function save() {
   if (saving || !copy) return;
   saving = true;
   status = null;
-  const outcome = await savePmdCopy(copy.token);
+  const { token, fileName: name } = copy;
+  const outcome = choosing
+    ? await savePmdCopyWhereChosen({ token, fileName: name, filePath, openPaths })
+    : await savePmdCopy(token);
   if (outcome.kind === "saved") onSaved(outcome.fileName);
   if (destroyed) {
     if (outcome.kind === "unopened") onProblem(didNotOpen(outcome.fileName));
-    if (outcome.kind === "failed") onProblem(outcome.message);
+    if (outcome.kind === "failed" || outcome.kind === "elsewhere") onProblem(outcome.message);
     if (outcome.kind === "again") onProblem("The copy was out of date, so it wasn't saved.");
     return;
   }
@@ -166,8 +188,14 @@ async function save() {
     attempt++;
     dialogEl?.focus();
   } else {
-    if (outcome.kind === "unopened") unopened = outcome.fileName;
-    else status = { failed: true, message: outcome.message };
+    if (outcome.kind === "unopened") {
+      ended = { how: "unopened", message: didNotOpen(outcome.fileName) };
+    } else if (outcome.kind === "downloaded") {
+      ended = { how: "downloaded", message: downloaded(name) };
+    } else if (outcome.kind !== "cancelled") {
+      elsewhere ||= outcome.kind === "elsewhere";
+      status = { failed: true, message: outcome.message };
+    }
     // A disabled button loses the focus.
     await tick();
     mainButton?.focus();
@@ -229,9 +257,9 @@ let pressedOnBackdrop = false;
         ×
       </button>
     </header>
-    {#if unopened}
+    {#if ended}
       <div class="modal-content">
-        <p class="text" data-testid="pmd-copy-unopened">{didNotOpen(unopened)}</p>
+        <p class="text" data-testid="pmd-copy-{ended.how}">{ended.message}</p>
       </div>
       <footer class="modal-footer">
         <button
@@ -314,8 +342,14 @@ let pressedOnBackdrop = false;
               {/each}
             </ul>
           {/if}
-          <p class="text">
-            It will be saved as <strong>{copy.fileName}</strong> in the same folder as the original.
+          <p class="text" data-testid="pmd-copy-place">
+            {#if !choosing}
+              It will be saved as <strong>{copy.fileName}</strong> in the same folder as the original.
+            {:else if desktop}
+              You choose where to save it.
+            {:else}
+              It will be downloaded as <strong>{copy.fileName}</strong>.
+            {/if}
           </p>
         </div>
       {:else}
@@ -348,7 +382,13 @@ let pressedOnBackdrop = false;
           disabled={!copy || saving}
           onclick={save}
         >
-          {saving ? "Saving…" : "Save copy"}
+          {#if saving}
+            Saving…
+          {:else if !choosing}
+            Save copy
+          {:else}
+            {desktop ? "Save copy as…" : "Download copy"}
+          {/if}
         </button>
       {/if}
     </footer>

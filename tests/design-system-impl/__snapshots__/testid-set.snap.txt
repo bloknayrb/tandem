@@ -519,11 +519,12 @@ pmd-copy-making
 pmd-copy-modal
 pmd-copy-pictures
 pmd-copy-pictures-{*}
+pmd-copy-place
 pmd-copy-report
 pmd-copy-save
 pmd-copy-size-{*}
 pmd-copy-status
-pmd-copy-unopened
+pmd-copy-{*}
 pmd-edit-note
 pmd-page
 pmd-pages-problem

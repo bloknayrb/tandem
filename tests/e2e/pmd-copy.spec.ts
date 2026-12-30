@@ -103,3 +103,27 @@ test("Escape leaves nothing behind", async ({ page }) => {
   await expect(modal).toHaveCount(0);
   expect(fs.readdirSync(tmpDir).sort()).toEqual(["photo.jpg", "plan.md"]);
 });
+
+test("a scratchpad has no folder, so its copy is downloaded", async ({ page }) => {
+  await mcp.callTool("tandem_scratchpad", { content: "# Loose notes\n\nKeep this." });
+  await expect(page.locator(".tiptap")).toContainText("Keep this.");
+  const modal = await openWindow(page);
+  await expect(modal.getByTestId("pmd-copy-place")).toContainText("downloaded as Scratchpad.pmd", {
+    timeout: 20_000,
+  });
+  const download = page.waitForEvent("download");
+  await modal.getByTestId("pmd-copy-save").click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("Scratchpad.pmd");
+  await expect(modal.getByTestId("pmd-copy-downloaded")).toContainText("full path");
+  await modal.getByTestId("pmd-copy-done").click();
+  await expect(modal).toHaveCount(0);
+
+  // What the window told the user to do next.
+  const saved = path.join(tmpDir, "mine.pmd");
+  await file.saveAs(saved);
+  await mcp.callTool("tandem_open", { filePath: saved });
+  await expect(page.locator(".tiptap")).toContainText("Keep this.");
+  await page.getByTestId("pmd-view-switch-pages").click();
+  await expect(page.getByTestId("pmd-page").first()).toBeVisible({ timeout: 20_000 });
+});

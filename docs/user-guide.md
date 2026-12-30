@@ -357,7 +357,7 @@ you to the place.
 
 #### Make a .pmd from a Markdown file
 
-Open the Markdown file and run **Save a copy as Portable Markdown…** from the command palette
+Open the Markdown document and run **Save a copy as Portable Markdown…** from the command palette
 (`Ctrl+Shift+P`). In the desktop app it is also in the tab's right-click menu. Choose the page size
 and whether pictures go in, read what will change, and press **Save copy**. The `.pmd` is saved
 beside the original, with a number after its name if that name is taken, and opens in a new tab.
@@ -379,9 +379,13 @@ beside the original, with a number after its name if that name is taken, and ope
   both cases the words are in the file.
 - **If you change the original while the window is open**, Tandem makes the copy again before saving,
   so what you save is what the window described.
-- **A file that came with Tandem**, such as the sample document, has to be saved somewhere of your own
-  first: an update could remove a copy made beside it.
-- **A scratchpad or an uploaded file** has to be saved as a Markdown file first, with Save As.
+- **A scratchpad, an uploaded file, or a file that came with Tandem** has no folder for the copy. In the
+  desktop app you choose where to save it, under a name no file there has, and it opens in a new tab. In
+  the browser it is downloaded: to edit it and see its pages, open it by its full path, because
+  **Browse…** opens a read-only copy without pages. A picture that is a file on your computer is left out
+  of a scratchpad's or an upload's copy. The scratchpad itself stays open, and still isn't saved.
+- **If Tandem isn't allowed to write in the original's folder**, it says so and lets you choose another
+  place for the copy.
 
 ### Line breaks in plain text
 

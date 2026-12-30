@@ -1,7 +1,8 @@
 /**
- * `POST /api/pmd/copy` and `/api/pmd/copy/save`: a `.md` file on disk to a new
- * `.pmd` beside it, for Tandem's own window. The real worker, writer, and open
- * path run; only the file watcher is left out.
+ * `POST /api/pmd/copy` and what follows it: an open Markdown document to a new
+ * `.pmd`, beside it (`/save`) or where the user says (`/text`, `/open`), for
+ * Tandem's own window. The real worker, writer, and open path run; only the
+ * file watcher is left out.
  */
 
 import { EventEmitter } from "node:events";
@@ -38,11 +39,11 @@ vi.mock(import("../../src/server/file-io/document-pictures"), async (importOrigi
 });
 
 import { contentHash, docHash } from "../../src/server/annotations/doc-hash.js";
-import { setCommentChoice } from "../../src/server/annotations/pmd-comment-store.js";
+import { commentChoice, setCommentChoice } from "../../src/server/annotations/pmd-comment-store.js";
 import { type AnnotationDocV1, SCHEMA_VERSION } from "../../src/server/annotations/schema.js";
 import { envelopePath } from "../../src/server/annotations/store.js";
 import { _setInstallRootForTests } from "../../src/server/documents/editable-tier.js";
-import { openFromDisk, openScratchpad } from "../../src/server/documents/open.js";
+import { openFromDisk, openFromUpload, openScratchpad } from "../../src/server/documents/open.js";
 import { getOpenDocs } from "../../src/server/documents/registry.js";
 import { addDoc } from "../../src/server/documents/registry-testing.js";
 import { readDocumentPictures } from "../../src/server/file-io/document-pictures.js";
@@ -54,7 +55,9 @@ import { closeDocumentById } from "../../src/server/mcp/document-service.js";
 import { COPY_KEPT_MS } from "../../src/server/mcp/pmd-copy.js";
 import {
   makePmdCopyHandler,
+  makePmdCopyOpenHandler,
   makePmdCopySaveHandler,
+  makePmdCopyTextHandler,
 } from "../../src/server/mcp/routes/pmd-copy.js";
 import { createOwnWindowPolicy } from "../../src/server/models/own-window.js";
 import { SESSION_DIR } from "../../src/server/platform.js";
@@ -76,7 +79,9 @@ const policy = createOwnWindowPolicy({
 });
 const prepare = makePmdCopyHandler(policy);
 const save = makePmdCopySaveHandler(policy);
-type Handler = typeof prepare;
+const text = makePmdCopyTextHandler(policy);
+const openCopy = makePmdCopyOpenHandler(policy);
+type Handler = (req: Request, res: Response) => void | Promise<void>;
 
 /** One request: `gone()` is the window giving up on it. */
 function ask(handler: Handler, body: unknown, origin = OWN) {
@@ -100,11 +105,15 @@ function ask(handler: Handler, body: unknown, origin = OWN) {
     },
   });
   const req = { headers: { origin }, body, socket: { remoteAddress: "127.0.0.1" } };
-  const done = handler(req as unknown as Request, res as unknown as Response).then(() => ({
-    status: res.statusCode,
-    body: res.body as { data?: unknown; error?: string; reason?: string; behind?: true },
-    headers: res.headers,
-  }));
+  const run = async () => {
+    await handler(req as unknown as Request, res as unknown as Response);
+    return {
+      status: res.statusCode,
+      body: res.body as { data?: unknown; error?: string; reason?: string; behind?: true },
+      headers: res.headers,
+    };
+  };
+  const done = run();
   return Object.assign(done, { gone: () => void res.emit("close") });
 }
 
@@ -176,6 +185,7 @@ describe("a copy of a .md file", () => {
     expect(copy).toEqual({
       token: expect.any(String),
       fileName: "plan.pmd",
+      beside: true,
       report: {
         changes: { footnote: 1, "link-file": 1 },
         properties: ["status"],
@@ -284,22 +294,6 @@ describe("a copy of a .md file", () => {
       pages: { ...made.pages, pages: 0, problems },
     });
     expect((await prepared(id)).pages).toEqual({ problem });
-  });
-
-  it.each([
-    ["Tandem's own folder, which an update replaces", () => dir],
-    ["what may be that folder", () => undefined],
-  ])("refuses a file in %s", async (_, root) => {
-    const id = await open("a.md", "Text.");
-    _setInstallRootForTests(root());
-    try {
-      expect(await ask(prepare, choices(id))).toMatchObject({
-        status: 422,
-        body: { error: "CANNOT_COPY", reason: "installed" },
-      });
-    } finally {
-      _setInstallRootForTests("unread");
-    }
   });
 
   it.each<[Extract<CopyOutcome, { ok: false }>["reason"], number]>([
@@ -494,24 +488,113 @@ describe("one copy at a time", () => {
   });
 });
 
+describe("a copy with no place beside its original", () => {
+  const textOf = async (token: string) =>
+    ((await ask(text, { token })).body.data as { text: string }).text;
+
+  it("of a scratchpad: its text is handed over, as often as asked, and written nowhere", async () => {
+    const { documentId } = await openScratchpad("# Plan\n\n![x](a.png) ![y](https://e.org/b.png)");
+    const copy = await prepared(documentId);
+    expect(copy).toMatchObject({ fileName: "Scratchpad.pmd", beside: false, pages: { count: 1 } });
+    expect(copy.report.pictures.left).toEqual([
+      { url: "a.png", reason: "no-folder" },
+      { url: "https://e.org/b.png", reason: "web" },
+    ]);
+    // Beside it would be a path that starts with `upload:`.
+    expect((await ask(save, { token: copy.token })).body).toMatchObject({ reason: "no-folder" });
+    const made = await textOf(copy.token);
+    expect(parseContainer(made).ok).toBe(true);
+    expect(await textOf(copy.token)).toBe(made);
+  });
+
+  it("of an upload, which is read-only", async () => {
+    const { documentId } = await openFromUpload("notes.md", "Text.");
+    expect(await prepared(documentId)).toMatchObject({ fileName: "notes.pmd", beside: false });
+  });
+
+  it.each([
+    ["Tandem's own folder, which an update replaces", () => dir],
+    ["what may be that folder", () => undefined],
+  ])("of a file in %s", async (_, root) => {
+    const id = await open("a.md", "Text.");
+    _setInstallRootForTests(root());
+    try {
+      const copy = await prepared(id);
+      expect(copy).toMatchObject({ fileName: "a.pmd", beside: false });
+      expect((await ask(save, { token: copy.token })).body).toMatchObject({ reason: "no-folder" });
+      expect(await names()).toEqual([]);
+    } finally {
+      _setInstallRootForTests("unread");
+    }
+  });
+
+  it("is refused once the document has changed, or for a token that isn't its own", async () => {
+    const { documentId } = await openScratchpad("Text.");
+    const copy = await prepared(documentId);
+    expect((await ask(text, { token: "other" })).body).toMatchObject({ reason: "gone" });
+    const p = getOrCreateDocument(documentId).getXmlFragment("default").get(0) as Y.XmlElement;
+    withBrowser(getOrCreateDocument(documentId), () => (p.get(0) as Y.XmlText).insert(0, "More "));
+    expect(await ask(text, { token: copy.token })).toMatchObject({
+      status: 409,
+      body: { error: "CANNOT_COPY", reason: "changed" },
+    });
+  });
+
+  it("is opened as a new file, without the comment answer of one that was there", async () => {
+    const { documentId } = await openScratchpad("Text.");
+    const made = await textOf((await prepared(documentId)).token);
+    const chosen = path.join(dir, "mine.pmd");
+    await setCommentChoice(chosen, { answer: "in", name: "Me" });
+    await fs.writeFile(chosen, made);
+    const answer = await ask(openCopy, { filePath: chosen });
+    const saved = answer.body.data as SavedCopy;
+    expect(saved.fileName).toBe("mine.pmd");
+    expect(getOpenDocs().get(saved.documentId ?? "")).toMatchObject({
+      filePath: chosen,
+      format: "pmd",
+      readOnly: false,
+    });
+    expect(commentChoice(chosen)).toBeUndefined();
+  });
+
+  it("is not opened while that answer can't be taken away", async () => {
+    const chosen = path.join(dir, "mine.pmd");
+    await setCommentChoice(chosen, { answer: "in", name: "Me" });
+    const { documentId } = await openScratchpad("Text.");
+    await fs.writeFile(chosen, await textOf((await prepared(documentId)).token));
+    vi.spyOn(fs, "rename").mockRejectedValueOnce(Object.assign(new Error("no"), { code: "EIO" }));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const answer = await ask(openCopy, { filePath: chosen });
+    expect(answer.body.data).toEqual({ fileName: "mine.pmd", documentId: null });
+    expect(warn.mock.calls.join()).not.toContain(dir);
+    expect([...getOpenDocs().values()].map((d) => d.filePath)).not.toContain(chosen);
+  });
+
+  it("is never looked for on a share", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const lstat = vi.spyOn(fs, "lstat");
+    const answer = await ask(openCopy, { filePath: "\\\\host\\share\\a.pmd" });
+    expect(answer.body.data).toMatchObject({ documentId: null });
+    expect(lstat).not.toHaveBeenCalled();
+  });
+});
+
 describe("what it refuses", () => {
   it("anything but Tandem's own window", async () => {
     const id = await open("a.md", "Text.");
-    for (const handler of [prepare, save, makePmdCopyHandler(undefined)]) {
-      const origin = handler === prepare || handler === save ? "http://localhost:5173" : OWN;
-      const answer = await ask(handler, choices(id), origin);
+    const elsewhere = [prepare, save, text, openCopy].map((h) => [h, "http://localhost:5173"]);
+    for (const [handler, origin] of [...elsewhere, [makePmdCopyHandler(undefined), OWN]]) {
+      const answer = await ask(handler as Handler, choices(id), origin as string);
       expect(answer).toMatchObject({ status: 403, body: { code: "OWN_WINDOW_ONLY" } });
     }
   });
 
-  it("a document that isn't a .md file on disk, and a body that isn't one of its own", async () => {
+  it("a document that isn't Markdown, and a body that isn't one of its own", async () => {
     const md = await open("a.md", "Text.");
     const txt = await open("b.txt", "Text.");
-    const { documentId: pad } = await openScratchpad("Text.");
     const bad = [
       undefined,
       choices(txt),
-      choices(pad),
       choices("none"),
       choices(md, { pageSize: "a5" }),
       choices(md, { pictures: "yes" }),
@@ -521,7 +604,10 @@ describe("what it refuses", () => {
     for (const body of bad) {
       expect((await ask(prepare, body)).status, JSON.stringify(body)).toBe(400);
     }
-    expect((await ask(save, undefined)).status).toBe(400);
+    for (const handler of [save, text, openCopy]) {
+      expect((await ask(handler, undefined)).status).toBe(400);
+    }
+    expect((await ask(openCopy, { filePath: path.join(dir, "a.md") })).status).toBe(400);
   });
 
   it("to copy before the last keystroke has arrived", async () => {
