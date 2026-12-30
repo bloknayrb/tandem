@@ -18,7 +18,7 @@ The core value: **you point at text, the AI sees it, and you iterate together wi
 >
 > Tandem's integration contract is **MCP**. The default integration is **Claude** (Claude Code + Claude Desktop) — it's what we recommend, what we test against, and it ships with the channel push, plugin wake, and auto-launcher features. Any MCP-capable client can connect to the same MCP HTTP endpoint and use the same MCP tools, but the Claude-specific transports don't apply. Other clients are **best-effort, MCP-contract-compatible, not validated** today.
 >
-> *Since 1.3:* the setup wizard also connects **Codex** and **OpenCode**, and the desktop app can run either in Claude's place ([ADR-060](decisions.md#adr-060-opencode-agent-integration-via-acp-agent-client-protocol)). Claude Code is still the default and the most tested; [Integrations](integrations.md) says how far each has been tried.
+> The setup wizard also connects **OpenCode** (since 1.2) and **Codex** (since 1.3), and the desktop app can run either in Claude's place ([ADR-060](decisions.md#adr-060-opencode-agent-integration-via-acp-agent-client-protocol)). Claude Code is still the default and the most tested; [Integrations](integrations.md) says how far each has been tried.
 
 ## What Makes It Different
 

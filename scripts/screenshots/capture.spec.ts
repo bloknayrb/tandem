@@ -1693,7 +1693,7 @@ test("28-pmd-pages", async ({ page }) => {
   await expect.poll(() => pages.count(), { timeout: 30_000 }).toBeGreaterThan(1);
   await expect.poll(() => thumbs.count(), { timeout: 30_000 }).toBeGreaterThan(1);
   await expect(page.getByTestId("pmd-pdf-export")).toBeVisible();
-  await expect(page.getByText("shown as a grey box")).toHaveCount(0);
+  await expect(page.getByText(/shown as (a )?grey box/)).toHaveCount(0);
   // Beside the text, not covering it.
   const text = await page.locator(".tiptap").boundingBox();
   const firstPage = await pages.first().boundingBox();
