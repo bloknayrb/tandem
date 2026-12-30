@@ -320,6 +320,7 @@ const FAN_IN = [
   // the open path look like it depended on a subsystem it does not touch.
   // The deduped version of this list could not see the second statement.
   "server/mcp/document-service.ts -> server/documents/registry.ts (value) x2",
+  "server/mcp/document-service.ts -> server/documents/rename-blocked.ts (value) x1",
   "server/mcp/document.ts -> server/documents/open.ts (value) x1",
   // The reload family's four consumers, reaching it by its name on the seam.
   //
@@ -451,6 +452,7 @@ const FAN_OUT = [
   "server/documents/pmd-comments-in.ts -> server/annotations/pmd-comment-store.ts (value) x1",
   "server/documents/pmd-comments-in.ts -> server/annotations/schema.ts (value) x1",
   "server/documents/pmd-comments-in.ts -> server/annotations/sync.ts (value) x1",
+  "server/documents/pmd-comments-in.ts -> server/annotations/unread-envelope.ts (value) x1",
   "server/documents/pmd-comments-in.ts -> server/file-io/md-parse.ts (value) x1",
   "server/documents/pmd-comments-in.ts -> server/file-io/mdast-ydoc.ts (value) x1",
   "server/documents/pmd-comments-in.ts -> server/file-io/pmd-adapter.ts (value) x1",
@@ -491,6 +493,10 @@ const FAN_OUT = [
   "server/documents/annotation-wiring.ts -> server/annotations/rename-recovery.ts (value) x1",
   "server/documents/annotation-wiring.ts -> server/annotations/store.ts (value) x1",
   "server/documents/annotation-wiring.ts -> server/annotations/sync.ts (value) x1",
+  "server/documents/annotation-wiring.ts -> server/annotations/unread-envelope.ts (value) x1",
+  "server/documents/annotation-wiring.ts -> server/startup-notices.ts (value) x1",
+  // Why a document can't be renamed for the moment.
+  "server/documents/rename-blocked.ts -> server/annotations/unread-envelope.ts (value) x1",
   "server/documents/annotation-wiring.ts -> server/events/file-sync-registry.ts (value) x1",
   "server/documents/annotation-wiring.ts -> server/events/queue.ts (value) x1",
   // #1800: the fallback-anchor repair helper. ONE statement covering both

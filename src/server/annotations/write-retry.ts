@@ -15,6 +15,9 @@
  * file produces are those two.
  */
 
+import fs from "node:fs/promises";
+import { isStartupRestoreInProgress } from "../startup-notices.js";
+
 /** Waits before each retry: 3 retries, about 3 s, on top of atomicWrite's own. */
 const DEFAULT_DELAYS_MS: readonly number[] = [250, 750, 2000];
 
@@ -38,23 +41,53 @@ export function isTransientWriteError(err: unknown): boolean {
  * Run `task`, and on a transient error run it again after each delay in turn.
  * Rethrows a non-transient error, or the last one when the delays run out. The
  * caller runs this inside its per-doc serialized write, so a later write waits
- * behind the retry rather than racing it.
+ * behind the retry rather than racing it. `mayWait` can refuse a wait, which
+ * ends the retries.
  */
 export async function withTransientRetry(
   task: () => Promise<unknown>,
-  retry = true,
+  mayWait: (ms: number) => boolean = () => true,
 ): Promise<void> {
-  const delays = enabled && retry ? delaysMs : [];
+  const delays = enabled ? delaysMs : [];
   for (let attempt = 0; ; attempt++) {
     try {
       await task();
       return;
     } catch (err) {
       const delay = delays[attempt];
-      if (delay === undefined || !isTransientWriteError(err)) throw err;
+      if (delay === undefined || !isTransientWriteError(err) || !mayWait(delay)) throw err;
       await sleep(delay);
     }
   }
+}
+
+/** What all opens of one session restore may wait in all; past it they try once. */
+const RESTORE_WAIT_MS = 3000;
+let restoreWaited = 0;
+
+/**
+ * The same, for what an open waits on. Session restore opens one tab after
+ * another before the server listens, inside the desktop shell's 30 s limit, and
+ * a folder nobody may read would hold up every one of them. Only the waits
+ * count: slow reads that succeed must not leave a held file without a retry.
+ */
+export function withOpenRetry(task: () => Promise<unknown>): Promise<void> {
+  return withTransientRetry(task, (ms) => {
+    if (!isStartupRestoreInProgress()) return true;
+    if (restoreWaited + ms > RESTORE_WAIT_MS) return false;
+    restoreWaited += ms;
+    return true;
+  });
+}
+
+/**
+ * Move an annotation file that an open can't use out of the way. Done, too, when
+ * it is gone: there was none, or another load of the same file was first.
+ */
+export async function moveAside(from: string, to: string): Promise<void> {
+  await withOpenRetry(() => fs.rename(from, to)).catch((err) => {
+    if (err.code !== "ENOENT") throw err;
+  });
 }
 
 /**
@@ -71,4 +104,5 @@ export function setWriteRetryForTesting(
   enabled = options?.enabled ?? process.platform === "win32";
   delaysMs = options?.delaysMs ?? DEFAULT_DELAYS_MS;
   sleep = options?.sleep ?? realSleep;
+  restoreWaited = 0;
 }
