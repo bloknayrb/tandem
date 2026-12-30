@@ -31,6 +31,7 @@ import { type CommentsOut, writeComments } from "./pmd/comments-out.js";
 import { comparableTexts } from "./pmd/compare.js";
 import { getSection, parseContainer } from "./pmd/container.js";
 import { loadPmd, PmdFileError, savePmd } from "./pmd/file.js";
+import { addsHiddenText, fileHoldsHiddenText } from "./pmd/hidden-text.js";
 import { saveBody } from "./pmd/locate.js";
 import { PmdSaveError } from "./pmd/save.js";
 import type { PmdSaveSpot } from "./pmd/save-error.js";
@@ -83,6 +84,8 @@ export type WorkerRequest =
 export interface PmdLoadPayload {
   tree: Root;
   issueCount: number;
+  /** Does the file hold hidden text (SPEC 4)? The text itself never leaves the worker this way. */
+  hidden: boolean;
   conditions: { bom: boolean; cr: boolean; unterminated: boolean };
 }
 
@@ -219,6 +222,7 @@ function pmdLoad(message: Extract<WorkerRequest, { kind: "pmd-load" }>): WorkerR
       tree: loaded.tree,
       // Lines, not issues: one line can hold two (raw HTML inside an unclosed directive).
       issueCount: new Set(loaded.issues.map((i) => i.line)).size,
+      hidden: fileHoldsHiddenText(message.text, loaded.reads),
       conditions: loaded.conditions,
     };
     return capped(JSON.stringify(payload), message.maxReplyChars);
@@ -293,6 +297,9 @@ function pmdSave(message: Extract<WorkerRequest, { kind: "pmd-save" }>): WorkerR
     const edited = JSON.parse(message.editedJson) as Root;
     const saved = savePmd(message.diskText, edited, saveBody);
     const payload = message.comments ? withComments(saved, edited, message.comments) : saved;
+    if (addsHiddenText(message.diskText, payload.text)) {
+      payload.notices.push({ kind: "hidden-text" });
+    }
     return capped(JSON.stringify(payload), message.maxReplyChars);
   } catch (err) {
     if (err instanceof PmdFileError) return { ok: false, pmdFile: err.detail };

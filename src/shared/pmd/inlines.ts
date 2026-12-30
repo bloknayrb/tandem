@@ -21,6 +21,7 @@
 import type { PhrasingContent } from "mdast";
 import { attrId, parseAttrBlock } from "./attrs.js";
 import { ASCII_PUNCT, matchEntity } from "./entities.js";
+import { holdsInvisible } from "./hidden.js";
 import { clearHtmlCache, matchAutolink, matchInlineHtml } from "./html.js";
 import {
   clearSpanCache,
@@ -82,6 +83,11 @@ export interface InlineResult {
   html: number[];
   /** Normalized names of the definitions the links and images by reference here use. */
   refsUsed: string[];
+  /**
+   * Everything read here: `text`, each link's and image's target and title, and
+   * each image's description. A definition's are not among them (`refsUsed`).
+   */
+  reads: string[];
 }
 
 /** The start and the end of the text count as whitespace. */
@@ -126,6 +132,8 @@ interface Scan {
   refs: RefMap;
   /** Names the links and images by reference used, shared like `html`. */
   used: Set<string>;
+  /** `InlineResult.reads`, shared like `html`. */
+  reads: string[];
   /**
    * The text around `s` in its source, for flanking at its edges: link text
    * sits between `[` and `]`. Absent: the start or end of the source.
@@ -237,11 +245,15 @@ function scanImage(st: Scan): boolean {
   }
   // The description is kept raw, but HTML in it still makes the file not
   // valid, and a link in it makes a link around the image text (SPEC 3.3).
-  const desc = st.s.slice(st.i + 2, close);
-  if (desc.includes("<") || desc.includes("[")) {
-    const inner = parseInlinesAt(desc, st.depth + 1, st, st.i + 2, BRACKETS);
+  let desc = st.s.slice(st.i + 2, close);
+  if (/[<[&]/.test(desc) || holdsInvisible(desc)) {
+    // A target in the description is no target of the document.
+    const own: Scan = { ...st, reads: [] };
+    const inner = parseInlinesAt(desc, st.depth + 1, own, st.i + 2, BRACKETS);
     if (holdsLink(inner.nodes)) linkRuns.add(node);
+    desc = inner.rawText;
   }
+  st.reads.push(desc, target?.url ?? "", target?.title ?? "");
   push(st, { kind: "node", node, text: OBJECT_CHAR });
   st.i = end;
   return true;
@@ -300,7 +312,7 @@ function resolveRef(
  */
 function collectHtml(st: Scan, text: string, at: number): void {
   if (!text.includes("<")) return;
-  const plain: Scan = { ...st, refs: NO_REFS, used: new Set() };
+  const plain: Scan = { ...st, refs: NO_REFS, used: new Set(), reads: [] };
   parseInlinesAt(text, st.depth + 1, plain, at, BRACKETS);
 }
 
@@ -366,6 +378,7 @@ function scanLink(st: Scan): boolean {
     return true;
   }
   if (!target) return false;
+  st.reads.push(target.url, target.title ?? "");
   // A link with no visible text has nothing for the editor's link mark to sit
   // on, so the editor would lose it: it is carried as a raw run instead.
   const blank = inner.nodes.every((n) => n.type === "text" && n.value.trim() === "");
@@ -715,13 +728,14 @@ function parseInlinesAt(
   outer: Scan | null = null,
   offset = 0,
   edges?: Edges,
-  top?: { refs: RefMap; used: Set<string> },
+  top?: { refs: RefMap; used: Set<string>; reads: string[] },
 ): RawInlineResult {
   const base = outer ? outer.base + offset : 0;
   const html = outer ? outer.html : [];
   const refs = outer ? outer.refs : (top?.refs ?? NO_REFS);
   const used = outer ? outer.used : (top?.used ?? new Set<string>());
-  const st: Scan = { s, i: 0, items: [], buf: "", depth, base, html, refs, used, edges };
+  const reads = outer ? outer.reads : (top?.reads ?? []);
+  const st: Scan = { s, i: 0, items: [], buf: "", depth, base, html, refs, used, reads, edges };
   while (st.i < s.length) scanOne(st);
   flush(st);
   const items = processEmphasis(st.items, depth);
@@ -748,15 +762,19 @@ export function parseInlines(source: string, refs: RefMap = NO_REFS): InlineResu
   hardBreakMark = absentMarkChar(source) ?? "\u0000";
   try {
     const used = new Set<string>();
-    const r = parseInlinesAt(source, 0, null, 0, undefined, { refs, used });
+    const reads: string[] = [];
+    const r = parseInlinesAt(source, 0, null, 0, undefined, { refs, used, reads });
     // A link's text is scanned once for its own sake and again where its
     // outer bracket turned out to be text: each offset counts once.
     const html = [...new Set(r.html)].sort((x, y) => x - y);
+    const text = normalizePassageText(r.rawText, hardBreakMark);
+    reads.push(text);
     return {
       nodes: r.nodes,
-      text: normalizePassageText(r.rawText, hardBreakMark),
+      text,
       html,
       refsUsed: [...used],
+      reads,
     };
   } finally {
     holdingLink.clear();

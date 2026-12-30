@@ -44,6 +44,7 @@ import type { PmdSavePayload, PmdSaveRefusalKind } from "../file-io/md-parse-wor
 import { yDocToMdast } from "../file-io/mdast-ydoc.js";
 import type { CommentsOut } from "../file-io/pmd/comments-out.js";
 import type { PmdNotice } from "../file-io/pmd/file.js";
+import { hiddenTextNotice } from "../file-io/pmd/hidden-text.js";
 import { decodePmd } from "../file-io/pmd-adapter.js";
 import { readRegularFile } from "../file-io/regular-file.js";
 import { rearmWatch, recordSelfWrite, suppressNextChange } from "../file-watcher.js";
@@ -199,6 +200,7 @@ const NOTICE_TEXT: { [K in Told["kind"]]: (n: NoticeOf<K>) => string } = {
     `${n.count} ${counted(n.count, "closing line left behind by a deleted block was", "closing lines left behind by a deleted block were")} removed.`,
   "duplicate-ids": (n) =>
     `${n.count} ${counted(n.count, "id is", "ids are")} now used more than once in the file.`,
+  "hidden-text": () => hiddenTextNotice("The file now holds"),
   "comments-remapped": (n) => {
     const lost = n.counts.madeDocumentLevel + n.counts.highlightsDropped;
     if (lost === 0) return "The file's comments were kept in place.";

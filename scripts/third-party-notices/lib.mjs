@@ -9,7 +9,7 @@
  */
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 /**
  * A file in a package or crate root that carries licence or notice text.
@@ -287,6 +287,11 @@ export const LICENCE_FINGERPRINTS = [
   ["blueoak", /blue oak model license/i],
   ["wtfpl", /do what the fuck you want to/i],
   ["python", /python software foundation license/i],
+  // Its title and a heading of its terms, so that neither a line that names it nor CC BY-SA counts.
+  [
+    "cc-by",
+    /^creative commons attribution 4\.0 international public license$[\s\S]*^section 3 -- license conditions\.?$/im,
+  ],
 ];
 
 /**
@@ -313,6 +318,7 @@ const ID_FAMILY = {
   "BlueOak-1.0.0": "blueoak",
   WTFPL: "wtfpl",
   "Python-2.0": "python",
+  "CC-BY-4.0": "cc-by",
 };
 
 /** Families whose full text appears in the component's OWN (non-vendored) texts. */
@@ -475,4 +481,110 @@ export function chimeLicenceProblems(files, read) {
     }
   }
   return problems;
+}
+
+/**
+ * Licence text for components whose published package/crate carries no FULL
+ * licence text of its own. Each file is `overrides/<ecosystem>/<name>.txt`
+ * (`/` in a scoped npm name becomes `+`): header lines, a `---` line, then the
+ * text. Headers:
+ *   Source:  where the text was copied from (required)
+ *   License: the component's declared licence expression, exactly (required).
+ *            The override stops applying, loudly, if a new version changes it.
+ *   Note:    shown in the notices beside the component (optional; following
+ *            lines that are not another header continue it)
+ * Applied only when the component has no full text of its own; the override's
+ * text is added to whatever partial files it does ship. An override no
+ * component uses fails the build, so the set cannot rot.
+ */
+export function parseOverrideFile(path, label) {
+  const raw = readFileSync(path, "utf8").replace(/\r\n?/g, "\n");
+  const sep = raw.indexOf("\n---\n");
+  if (sep === -1) throw new Error(`override ${label} has no "---" separator`);
+  const headers = {};
+  let last = null;
+  for (const line of raw.slice(0, sep).split("\n")) {
+    const m = /^(Source|License|Note):\s*(.*)$/.exec(line);
+    if (m) {
+      last = m[1];
+      headers[last] = m[2].trim();
+    } else if (last === "Note" && line.trim()) {
+      headers.Note += ` ${line.trim()}`;
+    } else if (line.trim()) {
+      throw new Error(`override ${label} has an unknown header line: ${line}`);
+    }
+  }
+  if (!headers.Source) throw new Error(`override ${label} has no Source: line`);
+  if (!headers.License) throw new Error(`override ${label} has no License: line`);
+  const text = normalizeText(raw.slice(sep + 5));
+  if (!hasFullLicenceText([{ text }]))
+    throw new Error(`override ${label} does not contain a full licence text`);
+  return { source: headers.Source, license: headers.License, note: headers.Note, text };
+}
+
+/** Every override in one ecosystem's folder, by component name. */
+export function readOverrides(dir) {
+  const map = new Map();
+  if (!existsSync(dir)) return map;
+  for (const file of readdirSync(dir).sort(byCodeUnit)) {
+    if (!file.endsWith(".txt")) continue;
+    map.set(file.slice(0, -4).replace(/\+/g, "/"), {
+      file,
+      ...parseOverrideFile(join(dir, file), `${basename(dir)}/${file}`),
+      used: false,
+    });
+  }
+  return map;
+}
+
+/**
+ * `otherTargets` names components some other release target links (a
+ * Windows-only crate on a Linux build): their overrides are not "unused" just
+ * because this target does not.
+ */
+export function applyOverrides(components, overrides, ecosystem, otherTargets = new Set()) {
+  const missing = [];
+  for (const c of components) {
+    if (licenceCovered(c.license, c.texts)) continue;
+    const o = overrides.get(c.name);
+    if (!o) {
+      const had = c.texts.length > 0 ? `only ${c.texts.map((t) => t.file).join(", ")}` : "nothing";
+      missing.push(`${c.name}@${c.version} (${c.license}) — ships ${had}`);
+      continue;
+    }
+    if (o.license !== c.license) {
+      throw new Error(
+        `override ${ecosystem}/${o.file} is for licence "${o.license}", but ${c.name}@${c.version} ` +
+          `declares "${c.license}". Re-check the upstream text and update the override.`,
+      );
+    }
+    o.used = true;
+    c.texts = [...c.texts, { file: `overrides/${ecosystem}/${o.file}`, text: o.text }];
+    // With an override in play, EVERY option must end up reproduced: carrying
+    // one text of "MIT OR Apache-2.0" would pick a licence on the owner's behalf.
+    if (!licenceFullyCovered(c.license, c.texts)) {
+      throw new Error(
+        `with override ${ecosystem}/${o.file}, ${c.name} still lacks the text of a licence in ` +
+          `"${c.license}" — reproduce every option, so the notices make no choice between them`,
+      );
+    }
+    c.textSource = o.source;
+    if (o.note) c.notes = [...(c.notes ?? []), o.note];
+  }
+  if (missing.length > 0) {
+    throw new Error(
+      `${missing.length} ${ecosystem} component(s) ship no full licence text and have no override in ` +
+        `scripts/third-party-notices/overrides/${ecosystem}/:\n  ${missing.join("\n  ")}\n` +
+        "Copy the text from the component's upstream repository; the file format is described at parseOverrideFile().",
+    );
+  }
+  const unused = [...overrides.entries()]
+    .filter(([name, o]) => !o.used && !otherTargets.has(name))
+    .map(([, o]) => o.file);
+  if (unused.length > 0) {
+    throw new Error(
+      `unused ${ecosystem} override(s): ${unused.join(", ")} — the component now ships its own ` +
+        "licence text or no release target includes it. Delete the override.",
+    );
+  }
 }

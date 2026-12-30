@@ -81,9 +81,9 @@ function applyPreparedContent(doc: Y.Doc, prepared: Prepared, ctx: PopulateConte
  * reload (`swapContent`).
  */
 export function notifyReloadIssues(prepared: Prepared, filePath: string): void {
-  // Only the can't-save warning is news on a reload; the line count alone
-  // would re-toast on every external edit.
-  if (prepared.format !== "pmd" || !prepared.unsafe) return;
+  // What is wrong with the file as a whole is told each time; the line count
+  // alone would re-toast on every external edit.
+  if (prepared.format !== "pmd" || !(prepared.unsafe || prepared.hidden)) return;
   const ctx = { displayName: path.basename(filePath), dedupSource: path.resolve(filePath) };
   for (const issue of prepared.issues) notifyIssue(issue, ctx);
 }

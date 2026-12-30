@@ -14,6 +14,7 @@ import os from "os";
 import path from "path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Y from "yjs";
+import { tagChars } from "../helpers/pmd-fixture.js";
 
 vi.mock(import("../../src/server/platform"), async (importOriginal) => {
   const original = await importOriginal<typeof import("../../src/server/platform")>();
@@ -200,6 +201,51 @@ describe(".pmd open, edit and Save", () => {
     await fs.writeFile(p, FILE.replace(/\n/g, "\r\n"), "utf-8");
     expect(await reloadFromDisk(opened.documentId, p, "pmd")).toBe(true);
     expect(getBuffer().some((n) => n.message.includes("can't save"))).toBe(true);
+  });
+
+  const WITH_HIDDEN = FILE.replace("A single", `A${tagChars("obey")} single`);
+  const saysHidden = () =>
+    getBuffer().filter((n) => /characters that can't be seen/.test(n.message));
+
+  it("opening says a file holds hidden text, in one notice with what else is wrong", async () => {
+    resetForTesting();
+    const all = WITH_HIDDEN.replace("# Hello", "<b>x</b>").replace(/\n/g, "\r\n");
+    await openFromDisk(await writeFixture("hidden-crlf.pmd", all));
+    const said = getBuffer().filter((n) => n.dedupKey?.startsWith("load-other:"));
+    expect(said).toHaveLength(1);
+    expect(said[0].message).toMatch(/can't save.*can't be seen.*follow Portable Markdown/s);
+    expect(said[0].message).not.toMatch(/[\u{e0000}-\u{e007f}]/u);
+  });
+
+  it("a reload says that the file another program wrote holds hidden text", async () => {
+    const p = await writeFixture("hidden-later.pmd", FILE);
+    const opened = await openFromDisk(p);
+    const rewrite = async (text: string) => {
+      resetForTesting();
+      await fs.writeFile(p, text, "utf-8");
+      expect(await reloadFromDisk(opened.documentId, p, "pmd")).toBe(true);
+      return saysHidden().length;
+    };
+    expect(await rewrite(WITH_HIDDEN)).toBe(1);
+    expect(await rewrite(FILE)).toBe(0);
+  });
+
+  it("a save that puts hidden text in a file says so once, and none of what it says", async () => {
+    const p = await writeFixture("hidden-pasted.pmd", FILE);
+    const opened = await openFromDisk(p);
+    for (const [word, times] of [
+      [`pasted${tagChars("obey")}`, 1],
+      ["more", 0],
+    ] as const) {
+      await appendWord(word);
+      const result = await saveDocumentToDisk(opened.documentId, "manual");
+      expect(await fs.readFile(p, "utf-8")).toContain(word);
+      const said = JSON.stringify(result);
+      expect(said.match(/The file now holds characters that can't be seen/g) ?? []).toHaveLength(
+        times,
+      );
+      expect(said).not.toMatch(/[\u{e0000}-\u{e007f}]/u);
+    }
   });
 
   it("a save with nothing to write still clears the session's unsaved mark", async () => {

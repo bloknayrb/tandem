@@ -59,6 +59,8 @@ export type PmdNotice =
    * (e.g. a heading pasted with its `{#id}`).
    */
   | { kind: "duplicate-ids"; count: number }
+  /** This save put hidden text (SPEC 4) into a file that had none (`addsHiddenText`). */
+  | { kind: "hidden-text" }
   | { kind: "comments-remapped"; counts: CommentRemapCounts };
 
 export class PmdFileError extends Error {
@@ -92,6 +94,8 @@ export interface LoadedPmd {
   tree: Root;
   issues: PmdIssue[];
   conditions: PmdConditions;
+  /** What the body reads as, for `fileHoldsHiddenText`. */
+  reads: string[];
 }
 
 export function loadPmd(text: string): LoadedPmd {
@@ -102,6 +106,7 @@ export function loadPmd(text: string): LoadedPmd {
     tree: { type: "root", children: body.blocks.map((b) => b.node) } as Root,
     issues: body.issues,
     conditions: parsed.conditions,
+    reads: body.reads,
   };
 }
 

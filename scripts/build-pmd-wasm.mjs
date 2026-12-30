@@ -11,7 +11,8 @@
  * module (normal dependencies of `pmd-web` for the wasm target) with the
  * licence texts it ships, which `scripts/third-party-notices/generate.mjs`
  * renders into the notices of every build that carries the module. A crate
- * whose files hold no full text of its licence fails here.
+ * whose files hold no full text of its licence fails here, unless
+ * `scripts/third-party-notices/overrides/pmd-web/` has it.
  *
  * The build is reproducible: the toolchain is the one pmd-rs's own
  * `rust-toolchain.toml` pins, `--locked` holds every crate to its `Cargo.lock`,
@@ -32,15 +33,18 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  applyOverrides,
   licenceCovered,
   readComponentTexts,
   readLicenceFiles,
+  readOverrides,
 } from "./third-party-notices/lib.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const pinPath = path.join(root, "vendor/pmd-web/pin.json");
 const wasmPath = path.join(root, "vendor/pmd-web/pmd.wasm");
 const noticesPath = path.join(root, "vendor/pmd-web/notices.json");
+const overridesPath = path.join(root, "scripts/third-party-notices/overrides/pmd-web");
 const pin = JSON.parse(readFileSync(pinPath, "utf8"));
 const check = process.argv.includes("--check");
 
@@ -72,27 +76,37 @@ function crateNotices(dir) {
       queue.push(dep.pkg);
     }
   }
-  const missing = [];
-  const crates = [...seen].map((id) => {
+  const found = [...seen].map((id) => {
     const p = packages.get(id);
     const crateDir = path.dirname(p.manifest_path);
     // pmd-rs's own crates carry the workspace's licence file, at its root.
-    const found = p.source ? readComponentTexts(crateDir) : readLicenceFiles(dir);
-    const texts = found.map(({ file, text, vendored }) => ({
+    const files = p.source ? readComponentTexts(crateDir) : readLicenceFiles(dir);
+    const texts = files.map(({ file, text, vendored }) => ({
       file,
       text,
       ...(vendored ? { vendored } : {}),
     }));
     const license = p.license ?? "UNKNOWN";
-    if (!licenceCovered(license, texts)) missing.push(`${p.name}@${p.version} (${license})`);
     return {
       name: p.name,
       version: p.version,
       license,
       repository: p.repository ?? (p.source ? "" : pin.repository),
       texts,
+      own: !p.source,
     };
   });
+  // A crate of pmd-rs that also holds someone else's data declares more licences
+  // than the one file has. A registry's crate of the same name is another crate.
+  applyOverrides(
+    found.filter((c) => c.own),
+    readOverrides(overridesPath),
+    "pmd-web",
+  );
+  const crates = found.map(({ own: _own, ...c }) => c);
+  const missing = crates
+    .filter((c) => !licenceCovered(c.license, c.texts))
+    .map((c) => `${c.name}@${c.version} (${c.license})`);
   if (missing.length > 0) {
     throw new Error(`crates in pmd.wasm ship no full licence text:\n  ${missing.join("\n  ")}`);
   }

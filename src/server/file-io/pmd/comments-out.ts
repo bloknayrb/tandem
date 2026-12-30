@@ -12,6 +12,7 @@
  */
 import type { PhrasingContent, Root, RootContent, TableCell, TableRow } from "mdast";
 import { attrId, attrValue, formatAttrValue } from "../../../shared/pmd/attrs.js";
+import { holdsHiddenText, withoutHiddenText } from "../../../shared/pmd/hidden.js";
 import { mdParser } from "../md-parser.js";
 import { type BodyIndex, declaredIds, type IndexedBlock, indexBody } from "./anchor.js";
 import { canonicalize, keyOf } from "./canon.js";
@@ -34,6 +35,7 @@ import {
   withoutStale,
   withSection,
 } from "./container.js";
+import { readsHidden } from "./hidden-text.js";
 import { trimEnds } from "./pair.js";
 import { mergeBody } from "./save.js";
 import { PmdSaveError, type TreePlace } from "./save-error.js";
@@ -347,9 +349,9 @@ function append(chunks: Chunk[], c: Chunk): Chunk[] {
   ];
 }
 
-/** A lone half of a two-unit character can't be written in a file. */
+/** A lone half of a two-unit character can't be written in a file, and hidden text makes one invalid. */
 const wellFormed = (c: OutComment): OutComment => {
-  const fix = (s: string) => s.replace(/\p{Surrogate}/gu, "\ufffd");
+  const fix = (s: string) => withoutHiddenText(s.replace(/\p{Surrogate}/gu, "\ufffd"));
   const { suggestion } = c;
   return {
     ...c,
@@ -372,12 +374,14 @@ function attrLine(c: OutComment, { at, quote, re }: Where): string {
     ["re", re],
     ["at", at],
     ["quote", quote],
-    // The cut may not leave half of a two-unit character.
+    // The cut may not leave half of a two-unit character, nor of a flag.
     [
       "by",
-      clean(c.writer)
-        .slice(0, MAX_NAME_CHARS)
-        .replace(/[\ud800-\udbff]$/, ""),
+      withoutHiddenText(
+        clean(c.writer)
+          .slice(0, MAX_NAME_CHARS)
+          .replace(/[\ud800-\udbff]$/, ""),
+      ),
     ],
     ["date", c.date],
   ];
@@ -409,8 +413,11 @@ function contentLines(c: OutComment, linkable: Linkable): string[] | undefined {
       ? []
       : plain(`Suggested change: ${c.suggestion.trim() || "delete this text."}`);
   const written = (blocks: RootContent[]) => linesOf([...blocks, ...extra]);
-  const rich = () => blocksOf(mdParser.parse(c.text, { math: false }).children, linkable);
-  return attempt(() => written(rich())) ?? written(plain(c.text));
+  const rich = () => {
+    const lines = written(blocksOf(mdParser.parse(c.text, { math: false }).children, linkable));
+    return lines && readsHidden(lines.join("\n")) ? undefined : lines;
+  };
+  return attempt(rich) ?? written(plain(c.text));
 }
 
 function linesOf(blocks: RootContent[]): string[] | undefined {
@@ -670,8 +677,11 @@ function quoteIn({ chars, length, text }: Passage, range: NonNullable<TreePlace[
   if (/[\ud800-\udbff]/.test(chars[last].ch) && last + 1 < chars.length) last++;
   const quote = text.slice(first, last + 1);
   if (quote.length > MAX_QUOTE_CHARS || /[\n\ufffc]/.test(quote)) return undefined;
-  return text.indexOf(quote) === first ? quote : undefined;
+  return text.indexOf(quote) === first && !cutsFlag(quote, text) ? quote : undefined;
 }
+
+/** Part of a flag's emoji is hidden text, though the whole of it is not. */
+const cutsFlag = (quote: string, text: string) => holdsHiddenText(quote) && !holdsHiddenText(text);
 
 /** A place in a block the editor shows as source: the block of it on that line. */
 function inSource(value: string, e: IndexedBlock, ix: BodyIndex, range: TreePlace["range"]): Where {
@@ -694,5 +704,6 @@ function sourceQuote(value: string, range: { from: number; to: number }, text: s
   const quote = value.slice(from, to).trim();
   if (quote === "" || quote.length > MAX_QUOTE_CHARS || /[\n\ufffc]/.test(quote)) return undefined;
   const first = text.indexOf(quote);
-  return first !== -1 && first === text.lastIndexOf(quote) ? quote : undefined;
+  const once = first !== -1 && first === text.lastIndexOf(quote);
+  return once && !cutsFlag(quote, text) ? quote : undefined;
 }

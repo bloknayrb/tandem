@@ -774,6 +774,8 @@ const FAN_OUT = [
   "server/documents/pmd-save.ts -> server/file-io/mdast-ydoc.ts (value) x1",
   "server/documents/pmd-save.ts -> server/file-io/pmd-adapter.ts (value) x1",
   "server/documents/pmd-save.ts -> server/file-io/pmd/file.ts (type) x1",
+  // The wording of the hidden-text notice, one with what opening a file says.
+  "server/documents/pmd-save.ts -> server/file-io/pmd/hidden-text.ts (value) x1",
   "server/documents/pmd-save.ts -> server/file-watcher.ts (value) x1",
   "server/documents/pmd-save.ts -> server/platform.ts (value) x1",
   "server/documents/pmd-save.ts -> server/yjs/provider.ts (value) x1",
