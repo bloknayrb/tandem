@@ -58,12 +58,12 @@ export function memoTexts(memo: Remembered): string[] {
     .sort((a, b) => b.length - a.length);
 }
 
-/** Set `key` as the most recent entry, forgetting the oldest past MAX_MEMOS. */
-export function bounded<V>(map: Map<string, V>, key: string, value: V): void {
+/** Set `key` as the most recent entry, forgetting the oldest past `max`. */
+export function bounded<V>(map: Map<string, V>, key: string, value: V, max = MAX_MEMOS): void {
   map.delete(key);
   map.set(key, value);
   for (const oldest of map.keys()) {
-    if (map.size <= MAX_MEMOS) break;
+    if (map.size <= max) break;
     map.delete(oldest);
   }
 }
@@ -118,9 +118,9 @@ export type AutoDismissStep =
   /**
    * The edit changed the blocks around the text (Enter, a join, a heading or a
    * list), which is still at `range`. y-prosemirror may have put it there as new
-   * items, which no anchor follows. `was`: the text before.
+   * items, which no anchor follows. `was`: the text before. `exact`: only onto that text.
    */
-  | { kind: "rebuilt"; id: string; range: DocumentRange; was: string };
+  | { kind: "rebuilt"; id: string; range: DocumentRange; was: string; exact: boolean };
 
 function deletesSomething(trs: readonly Transaction[]): boolean {
   for (const tr of trs) {
@@ -362,11 +362,9 @@ class LocalBatch {
     // Accepting Claude's suggestion replaces the whole span, and without a whole
     // snapshot nothing would refuse it once the user's own new paragraph or heading
     // is inside. Such a span is not stretched over the change.
-    const checked = ann.textSnapshot !== undefined && !ann.textSnapshotTruncated;
-    if (ann.author === "claude" && !checked && this.newFlat.slice(range.from, range.to) !== was) {
-      return null;
-    }
-    return { kind: "rebuilt", id: ann.id, range, was };
+    const exact = ann.author === "claude" && wholeSnapshot(ann) === undefined;
+    if (exact && this.newFlat.slice(range.from, range.to) !== was) return null;
+    return { kind: "rebuilt", id: ann.id, range, was, exact };
   }
 
   judge(key: string, value: unknown): (AutoDismissStep | null)[] {
@@ -643,7 +641,7 @@ export interface UndoCandidate {
   rel: RelativeRange;
   /** Its start went, and no text is left inside its anchor. */
   collapsed: boolean;
-  /** Only its end went: what it still covers. */
+  /** Only its end went: what it still covers, when its anchor can still say. */
   left: { from: number; to: number } | null;
   /**
    * Where to look for text an undo rebuilt: its live anchor's collapse point,
@@ -707,29 +705,11 @@ export function planUndoDeletion(
 /** Longest text `itemText` reads; a longer record is not judged by it. */
 const MAX_ITEM_TEXT = 2000;
 
-/** The text an anchor held just before the undo `ds` and `since` describe, when both ends sit in one text type. */
-export function heldBefore(
-  ydoc: Y.Doc,
-  rel: RelativeRange,
-  undo: { ds: DeleteSet; since: number },
-): string | undefined {
-  return itemText(ydoc, rel, (item, clock) =>
-    item.deleted
-      ? Y.isDeleted(undo.ds, Y.createID(item.id.client, clock))
-      : item.id.client !== ydoc.clientID || clock < undo.since,
-  );
-}
-
 /**
  * The text a relRange's own Yjs items hold, deleted or not, when both ends
  * sit in one text type: what the record covered before an undo took it.
- * `held`: only the characters it answers true for.
  */
-export function itemText(
-  ydoc: Y.Doc,
-  rel: RelativeRange,
-  held?: (item: Y.Item, clock: number) => boolean,
-): string | undefined {
+export function itemText(ydoc: Y.Doc, rel: RelativeRange): string | undefined {
   const holds = (item: Y.Item, id: Y.ID) =>
     item.id.client === id.client &&
     id.clock >= item.id.clock &&
@@ -746,9 +726,7 @@ export function itemText(
       if (item.content instanceof Y.ContentString) {
         const start = holds(item, fromId) ? fromId.clock - item.id.clock : 0;
         const stop = end ? toId.clock - item.id.clock + 1 : item.length;
-        const { str } = item.content;
-        if (!held) out += str.slice(start, stop);
-        else for (let i = start; i < stop; i++) if (held(item, item.id.clock + i)) out += str[i];
+        out += item.content.str.slice(start, stop);
       }
       if (end) return out || undefined;
       item = item.right;

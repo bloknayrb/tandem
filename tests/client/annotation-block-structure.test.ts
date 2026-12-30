@@ -17,6 +17,7 @@ import { loadMarkdown } from "../../src/server/file-io/markdown";
 import { extractText } from "../../src/server/mcp/document-model";
 import { refreshRange } from "../../src/server/positions";
 import { Y_MAP_ANNOTATIONS } from "../../src/shared/constants";
+import { withMcp } from "../../src/shared/origins";
 import { anchorFlatRange } from "../../src/shared/positions/ydoc";
 import type { Annotation } from "../../src/shared/types";
 import { off } from "../helpers/positions";
@@ -322,6 +323,43 @@ describe("a comment keeps its words when its block is rebuilt", () => {
     await step(env, "undo");
     await step(env, "undo");
     expect(env.highlighted()).toBe(WORDS);
+  });
+
+  it("words over two blocks that Claude edited, undone away, come back on a redo", async () => {
+    const env = commented("Start. END\n", { words: "Start" });
+    env.undoManager.stopCapturing();
+    before("END", (c) => c.insertContent("<p>one brown</p><p>fox two</p>"))(env);
+    await settle();
+    const words = "brown\nfox";
+    const from = pmDocFlatText(env.editor.state.doc).indexOf(words);
+    const range = { from: off(from), to: off(from + words.length) };
+    const relRange = anchorFlatRange(env.ydoc, range.from, range.to);
+    env.map.set("c1", { ...env.seeded, range, relRange, textSnapshot: undefined });
+    // Within the same undo step, so one undo takes the words and the Enter.
+    before("brown", (c) => c.splitBlock())(env);
+    await settle();
+    const line = env.ydoc
+      .getXmlFragment("default")
+      .toArray()
+      .map((block) => (block as Y.XmlElement).get(0))
+      .find((t): t is Y.XmlText => t instanceof Y.XmlText && t.toString().includes("fox"));
+    if (!line) throw new Error("no line");
+    withMcp(env.ydoc, () => line.delete(line.toString().indexOf("ox"), 1));
+    await settle();
+    expect(env.highlighted()).toBe("brown\nfx");
+    await step(env, "undo");
+    expect(env.get().status).toBe("dismissed");
+    await step(env, "redo");
+    expect(env.highlighted()).toBe("brown\nfx");
+  });
+
+  it("Claude's unchecked suggestion is not stretched by a second edit in the same tick", async () => {
+    const env = commented(PARAGRAPHS, { suggestedText: "red fox", textSnapshot: undefined });
+    before("The", (c) => c.splitBlock())(env);
+    before("fox", (c) => c.splitBlock())(env);
+    await settle();
+    expect(pmDocFlatText(env.editor.state.doc)).toContain("brown \nfox");
+    expect(env.highlighted()).not.toContain("\n");
   });
 
   it("a second edit inside the words before the first is written does not lose them", async () => {
