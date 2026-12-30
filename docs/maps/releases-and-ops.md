@@ -40,13 +40,14 @@ the [docs hub](../README.md).
   pass and which still need a human with a screen reader.
 - [Licensing operations](../licensing-operations.md) holds the
   [pre-launch gate](../licensing-operations.md#8-pre-launch-gate-all-of-these-before-a-stranger-can-pay)
-  for the licence system, which ships dark until v1.0.
+  for the licence system, on since v1.0.
 
 ## Records
 
 - [CHANGELOG](../../CHANGELOG.md) says what shipped in each release.
-- [The 2026-10-20 docs audit](../reviews/2026-10-20-docs-audit.md) is the latest whole-repo
-  documentation check, with the decisions it left open.
+- [The 2026-12-30 docs audit](../reviews/2026-12-30-docs-audit.md) is the latest whole-repo
+  documentation check. [The one before it](../reviews/2026-10-20-docs-audit.md) holds the decisions
+  that were left open then.
 - Older plans and the frozen roadmap snapshot are in the [History map](history.md).
 
 ## Related maps
