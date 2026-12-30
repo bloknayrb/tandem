@@ -387,8 +387,8 @@ describe("findAccountPathLeaks — the fail-closed backstop", () => {
     // Masking the prefix cannot help when the account collides with a segment
     // BELOW the home directory: nothing distinguishes that from a real second
     // occurrence. Slot 13's own paths are what collide — `.claude.json`, and
-    // `C:\Users\you\AppData\Roaming\Claude\claude_desktop_config.json` — so the
-    // class is `claude`, `json`, `appdata`, `roaming`, `config`, not the single
+    // `.codex/config.toml` — so the class is `claude`, `json`, `codex`, `config`,
+    // `toml` (and `appdata` or `roaming` for a Windows path), not the single
     // `claude` case this once claimed. Stopping the capture is the correct side
     // to err on, but it needs a human, not a code change. Pinned so the choice
     // stays deliberate rather than incidental.

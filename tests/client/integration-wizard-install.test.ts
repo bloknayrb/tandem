@@ -260,6 +260,18 @@ describe("IntegrationWizardModal — empty-state headline", () => {
     return render(IntegrationWizardModal, { props: { open: true, onClose: vi.fn() } });
   }
 
+  // The window sets up four apps, so its name must not claim one vendor's.
+  it("names the dialog by its title, which speaks for every app it connects", async () => {
+    const { container } = mount();
+    await tick();
+    const dialog = container.querySelector('[role="dialog"]');
+    const title = container.querySelector(`#${dialog?.getAttribute("aria-labelledby")}`);
+    expect(title?.textContent).toBe("Connect your AI to Tandem");
+    expect(container.querySelector(".iw-subtitle")?.textContent).toBe(
+      "Works with Claude Code, Claude Desktop, OpenCode, and Codex.",
+    );
+  });
+
   function headline(container: HTMLElement): string | null | undefined {
     return container.querySelector(".iw-empty-title")?.textContent?.trim();
   }
@@ -286,7 +298,7 @@ describe("IntegrationWizardModal — empty-state headline", () => {
     cliStub.presence = presence;
     const { container } = mount();
     await tick();
-    expect(headline(container)).toBe("We couldn't find Claude on this computer.");
+    expect(headline(container)).toBe("We couldn't find an AI app that's ready to connect.");
   });
 });
 

@@ -11,7 +11,7 @@
   <a href="https://github.com/bloknayrb/tandem/releases/latest"><img src="https://img.shields.io/github/v/release/bloknayrb/tandem?label=release" alt="Latest release"></a>
 </p>
 
-**A Markdown editor for the files on your disk, with Claude Code or Claude Desktop working on them in place.**
+**A Markdown editor for the files on your disk, with Claude, Codex, or OpenCode working on them in place.**
 
 Claude Code can already edit your files. Tandem is where you talk it over: comment on a sentence the way you would in a shared doc, and Claude's suggested rewrites wait beside your text until you accept or dismiss them.
 
@@ -23,7 +23,7 @@ So I built Tandem. I tell Claude to pull something up in Tandem, and then I just
 
 If you'd rather discuss your writing with Claude on the file itself than in a terminal or a separate copy, that's what this is for.
 
-You'll need an AI client on your own computer. [Claude Code](https://claude.com/claude-code) is the default, and a Claude Pro or Max subscription includes it; Claude Desktop works too. Claude Desktop only acts when you ask it in Claude Desktop. For Claude to answer your comments as you leave them, use Claude Code: a session Tandem starts for you does this on its own, and one you start yourself needs a real-time route ([Real-time updates](#real-time-updates)). The setup wizard under [Install](#install) connects either one for you, and other clients can connect by hand over [MCP](https://modelcontextprotocol.io), an open standard. Without a client, Tandem is still a local editor, and a model running on your own computer can answer in the chat once you add it in **Settings → Models & chat**. How well that works depends on the model. The AI features, Claude and local models alike, work during the 14-day trial or with a license key.
+You'll need an AI client on your own computer. [Claude Code](https://claude.com/claude-code) is the default, and a Claude Pro or Max subscription includes it; Claude Desktop, [Codex](https://developers.openai.com/codex), and [OpenCode](https://opencode.ai) work too. Claude Desktop only acts when you ask it in Claude Desktop. For Claude to answer your comments as you leave them, use Claude Code: a session Tandem starts for you does this on its own, and one you start yourself needs a real-time route ([Real-time updates](#real-time-updates)). The desktop app can also run [Codex](docs/user-guide.md#using-codex-instead) or [OpenCode](docs/user-guide.md#using-opencode-instead) for you in Claude's place. The setup wizard under [Install](#install) connects any of the four for you, and other clients can connect by hand over [MCP](https://modelcontextprotocol.io), an open standard. Without a client, Tandem is still a local editor, and a model running on your own computer can answer in the chat once you add it in **Settings → Models & chat**. How well that works depends on the model. The AI features, local models included, work during the 14-day trial or with a license key.
 
 <p align="center">
   <img src="docs/screenshots/demo-walkthrough.gif" alt="A short animation of Tandem: with a paragraph selected, the user asks Claude whether it can lead with the request, Claude replies in the chat, two suggested rewrites appear as cards beside the document, and the user accepts both" width="800">
@@ -33,7 +33,7 @@ You'll need an AI client on your own computer. [Claude Code](https://claude.com/
 
 ## Who Tandem is for
 
-Tandem is for people who use Claude Code or Claude Desktop and keep their writing in Markdown or text files. You don't need to know Markdown: the editor shows formatted text with a toolbar.
+Tandem is for people who keep their writing in Markdown or text files and use Claude Code, Claude Desktop, Codex, or OpenCode. You don't need to know Markdown: the editor shows formatted text with a toolbar.
 
 - You're drafting something long (an essay, a report, a proposal, a design doc) and you want a second reader for tone and structure.
 - You're reviewing what someone else wrote (a spec, a teammate's draft, a report) and you want a faster pass.
@@ -49,7 +49,7 @@ I built Tandem for one person working on their own documents. Those three are ex
 
 Then connect your AI. Tandem opens a setup wizard the first time you run it. If [Claude Code](https://claude.com/claude-code) isn't installed it can install it for you in one click on all three platforms, and it writes the connection settings itself. You can reopen the wizard any time from **Settings → AI Assistant**. Two things before you start. **A Claude Pro or Max subscription includes Claude Code** (pay-as-you-go API billing works too). And **the Claude you use at claude.ai in a browser can't connect**, because a web page has no way to reach a file on your disk. The subscription alone doesn't do it: you need Claude Code, or Claude Desktop, installed locally as well. If Claude Code isn't signed in yet (for example, because the wizard just installed it), Tandem asks you to sign in once by running `claude` in a terminal.
 
-Prefer a different AI? Any MCP-capable client can connect to the same endpoint. [docs/integrations.md](docs/integrations.md) covers what's supported and what's untested. Claude Desktop is set up by the same wizard on all three platforms; there is no separate setup for [Cowork](#cowork).
+Prefer a different AI? The same wizard connects Codex and OpenCode, once you've installed and signed in to them, and any other MCP-capable client can connect to the same endpoint by hand. [docs/integrations.md](docs/integrations.md) covers what's supported and what's untested. Claude Desktop is set up by the wizard too, on all three platforms; there is no separate setup for [Cowork](#cowork).
 
 <details>
 <summary><b>System requirements</b></summary>
@@ -61,7 +61,7 @@ Windows 10 version 22H2 or Windows 11; macOS 13.5 (Ventura) or later ([on an old
 <details>
 <summary><b>Install from npm instead</b></summary>
 
-`npm install -g tandem-editor` (you'll need Node.js 22.12.0 or newer), then run `tandem`. It starts the server and prints a `http://127.0.0.1:3479` URL that opens the editor in your browser, where the first-run wizard connects Claude. For a scripted setup with no prompts, run `tandem setup --apply` once first. This is mostly useful if you already have Node.js; otherwise I'd just use the desktop app.
+`npm install -g tandem-editor` (you'll need Node.js 22.12.0 or newer), then run `tandem`. It starts the server and prints a `http://127.0.0.1:3479` URL that opens the editor in your browser, where the first-run wizard connects your AI. For a scripted setup with no prompts, run `tandem setup --apply` once first. This is mostly useful if you already have Node.js; otherwise I'd just use the desktop app.
 
 </details>
 
@@ -150,7 +150,7 @@ Either way, the rest is the same:
 ## Privacy and trust
 
 - Tandem runs on your computer and keeps your documents on your disk. I don't run any server that holds your files.
-- When you ask the AI to do something, the text you share with it goes to whichever AI service you're using. Connect Claude and that text goes to Anthropic under their terms. Tandem doesn't relay or copy your document anywhere else.
+- When you ask the AI to do something, the text you share with it goes to whichever AI service you're using. Connect Claude and that text goes to Anthropic under their terms; with Codex it goes to OpenAI, or the provider set in Codex's settings, and with OpenCode to the provider you chose there. Tandem doesn't relay or copy your document anywhere else.
 - Tandem has personal notes, and every note is private: notes are stripped out of everything the AI sees, and it can't read, edit or reply to them ([ADR-027](docs/decisions.md)).
 - **Solo mode holds your work back from the AI.** The Solo / Tandem toggle in the title bar (`Ctrl+Shift+M`) isn't just a notification setting. While you're in Solo, the comments and replies *you* write are withheld from what the AI is told and from what it can look up: its inbox, its reads of the annotation list, and the live updates pushed to it. Each held item shows an amber **Held** pill, the status bar keeps a running count, and switching back to Tandem releases the set together. The hold is enforced where the AI *reads*, not just where things are *displayed*, and that includes the annotation export, which reports how many items it withheld rather than quietly including them. What Solo doesn't cover: it holds comments and replies, not the document text itself, which the AI can still read. [The user guide](docs/user-guide.md#solo--tandem-mode) has the full boundary.
 - Tandem collects no telemetry and no analytics by default. No usage data, and **crash reporting is off unless you turn it on**. It activates only if you set `TANDEM_SENTRY_DSN` to a [Sentry](https://sentry.io) or self-hosted [GlitchTip](https://glitchtip.com) endpoint of your own. Leave it unset, which is the default, and no crash data ever leaves your machine. The text of a report is scrubbed of home-directory paths, API keys, and document payloads. A desktop crash report can also carry a crash dump, scrubbed only in part: its environment, command line and open-file paths are removed, but raw thread stack memory and full module paths (which can name your user account) are not. [docs/security.md](docs/security.md#telemetry-none-by-default-crash-reporting-strictly-opt-in) lists what a dump holds.
@@ -160,7 +160,7 @@ Either way, the rest is the same:
 
 ## Where Tandem is headed
 
-Tandem is past v1.0, and I keep shipping. [CHANGELOG.md](CHANGELOG.md) records what landed in each release and [docs/roadmap.md](docs/roadmap.md) has the full plan. The default integration is Claude (Claude Code or Claude Desktop) over MCP, set up by the in-app wizard. From v0.32.0 you can also use a local model: any model served on your computer or your local network by Ollama, LM Studio, llama.cpp or another OpenAI-compatible server that supports tool calling, set up in Settings → Models & chat. Results depend on the model, and chat stays with Claude until you choose otherwise ([#1123](https://github.com/bloknayrb/tandem/issues/1123)). Local models fall under the same one-time license as Claude, and every pre-1.0 release stays free for personal use. Cloud API-key providers (OpenAI, Gemini) are planned for a later release. [License](#license) below explains the licence model and the free trial.
+Tandem is past v1.0, and I keep shipping. [CHANGELOG.md](CHANGELOG.md) records what landed in each release and [docs/roadmap.md](docs/roadmap.md) has the full plan. The default integration is Claude (Claude Code or Claude Desktop) over MCP, set up by the in-app wizard, which also connects Codex and OpenCode. Claude Code is what I test most; I've used Codex on Windows with a real account, and so far I've only run OpenCode with a scripted test model. From v0.32.0 you can also use a local model: any model served on your computer or your local network by Ollama, LM Studio, llama.cpp or another OpenAI-compatible server that supports tool calling, set up in Settings → Models & chat. Results depend on the model, and chat stays with Claude until you choose otherwise ([#1123](https://github.com/bloknayrb/tandem/issues/1123)). Local models fall under the same one-time license as Claude, and every pre-1.0 release stays free for personal use. Cloud API-key providers (OpenAI, Gemini) are planned for a later release. [License](#license) below explains the licence model and the free trial.
 
 ## Documentation and help
 
