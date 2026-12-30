@@ -67,6 +67,9 @@ export const API_PMD_RUNS = "/api/pmd/runs";
 export const API_PMD_RUNS_PAGE = "/api/pmd/runs/page";
 /** Whether comments go into a `.pmd` (`routes/pmd-comments.ts`). */
 export const API_PMD_COMMENTS = "/api/pmd/comments";
+/** Make a `.pmd` from a Markdown file, then write it beside that file (`routes/pmd-copy.ts`). */
+export const API_PMD_COPY = "/api/pmd/copy";
+export const API_PMD_COPY_SAVE = "/api/pmd/copy/save";
 export const API_DOCUMENT_RELOAD = "/api/document/reload";
 // What a window still held when the server restarted (#2837): its Y.Doc state, as bytes.
 export const API_WINDOW_COPY = "/api/document/window-copy";

@@ -19,10 +19,10 @@ import {
 } from "../../src/server/file-io/pmd/layout-engine.js";
 import { type Draft, readMarkdown } from "../../src/server/file-io/pmd/new-file/convert.js";
 import { scanHtml } from "../../src/server/file-io/pmd/new-file/html.js";
-import type { CopyReport } from "../../src/server/file-io/pmd/new-file/report.js";
 import { type CopyPicture, writeCopy } from "../../src/server/file-io/pmd/new-file/write.js";
 import { PmdSaveError } from "../../src/server/file-io/pmd/save-error.js";
 import { engineModule } from "../../src/server/file-io/pmd-pages.js";
+import type { CopyReport } from "../../src/shared/pmd/copy.js";
 import { expectWithinMs } from "../helpers/timing.js";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");

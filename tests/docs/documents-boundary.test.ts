@@ -349,6 +349,9 @@ const FAN_IN = [
   //
   // Which symbols each may take is a separate, narrower question, kept in
   // `tests/server/documents-open.test.ts`'s SANCTIONED map.
+  // The .pmd copy of a .md file: the open original, and the open of the copy.
+  "server/mcp/pmd-copy.ts -> server/documents/open.ts (value) x1",
+  "server/mcp/pmd-copy.ts -> server/documents/registry.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/pmd-comment-choice.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/pmd-comments-in.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/pmd-comments-out.ts (value) x1",

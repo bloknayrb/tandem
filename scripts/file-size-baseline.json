@@ -145,10 +145,6 @@
       "lines": 3793,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
-    "src/server/integrations/node-binary.ts": {
-      "lines": 862,
-      "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
-    },
     "src/server/launcher/api-routes.ts": {
       "lines": 1222,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."

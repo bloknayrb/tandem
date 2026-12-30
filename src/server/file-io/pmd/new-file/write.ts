@@ -4,6 +4,7 @@
  * reads back what it wrote and refuses (`PmdSaveError`) if a word changed.
  */
 import type { Root } from "mdast";
+import type { CopyReport, PageSize, PictureReason } from "../../../../shared/pmd/copy.js";
 import {
   bodyText,
   type PmdContainer,
@@ -17,8 +18,8 @@ import { base64Lines } from "../font-assets.js";
 import { PmdSaveError } from "../save-error.js";
 import { type Draft, isEmpty, type PictureAnswer, placePictures } from "./convert.js";
 import { dropBadMarks } from "./marks.js";
-import { type CopyReport, count, type PictureReason } from "./report.js";
-import { type PageSize, starterFor } from "./starter.js";
+import { count } from "./report.js";
+import { starterFor } from "./starter.js";
 
 /** A picture the caller read, already reduced to what a page needs of it. */
 export type CopyPicture =

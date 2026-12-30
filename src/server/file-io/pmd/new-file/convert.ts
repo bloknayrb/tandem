@@ -11,6 +11,7 @@
  * files: `readMarkdown` says which pictures the text names, `placePictures`
  * puts in the ones it is given.
  */
+
 import type {
   BlockContent,
   Blockquote,
@@ -29,13 +30,14 @@ import type {
   TableRow,
 } from "mdast";
 import { scanMath } from "../../../../shared/math/scan.js";
+import type { CopyReport, PictureReason } from "../../../../shared/pmd/copy.js";
 import { stripPositionsAndMeasureDepth } from "../../md-tree.js";
 import { trimLines } from "../trim-lines.js";
 import { cleanCharacters } from "./characters.js";
 import { type Meta, metaValue, parseMarkdown, takeFrontMatter } from "./front-matter.js";
 import { HeadingLinks, headingsOf, plainText } from "./headings.js";
 import { blockHtml, inlineHtml } from "./html.js";
-import { type CopyReport, count, newReport, type PictureReason } from "./report.js";
+import { count, newReport } from "./report.js";
 
 export interface Draft {
   tree: Root;

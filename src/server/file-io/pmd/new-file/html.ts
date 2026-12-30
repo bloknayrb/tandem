@@ -8,10 +8,12 @@
  * (`<!--` with no `-->`) starts over at every opener, which is quadratic on a
  * file built for it.
  */
+
 import type { Link, Paragraph, PhrasingContent, RootContent } from "mdast";
+import type { CopyReport } from "../../../../shared/pmd/copy.js";
 import { matchEntity } from "../../../../shared/pmd/entities.js";
 import { TYPE6_NAMES } from "../../../../shared/pmd/html.js";
-import { type CopyReport, count } from "./report.js";
+import { count } from "./report.js";
 
 export type HtmlToken =
   | { kind: "text"; value: string }

@@ -5,7 +5,7 @@
  *
  * Why this has to be a Windows spec, and a real-ACL one:
  *
- * `findAvailablePath`'s `fs.access` probe and `atomicWrite`'s write are two
+ * `findAvailablePath`'s probe and `atomicWrite`'s write are two
  * mouths of ONE funnel — no write permission on the output directory — and
  * which of them fails first is a function of the ACL's SHAPE, not of the
  * cause. Measured on Windows 11 (26200), unprivileged:
@@ -19,7 +19,7 @@
  * fails forever.
  *
  * POSIX cannot stand in for it. It reports `EACCES` where Windows
- * reports `EPERM`, so the `EPERM` arm in `convert.ts` is reachable on Windows
+ * reports `EPERM`, so the `EPERM` arm in `new-file-beside.ts` is reachable on Windows
  * ONLY — it is not a defensive extra alongside `EACCES`, it is the whole of the
  * Windows path, and a future reader who deletes it as dead code breaks
  * permission reporting on the one platform ubuntu `check` cannot see.

@@ -30,6 +30,8 @@ import {
   API_OWNERSHIP_OWNERS,
   API_PMD_ASSET,
   API_PMD_COMMENTS,
+  API_PMD_COPY,
+  API_PMD_COPY_SAVE,
   API_PMD_FONTS,
   API_PMD_PAGE,
   API_PMD_PAGES,
@@ -90,6 +92,11 @@ import {
   ownershipRouteGate,
 } from "./routes/ownership.js";
 import { makePmdCommentsHandler, PMD_COMMENTS_OWN_WINDOW_MESSAGE } from "./routes/pmd-comments.js";
+import {
+  makePmdCopyHandler,
+  makePmdCopySaveHandler,
+  PMD_COPY_OWN_WINDOW_MESSAGE,
+} from "./routes/pmd-copy.js";
 import { makePmdFontsHandler } from "./routes/pmd-fonts.js";
 import { makePmdPageHandler, makePmdPagesHandler } from "./routes/pmd-pages.js";
 import { makePmdPdfHandler } from "./routes/pmd-pdf.js";
@@ -495,6 +502,12 @@ export function registerApiRoutes(
     smallBody,
     makePmdCommentsHandler(ownWindow),
   );
+  // A new .pmd from a Markdown file: made and held, then written beside it.
+  const copyGate = ownWindowGate(ownWindow, PMD_COPY_OWN_WINDOW_MESSAGE);
+  app.options(API_PMD_COPY, mw);
+  app.post(API_PMD_COPY, mw, copyGate, smallBody, makePmdCopyHandler(ownWindow));
+  app.options(API_PMD_COPY_SAVE, mw);
+  app.post(API_PMD_COPY_SAVE, mw, copyGate, smallBody, makePmdCopySaveHandler(ownWindow));
   app.options(API_DOCUMENT_RELOAD, mw);
   app.post(API_DOCUMENT_RELOAD, mw, reloadBody, handleReloadFromMarkdown);
   // What a window still held when the server restarted (#2837). Same gates, in the handler.

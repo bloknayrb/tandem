@@ -7,7 +7,8 @@
  * Text in a script the engine does not lay out yet (Arabic, Devanagari, Thai)
  * is the user's own words, so it stays, and the copy has no pages.
  */
-import { type CopyReport, count } from "./report.js";
+import type { CopyReport } from "../../../../shared/pmd/copy.js";
+import { count } from "./report.js";
 
 /** Controls but tab and line feed, and the byte-order mark: nothing to see, so removed. */
 // biome-ignore lint/suspicious/noControlCharactersInRegex: these are the characters

@@ -95,7 +95,6 @@
     "src/server/integrations/apply.ts|Function 'repairClaudeCodeBridgeEntry'": 20,
     "src/server/integrations/apply.ts|Function 'repairEntryInPlace'": 28,
     "src/server/integrations/install-claude-cli.ts|Async function 'installClaudeCli'": 20,
-    "src/server/integrations/node-binary.ts|Function 'screenedRealPath'": 21,
     "src/server/integrations/node-binary.ts|Generator function 'iterateSystemNodeCandidates'": 17,
     "src/server/launcher/api-routes.ts|Arrow function": 28,
     "src/server/launcher/run-files.ts|Async function 'ensureLauncherDir'": 19,

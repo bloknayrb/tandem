@@ -3,9 +3,11 @@
  * against a letter, such as `[**(new)**](x)er`. A save of the user's own
  * `.pmd` refuses and says where. A copy leaves those words plain and counts it.
  */
+
 import type { Root } from "mdast";
+import type { CopyReport } from "../../../../shared/pmd/copy.js";
 import { type Leaf, leavesOf, savesAlone, whole, writableMarks } from "../locate.js";
-import { type CopyReport, count } from "./report.js";
+import { count } from "./report.js";
 
 /** The leaves that can't be written, found by halves, so one costs little in a long document. */
 function refused(leaves: Leaf[], known = false): Leaf[] {

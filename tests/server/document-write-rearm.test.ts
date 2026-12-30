@@ -159,8 +159,8 @@ const CENSUS: Acknowledged[] = [
     reason: "writes <base>.annotations.md|json beside the document, not the document",
   },
   {
-    file: "server/mcp/convert.ts",
-    key: "convertToMarkdown",
+    file: "server/file-io/new-file-beside.ts",
+    key: "writeBeside",
     count: 1,
     rearm: "n/a",
     reason:

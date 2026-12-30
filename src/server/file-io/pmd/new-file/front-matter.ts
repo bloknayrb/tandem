@@ -10,12 +10,14 @@
  * A block that is not properties (prose between two rules has the same shape)
  * is the document's own text, and one that cannot be read is kept as code.
  */
+
 import type { Root, RootContent } from "mdast";
 import { isMap, isScalar, isSeq, type Pair, parseDocument } from "yaml";
 import { startsWithProperties } from "../../../../shared/frontmatter.js";
+import type { CopyReport } from "../../../../shared/pmd/copy.js";
 import { mdParser } from "../../md-parser.js";
 import { cleanCharacters } from "./characters.js";
-import { type CopyReport, count, newReport } from "./report.js";
+import { count, newReport } from "./report.js";
 
 export interface Meta {
   title?: string;

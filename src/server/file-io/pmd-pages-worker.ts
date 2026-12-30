@@ -17,8 +17,10 @@
  * (`tests/server/file-io/md-parse-worker-graph.test.ts`). Its console goes to the
  * stream the parent pipes to stderr (stdout is reserved, Critical Rule 3).
  */
+
 import { parentPort } from "node:worker_threads";
 import type { Root } from "mdast";
+import type { PageSize } from "../../shared/pmd/copy.js";
 import {
   type BlockRun,
   type EditorBlocks,
@@ -64,7 +66,6 @@ import {
   pathOfFileLine,
 } from "./pmd/layout-hits.js";
 import { finishCopy, readCopy } from "./pmd/new-file/job.js";
-import type { PageSize } from "./pmd/new-file/starter.js";
 import type { CopyPicture, WrittenCopy } from "./pmd/new-file/write.js";
 import { stripPage } from "./pmd/page-strip.js";
 import { checkPdf } from "./pmd/pdf-check.js";

@@ -401,6 +401,12 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // list counts every `fs.open` conservatively; this one writes nothing, and
   // never a Claude config, so the accepted #1599 scope is unchanged.
   "src/server/mcp/routes/compare.ts": 1,
+  // A document's copy in another format, beside the document: the write, its
+  // Windows internet mark, and the bounded read of the original's. Never a
+  // Claude config, so the accepted #1599 scope is unchanged.
+  "src/server/file-io/new-file-beside.ts": 3,
+  // The pictures a document names, for such a copy: one bounded READ.
+  "src/server/file-io/document-pictures.ts": 1,
   // pmd-render PR A: `GET /api/pmd/view`'s bounded READ of an open `.pmd`, the
   // same `fs.open(O_RDONLY | O_NONBLOCK)` idiom as compare above. It writes
   // nothing, and never a Claude config, so the accepted #1599 scope is unchanged.
@@ -409,7 +415,6 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // `resolveWelcomeSamplePath()` names. A document, never a Claude config, so
   // the accepted #1599 scope is unchanged.
   "src/server/mcp/routes/replay-tutorial.ts": 1,
-  "src/server/mcp/convert.ts": 1,
   "src/server/mcp/document-service.ts": 3,
   "src/server/mcp/document.ts": 1,
   // The write of one restore triple (moved out of reload-family.ts with the

@@ -12,10 +12,9 @@
  */
 import type { Worker } from "node:worker_threads";
 import { MAX_FILE_SIZE } from "../../shared/constants.js";
+import type { CopyReport, PageSize } from "../../shared/pmd/copy.js";
 import { MAX_TREE_DEPTH, PARSE_HEAP_LIMIT_MB, PARSE_TIME_LIMIT_MS } from "./md-parse.js";
 import type { PmdLayoutInfo } from "./pmd/layout-engine.js";
-import type { CopyReport } from "./pmd/new-file/report.js";
-import type { PageSize } from "./pmd/new-file/starter.js";
 import type { CopyPicture } from "./pmd/new-file/write.js";
 import {
   deathOf,
@@ -36,8 +35,8 @@ export interface CopySource {
   /** The document's name without its extension, for a file with no title. */
   name: string;
   pageSize: PageSize;
-  /** Each address answered once. Not timed here; what it answers after the copy ended is dropped. */
-  readPictures(urls: string[]): Promise<CopyPicture[]>;
+  /** Each address answered once. Not timed here; `signal` says the copy ended and no answer is wanted. */
+  readPictures(urls: string[], signal: AbortSignal): Promise<CopyPicture[]>;
 }
 
 export type CopyOutcome =
@@ -60,6 +59,9 @@ class CopyWorker {
   /** Set once, by whatever ended it first. */
   #dead: unknown = null;
   #end!: (why: unknown) => void;
+  readonly #over = new AbortController();
+  /** Aborted when the worker ends. */
+  readonly over = this.#over.signal;
   /** Rejects when the worker ends, for a wait on anything but the worker. */
   readonly ended = new Promise<never>((_, reject) => {
     this.#end = reject;
@@ -94,6 +96,7 @@ class CopyWorker {
     this.#dead = why;
     this.#waiting?.reject(why);
     this.#end(why);
+    this.#over.abort();
     void endWorker(this.#w);
   }
 }
@@ -135,7 +138,9 @@ async function make(worker: CopyWorker, source: CopySource): Promise<CopyOutcome
   );
   const urls = read.pictures ?? [];
   const pictures =
-    urls.length > 0 ? await Promise.race([worker.ended, source.readPictures(urls)]) : [];
+    urls.length > 0
+      ? await Promise.race([worker.ended, source.readPictures(urls, worker.over)])
+      : [];
   const { copy } = await worker.ask(
     { kind: "new-write", pictures, pageSize, maxBytes: MAX_FILE_SIZE },
     COPY_TIME_LIMIT_MS,
