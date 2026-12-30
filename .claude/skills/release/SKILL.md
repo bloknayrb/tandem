@@ -94,12 +94,16 @@ other seven.
    prose — all expected.)
 
    **Read the survivors, don't just count them — they are not all bugs.**
-   Expect three kinds: the surfaces themselves (before you bump them; surface
+   Expect four kinds: the surfaces themselves (before you bump them; surface
    8's `"ref": "v<old-version>"` is SUPPOSED to survive until step 9);
    deliberate prose naming a version as history (this skill's own dated
    plugin-install measurement — leave it alone); and source comments,
    which the exclusions do NOT hide — `src/server/license/gate-flag.ts`'s header
-   names the versions the gate was off in, which is history and stays. Judge each one; a straggler is a hit that still *pins* the old
+   names the versions the gate was off in, which is history and stays; and
+   `1.5.1` in `LICENSE` and `README.md`, the fixed cut-off for the MIT conversion
+   date (ADR-040, 2026-12-30), which **no release may bump**: changing it changes the
+   license terms. The same number is in `docs/licensing-terms.md`, ADR-040 and
+   `tests/docs/change-date-claims.test.ts`, which this grep skips; leave those too. Judge each one; a straggler is a hit that still *pins* the old
    version rather than describing it.
 
 2. Ask Bryan to run `/changelog` to generate the Keep a Changelog entry, then

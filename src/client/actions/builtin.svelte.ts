@@ -34,6 +34,7 @@ import {
   parseLauncherSettings,
 } from "../../shared/launcher/contract.js";
 import { SAVE_ERROR_CODE_SUFFIX_EXEMPT } from "../components/activityCenter.js";
+import { handFocusToEditor } from "../editor/focus-handover.js";
 import { clearDriftNudgeOptOut, driftNudgeOptedOut } from "../status/cwdDriftDismiss.svelte.js";
 import { otherAgent, tandemAgentName } from "../status/tandem-agent.svelte.js";
 import { logClientWarning } from "../utils/client-log.js";
@@ -285,7 +286,9 @@ export async function triggerSaveAs(opts: SaveAsOptions): Promise<boolean> {
   saveAsInflight = true;
   try {
     if (isTauriRuntime()) {
-      return await runTauriSaveAs(activeDocId, notify, defaultName ?? "Scratchpad.md");
+      const saved = await runTauriSaveAs(activeDocId, notify, defaultName ?? "Scratchpad.md");
+      if (!saved) handFocusToEditor(null);
+      return saved;
     } else {
       return await runBrowserSaveAs(activeDocId, notify, sourceFormat);
     }
@@ -330,14 +333,11 @@ async function runTauriSaveAs(
   }
 
   try {
+    handFocusToEditor(activeDocId);
     const res = await fetch(`${API_BASE}${API_SAVE}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        documentId: activeDocId,
-        targetPath: normalizedPath,
-        format,
-      }),
+      body: JSON.stringify({ documentId: activeDocId, targetPath: normalizedPath, format }),
     });
     if (!res.ok) {
       // cr-6 (#1816 follow-up): this branch is `routes/save.ts`'s Save-As
@@ -348,8 +348,7 @@ async function runTauriSaveAs(
       // the source (generic `reason` text, raw error logged server-side —
       // see its `assertPathSafe` catch), so `body.message` is already plain
       // language here, not because this call passed through `sendApiError`.
-      // `body.error` is the structured code — append it as a details
-      // suffix, matching `triggerSave`'s `(${errorCode})` pattern.
+      // `body.error` is the structured code, appended as `triggerSave` does.
       const body = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
       notify(
         "error",

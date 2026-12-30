@@ -365,6 +365,29 @@ describe("plugin lifecycle: empty-init → content-arrival rehydrate → on-edit
     expect(loadCollapsed("/tmp/doc.md")).toEqual(new Set(["2::first section::0"]));
   });
 
+  it("a renamed file takes its folds along, and later ones are kept under the new name", () => {
+    saveCollapsed("/tmp/doc.md", new Set(["2::first section::0"]));
+    const spec = getPluginSpec("/tmp/doc.md");
+    const doc = fakeDoc([
+      heading(2, "First Section"),
+      para("body"),
+      heading(2, "Second"),
+      para("b"),
+    ]);
+    const send = (prev: unknown, meta: object) =>
+      spec.state.apply({ docChanged: false, getMeta: () => meta }, prev, {}, { doc });
+
+    const loaded = send(spec.state.init({}, { doc }), { type: "rehydrate" });
+    const moved = send(loaded, { type: "move", filePath: "/tmp/new.md" });
+    expect(moved.collapsed).toEqual(new Set(["2::first section::0"]));
+    expect(loadCollapsed("/tmp/new.md")).toEqual(new Set(["2::first section::0"]));
+
+    send(moved, { type: "toggle", hash: "2::second::0" });
+    expect(loadCollapsed("/tmp/new.md")).toEqual(new Set(["2::first section::0", "2::second::0"]));
+    // Another file made under the old name must not get them.
+    expect(loadCollapsed("/tmp/doc.md")).toEqual(new Set());
+  });
+
   it("rehydrate prunes against the now-populated doc and flips hasSeenContent", () => {
     // localStorage has one valid hash and one stale hash.
     saveCollapsed("/tmp/doc.md", new Set(["2::first section::0", "2::ghost::0"]));
