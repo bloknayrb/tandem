@@ -40,7 +40,7 @@ export function cleanCharacters(text: string, report: CopyReport): string {
   return withoutHidden(out, report);
 }
 
-function withoutHidden(text: string, report: CopyReport, clear = withoutHiddenText): string {
+export function withoutHidden(text: string, report: CopyReport, clear = withoutHiddenText): string {
   const out = clear(text);
   count(report, "character", [...text].length - [...out].length);
   return out;

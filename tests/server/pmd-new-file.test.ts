@@ -295,10 +295,12 @@ describe("hidden text (SPEC 4) stays out of the new file", () => {
     expect(fileHoldsHiddenText(made.text)).toBe(false);
   });
 
-  it("in front matter, and where a long title is cut", () => {
+  it("in front matter, and where a long name is cut", () => {
     const made = good(`---\ntitle: T${H}\nauthor: A${H}\n---\n\nb`);
     expect(made.meta).toEqual(["title: T", "author: A"]);
-    expect(fileHoldsHiddenText(good(`# ${"a".repeat(497)}${ENGLAND_FLAG}`).text)).toBe(false);
+    const cut = good(`---\nauthor: ${"a".repeat(497)}${ENGLAND_FLAG}\n---\n\nb`);
+    expect(fileHoldsHiddenText(cut.text)).toBe(false);
+    expect(cut.report.changes.character).toBe(2);
   });
 
   it("what an emoji, a flag, or a word needs stays", () => {

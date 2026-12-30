@@ -13,9 +13,8 @@
 import type { Root, RootContent } from "mdast";
 import { isMap, isScalar, isSeq, type Pair, parseDocument } from "yaml";
 import { startsWithProperties } from "../../../../shared/frontmatter.js";
-import { withoutHiddenText } from "../../../../shared/pmd/hidden.js";
 import { mdParser } from "../../md-parser.js";
-import { cleanCharacters } from "./characters.js";
+import { cleanCharacters, withoutHidden } from "./characters.js";
 import { type CopyReport, count, newReport } from "./report.js";
 
 export interface Meta {
@@ -36,7 +35,7 @@ const MAX_VALUE = 500;
 export function metaValue(text: string, report = newReport()): string | undefined {
   const line = cleanCharacters(text, report).replace(/\s+/g, " ").trim();
   // Again, as the cut can take the end off a flag.
-  const kept = withoutHiddenText([...line].slice(0, MAX_VALUE).join("")).trim();
+  const kept = withoutHidden([...line].slice(0, MAX_VALUE).join(""), report).trim();
   return kept === "" ? undefined : kept;
 }
 

@@ -360,7 +360,7 @@ describe(".pmd open, edit and Save", () => {
     expect(about()).toHaveLength(2);
   });
 
-  it("a file the busy parser could not check is checked for the next window", async () => {
+  it("a file the busy parser could not check is checked again", async () => {
     const reopen = await comesBack("hidden-busy.pmd");
     resetForTesting();
     openWindow();
@@ -370,10 +370,8 @@ describe(".pmd open, edit and Save", () => {
     await vi.waitFor(() => expect(parse).toHaveBeenCalledTimes(1), PARSED);
     parse.mockRestore();
     expect(saysHidden()).toEqual([]);
-    await new Promise((done) => setTimeout(done, 50));
-    openWindow();
     await vi.waitFor(() => expect(saysHidden()).toHaveLength(1), PARSED);
-  });
+  }, 30_000);
 
   it("an upload with no window there is not read from disk later", async () => {
     resetForTesting();

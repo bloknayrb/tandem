@@ -21,6 +21,8 @@ import { onNextOwnWindow, ownWindowSubscriberCount, pushNotification } from "../
 import { getDocument } from "../yjs/provider.js";
 import { getOpenDocs } from "./registry.js";
 
+const CHECK_AGAIN_MS = 5000;
+
 const told = new WeakSet<Y.Doc>();
 /** The files whose notice no window was there to show. */
 const waiting = new Set<string>();
@@ -72,7 +74,7 @@ export async function checkHiddenText(doc: Y.Doc, filePath: string): Promise<voi
 async function check(doc: Y.Doc, filePath: string): Promise<void> {
   try {
     const source = await readRegularFile(filePath);
-    if (source === "changing") return waitForWindow(filePath);
+    if (source === "changing") return checkLater(filePath);
     if (source === null || !mayHide(source.toString("utf-8"))) return;
     const prepared = await getAdapter("pmd").parse(source);
     // Hocuspocus may have put another Y.Doc in its place meanwhile.
@@ -81,9 +83,17 @@ async function check(doc: Y.Doc, filePath: string): Promise<void> {
     tellHiddenText(now, "holds", filePath);
   } catch (err) {
     const code = (err as NodeJS.ErrnoException | null)?.code ?? "unreadable";
-    if (code === "PARSE_BUSY") return waitForWindow(filePath);
+    if (code === "PARSE_BUSY") return checkLater(filePath);
     console.error("[Tandem] A .pmd was not checked for hidden text:", code);
   }
+}
+
+/** While another program writes the file, or the parser is too busy, for as long as it is open. */
+function checkLater(filePath: string): void {
+  setTimeout(() => {
+    const doc = openAt(filePath);
+    if (doc) void check(doc, filePath);
+  }, CHECK_AGAIN_MS).unref();
 }
 
 function openAt(filePath: string): Y.Doc | undefined {
