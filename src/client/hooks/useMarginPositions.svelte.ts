@@ -51,7 +51,7 @@ export interface CreateMarginPositionsOpts {
 
 export interface ComputeResult {
   positions: Map<string, number>;
-  /** See `MarginPositions.rowYById`. Same keys as `positions`. */
+  /** See `MarginPositions.rowYById`. `recompute` then takes out the ones without a mark. */
   rowYs: Map<string, number>;
   /** Annotations whose range resolved (i.e. we tried to read coords). */
   attempted: number;

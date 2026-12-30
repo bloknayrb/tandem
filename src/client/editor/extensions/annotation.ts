@@ -125,6 +125,8 @@ export function drawableRanges(doc: PmNode): (ann: Annotation, at: PmRangeResult
   return (ann, { from, to, method }) => {
     if (from >= to || from < 0 || to > doc.content.size) return false;
     if (method === "rel" || ann.textSnapshot === undefined) return true;
+    // `snapshotContradicts` says the same, with a console warning: here one per keystroke.
+    if (typeof ann.textSnapshot !== "string") return false;
     flat ??= pmDocFlatText(doc);
     return !snapshotContradicts(ann, flatTextForPmRange(doc, from, to, flat));
   };

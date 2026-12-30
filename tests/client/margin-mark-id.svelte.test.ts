@@ -2,7 +2,7 @@
 import { Editor } from "@tiptap/core";
 import Collaboration from "@tiptap/extension-collaboration";
 import { flushSync } from "svelte";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
 import { AnnotationExtension } from "../../src/client/editor/extensions/annotation";
@@ -88,7 +88,7 @@ describe("a comment whose words are not where it stands", () => {
   it("keeps its card's place, and gets no line and no mark", async () => {
     const ydoc = new Y.Doc();
     loadMarkdown(ydoc, `${TEXT}\n`);
-    const at = (id: string, from: number, to: number, textSnapshot: string) =>
+    const at = (id: string, from: number, to: number, textSnapshot: unknown) =>
       ({
         ...{ id, author: "user", type: "comment", content: "x", timestamp: 0 },
         ...{ status: "pending", range: { from, to }, textSnapshot },
@@ -97,15 +97,20 @@ describe("a comment whose words are not where it stands", () => {
       at("right", 0, 5, "alpha"),
       at("other-words", 6, 11, "delta"),
       at("point", 12, 12, "gone"),
+      at("not-text", 6, 11, 42),
     ];
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { margin, editor } = await mount(ydoc, comments);
     // happy-dom draws nothing: every place is the same one.
     editor.view.coordsAtPos = () => ({ top: 10, bottom: 30, left: 5, right: 5 });
     editor.view.dispatch(editor.state.tr);
     await new Promise((resolve) => requestAnimationFrame(resolve));
-    expect([...margin.byId.keys()]).toEqual(["right", "other-words", "point"]);
+    expect([...margin.byId.keys()]).toEqual(["right", "other-words", "point", "not-text"]);
     expect([...margin.rowYById.keys()]).toEqual(["right"]);
     const marked = [...editor.view.dom.querySelectorAll("[data-annotation-id]")];
     expect(marked.map((mark) => mark.getAttribute("data-annotation-id"))).toEqual(["right"]);
+    // It would, once for each key typed.
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 });
