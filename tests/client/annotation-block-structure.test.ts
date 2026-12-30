@@ -272,6 +272,58 @@ describe("a comment keeps its words when its block is rebuilt", () => {
     expect(env.get().status).toBe("dismissed");
   });
 
+  it("undoing the typing of a word that is also elsewhere dismisses the comment", async () => {
+    const env = commented("A fox jumps\n", { words: "fox" });
+    await alone(
+      env,
+      before("jumps", (c) => c.insertContent("fox ")),
+    );
+    const from = pmDocFlatText(env.editor.state.doc).lastIndexOf("fox");
+    const range = { from: off(from), to: off(from + 3) };
+    const relRange = anchorFlatRange(env.ydoc, range.from, range.to);
+    env.map.set("c1", { ...env.seeded, range, relRange });
+    await alone(
+      env,
+      before("fox", (c) => c.splitBlock()),
+    );
+    await step(env, "undo");
+    expect(env.highlighted()).toBe("fox");
+    await step(env, "undo");
+    expect(env.editor.getText()).toBe("A fox jumps");
+    expect(env.get().status).toBe("dismissed");
+    await step(env, "redo");
+    expect(env.highlighted()).toBe("fox");
+  });
+
+  it("undoing a move after an Enter goes back to the words as they were before the move", async () => {
+    const env = commented(PARAGRAPHS);
+    await alone(
+      env,
+      before("The", (c) => c.splitBlock()),
+    );
+    await alone(
+      env,
+      before("fox", (c) => c.insertContent("big ")),
+    );
+    expect(env.highlighted()).toBe("brown big fox");
+    await alone(env, ({ editor, at }) => {
+      const { tr } = editor.state;
+      const from = at("brown");
+      const words = editor.state.doc.slice(from, from + "brown big fox".length);
+      tr.deleteRange(from, from + "brown big fox".length);
+      editor.view.dispatch(tr.insert(tr.mapping.map(at("Last.")), words.content));
+    });
+    expect(env.highlighted()).toBe("brown big fox");
+    await step(env, "undo");
+    expect(env.highlighted()).toBe("brown big fox");
+    const { doc } = env.editor.state;
+    const at = relRangeToPmPositions(env.ydoc, doc, env.get().relRange!);
+    expect(at?.from).toBe(env.at("brown big fox"));
+    await step(env, "undo");
+    await step(env, "undo");
+    expect(env.highlighted()).toBe(WORDS);
+  });
+
   it("a second edit inside the words before the first is written does not lose them", async () => {
     const env = commented(PARAGRAPHS);
     before("The", (c) => c.splitBlock())(env);

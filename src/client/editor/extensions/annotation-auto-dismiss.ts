@@ -86,7 +86,7 @@ import {
   type UndoCandidate,
   undoneRegion,
 } from "./annotation-auto-dismiss-plan";
-import { findPast, type Rebuilds, rebuiltFrom } from "./annotation-rebuilds";
+import { findPast, type Rebuilds, rebuiltFrom, wordsStayed } from "./annotation-rebuilds";
 
 /**
  * How many of the user's edits after a dismissal may still type (or paste) its
@@ -276,6 +276,12 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
     };
     // Records this tab re-anchored because their block was rebuilt.
     const rebuilds = new Map<string, Rebuilds>();
+    /** The record's anchor `prev` was replaced by one on `text`, a copy of its words. */
+    const moved = (id: string, prev: RelativeRange, text: string) => {
+      remember(id, prev, text);
+      const known = rebuilds.get(id);
+      if (known) rebuilds.set(id, { ...known, now: text });
+    };
     // The text a record held when part of it last started changing here: the
     // start of a Backspace run, so its end can be undone or retyped whole.
     const seen = new Map<string, string>();
@@ -388,7 +394,7 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
         const at = t ? settled(doc, t) : null;
         const prev =
           at?.text === step.text ? writeKeep(ydoc, doc, { ...step, ...at }, batch.lookup) : null;
-        if (prev) remember(step.id, prev, step.text);
+        if (prev) moved(step.id, prev, step.text);
       } else if (step.kind === "rebuilt") {
         const at = t ? settled(doc, t) : null;
         if (at) follow(doc, { id: step.id, ...at }, step.was, batch.lookup);
@@ -464,14 +470,6 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
       follow(doc, { id, ...past }, known.now, lookup);
       return true;
     };
-    /** Whether the document still holds a text this rebuilt record had. */
-    const somewhere = (doc: PmNode, id: string): boolean => {
-      const known = rebuilds.get(id);
-      return (
-        !!known &&
-        [known.now, ...known.past.map((p) => p.text)].some((x) => flatOf(doc).includes(x))
-      );
-    };
 
     /**
      * Undoing a move takes the copy away and brings the original back:
@@ -490,12 +488,13 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
     /** One record whose start or end an undo or redo deleted. */
     const onUndoCandidate = (
       doc: PmNode,
+      oldDoc: PmNode,
       since: number,
       region: DocumentRange | null,
       lookup: PmAnchorLookup,
       { id, rel, collapsed, near, snapshot }: UndoCandidate,
     ) => {
-      if (followPast(doc, id, lookup) || undoMove(doc, id, rel, lookup)) return;
+      if (undoMove(doc, id, rel, lookup) || followPast(doc, id, lookup)) return;
       // Only a record whose text this tab knows (its memo, or a whole
       // snapshot) is dismissed: a redo must be able to bring it back.
       const text = rebuilds.get(id)?.now ?? memory.get(id)?.text ?? snapshot;
@@ -507,11 +506,12 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
       const kept = region && findRebuilt(ydoc, flatOf(doc), text, region, near, since);
       if (kept) {
         const prev = writeKeep(ydoc, doc, { id, range: kept, text }, lookup);
-        if (prev) remember(id, prev, text);
+        if (prev) moved(id, prev, text);
         return;
       }
-      // Its words may be in the document although its old anchors are not on them.
-      if (somewhere(doc, id)) return;
+      // Its words may be in the document although none of its anchors is on them.
+      const known = rebuilds.get(id);
+      if (known && wordsStayed(known, flatOf(oldDoc), flatOf(doc))) return;
       if (writeDismiss(ydoc, doc, id)) remember(id, rel, text);
     };
 
@@ -533,20 +533,23 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
           if (back) writeRestore(ydoc, id, back.range);
         }
         if (!undo) return;
+        // A later batch in the same tick moved things: look at the whole doc
+        // (only text this undo rebuilt counts either way).
+        const where = unchanged
+          ? region
+          : { from: toFlatOffset(0), to: toFlatOffset(flatOf(doc).length) };
         // Words deleted from the text before its block was rebuilt are back, beside
         // the present anchor and inside an older one.
-        for (const id of [...rebuilds.keys()]) {
+        // Elsewhere this undo changed nothing, and a session can have many to try.
+        const start = where ? flatOffsetToPmPos(doc, where.from) : 0;
+        const end = where ? flatOffsetToPmPos(doc, where.to) : 0;
+        for (const id of where ? [...rebuilds.keys()] : []) {
           const live = liveSpan(ydoc, doc, (annotations.get(id) as Annotation).relRange, lookup);
-          if (!live || !hasContent(doc, live.from, live.to)) continue;
-          followPast(doc, id, lookup, live);
+          if (!live || live.to < start || live.from > end) continue;
+          if (hasContent(doc, live.from, live.to)) followPast(doc, id, lookup, live);
         }
-        for (const c of planUndoDeletion(ydoc, annotations, doc, undo.ds)) {
-          // A later batch in the same tick moved things: search the whole doc
-          // (only text this undo rebuilt counts either way).
-          const where = unchanged
-            ? region
-            : { from: toFlatOffset(0), to: toFlatOffset(pmDocFlatText(doc).length) };
-          onUndoCandidate(doc, undo.since, where, lookup, c);
+        for (const c of planUndoDeletion(ydoc, annotations, doc, undo.ds, lookup)) {
+          onUndoCandidate(doc, oldState.doc, undo.since, where, lookup, c);
         }
       });
     };

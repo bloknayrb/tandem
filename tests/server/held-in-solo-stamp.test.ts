@@ -150,6 +150,12 @@ describe("the server-side heldInSolo stamp (#1769)", () => {
       browserWrite(() => annMap().set("m1", moved));
       expect(rec("m1")).toEqual(moved);
     }
+    // A record of an older version is written back without its old fields.
+    withMcp(doc, () => annMap().set("old", userComment("old", { directedAt: "claude" })));
+    setCtrlMode("solo");
+    const { directedAt: _gone, ...now } = rec("old");
+    browserWrite(() => annMap().set("old", { ...now, range: { from: 9, to: 14 } }));
+    expect(rec("old").heldInSolo).toBeUndefined();
     // Moved and edited in one write is an edit.
     browserWrite(() =>
       annMap().set("m1", { ...rec("m1"), range: { from: 1, to: 2 }, content: "x" }),

@@ -18,7 +18,7 @@ export interface Rebuilds {
 }
 
 /** How many past anchors {@link Rebuilds} keeps, for a long walk back through undo. */
-const MAX_PAST = 200;
+const MAX_PAST = 64;
 
 /** `known` after its anchor `rel`, which held `was`, was replaced by one holding `now`. */
 export function rebuiltFrom(
@@ -78,4 +78,19 @@ export function findPast(
     if (!some && standing(ydoc, rel)) some = { range, text: held };
   }
   return some;
+}
+
+/** How many times `text` is in `flat`. */
+const copies = (flat: string, text: string) => (text ? flat.split(text).length - 1 : 0);
+
+/**
+ * Whether an undo or redo that took a rebuilt record's anchor away left its words,
+ * as they were at some time, in the document. Another copy of a common word is not
+ * them: then this undo removed one.
+ */
+export function wordsStayed(known: Rebuilds, before: string, after: string): boolean {
+  return [...new Set([known.now, ...known.past.map((p) => p.text)])].some((text) => {
+    const left = copies(after, text);
+    return left > 0 && left >= copies(before, text);
+  });
 }

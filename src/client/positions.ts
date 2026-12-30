@@ -56,14 +56,25 @@ function textblockFlatLength(node: PmNode): number {
  * matching the server's getElementText() separator convention.
  */
 function pmNodeFlatTextLength(node: PmNode): number {
-  if (node.isTextblock) return textblockFlatLength(node);
+  const known = flatLengths.get(node);
+  if (known !== undefined) return known;
   let len = 0;
-  for (let i = 0; i < node.childCount; i++) {
-    if (i > 0) len += 1; // FLAT_SEPARATOR between block children
-    len += pmNodeFlatTextLength(node.child(i));
+  if (node.isTextblock) len = textblockFlatLength(node);
+  else {
+    for (let i = 0; i < node.childCount; i++) {
+      if (i > 0) len += 1; // FLAT_SEPARATOR between block children
+      len += pmNodeFlatTextLength(node.child(i));
+    }
   }
+  flatLengths.set(node, len);
   return len;
 }
+
+/**
+ * A ProseMirror node never changes, and an edit keeps the nodes it did not touch.
+ * One edit in a long list asks for the length of every item once per comment in it.
+ */
+const flatLengths = new WeakMap<PmNode, number>();
 
 /**
  * The CHARACTERS behind the two length functions above.

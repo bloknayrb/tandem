@@ -666,6 +666,7 @@ export function planUndoDeletion(
   annotations: Y.Map<unknown>,
   doc: PmNode,
   ds: DeleteSet,
+  lookup: PmAnchorLookup,
 ): UndoCandidate[] {
   const out: UndoCandidate[] = [];
   annotations.forEach((value, key) => {
@@ -676,7 +677,7 @@ export function planUndoDeletion(
     if (ann.status !== "pending" || !rel) return;
     const startGone = deletedIn(ds, rel.fromRel);
     if (!startGone && !deletedIn(ds, rel.toRel)) return;
-    const live = relRangeToPmPositions(ydoc, doc, rel);
+    const live = relRangeToPmPositions(ydoc, doc, rel, lookup);
     // Its start went in this undo; whether the rest did is the caller's call
     // (a move's anchor need not collapse cleanly when its copy is removed).
     const collapsed = startGone && isEmptied(doc, live);
