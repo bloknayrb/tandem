@@ -158,7 +158,8 @@ try {
     }
     console.log(`pmd.wasm reproduces: ${sha256}`);
   } else {
-    // Its bytes only: cargo marks what it builds as a program.
+    // Its bytes only, in a new file: cargo marks what it builds as a program.
+    rmSync(wasmPath, { force: true });
     writeFileSync(wasmPath, readFileSync(built));
     writeFileSync(noticesPath, notices);
     writeFileSync(pinPath, `${JSON.stringify({ ...pin, sha256 }, null, 2)}\n`);

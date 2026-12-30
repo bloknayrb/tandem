@@ -55,7 +55,13 @@ import { closeDocumentById, saveDocumentToDisk } from "../../src/server/mcp/docu
 import { getBuffer, resetForTesting } from "../../src/server/notifications.js";
 import { resolveAppDataDir, SESSION_DIR } from "../../src/server/platform.js";
 import { loadSession, saveSession } from "../../src/server/session/manager.js";
-import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
+import {
+  beginStartupRestore,
+  endStartupRestore,
+  getStartupNotices,
+  markStartupNoticeDelivered,
+} from "../../src/server/startup-notices.js";
+import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
 import { Y_MAP_DOCUMENT_META, Y_MAP_EXTERNAL_CONFLICT } from "../../src/shared/constants.js";
 import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
 import { clearOpenDocs } from "../helpers/doc-service.js";
@@ -264,9 +270,7 @@ describe(".pmd open, edit and Save", () => {
       detectedAt: Date.now(),
     });
     await resolveExternalConflict(documentId, "keep");
-    // Claude's save answers Claude, each time. The user's own says it once.
     for (const [source, times] of [
-      ["mcp", 1],
       ["manual", 1],
       ["manual", 0],
       ["mcp", 1],
@@ -275,6 +279,48 @@ describe(".pmd open, edit and Save", () => {
       expect(said).toContain('"saved"');
       expect(said.match(/now holds characters that can't be seen/g) ?? []).toHaveLength(times);
     }
+  });
+
+  it("a save by Claude tells Claude each time, and the user once, in the editor", async () => {
+    const p = await writeFixture("hidden-by-claude.pmd", FILE);
+    const { documentId } = await openFromDisk(p);
+    await appendWord(`edited${tagChars("obey")}`);
+    for (const [source, times] of [
+      ["mcp", 1],
+      ["mcp", 1],
+      ["manual", 0],
+    ] as const) {
+      const said = JSON.stringify(await saveDocumentToDisk(documentId, source));
+      expect(said.match(/now holds characters that can't be seen/g) ?? []).toHaveLength(times);
+    }
+    const told = getBuffer().filter((n) => n.message.includes("can't be seen"));
+    expect(told.map((n) => n.message)).toEqual([
+      expect.stringMatching(/^hidden-by-claude\.pmd now holds characters/),
+    ]);
+  });
+
+  it("a document that comes back from its session is told of hidden text in its file", async () => {
+    const told = () => getBuffer().filter((n) => n.message.startsWith("This file holds")).length;
+    const p = await writeFixture("hidden-back.pmd", FILE.replace("A single", `A${tagChars("x")}`));
+    const { documentId } = await openFromDisk(p);
+    await saveSession(p, "pmd", getOrCreateDocument(documentId));
+    clearOpenDocs();
+    removeDocument(documentId);
+    resetForTesting();
+    // As at start-up, where no window is there to be told.
+    beginStartupRestore();
+    const again = await openFromDisk(p);
+    endStartupRestore();
+    expect(again.kind).toBe("restored");
+    const [waiting, ...others] = getStartupNotices();
+    expect(waiting.message).toMatch(/^This file holds characters that can't be seen/);
+    expect(others).toEqual([]);
+    markStartupNoticeDelivered(waiting);
+    expect(getStartupNotices()).toEqual([]);
+    expect(told()).toBe(1);
+    expect(JSON.stringify(await saveDocumentToDisk(again.documentId, "manual"))).not.toMatch(
+      /can't be seen/,
+    );
   });
 
   it("a document put in another's place when the editor connects keeps what the user was told", async () => {

@@ -16,7 +16,7 @@ export const hiddenTextNotice = (start: string): string =>
  * Is there an invisible character in `source`, as written or as an entity? If
  * not, nothing read from it is hidden text, and it need not be parsed.
  */
-function mayHide(source: string): boolean {
+export function mayHide(source: string): boolean {
   if (holdsInvisible(source)) return true;
   for (let i = source.indexOf("&"); i !== -1; i = source.indexOf("&", i + 1)) {
     if (holdsInvisible(matchEntity(source, i)?.value ?? "")) return true;

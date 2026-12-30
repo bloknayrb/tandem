@@ -26,11 +26,19 @@ import {
   Y_MAP_USER_AWARENESS,
 } from "../../shared/constants.js";
 import { withFileSync, withInternal } from "../../shared/origins.js";
+import type { TandemNotification } from "../../shared/types.js";
 import { generateNotificationId } from "../../shared/utils.js";
 import { attachObservers, clearFileSyncContext, getFileSyncContext } from "../events/queue.js";
 import { getAdapter, type LoadIssue, type Prepared } from "../file-io/index.js";
+import { hiddenTextNotice, mayHide } from "../file-io/pmd/hidden-text.js";
 import { pushNotification } from "../notifications.js";
 import { deleteSession } from "../session/manager.js";
+import {
+  addStartupNotice,
+  isStartupRestoreInProgress,
+  onStartupNoticeDelivered,
+  removeStartupNotice,
+} from "../startup-notices.js";
 import { applyAfterSwap, captureForSwap } from "./attribution.js";
 import { bumpContentGeneration } from "./content-generation.js";
 import { markClean } from "./dirty.js";
@@ -92,16 +100,54 @@ export function notifyReloadIssues(doc: Y.Doc, prepared: Prepared, filePath: str
   for (const issue of prepared.issues) notifyIssue(issue, ctx);
 }
 
-/** Tell the user about one LoadIssue. This is its only user-facing half. */
+/**
+ * A `.pmd` document that came back from its session was not read from its file,
+ * so the file is read for hidden text alone. Best effort: the document is open
+ * whatever becomes of this.
+ */
+export async function tellOfHiddenText(
+  doc: Y.Doc,
+  format: string,
+  resolved: string,
+): Promise<void> {
+  if (format !== "pmd") return;
+  try {
+    const source = await fs.readFile(resolved);
+    if (!mayHide(source.toString("utf-8"))) return;
+    const prepared = await prepareContent(format, source);
+    if (prepared.format !== "pmd" || !hiddenTextIsNews(doc, prepared.hidden)) return;
+    notifyHiddenText("This file holds", resolved);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | null)?.code ?? "unreadable";
+    console.error("[Tandem] A restored .pmd was not checked for hidden text:", code);
+  }
+}
+
+/** Tell the user, in the editor, that a file holds hidden text. */
+export function notifyHiddenText(start: string, filePath: string): void {
+  const ctx = { displayName: path.basename(filePath), dedupSource: path.resolve(filePath) };
+  notifyIssue({ message: hiddenTextNotice(start) }, ctx);
+}
+
+/**
+ * Tell the user about one LoadIssue. This is its only user-facing half. No
+ * window is there yet while the last run's tabs come back, so the first one to
+ * connect gets it, and only that one: the file may have changed by the next.
+ */
 function notifyIssue(issue: LoadIssue, ctx: PopulateContext): void {
-  pushNotification({
+  const dedupKey = `load-other:${ctx.dedupSource}`;
+  const notice: TandemNotification = {
     id: generateNotificationId(),
     type: "annotation-error",
     severity: "warning",
     message: issue.message,
-    dedupKey: `load-other:${ctx.dedupSource}`,
+    dedupKey,
     timestamp: Date.now(),
-  });
+  };
+  pushNotification(notice);
+  if (!isStartupRestoreInProgress()) return;
+  addStartupNotice(notice);
+  onStartupNoticeDelivered(dedupKey, () => removeStartupNotice(dedupKey));
 }
 
 /**

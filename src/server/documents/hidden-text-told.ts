@@ -10,15 +10,15 @@ const told = new WeakSet<Y.Doc>();
 
 /**
  * The file of `doc` was read or written, and holds hidden text or none: is
- * that news to the user? `heard`: this read or write tells the user, if it is.
+ * that news to the user? They are told now, if it is.
  */
-export function hiddenTextIsNews(doc: Y.Doc, hidden: boolean, heard = true): boolean {
+export function hiddenTextIsNews(doc: Y.Doc, hidden: boolean): boolean {
   if (!hidden) {
     told.delete(doc);
     return false;
   }
   const news = !told.has(doc);
-  if (heard) told.add(doc);
+  told.add(doc);
   return news;
 }
 
