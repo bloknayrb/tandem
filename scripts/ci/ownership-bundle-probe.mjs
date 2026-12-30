@@ -41,12 +41,11 @@
  * sample document, no wizard. Only its own child is ever killed.
  *
  * Exit 0 = the expectation holds; 1 = it does not; 3 = could not evaluate (no
- * bundle, never healthy, no session line). Two test seams, never used by a
- * workflow step (the wiring test pins every step's `run`):
- *  - `--entry=<file>` boots that script instead of the bundle, so the whole boot
- *    path — the environment it builds, the ids it reads back — runs against
- *    fixture servers in tests/scripts/fixtures/;
- *  - `--stderr-file=<path> --ids=<a>,<b>` skips the boot and judges a captured
+ * bundle, never healthy, no session line). Two more arguments:
+ *  - `--entry=<file>` boots that script instead of the bundle. release-trial.yml
+ *    points it at the server inside a built Mac app, and tests/scripts/fixtures/
+ *    holds fixture servers that run the whole boot path;
+ *  - `--stderr-file=<path> --ids=<a>,<b>`, for tests only, skips the boot and judges a captured
  *    log, so the verdict-to-exit mapping is tested by spawning this script.
  *
  * Residual: the server kills whatever holds its two ports at boot, so a port

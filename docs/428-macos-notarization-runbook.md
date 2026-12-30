@@ -247,8 +247,8 @@ missing.
   missing a stapled notarization ticket. Uses `codesign --verify --deep
   --strict` plus `xcrun stapler validate` (offline, deterministic — no `spctl`
   CI flakiness).
-- **`tauri-release.yml` → "Smoke-test bundled sidecar (macOS arm64)"** — boots
-  the bundled `node-sidecar` on Apple Silicon and checks it serves `/health`,
+- **`tauri-release.yml` → "Smoke-test bundled sidecar (macOS)"** — boots
+  the bundled `node-sidecar` on both Mac legs and checks it serves `/health`,
   so a signed but dead-on-arrival app still fails the release.
 - **`release-check` job** — fails if any matrix build (incl. either macOS arch)
   failed, blocking a half-signed release.
