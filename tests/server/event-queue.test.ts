@@ -281,6 +281,28 @@ describe("origin filtering", () => {
     cleanup();
   });
 
+  // Claude resolved it; the browser's write only carries where its words are now.
+  it.each(["accepted", "dismissed"])(
+    "does NOT emit when an already %s one only moves",
+    (status) => {
+      const map = doc.getMap(Y_MAP_ANNOTATIONS);
+      const decided = {
+        id: "ann_moved",
+        type: "comment",
+        author: "claude",
+        content: "fix this",
+        status,
+        textSnapshot: "broken",
+        range: { from: 0, to: 6 },
+      };
+      doc.transact(() => map.set("ann_moved", decided), MCP_ORIGIN);
+      const { events, cleanup } = collectEvents();
+      map.set("ann_moved", { ...decided, range: { from: 5, to: 11 } });
+      expect(events).toHaveLength(0);
+      cleanup();
+    },
+  );
+
   it("emits annotation:dismissed when claude annotation is dismissed", () => {
     const { events, cleanup } = collectEvents();
     const map = doc.getMap(Y_MAP_ANNOTATIONS);

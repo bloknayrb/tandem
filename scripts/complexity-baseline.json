@@ -67,7 +67,7 @@
     "src/server/documents/reload-remap.ts|Function 'remapOne'": 24,
     "src/server/documents/reload-remap.ts|Function 'uniqueMovedMatch'": 18,
     "src/server/events/delivery-state.ts|Function 'getKeyedDeliveryState'": 18,
-    "src/server/events/observers/annotations.ts|Method 'derive'": 21,
+    "src/server/events/observers/annotations.ts|Method 'derive'": 17,
     "src/server/events/observers/ctrl-chat.ts|Arrow function": 34,
     "src/server/events/observers/ctrl-meta.ts|Arrow function": 28,
     "src/server/events/queue.ts|Function 'pushEvent'": 28,
