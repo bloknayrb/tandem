@@ -31,12 +31,12 @@
 
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { relRangeToPmPositions } from "../../src/client/positions";
+import { pmPosToFlatOffset, relRangeToPmPositions } from "../../src/client/positions";
 import { loadMarkdown } from "../../src/server/file-io/markdown";
 import { extractText } from "../../src/server/mcp/document-model";
 import { flatOffsetToRelPos } from "../../src/server/positions";
 import { relPosToFlatOffset } from "../../src/server/rel-pos-flat";
-import { toFlatOffset } from "../../src/shared/positions/types";
+import { toFlatOffset, toPmPos } from "../../src/shared/positions/types";
 import { productionSchema, yDocToPmNode } from "./editor-roundtrip-harness.js";
 
 function docPair(markdown: string) {
@@ -387,5 +387,21 @@ describe("server flat offsets and client PM positions name the same character", 
     expect(at, "the anchor resolves").not.toBeNull();
     expect(at!.to - at!.from, "the range spans the break's one PM position").toBe(1);
     expect(pmDoc.textBetween(at!.from, at!.to, "\n", "\n"), "and covers the break").toBe("\n");
+  });
+});
+
+describe("a ProseMirror position in a document asked about many times", () => {
+  it.each([
+    "# Head 😀\n\nOne two.\n\n- a\n- b\n  - c\n\n> quote\n>\n> more\n\n### Low\n\nLast  \nline.\n",
+    "Only one.\n",
+    "# Ends on a heading\n\n---\n\n## Last\n",
+    "",
+  ])("reads the same offset from the index as from a walk: %j", (markdown) => {
+    const { pmDoc } = docPair(markdown);
+    // A copy is another object, so its first question is answered by walking.
+    const walked = (pos: number) => pmPosToFlatOffset(pmDoc.copy(pmDoc.content), toPmPos(pos));
+    for (let pos = 0; pos <= pmDoc.content.size + 1; pos++) {
+      expect([pos, pmPosToFlatOffset(pmDoc, toPmPos(pos))]).toEqual([pos, walked(pos)]);
+    }
   });
 });

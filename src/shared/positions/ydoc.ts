@@ -579,6 +579,31 @@ export function anchorFlatRange(
 }
 
 /**
+ * `rel` minted again where it now points. An undo gives deleted text back as new
+ * items, and only the tab that undid it can follow an old anchor into them. Minted
+ * again it resolves everywhere, without `anchorFlatRange`'s two walks from the top
+ * of the document. Only for an anchor the caller has found to hold its text.
+ */
+export function mintAgain(doc: Y.Doc, rel: RelativeRange): RelativeRange | null {
+  const end = (json: SerializedRelPos): SerializedRelPos | null => {
+    const at = Y.createAbsolutePositionFromRelativePosition(
+      Y.createRelativePositionFromJSON(json),
+      doc,
+    );
+    if (!at) return null;
+    const rpos = Y.createRelativePositionFromTypeIndex(at.type, at.index, at.assoc);
+    return toSerializedRelPos(Y.relativePositionToJSON(rpos));
+  };
+  try {
+    const fromRel = end(rel.fromRel);
+    const toRel = end(rel.toRel);
+    return fromRel && toRel ? { fromRel, toRel } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * `anchorFlatRange`'s mint (same assoc pair, same all-or-nothing rule) for the
  * whole text of a block already in hand, so a caller walking the body does not
  * re-resolve each endpoint from the top of the fragment. Used by the authorship

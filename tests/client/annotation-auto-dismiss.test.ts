@@ -633,16 +633,26 @@ describe("auto-dismiss on deleted text", () => {
     env.ydoc.on("update", () => {
       updates += 1;
     });
+    // Nor does it walk the document for each: on 5 MB, 1,000 records froze the editor.
+    let walks = 0;
+    const body = env.ydoc.getXmlFragment("default");
+    const toArray = body.toArray.bind(body);
+    body.toArray = () => {
+      walks += 1;
+      return toArray();
+    };
     for (const [act, count] of [
       ["undo", back],
       ["redo", dismissed],
       ["undo", back],
     ] as const) {
       updates = 0;
+      walks = 0;
       um[act]();
       await settle();
-      expect([act, count()]).toEqual([act, words.length]);
       expect(updates).toBeLessThanOrEqual(3);
+      expect(walks).toBeLessThan(10);
+      expect([act, count()]).toEqual([act, words.length]);
     }
     expect(dismissed()).toBe(0);
   });

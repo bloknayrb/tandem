@@ -590,7 +590,7 @@ export function findUndone(
   flat: string,
   memo: Remembered,
   lookup: PmAnchorLookup,
-): { range: DocumentRange; text: string } | null {
+): { range: DocumentRange; text: string; held?: RelativeRange } | null {
   const texts = memoTexts(memo);
   for (const rel of memo.rels) {
     const at = relRangeToPmPositions(ydoc, doc, rel, lookup);
@@ -606,7 +606,8 @@ export function findUndone(
         to: toFlatOffset(from + text.length),
       };
       const range = findIn(flat, text, region, from);
-      if (range && range.from <= from && range.to >= to) return { range, text };
+      if (!range || range.from > from || range.to < to) continue;
+      return { range, text, ...(back === text ? { held: rel } : {}) };
     }
   }
   return null;

@@ -56,7 +56,7 @@ import { Y_MAP_ANNOTATIONS } from "../../../shared/constants";
 import { withBrowser } from "../../../shared/origins";
 import type { DocumentRange, RelativeRange } from "../../../shared/positions/types";
 import { toFlatOffset, toPmPos } from "../../../shared/positions/types";
-import { anchorFlatRange } from "../../../shared/positions/ydoc";
+import { anchorFlatRange, mintAgain } from "../../../shared/positions/ydoc";
 import { sanitizeAnnotation } from "../../../shared/sanitize";
 import type { Annotation } from "../../../shared/types";
 import { withoutResolutionProvenance } from "../../panels/resolution-provenance";
@@ -208,15 +208,18 @@ function spanText(doc: PmNode, span: { from: number; to: number }): string {
   );
 }
 
-/** Back to pending over `range`, with an anchor every replica can resolve. */
-function writeRestore(ydoc: Y.Doc, id: string, range: DocumentRange): void {
+/**
+ * Back to pending over `range`, with an anchor every replica can resolve. `held`:
+ * a past anchor known to cover exactly `range`.
+ */
+function writeRestore(ydoc: Y.Doc, id: string, range: DocumentRange, held?: RelativeRange): void {
   const map = ydoc.getMap(Y_MAP_ANNOTATIONS);
   const raw = map.get(id) as Annotation | undefined;
   if (!raw) return;
   const ann = sanitizeAnnotation(raw, quiet);
   if (ann.status !== "dismissed" || ann.dismissReason !== "text-deleted") return;
   const { relRange: _old, ...rest } = withoutResolutionProvenance(ann);
-  const relRange = anchorFlatRange(ydoc, range.from, range.to);
+  const relRange = (held && mintAgain(ydoc, held)) ?? anchorFlatRange(ydoc, range.from, range.to);
   const next: Annotation = { ...rest, status: "pending", range, ...(relRange ? { relRange } : {}) };
   withBrowser(ydoc, () => map.set(id, next));
 }
@@ -452,9 +455,9 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
         if (left > 1 && memory.has(id)) retypeLeft.set(id, left - 1);
         else {
           retypeLeft.delete(id);
-          cutIds.delete(id);
         }
       }
+      for (const id of cutIds) if (!retypeLeft.has(id)) cutIds.delete(id);
       const cut = trs.some((tr) => tr.getMeta("uiEvent") === "cut");
       const paste = trs.some((tr) => tr.getMeta("uiEvent") === "paste");
       const inserted = retypeLeft.size > 0 ? insertedFlatRanges(trs, newState.doc) : [];
@@ -473,14 +476,17 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
         });
         if (!unchanged || inserted.length === 0) return;
         const flat = flatOf(doc);
-        for (const id of retypeLeft.keys()) {
-          const memo = memory.get(id);
-          if (!memo || steps.some((s) => s.id === id) || !isTextDeleted(annotations.get(id))) {
-            continue;
+        withBrowser(ydoc, () => {
+          for (const id of retypeLeft.keys()) {
+            const memo = memory.get(id);
+            if (!memo || steps.some((s) => s.id === id) || !isTextDeleted(annotations.get(id))) {
+              continue;
+            }
+            const cutPaste = paste && cutIds.has(id);
+            const span = findRetype(ydoc, doc, flat, memo, inserted, cutPaste, lookup);
+            if (span) writeRestore(ydoc, id, span);
           }
-          const span = findRetype(ydoc, doc, flat, memo, inserted, paste && cutIds.has(id), lookup);
-          if (span) writeRestore(ydoc, id, span);
-        }
+        });
       });
     };
 
@@ -569,7 +575,7 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
             // text again and dismisses it again, and a further undo restores it.
             if (!isTextDeleted(annotations.get(id))) continue;
             const back = findUndone(ydoc, doc, flatOf(doc), memo, lookup);
-            if (back) writeRestore(ydoc, id, back.range);
+            if (back) writeRestore(ydoc, id, back.range, back.held);
           }
         });
         if (!undo) return;
