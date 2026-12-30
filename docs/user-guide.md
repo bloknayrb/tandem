@@ -34,9 +34,9 @@ When all three are ticked the strip says "You're ready!" and closes itself a few
 
 ![The getting-started checklist above the welcome document](screenshots/08-onboarding-tutorial.png)
 
-**On first run:** the integration wizard walks you through connecting Claude Code, in both the desktop app and the browser — there's no need to run `tandem setup` from a terminal. In the desktop app the server is already running; with the npm install, start it with `tandem` first. You can reopen the wizard any time from **Settings → AI Assistant**, or (desktop app only) the tray's "Setup AI Assistant" item. The wizard's **More integrations** section also has an **AI models** row ("Set up a local AI model, such as Ollama, LM Studio or llama.cpp") whose **Set up** button opens Settings → Models & chat. If the wizard opened by itself on a new install and you connected Claude Code or Claude Desktop, Tandem offers once, afterwards, an optional window to add a [local model](#local-models).
+**On first run:** the integration wizard walks you through connecting your AI app (Claude Code, Claude Desktop, OpenCode, or Codex), in both the desktop app and the browser — there's no need to run `tandem setup` from a terminal. In the desktop app the server is already running; with the npm install, start it with `tandem` first. You can reopen the wizard any time from **Settings → AI Assistant**, or (desktop app only) the tray's "Setup AI Assistant" item. The wizard's **More integrations** section also has an **AI models** row ("Set up a local AI model, such as Ollama, LM Studio or llama.cpp") whose **Set up** button opens Settings → Models & chat. If the wizard opened by itself on a new install and you connected Claude Code or Claude Desktop, Tandem offers once, afterwards, an optional window to add a [local model](#local-models).
 
-![The integration wizard listing each Claude client it found, with the settings file it will write to](screenshots/13-setup-wizard.png)
+![The integration wizard listing each AI app it found, with the settings file it will write to](screenshots/13-setup-wizard.png)
 
 ## The Editor
 

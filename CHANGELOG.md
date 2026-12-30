@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Tandem runs any Codex from 0.165 on, new versions included.** When you choose Codex as the assistant Tandem runs, Tandem used to start only 0.179 and 0.180, the versions it was tested with. It now asks the Codex you have what it can do, turns everything off that Tandem doesn't use, and starts it. It still doesn't start a Codex when a setting on your computer turns one of those things back on.
+- **The setup window speaks for every app it connects.** It is now called **Connect your AI to Tandem** and names Claude Code, Claude Desktop, OpenCode, and Codex, and "AI not connected" no longer tells you to start Claude Code if you use another app.
 
 ### Fixed
 

@@ -1193,10 +1193,9 @@ test("13-setup-wizard", async ({ page }) => {
             },
             {
               target: {
-                label: "Claude Desktop",
-                configPath:
-                  "/Users/you/Library/Application Support/Claude/claude_desktop_config.json",
-                kind: "claude-desktop",
+                label: "Codex",
+                configPath: "/Users/you/.codex/config.toml",
+                kind: "codex",
               },
               status: "missing",
             },
@@ -1226,7 +1225,7 @@ test("13-setup-wizard", async ({ page }) => {
     "Already connected — we'll refresh it",
   );
   await expect(page.locator(".itc-status").nth(1)).toHaveText(
-    "Ready to connect (settings file will be created)",
+    "Ready to connect. Codex will read, comment, reply, and resolve or revise comments without asking. It asks before it edits a document, unless your Codex settings allow that.",
   );
   await page.waitForTimeout(400);
 

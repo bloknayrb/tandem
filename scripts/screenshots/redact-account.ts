@@ -257,9 +257,8 @@ const NAME_CHAR = "[A-Za-z0-9_-]";
  * Masking the prefix cannot help with an account name that collides with a
  * segment BELOW the home directory, because nothing distinguishes that from a
  * real second occurrence. On a machine whose account is `claude`, `json`,
- * `appdata`, `roaming` or `config`, slot 13's own paths
- * (`C:\Users\you\AppData\Roaming\Claude\claude_desktop_config.json`,
- * `/home/you/.claude.json`) contain a bounded run of the account name and
+ * `codex`, `config` or `toml`, slot 13's own paths (`/Users/you/.claude.json`,
+ * `/Users/you/.codex/config.toml`) contain a bounded run of the account name and
  * report. Nothing here can tell those from a leak, and stopping the capture is
  * the correct side to err on — but it IS a class, not a single case, and a
  * capture run under one of those accounts will need a human decision rather
