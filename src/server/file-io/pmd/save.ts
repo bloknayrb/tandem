@@ -46,6 +46,7 @@ export { PmdSaveError };
 
 import { canonicalizeDisk, dropsInWrittenBlock, normalizeForPmd, readBack } from "./normalize.js";
 import { type Entry, type Mode, pairSiblings } from "./pair.js";
+import { pushAll } from "./push-all.js";
 import {
   countsUp,
   type ListAt,
@@ -307,7 +308,7 @@ function emitSiblings(
           ? gapBefore(undefined, e, ctx, 0)
           : 0
         : gapBefore(entries[k - 1], e, ctx, defaultGap);
-    out.push(...gapLines(entries[k - 1], e, gap, ctx));
+    pushAll(out, gapLines(entries[k - 1], e, gap, ctx));
     // A paragraph written, kept under definitions written anew, or newly next to them.
     const prev = entries[k - 1];
     const guard =
@@ -316,7 +317,7 @@ function emitSiblings(
       const rest = lines.slice(1).map((l) => l.text);
       lines[0] = { ...lines[0], text: guardUnderDefinitions(lines[0].text, before?.node, rest) };
     }
-    out.push(...lines);
+    pushAll(out, lines);
   });
   return out;
 }
@@ -558,11 +559,11 @@ function emitList(
     };
     if (k > 0) {
       const gap = gapBefore(entries[k - 1], e, ctx, list.spread ? 1 : 0);
-      out.push(...gapLines(entries[k - 1], e, gap, ctx));
+      pushAll(out, gapLines(entries[k - 1], e, gap, ctx));
     }
     const near = nearestDisk(entries, k);
     const nearItem = near === undefined ? undefined : disk.items[near];
-    out.push(...emitItem(item, list, k, ctx, { counting, disk, avoid, near: nearItem }));
+    pushAll(out, emitItem(item, list, k, ctx, { counting, disk, avoid, near: nearItem }));
   });
   return out;
 }

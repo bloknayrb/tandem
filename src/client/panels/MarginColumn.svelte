@@ -37,7 +37,7 @@ interface Props {
   annotations: readonly Annotation[];
   /** Computed top offset in pixels (relative to the positioning layer), keyed by annotation id. */
   positions: ReadonlyMap<string, number>;
-  /** Where each leader line meets the text, same origin and keys as `positions`.
+  /** Where each leader line meets the text, same origin as `positions`. No line without.
    *  Drawing only: never an input to crowding or the collision sweep. */
   rowYs: ReadonlyMap<string, number>;
   side: "left" | "right";
@@ -409,12 +409,12 @@ async function handleAnnotationContextMenu(e: MouseEvent) {
 const leaderLines = $derived(
   placeable.flatMap((ann) => {
     const top = positions.get(ann.id);
-    if (top === undefined) return [];
+    const y = rowYs.get(ann.id);
+    if (top === undefined || y === undefined) return [];
     // The leader points AT a card that says "From: <reviewer>", so a promoted
     // import keeps the muted import stroke (#1714), otherwise the line and the
     // card it lands on disagree about whose comment it is.
     const author = getDisplayAuthor(ann);
-    const y = rowYs.get(ann.id) ?? top;
     const reach = leaders.reachById.get(ann.id);
     return {
       id: ann.id,

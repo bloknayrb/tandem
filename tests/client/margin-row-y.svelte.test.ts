@@ -7,7 +7,7 @@ import type { Annotation } from "../../src/shared/types.js";
 let box = { top: 100, bottom: 120, left: 0 };
 vi.mock("../../src/client/editor/drawn-box.js", () => ({ drawnBox: () => box }));
 vi.mock("../../src/client/positions.js", () => ({
-  annotationToPmRange: () => ({ from: 1, to: 5 }),
+  annotationToPmRange: () => ({ from: 1, to: 5, method: "rel" }),
   pmAnchorLookup: () => ({}),
 }));
 
@@ -20,7 +20,7 @@ const comment = { id: "a", type: "comment", status: "pending" } as unknown as An
 function mountPositions() {
   let onTransaction = (): void => {};
   const editor = {
-    state: { doc: {} },
+    state: { doc: { content: { size: 9 } } },
     view: {},
     on: (_name: string, fn: () => void) => {
       onTransaction = fn;
