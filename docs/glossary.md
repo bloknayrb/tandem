@@ -13,14 +13,17 @@ owns the detail; when the two disagree, the linked doc wins. Back to the [docs h
 - **Working with the AI:** [Solo mode](#solo-mode) · [Tandem mode](#tandem-mode) ·
   [annotation](#annotation) · [comment](#comment) · [suggestion](#suggestion) · [direct edit](#direct-edit) · [note](#note) ·
   [highlight](#highlight) · [pending, accepted, dismissed](#pending-accepted-dismissed) ·
-  [inbox](#inbox) · [chat](#chat) · [local-model collaborator](#local-model-collaborator)
+  [inbox](#inbox) · [chat](#chat) · [who answers your chat](#who-answers-your-chat) ·
+  [local-model collaborator](#local-model-collaborator) · [default model](#default-model) ·
+  [endpoint](#endpoint) · [local period](#local-period)
 - **Documents:** [scratchpad](#scratchpad) · [read-only document](#read-only-document) ·
-  [upload](#upload) · [documentId](#documentid)
+  [upload](#upload) · [Portable Markdown](#portable-markdown) · [documentId](#documentid)
 - **Connecting and waking Claude:** [MCP](#mcp) · [MCP server](#mcp-server) ·
   [Tandem's Claude](#tandems-claude) · [supervisor](#supervisor) · [wake watch](#wake-watch) ·
   [plugin wake](#plugin-wake) · [channel shim](#channel-shim) · [push and pull](#push-and-pull)
-- **Dark features:** [ships dark](#ships-dark) · [.docx support](#docx-support) ·
-  [Cowork setup](#cowork-setup) · [licensing gate](#licensing-gate) · [LAN bind](#lan-bind)
+- **Switched off, switched on, or removed:** [ships dark](#ships-dark) · [LAN bind](#lan-bind) ·
+  [licensing gate](#licensing-gate) · [multi-session document ownership](#multi-session-document-ownership) ·
+  [.docx support](#docx-support) · [Cowork setup](#cowork-setup)
 - **Under the hood:** [Hocuspocus](#hocuspocus) · [Y.Doc and CRDT](#ydoc-and-crdt) ·
   [flat offsets](#flat-offsets) · [ProseMirror positions](#prosemirror-positions) ·
   [RelativePosition](#relativeposition) · [degraded anchor](#degraded-anchor) ·
@@ -162,6 +165,13 @@ In the browser build, a file opened through the **Open File** dialog's **Browse�
 a synthetic `upload://` path and is always read-only: saving keeps its annotations but cannot write
 to disk. See [Opening files](user-guide.md#opening-files).
 
+## Portable Markdown
+
+A document format (`.pmd`, still a draft) that keeps Markdown together with its styles, images, page
+layout, form fields, comments and signatures in one file. Tandem edits the text, shows the laid-out
+pages beside it, exports them as a PDF, and writes the file only when you save. See
+[Portable Markdown](user-guide.md#portable-markdown).
+
 ## documentId
 
 The stable ID of an open document, derived from its file path. Most MCP tools take an optional
@@ -250,7 +260,8 @@ Pull is the AI checking its [inbox](#inbox), and it is always authoritative. Pus
 wakes an idle Claude. Sessions Tandem launches are woken by the [supervisor](#supervisor), with no
 setup. For a Claude Code session you start yourself there are three routes: the
 [wake watch](#wake-watch), the [plugin wake](#plugin-wake) and the
-[channel shim](#channel-shim). Push is best-effort; a
+[channel shim](#channel-shim). An OpenCode you open is woken by a
+plugin that setup adds to it, and Tandem wakes a Codex you open itself. Push is best-effort; a
 wake can be dropped or rate-limited, so Claude keeps polling. In Solo mode only chat messages are
 pushed. See [Real-time push](user-guide.md#real-time-push-recommended).
 
@@ -282,7 +293,7 @@ What an earlier version wrote stays until you uninstall. See [Cowork](../README.
 
 The v1.0 one-time paid licence. Without a key, Tandem stays a fully editable editor and only the AI
 features are refused, at the points where the AI connects. It is on from v1.0. Every pre-1.0 release, where it shipped dark,
-stays free for personal use with nothing enforced. See [How licensing works](licensing-explained.md) and
+stays free for personal use and individual self-hosting with nothing enforced. See [How licensing works](licensing-explained.md) and
 [ADR-040](decisions.md#adr-040-audience-and-monetization-individuals-same-canvas-moat-free-beta-to-one-time-license).
 
 ## LAN bind

@@ -110,16 +110,15 @@ try {
     const exitCode = await runUninstallScrub();
     process.exit(exitCode);
   } else if (args[0] === "setup") {
-    const { runSetup, parseTargetArgs, parseChannelShimArgs, parseOpencodeWakeArgs } = await import(
-      "./setup.js"
-    );
-    // `--target=claude-code` / `--target=claude-desktop`, repeatable. Warn on
+    const { runSetup, parseTargetArgs, parseChannelShimArgs, parseOpencodeWakeArgs, TARGET_LIST } =
+      await import("./setup.js");
+    // `--target=<client>`, repeatable. Warn on
     // unrecognized values so a typo doesn't silently become a confusing "No
     // matching installations" downstream.
     const { targets, unknown } = parseTargetArgs(args);
     for (const t of unknown) {
       console.error(
-        `[tandem] Ignoring unrecognized --target value "${t}" (expected claude-code, claude-desktop or opencode).`,
+        `[tandem] Ignoring unrecognized --target value "${t}" (expected ${TARGET_LIST}).`,
       );
     }
     // If the user asked for targets but NONE resolved, fail closed rather than
@@ -128,7 +127,7 @@ try {
     // --apply write path.
     if (unknown.length > 0 && targets.length === 0) {
       console.error(
-        "[tandem] No valid --target values given (expected claude-code, claude-desktop or opencode); refusing to apply to all clients. Aborting.",
+        `[tandem] No valid --target values given (expected ${TARGET_LIST}); refusing to apply to all clients. Aborting.`,
       );
       process.exit(1);
     }

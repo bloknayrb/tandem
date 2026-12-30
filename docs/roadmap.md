@@ -56,7 +56,7 @@ Not scheduled, in no order.
 - **A standalone mode** with a direct Anthropic API connection and no MCP client.
 - **Open issues carried over from the v1.0 list:**
   - Claude: #2484 (an acknowledged chat message left unanswered), #2041 (Windows gives Claude no time to
-    finish on a forced shutdown), #1335 (a plugin that carries its own files) and #1704 (setup paths that
+    finish on a forced shutdown) and #1704 (setup paths that
     can't work).
 - **Also open:** more AI clients validated, server auto-stop on idle, an authorship gutter, author avatars,
   compact density, a mobile layout, a PWA, spreadsheets, drawing, and a code editing mode.
