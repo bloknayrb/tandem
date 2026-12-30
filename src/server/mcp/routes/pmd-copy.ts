@@ -23,11 +23,13 @@ import { caughtUpDoc } from "./pmd-pages.js";
  * not (`SaveRefusal`). No path to write to is accepted (#1654).
  *
  * POST /api/pmd/copy/text `{ token }`: that copy itself, `{ data: { text } }`,
- * for a document with no folder to save in. The user picks the place, in the
- * desktop app's own save window or as a browser's download.
+ * for a document with no folder to save in, or one that can't be written. The
+ * user picks the place, in the desktop app's own save window or as a browser's
+ * download.
  *
  * POST /api/pmd/copy/open `{ filePath }`: open the file saved there as a new
- * one, which `/api/open` can't be told. Answers `{ data: SavedCopy }`.
+ * one, which `/api/open` can't be told: nothing Tandem holds of a deleted file
+ * with that name takes its place. Answers `{ data: SavedCopy }`.
  *
  * Tandem's own window only, by its exact origin, like `pmd-comments.ts`: they
  * write a file, hand out its text, and name the pictures in the document's
@@ -35,7 +37,7 @@ import { caughtUpDoc } from "./pmd-pages.js";
  */
 export const PMD_COPY_OWN_WINDOW_MESSAGE = "Only Tandem's own window can make this copy.";
 
-/** The gates both handlers hold for themselves; true when it answered. */
+/** The gates every handler holds for itself; true when it answered. */
 function refused(req: Request, res: Response, policy: OwnWindowPolicy | undefined): boolean {
   res.setHeader("Cache-Control", "no-store");
   if (!policy || policy.classify(req) === null) {
@@ -47,6 +49,14 @@ function refused(req: Request, res: Response, policy: OwnWindowPolicy | undefine
 
 const badRequest = (res: Response, message: string) =>
   void res.status(400).json({ error: "BAD_REQUEST", message });
+
+/** The body's token, or null when it answered. */
+function tokenOf(req: Request, res: Response): string | null {
+  const { token } = (req.body ?? {}) as Record<string, unknown>;
+  if (typeof token === "string") return token;
+  badRequest(res, "token must be a string.");
+  return null;
+}
 
 const isPageSize = (v: unknown): v is PageSize => v === "letter" || v === "a4";
 
@@ -89,8 +99,8 @@ export function makePmdCopyHandler(policy: OwnWindowPolicy | undefined) {
 export function makePmdCopySaveHandler(policy: OwnWindowPolicy | undefined) {
   return async (req: Request, res: Response): Promise<void> => {
     if (refused(req, res, policy)) return;
-    const { token } = (req.body ?? {}) as Record<string, unknown>;
-    if (typeof token !== "string") return badRequest(res, "token must be a string.");
+    const token = tokenOf(req, res);
+    if (token === null) return;
     try {
       const saved = await saveCopy(token);
       if (typeof saved === "string") unsaved(res, saved);
@@ -104,8 +114,8 @@ export function makePmdCopySaveHandler(policy: OwnWindowPolicy | undefined) {
 export function makePmdCopyTextHandler(policy: OwnWindowPolicy | undefined) {
   return (req: Request, res: Response): void => {
     if (refused(req, res, policy)) return;
-    const { token } = (req.body ?? {}) as Record<string, unknown>;
-    if (typeof token !== "string") return badRequest(res, "token must be a string.");
+    const token = tokenOf(req, res);
+    if (token === null) return;
     const copy = copyText(token);
     if (typeof copy === "string") unsaved(res, copy);
     else res.json({ data: copy });

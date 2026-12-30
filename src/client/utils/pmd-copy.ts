@@ -87,14 +87,14 @@ const REFUSALS: Record<CopyRefusal, string> = {
 };
 
 function refusalText({ error, reason }: Answer): string {
-  if (error === "CANNOT_COPY") return sentence(REFUSALS, reason, "failed");
+  if (error === "CANNOT_COPY") return wordsFor(REFUSALS, reason, "failed");
   if (error === "UNAVAILABLE") return "The document is still opening. Try again in a moment.";
   if (error === "BAD_REQUEST") return PMD_COPY_KIND;
   return "The copy couldn't be made just now. Try again.";
 }
 
 /** The words for a code from the server, or those for `other` when it is none this window knows. */
-const sentence = <K extends string>(words: Record<K, string>, code: unknown, other: K): string =>
+const wordsFor = <K extends string, V>(words: Record<K, V>, code: unknown, other: K): V =>
   Object.hasOwn(words, String(code)) ? words[code as K] : words[other];
 
 export type SaveCopyOutcome =
@@ -114,21 +114,33 @@ export type ChosenPlaceOutcome =
   | { kind: "cancelled" };
 
 const CHECK_IT = "Check it, then save it.";
-const AGAIN: Record<string, string> = {
-  gone: `That copy had expired, so Tandem made it again. ${CHECK_IT}`,
-  changed: `The document has changed, so Tandem made the copy again. ${CHECK_IT}`,
-};
-
-const ELSEWHERE: Record<string, string> = {
-  denied: "Tandem isn't allowed to write in the original's folder, so no copy was saved yet.",
-  "no-folder": "The original's folder isn't there any more, so no copy was saved yet.",
-  "long-name": "The original's name is too long for a copy beside it, so none was saved yet.",
-};
-
-const SAVE_REFUSALS: Record<string, string> = {
-  closed: "The original was closed, so no copy was saved.",
-  full: "The disk is full, so no copy was saved. Make some room, then try again.",
-  failed: "The copy couldn't be saved. Try again.",
+const UNSAVED: Record<SaveRefusal, { kind: "again" | "elsewhere" | "failed"; message: string }> = {
+  gone: {
+    kind: "again",
+    message: `That copy had expired, so Tandem made it again. ${CHECK_IT}`,
+  },
+  changed: {
+    kind: "again",
+    message: `The document has changed, so Tandem made the copy again. ${CHECK_IT}`,
+  },
+  denied: {
+    kind: "elsewhere",
+    message: "Tandem isn't allowed to write in the original's folder, so no copy was saved yet.",
+  },
+  "no-folder": {
+    kind: "elsewhere",
+    message: "The original's folder isn't there any more, so no copy was saved yet.",
+  },
+  "long-name": {
+    kind: "elsewhere",
+    message: "The original's name is too long for a copy beside it, so none was saved yet.",
+  },
+  closed: { kind: "failed", message: "The original was closed, so no copy was saved." },
+  full: {
+    kind: "failed",
+    message: "The disk is full, so no copy was saved. Make some room, then try again.",
+  },
+  failed: { kind: "failed", message: "The copy couldn't be saved. Try again." },
 };
 
 /** Save the copy `token` names, beside its original, and open it. */
@@ -141,7 +153,7 @@ export async function savePmdCopy(token: string): Promise<SaveCopyOutcome> {
       message: "Tandem's server didn't answer. Look for the new file before you try again.",
     };
   }
-  return savedOutcome(answer) ?? unsavedOutcome(answer.body);
+  return savedOutcome(answer) ?? wordsFor(UNSAVED, answer.body.reason, "failed");
 }
 
 function savedOutcome({ ok, body }: Answered): SaveCopyOutcome | null {
@@ -149,13 +161,6 @@ function savedOutcome({ ok, body }: Answered): SaveCopyOutcome | null {
   if (!ok || typeof saved?.fileName !== "string") return null;
   const { fileName, documentId } = saved;
   return { kind: documentId === null ? "unopened" : "saved", fileName };
-}
-
-function unsavedOutcome({ reason }: Answer): SaveCopyOutcome {
-  const code = String(reason) as SaveRefusal;
-  if (Object.hasOwn(AGAIN, code)) return { kind: "again", message: AGAIN[code] };
-  if (Object.hasOwn(ELSEWHERE, code)) return { kind: "elsewhere", message: ELSEWHERE[code] };
-  return { kind: "failed", message: sentence(SAVE_REFUSALS, code, "failed") };
 }
 
 export interface ChosenPlaceRequest {
@@ -172,7 +177,7 @@ export async function savePmdCopyWhereChosen(req: ChosenPlaceRequest): Promise<C
   const answer = await post(API_PMD_COPY_TEXT, { token: req.token });
   if (!answer) return { kind: "failed", message: NO_ANSWER };
   const { text } = (answer.body.data ?? {}) as { text?: unknown };
-  if (typeof text !== "string") return unsavedOutcome(answer.body);
+  if (typeof text !== "string") return wordsFor(UNSAVED, answer.body.reason, "failed");
   const saved = await saveWhereChosen({
     save: async (invoke) =>
       invoke<string | null>("save_pmd_copy", {
@@ -184,11 +189,12 @@ export async function savePmdCopyWhereChosen(req: ChosenPlaceRequest): Promise<C
       }),
     // Not a text type: a browser may add its own extension for one it knows.
     download: { content: text, fileName: req.fileName, mime: "application/octet-stream" },
-    unwritten: "The copy couldn't be written there. Try another folder.",
+    unwritten:
+      "The copy couldn't be written there. Try another folder or a shorter name, and check that the disk has room.",
     failed: "The copy couldn't be saved. Try again.",
   });
   if (saved.kind !== "saved") return saved;
-  const filePath = saved.answer;
+  const filePath = saved.fileName;
   const opened = await post(API_PMD_COPY_OPEN, { filePath });
   return (
     (opened && savedOutcome(opened)) || { kind: "unopened", fileName: crossBasename(filePath) }

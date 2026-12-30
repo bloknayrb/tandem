@@ -2,7 +2,7 @@ import type * as Y from "yjs";
 import { API_PMD_PDF } from "../../shared/api-paths.js";
 import { readDefaultSaveDirectory } from "./default-directory";
 import { API_BASE } from "./fileUpload.js";
-import { saveWhereChosen } from "./native-save";
+import { type NativeSave, saveWhereChosen } from "./native-save";
 import { STILL_BEHIND, untilCaughtUp } from "./pmd-pages.js";
 
 /**
@@ -10,11 +10,7 @@ import { STILL_BEHIND, untilCaughtUp } from "./pmd-pages.js";
  * out the text a save would write now and checks the PDF; this side saves it.
  */
 
-export type PmdPdfOutcome =
-  | { kind: "saved"; fileName: string }
-  | { kind: "downloaded" }
-  | { kind: "cancelled" }
-  | { kind: "failed"; message: string };
+export type PmdPdfOutcome = NativeSave;
 
 export interface PmdPdfRequest {
   documentId: string;
@@ -117,7 +113,7 @@ export function folderOf(filePath: string): string | null {
 }
 
 async function savePdf(pdf: Blob, req: PmdPdfRequest): Promise<PmdPdfOutcome> {
-  const saved = await saveWhereChosen({
+  return saveWhereChosen({
     save: async (invoke) =>
       invoke<string | null>("save_pdf_export", {
         stem: req.stem,
@@ -131,7 +127,6 @@ async function savePdf(pdf: Blob, req: PmdPdfRequest): Promise<PmdPdfOutcome> {
     unwritten: "The PDF couldn't be written there. Try another folder.",
     failed: "The PDF couldn't be saved.",
   });
-  return saved.kind === "saved" ? { kind: "saved", fileName: saved.answer } : saved;
 }
 
 async function base64(blob: Blob): Promise<string> {

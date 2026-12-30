@@ -40,6 +40,8 @@ const NO_ROW_NEEDED: Record<string, string> = {
   PMD_DISK_INVALID: "saveDocumentToDisk catches it and returns a failed save",
   PMD_SAVE_REFUSED: "saveDocumentToDisk catches it and returns a failed save",
   SEARCH_BUSY: "tandem_search answers it; no /api route searches",
+  ALREADY_OPEN: "mcp/pmd-copy.ts catches it and answers that the copy did not open",
+  SESSION_LEFT: "mcp/pmd-copy.ts catches it and answers that the copy did not open",
   ENOTREG: "routes/pmd-view.ts catches it in the handler that throws it",
 };
 

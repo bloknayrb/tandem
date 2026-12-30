@@ -134,8 +134,13 @@ let {
   onContextMenuClosed: () => void;
 } = $props();
 
-const stillUnsaved = (filePath: string) =>
-  isScratchpadPath(filePath) ? " The scratchpad is still open, and it still isn't saved." : "";
+const openPaths = () => yjsSync.tabs.map((t) => t.filePath);
+
+/** Said of a scratchpad copied, unless it was closed or saved meanwhile. */
+const stillUnsaved = (original: string) =>
+  isScratchpadPath(original) && openPaths().includes(original)
+    ? " The scratchpad is still open, and it still isn't saved."
+    : "";
 
 const sayCopy = (severity: "info" | "warning", message: string) =>
   notifications.push({
@@ -188,7 +193,7 @@ const sayCopy = (severity: "info" | "warning", message: string) =>
 <CommentsExportModal
   snapshot={docModals.commentsExport}
   {aiOff}
-  openPaths={yjsSync.tabs.map((t) => t.filePath)}
+  openPaths={openPaths()}
   onClose={docModals.close}
 />
 
@@ -198,13 +203,13 @@ const sayCopy = (severity: "info" | "warning", message: string) =>
     documentId={tab.id}
     fileName={tab.fileName}
     filePath={tab.filePath}
-    openPaths={yjsSync.tabs.map((t) => t.filePath)}
+    openPaths={openPaths()}
     ydoc={tab.ydoc}
     onClose={docModals.close}
-    onSaved={(fileName) =>
+    onSaved={(fileName, original) =>
       sayCopy(
         "info",
-        `Saved a copy as ${fileName}; it is open in a new tab.${stillUnsaved(tab.filePath)}`,
+        `Saved a copy as ${fileName}; it is open in a new tab.${stillUnsaved(original)}`,
       )}
     onProblem={(message) => sayCopy("warning", message)}
   />

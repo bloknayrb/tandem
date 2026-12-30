@@ -1,11 +1,5 @@
 import { readDefaultSaveDirectory } from "./default-directory";
-import { saveWhereChosen } from "./native-save";
-
-export type SaveExportOutcome =
-  | { kind: "saved"; fileName: string }
-  | { kind: "downloaded" }
-  | { kind: "cancelled" }
-  | { kind: "failed"; message: string };
+import { type NativeSave, saveWhereChosen } from "./native-save";
 
 /**
  * Save the exported comments where the user chooses. The open documents' paths
@@ -15,8 +9,8 @@ export async function saveCommentsExport(
   contents: string,
   stem: string,
   openPaths: readonly string[],
-): Promise<SaveExportOutcome> {
-  const saved = await saveWhereChosen({
+): Promise<NativeSave> {
+  return saveWhereChosen({
     save: (invoke) =>
       invoke<string | null>("save_comments_export", {
         stem,
@@ -28,5 +22,4 @@ export async function saveCommentsExport(
     unwritten: "The file couldn't be written there. Try another folder, or use Copy.",
     failed: "The file couldn't be saved. Use Copy instead.",
   });
-  return saved.kind === "saved" ? { kind: "saved", fileName: saved.answer } : saved;
 }

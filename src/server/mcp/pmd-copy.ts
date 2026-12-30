@@ -116,20 +116,16 @@ export async function prepareCopy(
   const unwritten = countUnwritten(doc);
   const changes = changesOf(doc);
   const maxChars = Math.max(0, MAX_FILE_SIZE - FONTS_RESERVE - 2 * Buffer.byteLength(markdown));
+  const none = !choices.pictures ? "off" : source !== "file" ? "no-folder" : null;
   let read: ReadPicture[] = [];
   const made = await makeCopy({
     markdown,
     name,
     pageSize: choices.pageSize,
     readPictures: async (urls, signal) => {
-      read = choices.pictures
-        ? await readDocumentPictures({
-            filePath: source === "file" ? filePath : null,
-            urls,
-            maxChars,
-            signal,
-          })
-        : urls.map((url) => ({ url, reason: "off" }));
+      read = none
+        ? urls.map((url) => ({ url, reason: none }))
+        : await readDocumentPictures({ filePath, urls, maxChars, signal });
       return read;
     },
   });
@@ -200,15 +196,18 @@ function refusal(reason: Extract<CopyOutcome, { ok: false }>["reason"]): CopyRef
 
 /**
  * The copy `token` names, and its original as it is now, since that may have
- * been renamed, closed, or changed since.
+ * been renamed, closed, or changed since. After the last two it is no use to
+ * anyone, so it is dropped.
  */
 function heldCopy(token: string): { copy: Held; open: OpenDoc } | SaveRefusal {
   if (!held || held.token !== token) return "gone";
   const copy = held;
   const open = copyableDoc(copy.documentId);
-  if (!open) return "closed";
-  if (getDocument(open.id) !== copy.doc || changesOf(copy.doc) !== copy.changes) return "changed";
-  return { copy, open };
+  if (open && getDocument(open.id) === copy.doc && changesOf(copy.doc) === copy.changes) {
+    return { copy, open };
+  }
+  hold(null);
+  return open ? "changed" : "closed";
 }
 
 /** The held copy itself, for the user to save where they choose. It stays held. */

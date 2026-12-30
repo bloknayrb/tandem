@@ -100,7 +100,7 @@ describe("PmdCopyModal", () => {
     await fireEvent.click(button("save"));
     await settle();
     expect(save).toHaveBeenCalledExactlyOnceWith("t1");
-    expect(onSaved).toHaveBeenCalledExactlyOnceWith("plan-1.pmd");
+    expect(onSaved).toHaveBeenCalledExactlyOnceWith("plan-1.pmd", "/docs/plan.md");
     expect(onClose).toHaveBeenCalledOnce();
   });
 
@@ -227,7 +227,7 @@ describe("PmdCopyModal", () => {
       filePath: "/docs/plan.md",
       openPaths: ["/docs/plan.md"],
     });
-    expect(onSaved).toHaveBeenCalledExactlyOnceWith("mine.pmd");
+    expect(onSaved).toHaveBeenCalledExactlyOnceWith("mine.pmd", "/docs/plan.md");
     expect(onClose).toHaveBeenCalledOnce();
     expect(save).not.toHaveBeenCalled();
   });
@@ -243,7 +243,7 @@ describe("PmdCopyModal", () => {
     await fireEvent.click(button("save"));
     await settle();
     expect(save).toHaveBeenCalledOnce();
-    expect(onSaved).toHaveBeenCalledExactlyOnceWith("mine.pmd");
+    expect(onSaved).toHaveBeenCalledExactlyOnceWith("mine.pmd", "/docs/plan.md");
   });
 
   it("says what to do with a download, which Tandem can't open by itself", async () => {
@@ -256,7 +256,7 @@ describe("PmdCopyModal", () => {
     expect(button("save").textContent).toContain("Download copy");
     await fireEvent.click(button("save"));
     await settle();
-    expect(get("downloaded")?.textContent).toMatch(/downloaded as plan\.pmd.*full path/);
+    expect(get("downloaded")?.textContent).toMatch(/downloading plan\.pmd.*full path/);
     expect(document.activeElement).toBe(button("done"));
     expect(onSaved).not.toHaveBeenCalled();
   });
@@ -291,16 +291,17 @@ describe("PmdCopyModal", () => {
     expect(prepare.mock.calls[0][1].aborted).toBe(true);
   });
 
-  it("still says so when its tab closed during the save", async () => {
+  it.each([true, false])("still says so when its tab closed during the save", async (beside) => {
     let done!: (o: SaveCopyOutcome) => void;
-    save.mockReturnValueOnce(new Promise((r) => (done = r)));
+    prepare.mockResolvedValue(copy({ beside }));
+    (beside ? save : saveElsewhere).mockReturnValueOnce(new Promise((r) => (done = r)));
     const { button, onClose, onSaved, unmount } = open();
     await settle();
     await fireEvent.click(button("save"));
     unmount();
     done({ kind: "saved", fileName: "plan.pmd" });
     await settle();
-    expect(onSaved).toHaveBeenCalledOnce();
+    expect(onSaved).toHaveBeenCalledExactlyOnceWith("plan.pmd", "/docs/plan.md");
     // Another window may be open by now, and that callback closes whichever is.
     expect(onClose).not.toHaveBeenCalled();
   });

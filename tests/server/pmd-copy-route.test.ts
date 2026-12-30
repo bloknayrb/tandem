@@ -6,6 +6,7 @@
  */
 
 import { EventEmitter } from "node:events";
+import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -33,6 +34,10 @@ vi.mock(import("../../src/server/file-io/pmd-new-file"), async (importOriginal) 
   const real = await importOriginal();
   return { ...real, makeCopy: vi.fn(real.makeCopy) };
 });
+vi.mock(import("../../src/server/file-io/doc-backup"), async (importOriginal) => {
+  const real = await importOriginal();
+  return { ...real, snapshotUnsavedEdits: vi.fn(real.snapshotUnsavedEdits) };
+});
 vi.mock(import("../../src/server/file-io/document-pictures"), async (importOriginal) => {
   const real = await importOriginal();
   return { ...real, readDocumentPictures: vi.fn(real.readDocumentPictures) };
@@ -42,15 +47,23 @@ import { contentHash, docHash } from "../../src/server/annotations/doc-hash.js";
 import { commentChoice, setCommentChoice } from "../../src/server/annotations/pmd-comment-store.js";
 import { type AnnotationDocV1, SCHEMA_VERSION } from "../../src/server/annotations/schema.js";
 import { envelopePath } from "../../src/server/annotations/store.js";
+import { isDirty } from "../../src/server/documents/dirty.js";
 import { _setInstallRootForTests } from "../../src/server/documents/editable-tier.js";
 import { openFromDisk, openFromUpload, openScratchpad } from "../../src/server/documents/open.js";
 import { getOpenDocs } from "../../src/server/documents/registry.js";
 import { addDoc } from "../../src/server/documents/registry-testing.js";
+import {
+  docBackupSnapshotPath,
+  listDocBackups,
+  snapshotUnsavedEdits,
+} from "../../src/server/file-io/doc-backup.js";
 import { readDocumentPictures } from "../../src/server/file-io/document-pictures.js";
+import { loadMarkdown } from "../../src/server/file-io/markdown.js";
 import { parseContainer } from "../../src/server/file-io/pmd/container.js";
 import { type CopyOutcome, makeCopy } from "../../src/server/file-io/pmd-new-file.js";
 import { shutdownPmdPages } from "../../src/server/file-io/pmd-pages.js";
 import { convertToMarkdown } from "../../src/server/mcp/convert.js";
+import { extractText } from "../../src/server/mcp/document-model.js";
 import { closeDocumentById } from "../../src/server/mcp/document-service.js";
 import { COPY_KEPT_MS } from "../../src/server/mcp/pmd-copy.js";
 import {
@@ -60,9 +73,9 @@ import {
   makePmdCopyTextHandler,
 } from "../../src/server/mcp/routes/pmd-copy.js";
 import { createOwnWindowPolicy } from "../../src/server/models/own-window.js";
-import { SESSION_DIR } from "../../src/server/platform.js";
+import { resolveAppDataDir, SESSION_DIR } from "../../src/server/platform.js";
 import { anchoredRange } from "../../src/server/positions.js";
-import { saveSession } from "../../src/server/session/manager.js";
+import { loadSession, saveSession } from "../../src/server/session/manager.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import { MAX_FILE_SIZE, Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
 import { withBrowser } from "../../src/shared/origins.js";
@@ -344,25 +357,25 @@ describe("the name it is saved under", () => {
   });
 });
 
-describe("a new file with the words of one that is gone", () => {
-  /** The kept comments of a file no longer there, whose text was `text`. */
-  async function leaveComments(name: string, text: string): Promise<string> {
-    const filePath = path.join(dir, name);
-    const envelope: AnnotationDocV1 = {
-      schemaVersion: SCHEMA_VERSION,
-      docHash: docHash(filePath),
-      meta: { filePath, lastUpdated: Date.now(), contentHash: contentHash(text) },
-      annotations: [annRecord({ type: "note", author: "user", content: "MARKER" })],
-      tombstones: [],
-      replies: [],
-    };
-    const file = envelopePath(envelope.docHash);
-    await fs.mkdir(path.dirname(file), { recursive: true });
-    await fs.writeFile(file, JSON.stringify(envelope));
-    return file;
-  }
-  const notes = (id: string) => getOrCreateDocument(id).getMap(Y_MAP_ANNOTATIONS).size;
+/** The kept comments of a file no longer there, whose text was `text`. */
+async function leaveComments(name: string, text: string): Promise<string> {
+  const filePath = path.join(dir, name);
+  const envelope: AnnotationDocV1 = {
+    schemaVersion: SCHEMA_VERSION,
+    docHash: docHash(filePath),
+    meta: { filePath, lastUpdated: Date.now(), contentHash: contentHash(text) },
+    annotations: [annRecord({ type: "note", author: "user", content: "MARKER" })],
+    tombstones: [],
+    replies: [],
+  };
+  const file = envelopePath(envelope.docHash);
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, JSON.stringify(envelope));
+  return file;
+}
+const notes = (id: string) => getOrCreateDocument(id).getMap(Y_MAP_ANNOTATIONS).size;
 
+describe("a new file with the words of one that is gone", () => {
   it("does not take on that file's notes, as a copy or by Save As", async () => {
     const kept = await leaveComments("gone.pmd", "Same words.");
     const id = await open("a.md", "Other words.");
@@ -557,6 +570,66 @@ describe("a copy with no place beside its original", () => {
     expect(commentChoice(chosen)).toBeUndefined();
   });
 
+  /** Edits never saved, in the session of a file that is gone from `chosen`. */
+  async function leaveEdits(chosen: string): Promise<void> {
+    const old = new Y.Doc();
+    loadMarkdown(old, "Old words.");
+    await saveSession(chosen, "pmd", old, { dirty: true });
+  }
+
+  it("shows its own text, not the unsaved edits of a deleted file with that name", async () => {
+    const chosen = path.join(dir, "mine.pmd");
+    await leaveEdits(chosen);
+    const { documentId } = await openScratchpad("New words.");
+    await fs.writeFile(chosen, await textOf((await prepared(documentId)).token));
+    const saved = (await ask(openCopy, { filePath: chosen })).body.data as SavedCopy;
+    const id = saved.documentId as string;
+    expect(extractText(getOrCreateDocument(id))).toBe("New words.");
+    expect(isDirty(id)).toBe(false);
+    const [kept] = await listDocBackups(chosen, resolveAppDataDir());
+    expect(kept).toMatchObject({ kind: "unsaved" });
+    const at = docBackupSnapshotPath(chosen, resolveAppDataDir(), kept.name) as string;
+    expect(await fs.readFile(at, "utf8")).toContain("Old words.");
+  });
+
+  it("is not opened, and those edits stay, when they can't be kept", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const chosen = path.join(dir, "mine.pmd");
+    await leaveEdits(chosen);
+    const { documentId } = await openScratchpad("New words.");
+    await fs.writeFile(chosen, await textOf((await prepared(documentId)).token));
+    vi.mocked(snapshotUnsavedEdits).mockResolvedValueOnce({ outcome: "failed" });
+    expect((await ask(openCopy, { filePath: chosen })).body.data).toMatchObject({
+      documentId: null,
+    });
+    expect(await loadSession(chosen)).toMatchObject({ dirty: true });
+  });
+
+  it("is not opened while a tab still holds the file that was there", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { documentId } = await openScratchpad("New words.");
+    const made = await textOf((await prepared(documentId)).token);
+    const chosen = path.join(dir, "mine.pmd");
+    await fs.writeFile(chosen, made);
+    await openFromDisk(chosen);
+    expect((await ask(openCopy, { filePath: chosen })).body.data).toEqual({
+      fileName: "mine.pmd",
+      documentId: null,
+    });
+  });
+
+  it("does not take on the notes of another file with the same words", async () => {
+    const { documentId } = await openScratchpad("Loose words.");
+    const chosen = path.join(dir, "mine.pmd");
+    await fs.writeFile(chosen, await textOf((await prepared(documentId)).token));
+    // Only now, or the scratchpad would have found them; and words no other test leaves behind,
+    // since two files with the same ones are never guessed between.
+    await leaveComments("gone.pmd", "Loose words.");
+    const saved = (await ask(openCopy, { filePath: chosen })).body.data as SavedCopy;
+    expect(notes(saved.documentId as string)).toBe(0);
+  });
+
   it("is not opened while that answer can't be taken away", async () => {
     const chosen = path.join(dir, "mine.pmd");
     await setCommentChoice(chosen, { answer: "in", name: "Me" });
@@ -572,10 +645,18 @@ describe("a copy with no place beside its original", () => {
 
   it("is never looked for on a share", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    const lstat = vi.spyOn(fs, "lstat");
-    const answer = await ask(openCopy, { filePath: "\\\\host\\share\\a.pmd" });
-    expect(answer.body.data).toMatchObject({ documentId: null });
-    expect(lstat).not.toHaveBeenCalled();
+    const looks = [
+      vi.spyOn(fs, "lstat"),
+      vi.spyOn(fs, "stat"),
+      vi.spyOn(fsSync, "realpathSync"),
+      vi.spyOn(fsSync, "lstatSync"),
+    ];
+    for (const filePath of ["\\\\host\\share\\a.pmd", "//host/share/a.pmd"]) {
+      const answer = await ask(openCopy, { filePath });
+      expect(answer.body.data).toMatchObject({ documentId: null });
+    }
+    const looked = looks.flatMap((look) => look.mock.calls.map(([p]) => String(p)));
+    expect(looked.filter((p) => p.includes("share"))).toEqual([]);
   });
 });
 

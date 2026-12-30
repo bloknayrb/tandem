@@ -36,8 +36,8 @@ interface Props {
   openPaths: readonly string[];
   ydoc: Y.Doc;
   onClose: () => void;
-  /** The copy is saved, and open in a tab of its own. */
-  onSaved: (fileName: string) => void;
+  /** The copy of the document at `original` is saved, and open in a tab of its own. */
+  onSaved: (fileName: string, original: string) => void;
   /** It went wrong after the window had gone, so there is nowhere here to say so. */
   onProblem: (message: string) => void;
 }
@@ -96,10 +96,10 @@ const question = createExternalConflict(
 );
 
 const didNotOpen = (name: string) =>
-  `The copy was saved as ${name}, but Tandem couldn't open it. You can open it from its folder.`;
+  `The copy was saved as ${name}, but Tandem couldn't open it. You can try opening it yourself.`;
 
 const downloaded = (name: string) =>
-  `The copy was downloaded as ${name}. To edit it and see its pages, open it in Tandem by its full path. Browse opens a read-only copy without pages.`;
+  `Your browser is downloading ${name}, and may add a number to its name. To edit it and see its pages, open it in Tandem by its full path. Browse opens a read-only copy without pages.`;
 
 $effect(() => {
   void attempt;
@@ -170,10 +170,12 @@ async function save() {
   saving = true;
   status = null;
   const { token, fileName: name } = copy;
+  // Read now: the tab, and this window with it, can be gone by the time it is saved.
+  const original = filePath;
   const outcome = choosing
-    ? await savePmdCopyWhereChosen({ token, fileName: name, filePath, openPaths })
+    ? await savePmdCopyWhereChosen({ token, fileName: name, filePath: original, openPaths })
     : await savePmdCopy(token);
-  if (outcome.kind === "saved") onSaved(outcome.fileName);
+  if (outcome.kind === "saved") onSaved(outcome.fileName, original);
   if (destroyed) {
     if (outcome.kind === "unopened") onProblem(didNotOpen(outcome.fileName));
     if (outcome.kind === "failed" || outcome.kind === "elsewhere") onProblem(outcome.message);
@@ -259,7 +261,11 @@ let pressedOnBackdrop = false;
     </header>
     {#if ended}
       <div class="modal-content">
-        <p class="text" data-testid="pmd-copy-{ended.how}">{ended.message}</p>
+        {#if ended.how === "unopened"}
+          <p class="text" data-testid="pmd-copy-unopened">{ended.message}</p>
+        {:else}
+          <p class="text" data-testid="pmd-copy-downloaded">{ended.message}</p>
+        {/if}
       </div>
       <footer class="modal-footer">
         <button
@@ -346,7 +352,7 @@ let pressedOnBackdrop = false;
             {#if !choosing}
               It will be saved as <strong>{copy.fileName}</strong> in the same folder as the original.
             {:else if desktop}
-              You choose where to save it.
+              You choose where to save it, under a new name.
             {:else}
               It will be downloaded as <strong>{copy.fileName}</strong>.
             {/if}

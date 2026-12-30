@@ -317,8 +317,9 @@ pictures a document names and writes a new file from text anyone may have writte
 - **A copy with no folder to go to is saved by the user's own click.** For a scratchpad, an upload, or a
   file in Tandem's own folder, or where the original's folder can't be written, the window hands the
   text to the desktop app (`save_pmd_copy` in `src-tauri/src/comments_export.rs`), which writes only a
-  `.pmd` starting `%PMD-`, at the place picked in the native dialog, never over any file and never on a
-  network share. `/api/pmd/copy/open` then opens it, as `/api/open` would. In a browser it is a download.
+  `.pmd` starting `%PMD-`, at the place picked in the native dialog, never over any file and never at a
+  `\\server\share` path. `/api/pmd/copy/open` then opens it, which
+  `/api/open` could also do. In a browser it is a download.
 - **Pictures come only from the document's own folder** and the folders inside it, by real path, so
   neither `../` nor a link out of the folder reaches another file. A document in a home folder or at
   the top of a drive gets none, and no document does when the home folder can't be found. Nothing is fetched from the web. This matters because the copy is
@@ -330,13 +331,19 @@ pictures a document names and writes a new file from text anyone may have writte
   (`file-io/pmd/picture-bytes.ts`), so a photo's place, time, and camera don't travel. The color profile does,
   because the colors are wrong without it; it can name the device or program that made it.
 - **The window gets counts, front matter field names, the names of the picture files that go in, and
-  the addresses of those left out**, never the document's text or a picture's bytes, and logs hold
-  counts and fixed codes only.
-- **The new file takes on nothing Tandem keeps for another one.** Its name is one Tandem remembers
-  nothing under, and opening it skips the search that hands a renamed file its comments back. A place
-  the user picks can be one where Tandem remembers a deleted file. Then that file's comments show in
-  Tandem again, as they do for any file that comes back, but the answer to put comments in the file is
-  forgotten before it opens, so none goes into the new file until the user is asked.
+  the addresses of those left out**, and the copy itself only when the user has
+  to say where it goes. These routes log counts and fixed codes only.
+- **A copy saved beside its original takes on nothing Tandem keeps for another file.** Its name is one
+  Tandem remembers nothing under, and opening it skips the search that hands a renamed file its
+  comments back.
+- **A place the user picks can be one where Tandem remembers a deleted file.** Its comments then show in
+  Tandem again, as they do for any file that comes back. Before the copy opens, Tandem forgets the
+  answer to put comments in that file, so none goes into the new one until the user is asked, and
+  keeps any unsaved edits of the old file as a backup instead of restoring them over the copy. If
+  either fails, the copy isn't opened. **Residual:** both happen only in `/api/pmd/copy/open`. A copy
+  that wasn't opened there, or was downloaded by a browser to such a place, is an ordinary file when
+  the user opens it later: an old answer of "in the file" still holds, and old unsaved edits are
+  offered with the usual question about a file that changed on disk.
 - **On Windows, the copy is marked as from the internet when the original still carries the mark**,
   as a PDF is below. Some programs drop the mark when they save, and then neither has it.
 

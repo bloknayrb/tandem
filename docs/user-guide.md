@@ -385,7 +385,10 @@ beside the original, with a number after its name if that name is taken, and ope
   **Browse…** opens a read-only copy without pages. A picture that is a file on your computer is left out
   of a scratchpad's or an upload's copy. The scratchpad itself stays open, and still isn't saved.
 - **If Tandem isn't allowed to write in the original's folder**, it says so and lets you choose another
-  place for the copy.
+  place for the copy (in the browser, download it). The same goes for a folder that is gone, or a name
+  too long for a copy beside it.
+- **If the place you choose had a `.pmd` you deleted**, its comments come back with the name, as they
+  would for that file. Edits you never saved in it are kept as a backup in Version history.
 
 ### Line breaks in plain text
 

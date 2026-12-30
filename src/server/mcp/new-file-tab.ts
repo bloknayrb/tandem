@@ -9,6 +9,7 @@ import { commentChoice, forgetCommentChoice } from "../annotations/pmd-comment-s
 import { envelopeFilePresent } from "../annotations/store.js";
 import { type OpenSuccess, openFromDisk, resolveOpenPath } from "../documents/open.js";
 import { getOpenDocs } from "../documents/registry.js";
+import { setAsideSession } from "../documents/stranded-edits.js";
 import { freeNameBeside, writeBeside } from "../file-io/new-file-beside.js";
 import { sessionNamesNewestFirst } from "../session/manager.js";
 
@@ -25,14 +26,29 @@ export const openNewFile = (target: string): Promise<OpenSuccess> =>
 
 /**
  * Open the new file the user saved where they chose (`comments_export.rs`), so
- * under a name Tandem may remember. The one answer that matters is forgotten
- * first: with it, the next save would put the comments into a file the user
- * has not been asked about. Throws, and opens nothing, when it can't be.
+ * under a name Tandem may remember (`isRemembered`). Two of those things go
+ * first: the comment answer, with which the next save would put comments into
+ * a file the user has not been asked about, and the session, which would show
+ * the old file's text in place of this one's. Its comments come back, as they
+ * do for any file that does. Throws, and opens nothing, when either can't go
+ * or a tab still holds the old file.
  */
 export async function openChosenFile(filePath: string): Promise<OpenSuccess> {
-  await forgetCommentChoice(resolveOpenPath(filePath));
-  return openNewFile(filePath);
+  const target = resolveOpenPath(filePath);
+  if (isOpen(target)) {
+    throw Object.assign(new Error("A tab still holds the file that was there."), {
+      code: "ALREADY_OPEN",
+    });
+  }
+  await forgetCommentChoice(target);
+  await setAsideSession(target);
+  return openNewFile(target);
 }
+
+const isOpen = (filePath: string): boolean => {
+  const hash = docHash(filePath);
+  return [...getOpenDocs().values()].some((d) => docHash(d.filePath) === hash);
+};
 
 /**
  * Whether Tandem still holds something for a path no file is at: a tab, or the
@@ -41,9 +57,7 @@ export async function openChosenFile(filePath: string): Promise<OpenSuccess> {
  * nothing of theirs goes into a file unless the user restores one.
  */
 async function isRemembered(candidate: string): Promise<boolean> {
-  const hash = docHash(candidate);
-  if ([...getOpenDocs().values()].some((d) => docHash(d.filePath) === hash)) return true;
-  if (commentChoice(candidate) !== undefined) return true;
-  if (await envelopeFilePresent(hash)) return true;
+  if (isOpen(candidate) || commentChoice(candidate) !== undefined) return true;
+  if (await envelopeFilePresent(docHash(candidate))) return true;
   return (await sessionNamesNewestFirst(candidate)).length > 0;
 }

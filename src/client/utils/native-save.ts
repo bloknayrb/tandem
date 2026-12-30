@@ -10,8 +10,8 @@ import { downloadBlob } from "./download-blob";
  */
 
 export type NativeSave =
-  /** `answer` is what the command gave: the file's name, or for a `.pmd` its path. */
-  | { kind: "saved"; answer: string }
+  /** `fileName` is what the command gave: the file's name, or for a `.pmd` its whole path. */
+  | { kind: "saved"; fileName: string }
   | { kind: "downloaded" }
   | { kind: "cancelled" }
   | { kind: "failed"; message: string };
@@ -46,7 +46,7 @@ export async function saveWhereChosen(file: FileToSave): Promise<NativeSave> {
   try {
     const { invoke } = await import("@tauri-apps/api/core");
     const answer = await file.save(invoke);
-    return answer === null ? { kind: "cancelled" } : { kind: "saved", answer };
+    return answer === null ? { kind: "cancelled" } : { kind: "saved", fileName: answer };
   } catch (err) {
     logClientWarning("native-save", "failed", err);
     if (err === "write-failed") return { kind: "failed", message: file.unwritten };

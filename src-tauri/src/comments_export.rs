@@ -1,8 +1,8 @@
 //! Saving a file the WebView hands over: a document's comments (roadmap: "Export
 //! your comments from the app") as `.md`, a `.pmd` as `.pdf`, and a Markdown
-//! document's copy as `.pmd`. The WebView passes the contents; this module owns the save dialog and the write: the
-//! WebView suggests a folder and a name, and only the user's own click in the
-//! native dialog chooses the target.
+//! document's copy as `.pmd`. The WebView passes the contents; this module owns the
+//! save dialog and the write: the WebView suggests a folder and a name, and only
+//! the user's own click in the native dialog chooses the target.
 //!
 //! Rules a change here can break:
 //! - Only the kind's own extension (`.md`, `.pdf`, `.pmd`) is ever written. App data
@@ -13,8 +13,9 @@
 //!   credential hash (#1417).
 //! - A file open in Tandem is never replaced: that is the document under review.
 //! - A `.pmd` never replaces any file: it is a new document, and Tandem opens it
-//!   as one. That is also why a network share is refused for it before the write:
-//!   Tandem opens nothing there.
+//!   as one. That is also why a `\\server\share` path is refused for it before the
+//!   write: Tandem opens nothing there. (A share behind a drive letter or a
+//!   mount reads as a local folder, here as everywhere in Tandem.)
 
 use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
@@ -40,7 +41,7 @@ struct Kind {
     filter: &'static str,
     ext: &'static str,
     suffix: &'static str,
-    /// A document Tandem opens next, so never over a file or on a network share.
+    /// A document Tandem opens next, so never over a file or at a share's path.
     new_document: bool,
 }
 
@@ -153,29 +154,35 @@ async fn save(
     start_dir: Option<String>,
     contents: Vec<u8>,
     open_paths: Vec<String>,
-    zone_source: Option<String>,
+    source: Option<String>,
 ) -> Result<Option<PathBuf>, String> {
     let in_flight = InFlight::claim().ok_or(BUSY)?;
     tauri::async_runtime::spawn_blocking(move || {
         let _in_flight = in_flight;
         // Read off the async runtime, after the claim, so a stalled read holds no
         // runtime thread and a second click is refused as busy.
-        let zone = zone_source.as_deref().and_then(zone_of);
+        let zone = source.as_deref().and_then(zone_of);
+        let widest = source.as_deref().and_then(|s| widest_for(kind, s));
+        let start = start_dir.as_deref().and_then(usable_start_dir);
+        let suggested = suggested_name_for(kind, &stem);
         let mut dialog = window
             .dialog()
             .file()
             .set_parent(&window)
             .set_title(kind.title)
             .add_filter(kind.filter, &[kind.ext])
-            .set_file_name(suggested_name_for(kind, &stem));
-        if let Some(dir) = start_dir.as_deref().and_then(usable_start_dir) {
+            .set_file_name(match start {
+                Some(dir) if kind.new_document => first_free(dir, suggested),
+                _ => suggested,
+            });
+        if let Some(dir) = start {
             dialog = dialog.set_directory(dir);
         }
         let Some(chosen) = dialog.blocking_save_file() else {
             return Ok(None);
         };
         let chosen = chosen.into_path().map_err(|_| WRITE_FAILED)?;
-        write_kind(kind, &chosen, &contents, &open_paths, zone).map(Some)
+        write_kind(kind, &chosen, &contents, &open_paths, zone, widest).map(Some)
     })
     .await
     .unwrap_or(Err(WRITE_FAILED))
@@ -216,8 +223,8 @@ fn leaf_of(target: &Path) -> String {
 }
 
 /// On Windows, `Some(3)` when the source file came from the internet or an
-/// untrusted site (its `Zone.Identifier` says `ZoneId` 3 or 4), so the PDF
-/// opens in Protected View as the source would. The path is screened for UNC
+/// untrusted site (its `Zone.Identifier` says `ZoneId` 3 or 4), so what is
+/// saved is opened with the same care, as a PDF is in Protected View. The path is screened for UNC
 /// before the stream is opened: reading a stream on a share is an SMB call.
 /// Elsewhere `<file>:Zone.Identifier` is an ordinary file name, never read.
 #[cfg(windows)]
@@ -260,6 +267,24 @@ fn is_internet(text: &str) -> bool {
         .any(|zone| zone == 3 || zone == 4)
 }
 
+/// The widest permissions a new document may have: those of its original, and
+/// always the user's own (#2266, as `derivedFileModeCeiling` on the server).
+fn widest_for(kind: &Kind, source: &str) -> Option<u32> {
+    let original = screened(source).filter(|_| kind.new_document)?;
+    mode_of(&fs::metadata(original).ok()?).map(|mode| mode | 0o600)
+}
+
+/// A file's read and write permissions, where the platform has them.
+fn mode_of(meta: &fs::Metadata) -> Option<u32> {
+    #[cfg(unix)]
+    return Some(std::os::unix::fs::MetadataExt::mode(meta) & 0o666);
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        None
+    }
+}
+
 /// `<stem>-comments.md`, with characters some platform refuses replaced.
 #[cfg(test)]
 fn suggested_name(stem: &str) -> String {
@@ -288,6 +313,20 @@ fn suggested_name_for(kind: &Kind, stem: &str) -> String {
         cleaned
     };
     format!("{stem}{}.{}", kind.suffix, kind.ext)
+}
+
+/// `leaf`, or with `-1`, `-2`, etc. before its extension: the first that `dir`
+/// has nothing under, since a new document never replaces a file. Only what the
+/// dialog starts from: the write checks again.
+fn first_free(dir: &Path, leaf: String) -> String {
+    let (stem, ext) = leaf.rsplit_once('.').unwrap_or((&leaf, ""));
+    (0..100)
+        .map(|n| match n {
+            0 => leaf.clone(),
+            n => format!("{stem}-{n}.{ext}"),
+        })
+        .find(|name| fs::symlink_metadata(dir.join(name)).is_err())
+        .unwrap_or_else(|| leaf.clone())
 }
 
 /// An absolute local path, safe to make a filesystem call on.
@@ -323,15 +362,22 @@ fn target_for(kind: &Kind, chosen: &Path) -> Result<(PathBuf, bool), &'static st
 }
 
 /// Same file, by what the OS resolves both to. The case-blind text comparison
-/// also covers an open document that can no longer be resolved.
+/// also covers an open document whose folder can no longer be resolved.
 fn is_open_document(target: &Path, open_paths: &[String]) -> bool {
-    let resolved = fs::canonicalize(target).ok();
+    let resolved = resolve(target);
     let text = target.to_string_lossy().to_lowercase();
     open_paths.iter().any(|open| {
         open.to_lowercase() == text
             || (resolved.is_some()
-                && screened(open).and_then(|p| fs::canonicalize(p).ok()) == resolved)
+                && screened(open).and_then(resolve) == resolved)
     })
+}
+
+/// What the OS resolves `path` to; for a file that is not there (a document can
+/// be open after its file was deleted), its folder's answer and its name.
+fn resolve(path: &Path) -> Option<PathBuf> {
+    let gone = || Some(fs::canonicalize(path.parent()?).ok()?.join(path.file_name()?));
+    fs::canonicalize(path).ok().or_else(gone)
 }
 
 #[cfg(test)]
@@ -340,7 +386,7 @@ fn write_export(
     contents: &str,
     open_paths: &[String],
 ) -> Result<String, &'static str> {
-    write_kind(&COMMENTS, chosen, contents.as_bytes(), open_paths, None).map(|p| leaf_of(&p))
+    write_kind(&COMMENTS, chosen, contents.as_bytes(), open_paths, None, None).map(|p| leaf_of(&p))
 }
 
 fn write_kind(
@@ -349,6 +395,7 @@ fn write_kind(
     contents: &[u8],
     open_paths: &[String],
     zone: Option<u8>,
+    widest: Option<u32>,
 ) -> Result<PathBuf, &'static str> {
     let (target, confirmed) = target_for(kind, chosen)?;
     if kind.new_document && is_unc_or_network_path(&target.to_string_lossy()) {
@@ -364,7 +411,7 @@ fn write_kind(
     if confirmed && !kind.new_document {
         replace_file(&target, contents, existing.as_ref(), zone)?;
     } else {
-        create_file(&target, contents, None, zone).map_err(|e| match e.kind() {
+        create_file(&target, contents, widest, zone).map_err(|e| match e.kind() {
             ErrorKind::AlreadyExists => EXISTS,
             _ => WRITE_FAILED,
         })?;
@@ -372,25 +419,24 @@ fn write_kind(
     Ok(target)
 }
 
-/// Create `path` and write it whole, or leave nothing behind. On Unix a file
-/// that will replace `like` is no more readable than it, from its first byte.
+/// Create `path` and write it whole, or leave nothing behind. On Unix it has
+/// no permission outside `widest`, from its first byte.
 /// `zone` is marked on the empty file before a byte is written, so the
 /// contents never stand on disk without it.
 fn create_file(
     path: &Path,
     contents: &[u8],
-    like: Option<&fs::Metadata>,
+    widest: Option<u32>,
     zone: Option<u8>,
 ) -> std::io::Result<()> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
-    if let Some(meta) = like {
-        use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-        options.mode(meta.mode() & 0o666);
+    if let Some(mode) = widest {
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, mode);
     }
     #[cfg(not(unix))]
-    let _ = like;
+    let _ = widest;
     let mut file = options.open(path)?;
     let written = mark_zone(path, zone)
         .and_then(|()| file.write_all(contents))
@@ -415,7 +461,7 @@ fn replace_file(
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
     let temp = target.with_file_name(format!(".tandem-export-{}-{nanos}.tmp", std::process::id()));
-    create_file(&temp, contents, existing, zone).map_err(|_| WRITE_FAILED)?;
+    create_file(&temp, contents, existing.and_then(mode_of), zone).map_err(|_| WRITE_FAILED)?;
     fs::rename(&temp, target).map_err(|_| {
         let _ = fs::remove_file(&temp);
         WRITE_FAILED
@@ -433,7 +479,7 @@ fn mark_zone(path: &Path, zone: Option<u8>) -> std::io::Result<()> {
     match fs::write(PathBuf::from(stream), format!("[ZoneTransfer]\r\nZoneId={zone}\r\n")) {
         // The volume has no named streams: ERROR_INVALID_NAME (FAT, exFAT),
         // ERROR_NOT_SUPPORTED, ERROR_INVALID_PARAMETER or ERROR_INVALID_FUNCTION
-        // (some network, cloud and VM drives). The PDF is kept, unmarked, as on
+        // (some network, cloud and VM drives). The file is kept, unmarked, as on
         // a drive that cannot hold one.
         Err(e) if matches!(e.raw_os_error(), Some(123 | 50 | 87 | 1)) => Ok(()),
         other => other,
@@ -604,10 +650,10 @@ mod tests {
     fn a_pdf_is_written_only_as_a_pdf() {
         let d = dir();
         assert_eq!(suggested_name_for(&PDF, "Report"), "Report.pdf");
-        let written = write_kind(&PDF, &d.path().join("models.json"), b"%PDF-1.7", &[], None);
+        let written = write_kind(&PDF, &d.path().join("models.json"), b"%PDF-1.7", &[], None, None);
         assert_eq!(leaf_of(&written.unwrap()), "models.json.pdf");
         assert_eq!(
-            write_kind(&PDF, &d.path().join("x.PDF"), b"%PDF-1.7", &[], None),
+            write_kind(&PDF, &d.path().join("x.PDF"), b"%PDF-1.7", &[], None, None),
             Ok(d.path().join("x.PDF"))
         );
         assert_eq!(names(d.path()), ["models.json.pdf", "x.PDF"]);
@@ -627,7 +673,7 @@ mod tests {
     #[test]
     fn a_pmd_copy_replaces_nothing_and_stays_off_the_network() {
         let d = dir();
-        let save = |chosen: &Path| write_kind(&PMD, chosen, b"%PMD-0.1", &[], None);
+        let save = |chosen: &Path| write_kind(&PMD, chosen, b"%PMD-0.1", &[], None, None);
         let taken = d.path().join("plan.pmd");
         assert_eq!(save(&taken), Ok(taken.clone()));
         fs::write(&taken, "mine").unwrap();
@@ -639,6 +685,47 @@ mod tests {
         }
         assert_eq!(save(&d.path().join("models.json")), Ok(d.path().join("models.json.pmd")));
         assert_eq!(names(d.path()), ["models.json.pmd", "plan.pmd"]);
+    }
+
+    #[test]
+    fn a_pmd_copy_starts_from_a_name_nothing_has() {
+        let d = dir();
+        let free = || first_free(d.path(), "Notes v1.2.pmd".into());
+        assert_eq!(free(), "Notes v1.2.pmd");
+        fs::write(d.path().join("Notes v1.2.pmd"), "").unwrap();
+        fs::create_dir(d.path().join("Notes v1.2-1.pmd")).unwrap();
+        assert_eq!(free(), "Notes v1.2-2.pmd");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pmd_copy_is_no_more_readable_than_its_original() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let d = dir();
+        let original = d.path().join("a.md");
+        fs::write(&original, "x").unwrap();
+        let path = original.to_str().unwrap();
+        for (mode, copy) in [(0o600, 0o600), (0o440, 0o640)] {
+            fs::set_permissions(&original, fs::Permissions::from_mode(mode)).unwrap();
+            assert_eq!(widest_for(&PMD, path), Some(copy));
+        }
+        assert_eq!(widest_for(&PMD, "upload://x/a.md"), None);
+        assert_eq!(widest_for(&PDF, path), None);
+        let target = d.path().join("a.pmd");
+        write_kind(&PMD, &target, b"%PMD-0.1", &[], None, Some(0o600)).unwrap();
+        assert_eq!(fs::metadata(&target).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+
+    /// Its tab outlives the file, and the same folder can be named two ways.
+    #[cfg(unix)]
+    #[test]
+    fn a_deleted_file_still_open_is_known_through_a_linked_folder() {
+        let d = dir();
+        fs::create_dir(d.path().join("real")).unwrap();
+        std::os::unix::fs::symlink(d.path().join("real"), d.path().join("link")).unwrap();
+        let open = vec![d.path().join("real/a.pmd").to_string_lossy().into_owned()];
+        assert!(is_open_document(&d.path().join("link/a.pmd"), &open));
+        assert!(!is_open_document(&d.path().join("link/b.pmd"), &open));
     }
 
     #[test]

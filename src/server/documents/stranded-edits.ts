@@ -33,7 +33,13 @@ import { readSessionTextInWorker } from "../file-io/md-parse.js";
 import { docIdFromPath } from "../mcp/document-model.js";
 import { ownWindowSubscriberCount, pushNotification } from "../notifications.js";
 import { resolveAppDataDir } from "../platform.js";
-import { holdsUnsavedWork, loadSessionWithPath, mtimeOf } from "../session/manager.js";
+import {
+  deleteSession,
+  holdsUnsavedWork,
+  loadSessionWithPath,
+  mtimeOf,
+  sessionNamesNewestFirst,
+} from "../session/manager.js";
 import { markToldOfStrandedEdits, wasToldOfStrandedEdits } from "../session/session-sweep.js";
 import { isShuttingDown } from "../shutdown-state.js";
 import {
@@ -41,7 +47,7 @@ import {
   onStartupNoticeDelivered,
   removeStartupNotice,
 } from "../startup-notices.js";
-import { keepUnsavedEdits } from "./keep-unsaved.js";
+import { backupFailedError, keepUnsavedEdits } from "./keep-unsaved.js";
 import { pathsEqual } from "./paths-equal.js";
 import { getOpenDocs } from "./registry.js";
 import { isTooLargeError } from "./sync-state-cap.js";
@@ -84,6 +90,35 @@ async function rescue(filePath: string, openError: unknown): Promise<void> {
   });
 }
 
+/**
+ * A new file stands where a deleted one did. A session of that one would be
+ * restored over it, so it is dropped, once any unsaved edits in it are kept as
+ * a backup, which the new file's Version history then offers. Throws, with the
+ * session left as it was, when they can't be kept or the session can't be read.
+ */
+export async function setAsideSession(filePath: string): Promise<void> {
+  const loaded = await loadSessionWithPath(filePath);
+  if (loaded && holdsUnsavedWork(loaded.session)) {
+    const { ydocState, format } = loaded.session;
+    const copy = await copyEdits(filePath, ydocState, format);
+    if (typeof copy !== "object") throw backupFailedError(filePath);
+    pushNotification({
+      id: generateNotificationId(),
+      type: "unsaved-edits-kept",
+      severity: "warning",
+      message: `Tandem still held unsaved edits of an earlier ${path.basename(filePath)}. They were kept as a backup, which you can restore.`,
+      documentId: docIdFromPath(filePath),
+      backupName: copy.name,
+      dedupKey: `unsaved-edits-kept:${docIdFromPath(filePath)}:${copy.name}`,
+      timestamp: Date.now(),
+    });
+  }
+  if (loaded) await deleteSession(filePath);
+  if ((await sessionNamesNewestFirst(filePath)).length > 0) {
+    throw Object.assign(new Error("An earlier session is in the way."), { code: "SESSION_LEFT" });
+  }
+}
+
 /** A file can be over the limit on disk while its document is still open and holding the edits. */
 function isOpen(filePath: string): boolean {
   // By path: a renamed document stays registered under its first path's id.
@@ -96,7 +131,7 @@ function isOpen(filePath: string): boolean {
  * Where the edits were copied to; `"never"` when no later try can do better;
  * `"retry"` when one can.
  */
-type CopyResult = { at: string } | "never" | "retry";
+type CopyResult = { at: string; name: string } | "never" | "retry";
 
 /** Copy the session's text into a backup. */
 async function copyEdits(filePath: string, ydocState: string, format: string): Promise<CopyResult> {
@@ -105,7 +140,7 @@ async function copyEdits(filePath: string, ydocState: string, format: string): P
     const text = await readSessionTextInWorker(ydocState, format);
     const kept = await keepUnsavedEdits(filePath, text, undefined, undefined, "user");
     const at = kept && docBackupSnapshotPath(filePath, resolveAppDataDir(), kept.name);
-    return at ? { at } : "retry";
+    return kept && at ? { at, name: kept.name } : "retry";
   } catch (err) {
     console.error("[StrandedEdits] could not copy the edits of %s:", filePath, err);
     // The same session needs the same memory and depth next time. Time depends on the machine.
