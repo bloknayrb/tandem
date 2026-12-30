@@ -15,6 +15,7 @@
  * file produces are those two.
  */
 
+import fs from "node:fs/promises";
 import { isStartupRestoreInProgress } from "../startup-notices.js";
 
 /** Waits before each retry: 3 retries, about 3 s, on top of atomicWrite's own. */
@@ -76,6 +77,16 @@ export function withOpenRetry(task: () => Promise<unknown>): Promise<void> {
     if (restoreWaited + ms > RESTORE_WAIT_MS) return false;
     restoreWaited += ms;
     return true;
+  });
+}
+
+/**
+ * Move an annotation file that an open can't use out of the way. Done, too, when
+ * it is gone: there was none, or another load of the same file was first.
+ */
+export async function moveAside(from: string, to: string): Promise<void> {
+  await withOpenRetry(() => fs.rename(from, to)).catch((err) => {
+    if (err.code !== "ENOENT") throw err;
   });
 }
 

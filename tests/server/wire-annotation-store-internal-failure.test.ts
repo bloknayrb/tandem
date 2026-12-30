@@ -260,6 +260,32 @@ describe("a document whose comments were read but not merged", () => {
   });
 });
 
+describe("an old annotation file that can't be read by the time of a rename", () => {
+  it("stays where it is, and the comments of the document go along", async () => {
+    const { docId, filePath, doc } = await openFileDoc("later.md", "body");
+    withBrowser(doc, () => doc.getMap(Y_MAP_ANNOTATIONS).set("A", makeAnnotation("A")));
+    const old = envelopePath(docHash(filePath));
+    await createStore(docHash(filePath), { filePath }).flush();
+    const { default: fsMutable } = await import("node:fs/promises");
+    const before = await fsReal.readFile(old, "utf-8");
+    const read = fsMutable.readFile as (...args: unknown[]) => Promise<unknown>;
+    const spy = vi.spyOn(fsMutable, "readFile").mockImplementation((async (...args: unknown[]) => {
+      if (args[0] === old) throw Object.assign(new Error("EACCES"), { code: "EACCES" });
+      return read(...args);
+    }) as never);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await renameDocument(docId, "later-2.md")).toMatchObject({ status: "renamed" });
+    } finally {
+      spy.mockRestore();
+      error.mockRestore();
+    }
+    expect(await fsReal.readFile(old, "utf-8")).toBe(before);
+    const moved = envelopePath(docHash(path.join(docDir, "later-2.md")));
+    expect(JSON.parse(await fsReal.readFile(moved, "utf-8")).annotations).toHaveLength(1);
+  });
+});
+
 describe("renameDocument — internal re-wire failure disposes the stale observer (#1057)", () => {
   // The gap #1057 closes: an INTERNAL loadAndMerge throw during the Phase-3
   // re-wire. wireAnnotationStore swallows it (so the committed rename stays

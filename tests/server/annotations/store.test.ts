@@ -938,6 +938,18 @@ describe("repeated future-schema parks (#1791)", () => {
   });
 });
 
+describe("a damaged file that another load set aside first", () => {
+  it("is not taken for one that could not be read", async () => {
+    const target = path.join(getAnnotationsDir(), `${HASH_A}.json`);
+    await fs.mkdir(getAnnotationsDir(), { recursive: true });
+    await fs.writeFile(target, "{ not json");
+    const load = () => createStore(HASH_A, { filePath: FILE_A }).load();
+    const docs = await Promise.all([load(), load()]);
+    expect(docs.map((doc) => doc.annotations)).toEqual([[], []]);
+    expect((await fs.readdir(getAnnotationsDir())).join()).toContain(".corrupt.");
+  });
+});
+
 describe("a previous .future that can't be archived", () => {
   it("stays, and so does the file that would have replaced it", async () => {
     const annotationsDir = getAnnotationsDir();

@@ -77,7 +77,7 @@ import {
 } from "./store.js";
 import { normalizeReply, quarantineReplies, recordTombstone } from "./sync.js";
 import { unreadableFiles } from "./unread-envelope.js";
-import { withOpenRetry } from "./write-retry.js";
+import { isTransientWriteError, withOpenRetry } from "./write-retry.js";
 
 // Envelope filename shape is hoisted to ./doc-hash.ts as ENVELOPE_FILENAME_RE
 // so rename-recovery + session-cleanup share one source of truth (any drift
@@ -191,9 +191,11 @@ function patientReader(): (file: string) => Promise<string | null> {
       await (wait ? withOpenRetry(read) : read());
       unreadableFiles.delete(file);
       return raw;
-    } catch {
-      if (wait) patient = false;
-      unreadableFiles.add(file);
+    } catch (err) {
+      if (isTransientWriteError(err)) {
+        if (wait) patient = false;
+        unreadableFiles.add(file);
+      }
       return null;
     }
   };
