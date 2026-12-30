@@ -70,7 +70,7 @@ None of these is for everyday use. Each row says whether a release build reads i
 |---|---|---|
 | `TANDEM_OWNERSHIP` | unset | Only in `tsx`/`vitest` runs: `1` turns multi-session document ownership on and any other value turns it off; unset, it follows the release literal, which is on since the flip (ADR-054). A release build ignores it. |
 | `TANDEM_ACP` | unset | Only in `tsx`/`vitest` runs: `1` lets Tandem run an assistant other than Claude Code, and any other value turns that off; unset, it follows the release literal, which is on (ADR-060). A release build ignores it. |
-| `TANDEM_CODEX_AGENT` | unset | The same, for running Codex. |
+| `TANDEM_CODEX_AGENT` | unset | The same, for running Codex. It has no effect while `TANDEM_ACP` is off. |
 | `TANDEM_CLIENT_CONFIG_HOME` | a scratch folder | A stand-in home folder for the Claude Code and Claude Desktop configs a server run from source reads and writes, so development never touches your real `~/.claude.json`. Ignored by a release build, which always uses your real home. Replaces the `client-config-home/` folder in [app data](data-locations.md#app-data-directory). |
 | `TANDEM_FORCE_V1_WALKTHROUGH` | unset | Set to `1` to show the one-time v1.0 setup walkthrough on a build that isn't a 1.0 or later release, such as a release candidate, so it can be smoke-tested. A packaged build honours it. It can only switch the walkthrough on; `TANDEM_DISABLE_FIRST_RUN_WIZARD=1` wins. |
 | `TANDEM_LICENSE_RETRY_MS` | `30000` | How often the stdio bridge retries while Tandem refuses its AI for want of a licence. A test seam, but a release build reads it too; floored at 1 second. |
