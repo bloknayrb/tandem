@@ -12,7 +12,8 @@ import { agentEnv } from "./agent-env.js";
  *   request would come too late. Without an environment it reads nothing.
  * - Every feature off but one. A list of names to switch off would miss what
  *   the next release adds.
- * - Every MCP server of the user's off. One their config approves would run
+ * - Every MCP server of the user's off, a plugin's included, which the plugins
+ *   feature being off keeps out as well. One their config approves would run
  *   without asking anybody.
  * - Web search off, and no instructions read from files.
  *
@@ -94,28 +95,54 @@ export function parseFeatures(listed: string): Map<string, boolean> {
 
 /** `codex mcp list --json`, names and switches only: the rest can hold secrets. */
 export function parseServers(listed: string): Map<string, boolean> {
-  const servers = new Map<string, boolean>();
+  return new Map(rowsOf(listed).map((row) => [row.name, row.enabled !== false]));
+}
+
+interface ServerRow {
+  name: string;
+  enabled?: unknown;
+  transport?: { type?: unknown } | null;
+}
+
+function rowsOf(listed: string): ServerRow[] {
   const rows: unknown = JSON.parse(listed);
   if (!Array.isArray(rows)) throw new Error("not a list");
-  for (const row of rows as Array<{ name?: unknown; enabled?: unknown } | null>) {
-    if (typeof row?.name !== "string") throw new Error("a server without a name");
-    servers.set(row.name, row.enabled !== false);
-  }
-  return servers;
+  if (rows.some((row) => typeof row?.name !== "string")) throw new Error("a server without a name");
+  return rows;
+}
+
+/** A server switched off, leading nowhere should a Codex start it all the same.
+ *  Without either address Codex refuses the config when only a plugin brings the
+ *  server, and with the kind the user's entry does not have it refuses it too. */
+type SwitchedOff = { enabled: false; command?: string; url?: string };
+const NOWHERE: ReadonlyMap<unknown, Partial<SwitchedOff>> = new Map([
+  ["stdio", { command: "none" }],
+  ["streamable_http", { url: "http://none.invalid/" }],
+]);
+
+/** The same list, as what to switch off. */
+export function serversOff(listed: string): Record<string, SwitchedOff> {
+  return Object.fromEntries(
+    rowsOf(listed).map(({ name, transport }) => [
+      name,
+      { enabled: false as const, ...NOWHERE.get(transport?.type) },
+    ]),
+  );
 }
 
 export interface CodexLimits {
   features: Record<string, boolean>;
-  mcp_servers: Record<string, { enabled: false }>;
+  mcp_servers: Record<string, SwitchedOff>;
 }
 
 /** What to switch off, by the names this Codex and this config have. */
-export function codexLimits(features: Iterable<string>, servers: Iterable<string>): CodexLimits {
+export function codexLimits(
+  features: Iterable<string>,
+  mcp_servers: CodexLimits["mcp_servers"],
+): CodexLimits {
   return {
     features: Object.fromEntries([...features].map((name) => [name, name === KEPT_FEATURE])),
-    mcp_servers: Object.fromEntries(
-      [...servers].map((name) => [name, { enabled: false as const }]),
-    ),
+    mcp_servers,
   };
 }
 
@@ -178,7 +205,10 @@ export function limitsHold(now: CodexInEffect): boolean {
  *  `CODEX_CONFIG` the agent itself is started with. */
 export function limitArguments({ features, mcp_servers }: CodexLimits): string[] {
   // JSON's string escapes are TOML's.
-  const servers = Object.keys(mcp_servers).map((name) => `${JSON.stringify(name)}={enabled=false}`);
+  const servers = Object.entries(mcp_servers).map(([name, off]) => {
+    const fields = Object.entries(off).map(([key, value]) => `${key}=${JSON.stringify(value)}`);
+    return `${JSON.stringify(name)}={${fields.join(",")}}`;
+  });
   return [
     ...Object.entries(features).flatMap(([name, on]) => [on ? "--enable" : "--disable", name]),
     ...(servers.length > 0 ? ["-c", `mcp_servers={${servers.join(",")}}`] : []),

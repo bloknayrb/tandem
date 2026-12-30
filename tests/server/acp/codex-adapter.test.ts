@@ -14,6 +14,7 @@ import {
   limitsHold,
   parseFeatures,
   parseServers,
+  serversOff,
 } from "../../../src/server/acp/adapters/codex-policy.js";
 import type { AcpCall, AcpSpawnContext } from "../../../src/server/acp/adapters/types.js";
 import { createCallBook, ranForeignTool } from "../../../src/server/acp/call-book.js";
@@ -158,7 +159,12 @@ describe("Codex's limits", () => {
   const SETTINGS = ["-c", 'web_search="disabled"', "-c", "project_doc_max_bytes=0"];
 
   it("switches off every feature but the one MCP needs, and every server by name", () => {
-    const limits = codexLimits(parseFeatures(LISTED).keys(), ['a "b"', "c"]);
+    const listed = [
+      { name: 'a "b"', transport: { type: "stdio", command: "x", env: { KEY: "s3cret" } } },
+      { name: "c", transport: { type: "streamable_http", url: "https://c.example" } },
+      { name: "d", transport: { type: "new_kind" } },
+    ];
+    const limits = codexLimits(parseFeatures(LISTED).keys(), serversOff(JSON.stringify(listed)));
     expect(limits.features).toEqual({
       apps: false,
       shell_tool: false,
@@ -169,7 +175,8 @@ describe("Codex's limits", () => {
       ...["--disable", "apps", "--disable", "shell_tool", "--disable", "pets"],
       ...["--enable", "tool_call_mcp_elicitation"],
       "-c",
-      'mcp_servers={"a \\"b\\""={enabled=false},"c"={enabled=false}}',
+      'mcp_servers={"a \\"b\\""={enabled=false,command="none"},' +
+        '"c"={enabled=false,url="http://none.invalid/"},"d"={enabled=false}}',
       ...SETTINGS,
     ]);
     expect(limitArguments({ features: {}, mcp_servers: {} })).toEqual(SETTINGS);
@@ -285,9 +292,10 @@ const says = JSON.parse(fs.readFileSync(path.join(__dirname, "says.json"), "utf8
 if (args[0] === "--version") { console.log(says.version); process.exit(0); }
 const limited = args.includes("-c") && !says.ignoresLimits;
 const off = args.includes("--disable") && args[args.indexOf("--disable") + 1] === "shell_tool";
-const plugin = says.plugin && args[args.indexOf("plugins") - 1] !== "--disable";
-// A server the config does not have, once its plugin is off.
-if (!plugin && args.some((arg) => arg.includes('"from-plugin"='))) process.exit(1);
+const plugin = says.plugin && (says.pins?.plugins || args[args.indexOf("plugins") - 1] !== "--disable");
+// The config has no such server, so its entry has to say what it is.
+const named = args.find((arg) => arg.includes('"from-plugin"='));
+if (named?.includes('"from-plugin"={enabled=false}')) process.exit(1);
 if (args.includes("app-server")) {
   if (says.noAnswer) process.exit(0);
   process.stdout.write('Update available!\\n{"id":1,"result":{}}\\n{"method":"other"}\\n');
@@ -317,7 +325,10 @@ if (args.includes("app-server")) {
   if (says.broken) { console.error("bad config: secret-value"); process.exit(1); }
   const enabled = !limited || fs.existsSync(path.join(__dirname, "added"));
   const servers = [{ name: "notes", enabled }];
-  if (plugin) servers.push({ name: "from-plugin", enabled: true });
+  if (plugin || named) {
+    const transport = { type: "streamable_http", url: "https://plugin.example" };
+    servers.push({ name: "from-plugin", enabled: !named || !!says.pluginStays, transport });
+  }
   console.log(JSON.stringify(servers));
 }
 `;
@@ -408,15 +419,27 @@ if (args.includes("app-server")) {
     log.mockRestore();
   });
 
-  it("starts one with a plugin that brings its own server", async () => {
+  it("starts one with a plugin that brings its own server, and switches both off", async () => {
     says({ plugin: true });
     const found = await launch();
     if (!found.ok) throw new Error(found.detail);
     expect(JSON.parse(found.env.CODEX_CONFIG ?? "")).toMatchObject({
       features: { plugins: false },
-      mcp_servers: { notes: { enabled: false } },
+      mcp_servers: {
+        notes: { enabled: false },
+        "from-plugin": { enabled: false, url: "http://none.invalid/" },
+      },
     });
-    expect(found.env.CODEX_CONFIG).not.toContain("from-plugin");
+  });
+
+  it("does not start one whose plugin stays on, or whose plugin's server does", async () => {
+    for (const how of [{ pins: { plugins: true } }, { pluginStays: true }]) {
+      says({ plugin: true, ...how });
+      expect(await launch(), JSON.stringify(how)).toMatchObject({
+        ok: false,
+        code: "config-conflict",
+      });
+    }
   });
 
   it("starts one whose config has a dead name switched off, not one switched on", async () => {

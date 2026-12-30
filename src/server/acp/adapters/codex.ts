@@ -19,6 +19,7 @@ import {
   OLDEST_CODEX,
   parseFeatures,
   parseServers,
+  serversOff,
 } from "./codex-policy.js";
 import type {
   AcpAgentAdapter,
@@ -62,8 +63,8 @@ function bridgePath(): string | null {
 
 const features = async (codex: CodexCli, limits: string[] = []) =>
   parseFeatures(await codex.ask(...limits, "features", "list"));
-const servers = async (codex: CodexCli, limits: string[] = []) =>
-  parseServers(await codex.ask(...limits, "mcp", "list", "--json"));
+const serverList = (codex: CodexCli, limits: string[] = []) =>
+  codex.ask(...limits, "mcp", "list", "--json");
 
 const refused = (code: AcpRefusal["code"], detail: string): AcpRefusal => ({
   ok: false,
@@ -97,7 +98,7 @@ async function checkLimits(codex: CodexCli, limits: CodexLimits): Promise<AcpRef
   const args = limitArguments(limits);
   const [on, connected, settings] = await Promise.all([
     features(codex, args),
-    servers(codex, args),
+    serverList(codex, args).then(parseServers),
     codex.settings(...args),
   ]);
   const names = leftOn(on).join(", ");
@@ -138,11 +139,8 @@ async function resolveLaunch(
   }
   let limits: CodexLimits;
   try {
-    const known = [...(await features(cli)).keys()];
-    // With plugins off already: Codex refuses a config that names a server which
-    // only a plugin brings, even to switch it off.
-    const configured = await servers(cli, limitArguments(codexLimits(known, [])));
-    limits = codexLimits(known, configured.keys());
+    const [known, listed] = await Promise.all([features(cli), serverList(cli)]);
+    limits = codexLimits(known.keys(), serversOff(listed));
   } catch {
     return UNREADABLE;
   }
