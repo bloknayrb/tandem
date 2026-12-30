@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Tandem runs any Codex from 0.165 on, new versions included.** When you choose Codex as the assistant Tandem runs, Tandem used to start only 0.179 and 0.180, the versions it was tested with. It now asks the Codex you have what it can do, turns everything off that Tandem doesn't use, and starts it. It still doesn't start a Codex when a setting on your computer turns one of those things back on.
 - **The setup window speaks for every app it connects.** It is now called **Connect your AI to Tandem** and names Claude Code, Claude Desktop, OpenCode, and Codex, and "AI not connected" no longer tells you to start Claude Code if you use another app.
 - **The Console theme covers the whole app.** The connect-your-AI window, the other small windows, the find bar, the link and heading menus, the filter buttons above the comments, and the notices across the top now have the console's frame and keys in both color sets. In a document, lists have oval bullets, quotes and code have a colored bar, and section lines are drawn as console bars.
+- **The Console theme's Slate color set has a frame of its own.** The outline is now a dark panel in which only the current section is lit, with a white strip down its side and outlined keys under it. A line runs round the document, and the thicker part of it shows how far down you are. Classic keeps its look.
 
 ### Fixed
 
@@ -38,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The menu you get by typing `/` stays inside the window.** Near the bottom of the window its last rows were cut off. It now opens above the line when there is more room there, and scrolls when the window is short.
 - **A notice no longer covers the chat box you are typing in.**
 - **In the Console theme, selected text and section titles are easy to see, and Accept, Dismiss, and Remove have different colors.** Section titles in the side panels were cut off at the bottom, and selected text was hard to make out.
+- **In the Console theme, "% read" follows a `.pmd`'s pages, and a document whose last section is folded.** It stood still while you scrolled the pages, and said 100% from the start when the last section was folded.
 
 ## [1.5.0] - 2026-12-29
 

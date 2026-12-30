@@ -29,6 +29,9 @@ export function composerReach(node: HTMLElement) {
   try {
     observer = new ResizeObserver(publish);
     observer.observe(node);
+    // Its panel, whose foot moves with the theme and density while the box
+    // itself keeps its size.
+    if (node.parentElement) observer.observe(node.parentElement);
   } catch (err) {
     console.warn("[tandem:composerReach] ResizeObserver init failed", err);
   }

@@ -266,3 +266,112 @@ test("the section title is not cut off, and a notice clears the chat box", async
     })
     .toBe(true);
 });
+
+/** Slate's frame against what it runs beside, from the page's own boxes. */
+const slateFrame = (page: Page) =>
+  page.evaluate(() => {
+    const box = (selector: string) => {
+      const el = document.querySelector(selector);
+      if (!el || el.getClientRects().length === 0) return null;
+      const { left, right, top, bottom } = el.getBoundingClientRect();
+      return { left, right, top, bottom };
+    };
+    return {
+      line: box(".console-doc-line"),
+      thumb: box(".console-doc-line > div"),
+      wrapMargin: getComputedStyle(document.querySelector(".editor-column-wrap")!).marginLeft,
+      rail: box(".rail-full-left")!,
+      right: box(".rail-shell-right")!,
+      readout: box(".console-readout"),
+      heading: box(".tiptap h1")!,
+      footer: box(".status-dock")!,
+      tabs: document.querySelector("[data-testid='tab-scroll-container']")!.clientWidth,
+    };
+  });
+
+test("Slate draws a line round the document that touches nothing", async ({ page }) => {
+  fs.appendFileSync(path.join(dir, "station.md"), "\nMore.\n".repeat(60));
+  await mcp.callTool("tandem_open", { filePath: path.join(dir, "station.md"), force: true });
+  await boot(page, "slate");
+  for (const [width, height] of [
+    [1440, 900],
+    [1920, 1080],
+    [1100, 760],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await nextFrames(page);
+    const at = `${width}x${height}`;
+    const frame = await slateFrame(page);
+    const { line, thumb } = frame;
+    if (!line || !thumb || !frame.readout) throw new Error(`no line at ${at}`);
+    expect(thumb.left, at).toBeGreaterThan(frame.rail.right);
+    expect(thumb.right + 6, at).toBeLessThan(frame.heading.left);
+    expect(line.top, at).toBeLessThan(frame.readout.top);
+    expect(line.right, at).toBeLessThan(frame.right.left);
+    expect(line.bottom, at).toBeLessThan(frame.footer.top);
+    // It must not take a click meant for the arrow that folds a heading.
+    await page.locator(".tiptap h1").hover();
+    const arrow = page.locator(".tiptap h1 button, .tiptap h1 [role='button']").first();
+    await arrow.click();
+    await expect(page.locator(".tiptap h4")).toBeHidden();
+    await arrow.click();
+    await expect(page.locator(".tiptap h4")).toBeVisible();
+  }
+
+  // The thicker part goes down with the document, and stays on the line.
+  const scroll = page.getByTestId("editor-scroll-container");
+  await scroll.evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await expect(page.locator(".console-progress > span")).toHaveText("0% read");
+  const start = (await slateFrame(page)).thumb!;
+  await scroll.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect(page.locator(".console-progress > span")).toHaveText("100% read");
+  const end = await slateFrame(page);
+  expect(end.thumb!.top).toBeGreaterThan(start.top + 200);
+  expect(end.thumb!.bottom).toBeLessThan(end.line!.bottom - 20);
+});
+
+test("Slate's frame stays out of narrow windows, the source, and Classic", async ({ page }) => {
+  await boot(page, "slate");
+  await expect(page.locator(".console-doc-line")).toBeVisible();
+  await page.setViewportSize({ width: 900, height: 700 });
+  await nextFrames(page);
+  expect(await slateFrame(page)).toMatchObject({ line: null, wrapMargin: "0px" });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await nextFrames(page);
+  const slate = await slateFrame(page);
+  await page.getByRole("button", { name: "Source" }).first().click();
+  await expect(page.locator(".console-doc-line")).toHaveCount(0);
+
+  const classic = await page.context().newPage();
+  await boot(classic);
+  const other = await slateFrame(classic);
+  expect(other).toMatchObject({ line: null, wrapMargin: "0px" });
+  // The top bar's extra pieces take only what the tabs leave.
+  await expect.poll(async () => (await slateFrame(classic)).tabs).toBe(slate.tabs);
+  expect(await css(classic.locator(".title-bar-center > div").first(), "content", "::before")).toBe(
+    "none",
+  );
+});
+
+test("Slate's dark panels stay readable with no headings", async ({ page }) => {
+  const headed = path.join(dir, "headed.md");
+  fs.writeFileSync(headed, "# Station\n\n## Second\n\nText.\n");
+  await mcp.callTool("tandem_open", { filePath: headed });
+  await boot(page, "slate");
+  const row = page.locator(".outline-item:not([aria-current])").first();
+  expect(await css(row, "background-color")).toBe(await token(page, "--tandem-lcars-panel"));
+  const filePath = path.join(dir, "plain.md");
+  fs.writeFileSync(filePath, "Only a line.\n");
+  await mcp.callTool("tandem_open", { filePath });
+  await expect(page.getByText("No headings")).toBeVisible();
+  const { violations } = await new AxeBuilder({ page })
+    .include(".rail-full-left")
+    .withRules(["color-contrast"])
+    .analyze();
+  expect(violations.flatMap((v) => v.nodes.map((n) => n.target.join()))).toEqual([]);
+});

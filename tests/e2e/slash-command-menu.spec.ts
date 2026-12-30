@@ -65,7 +65,19 @@ test("slash menu stays inside a short window", async ({ page }) => {
   await page.keyboard.type(" /");
   const menu = page.getByTestId("slash-command-menu");
   await expect(menu).toBeVisible();
-  for (let i = 0; i < 12; i++) await page.keyboard.press("ArrowDown");
+  // A pointer resting on the list chooses a row once, not again as rows scroll
+  // under it.
+  const rows = menu.getByRole("option");
+  await rows.nth(2).hover();
+  const chosen = () =>
+    rows.evaluateAll((all) => all.findIndex((el) => el.getAttribute("aria-selected") === "true"));
+  await expect.poll(chosen).toBe(2);
+  const steps = (await rows.count()) - 3;
+  expect(steps).toBeGreaterThan(5);
+  for (let i = 1; i <= steps; i++) {
+    await page.keyboard.press("ArrowDown");
+    await expect.poll(chosen).toBe(2 + i);
+  }
   // The menu's opening animation scales it, so wait for its place to settle.
   await expect
     .poll(() =>

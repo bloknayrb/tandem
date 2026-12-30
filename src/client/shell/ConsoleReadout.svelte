@@ -3,13 +3,18 @@ import type { Editor } from "@tiptap/core";
 import { getCount } from "../status/word-count-cycle";
 import { createCoalescingTick } from "../utils/coalescing-tick";
 import type { HeadingEntry } from "../utils/headings";
+import { consoleColors } from "./console-colors.svelte";
+import { createReadingProgress } from "./reading-progress.svelte";
 
 let {
   editor,
+  pages,
   headings,
   index,
 }: {
   editor: Editor;
+  /** A `.pmd`'s pages, while they lie over the text. */
+  pages: HTMLElement | null;
   headings: HeadingEntry[];
   index: number;
 } = $props();
@@ -31,6 +36,11 @@ const words = $derived.by(() => {
   void revision;
   return getCount(editor, "words");
 });
+// Only Slate draws the line below, so only it measures.
+const reading = createReadingProgress(
+  () => (consoleColors.current === "slate" ? editor : null),
+  () => pages,
+);
 </script>
 
 <div class="console-readout">
@@ -43,8 +53,16 @@ const words = $derived.by(() => {
     <span>{words.toLocaleString()} {words === 1 ? "word" : "words"}</span>
   </div>
 </div>
+{#if reading.value !== null}
+  <!-- Slate's line round the document (console-slate.css); the thicker part of it
+       is the place in the document. -->
+  <div class="console-doc-line" aria-hidden="true" style:--read={reading.value}><div></div></div>
+{/if}
 
 <style>
+  .console-doc-line {
+    display: none;
+  }
   /* The size container is this box, never the editor column: in some engines a
      container captures fixed descendants, and the link editor is one. */
   .console-readout {

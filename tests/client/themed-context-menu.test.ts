@@ -224,8 +224,21 @@ describe("menu positions", () => {
     expect(linePosition(line(500), list, win).top).toBe(192);
     // A row short of fitting either way: the larger side, at that side's height.
     const tall = { width: 200, height: 580 };
-    expect(linePosition(line(400), tall, win)).toEqual({ left: 100, top: 8, maxHeight: 384 });
-    expect(linePosition(line(100), tall, win)).toEqual({ left: 100, top: 128, maxHeight: 464 });
+    expect(linePosition(line(400), tall, win)).toEqual({
+      side: "above",
+      left: 100,
+      top: 8,
+      maxHeight: 384,
+    });
+    expect(linePosition(line(100), tall, win)).toMatchObject({
+      top: 128,
+      maxHeight: 464,
+    });
     expect(linePosition(line(400), tall, { ...win, top: 40 })).toMatchObject({ top: 48 });
+    // Filtered down to a few rows it keeps its side, touching the line.
+    const few = { width: 200, height: 100 };
+    expect(linePosition(line(400), few, win).side).toBe("below");
+    expect(linePosition(line(400), few, win, "above")).toMatchObject({ side: "above", top: 292 });
+    expect(linePosition(line(60), few, win, "above").side).toBe("below");
   });
 });

@@ -18,12 +18,16 @@
   --tandem-surface: var(--tandem-lcars-ink);
   --tandem-surface-muted: var(--tandem-lcars-ink);
   --tandem-r-3: 0px;
-  --tandem-font-mono: var(--tandem-font-sans);
   background: var(--tandem-lcars-ink) !important;
   border: 0 solid var(--tandem-lcars-amber) !important;
   border-bottom-color: var(--tandem-lcars-trim) !important;
   box-shadow: 0 0 0 5px var(--tandem-lcars-ink) !important;
   text-transform: none;
+}
+/* Key names and counts. A window keeps the token: it uses it for commands,
+   paths and keys to copy, where l, 1 and I must differ. */
+:root[data-theme="console"] :is(.console-menu, .console-bar) {
+  --tandem-font-mono: var(--tandem-font-sans);
 }
 :root[data-theme="console"] .console-window {
   border-width: 8px 0 8px 16px !important;
@@ -334,13 +338,17 @@
 
 /* ── Notices across the top ─────────────────────────────────────────────── */
 /* A block of the notice's colour at the start and black behind the words, like
-   the pop-up notices. A border, not a block of its own: not all have an icon. */
+   the pop-up notices. A border, not a block of its own: not all have an icon.
+   The padding gives back what the borders take: a notice that grew a line would
+   leave a small window without room for its column of keys. */
 :root[data-theme="console"] :is(.tandem-banner, .license-trial-banner) {
   --alert-band: var(--tandem-lcars-blue);
   background: var(--tandem-lcars-ink);
   color: var(--tandem-fg);
-  border-bottom: 4px solid var(--alert-band);
-  border-left: 40px solid var(--alert-band);
+  border: 0 solid var(--alert-band);
+  border-width: 0 0 4px 16px;
+  padding: calc(var(--tandem-space-2) - 1px) calc(var(--tandem-space-4) - 8px)
+    calc(var(--tandem-space-2) - 2px);
 }
 :root[data-theme="console"] .tandem-banner--warning {
   --alert-band: var(--tandem-lcars-warning);

@@ -22,17 +22,22 @@ export function menuPosition(point: { x: number; y: number }, menu: Size, window
  * Place for a list under a line of text: above it instead when there is more
  * room there, and no taller than that room, so it scrolls when neither fits.
  * `window.top` is the foot of the title bar, which covers anything under it.
+ * `was` is the side it is on already: it stays there while it fits, so a list
+ * that shrinks as you type doesn't cross the line.
  */
 export function linePosition(
   line: { left: number; top: number; bottom: number },
   menu: Size,
   window: Size & { top: number },
+  was?: "above" | "below",
 ) {
   const roomAbove = line.top - window.top - 2 * EDGE_GAP_PX;
   const roomBelow = window.height - line.bottom - 2 * EDGE_GAP_PX;
-  const above = menu.height > roomBelow && roomAbove > roomBelow;
+  const above =
+    menu.height > roomBelow ? roomAbove > roomBelow : was === "above" && menu.height <= roomAbove;
   const maxHeight = above ? roomAbove : roomBelow;
   return {
+    side: above ? ("above" as const) : ("below" as const),
     left: clamp(line.left, menu.width, window.width),
     top: above
       ? line.top - EDGE_GAP_PX - Math.min(menu.height, maxHeight)

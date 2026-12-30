@@ -1291,6 +1291,10 @@ body.tandem-reduce-motion .tandem-editor .pmd-id-tag {
 .tandem-editor .math-editing {
   padding: 0;
 }
+/* The preview, or what is wrong with the formula, follows at once. */
+.tandem-editor :is(.math-editing, pre.math-error) {
+  margin-bottom: 0;
+}
 .tandem-editor .math-editing > code {
   display: block;
   padding: var(--tandem-space-2) var(--tandem-space-3);

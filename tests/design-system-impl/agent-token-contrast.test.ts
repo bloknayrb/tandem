@@ -324,7 +324,13 @@ describe("local agent tokens are readable (ADR-039 item 20)", () => {
 
   it("Slate only overrides tokens Console sets", () => {
     const strays = [...BLOCKS.slate.keys()].filter((name) => !BLOCKS.console.has(name));
-    expect(strays).toEqual([]);
+    // Its own frame's colors, read only by shell/console-slate.css.
+    expect(strays).toEqual([
+      "--tandem-lcars-panel",
+      "--tandem-lcars-panel-fg",
+      "--tandem-lcars-white",
+      "--tandem-lcars-pale",
+    ]);
   });
 
   it("reads its source-defined grounds: the bubble's mix and every card ground", () => {

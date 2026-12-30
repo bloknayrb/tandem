@@ -248,9 +248,11 @@ function renderSlashCommandMenu(
     shortcut.textContent = command.hint;
     button.appendChild(shortcut);
 
-    button.addEventListener("mouseenter", () => {
-      // The rows are rebuilt under a still pointer, which enters the new one.
-      if (index !== active.selectedIndex) dispatchSelection(index);
+    button.addEventListener("mousemove", (e) => {
+      // Not `mouseenter`: rows are rebuilt and scrolled under a still pointer,
+      // which would take the selection back from the arrow keys.
+      const moved = e.movementX !== 0 || e.movementY !== 0;
+      if (moved && index !== active.selectedIndex) dispatchSelection(index);
     });
     button.addEventListener("mousedown", (e) => {
       e.preventDefault();
@@ -273,7 +275,9 @@ function renderSlashCommandMenu(
       height: window.innerHeight,
       top: document.querySelector(".title-bar")?.getBoundingClientRect().bottom ?? 0,
     },
+    element.dataset.side as "above" | "below" | undefined,
   );
+  element.dataset.side = place.side;
   element.style.left = `${place.left}px`;
   element.style.top = `${place.top}px`;
   element.style.maxHeight = `${place.maxHeight}px`;
@@ -411,6 +415,7 @@ export const SlashCommandExtension = Extension.create<SlashCommandOptions>({
 
           const hide = () => {
             menu.style.display = "none";
+            delete menu.dataset.side;
             clearChildren(menu);
             setOpen(false);
           };

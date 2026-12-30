@@ -1893,7 +1893,7 @@
 :root[data-theme="console"]
   :is(
     [data-testid^="bulk-accept"],
-    [data-testid="bulk-confirm-btn"],
+    [data-testid="bulk-confirm-btn"][data-accepts],
     [data-testid="filter-bar-toggle"][aria-expanded="true"]
   ) {
   background: var(--tandem-lcars-tan) !important;
