@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **The `.pmd` page engine follows the latest Portable Markdown rules.** It no longer gets stuck on columns whose blocks have negative margins, and exporting a PDF no longer fails on text of size zero.
+- **Tandem says plainly what the free trial covers.** The editor is always free, and it is the AI features that have a 14-day free trial. The trial banner, **Settings → License**, and `tandem license` used to read as if the whole app were on a trial.
+
+### Fixed
+
+- **`tandem setup` lists all four apps when `--target` is wrong.** The message named three of the four values it accepts. It now lists them all.
 
 ## [1.5.1] - 2026-12-30
 

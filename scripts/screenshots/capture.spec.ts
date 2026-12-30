@@ -1659,6 +1659,54 @@ function localModelsFile(endpoint: string): ModelsFile {
   };
 }
 
+test("28-pmd-pages", async ({ page }) => {
+  const filePath = path.join(tmpDir, "report.pmd");
+  const report = fs
+    .readFileSync(path.join(repoRoot, "tests", "fixtures", "pmd", "report.pmd"), "utf-8")
+    .replaceAll("\r\n", "\n");
+  // The fixture's chart is an SVG, which Tandem draws as a grey box by design.
+  // The same chart as a PNG shows what a reader's own file would look like.
+  const chart = /%PMD:asset revenue-chart image\/svg\+xml utf8\n(<svg[\s\S]*?<\/svg>)\n/;
+  const svg = chart.exec(report)?.[1];
+  if (!svg) throw new Error("report.pmd no longer carries its chart as an SVG");
+  await page.setContent(`<style>body{margin:0}svg{display:block;width:900px}</style>${svg}`);
+  const png = (await page.locator("svg").screenshot()).toString("base64");
+  fs.writeFileSync(
+    filePath,
+    report.replace(
+      chart,
+      () => `%PMD:asset revenue-chart image/png base64\n${png.match(/.{1,76}/g)?.join("\n")}\n`,
+    ),
+  );
+  await mcp.callTool("tandem_open", { filePath });
+  await suppressTutorialCard(page);
+  // Wide enough for the pages to sit beside the text with the left panel open.
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await loadEditor(page);
+  await setRailVisible(page, "right", false);
+  await setRailVisible(page, "left", true);
+  await page.getByTestId("pages-tab").click();
+  await page.getByTestId("pmd-view-switch-pages").click();
+
+  const pages = page.getByTestId("pmd-page");
+  const thumbs = page.getByTestId("pmd-thumb");
+  await expect.poll(() => pages.count(), { timeout: 30_000 }).toBeGreaterThan(1);
+  await expect.poll(() => thumbs.count(), { timeout: 30_000 }).toBeGreaterThan(1);
+  await expect(page.getByTestId("pmd-pdf-export")).toBeVisible();
+  await expect(page.getByText(/shown as (a )?grey box/)).toHaveCount(0);
+  // Beside the text, not covering it.
+  const text = await page.locator(".tiptap").boundingBox();
+  const firstPage = await pages.first().boundingBox();
+  if (!text || !firstPage) throw new Error("the text or its first page has no box");
+  expect(text.x + text.width).toBeLessThanOrEqual(firstPage.x);
+
+  await dismissAllToasts(page);
+  await blurActiveElement(page);
+  await page.waitForTimeout(1_000);
+  await page.evaluate(() => document.fonts.ready);
+  await page.screenshot({ path: path.join(screenshotsDir, "28-pmd-pages.png"), fullPage: false });
+});
+
 /**
  * Dismiss every toast, then prove none is left. A settings write from this
  * page is admitted through the development allowance, which announces it; those

@@ -1,5 +1,6 @@
 <script lang="ts">
 import { TANDEM_PURCHASE_URL, TANDEM_SUPPORT_EMAIL, TRIAL_DAYS } from "../../shared/constants";
+import { AI_TRIAL_PHRASE } from "../../shared/license-copy";
 import { readStorage, writeStorage } from "../hooks/scratchpad-storage";
 import { licenseStore } from "../hooks/useLicense.svelte";
 import {
@@ -72,10 +73,11 @@ const snoozeDays = $derived(trialSnoozeDays(ui.trialDaysRemaining));
       <span class="license-trial-banner__text">
         {#if ui.trialDaysRemaining != null}
           <strong data-testid="license-trial-days">{ui.trialDaysRemaining}</strong>
-          of {TRIAL_DAYS} {ui.trialDaysRemaining === 1 ? "day" : "days"} left in your Tandem trial.
+          of {TRIAL_DAYS} days left in your {AI_TRIAL_PHRASE}.
         {:else}
-          You're on a {TRIAL_DAYS}-day Tandem trial.
+          You're on a {TRIAL_DAYS}-day {AI_TRIAL_PHRASE}.
         {/if}
+        The editor is always free.
         {#if unverifiable}
           Your installed license couldn't be verified — see Settings → License.
         {:else}
@@ -88,21 +90,23 @@ const snoozeDays = $derived(trialSnoozeDays(ui.trialDaysRemaining));
             target="_blank"
             rel="noopener noreferrer">Buy a license</a
           >
-          to keep Claude when it ends, or activate one in Settings → License.
-          <!-- The README promises beta testers who sent feedback a free license
+          to keep the AI, or activate one in Settings → License.
+          <!-- Every word counts here: one more line of banner at 1200x800 and the
+               Console theme loses its key column (console-keys.spec.ts).
+               The README promises beta testers who sent feedback a free license
                (ADR-040), signed by hand on request. Without this line the banner
                points such a tester at the purchase link. `target="_blank"` as
                for the buy link: the desktop WebView has no handler for a
                same-window `mailto:` navigation, and the editor's own links
                reach the mail client through `window.open` (`openHref`). -->
-          Beta tester who sent feedback? Email
+          Sent beta feedback? Email
           <a
             class="license-trial-banner__buy"
             data-testid="license-trial-beta"
             href={`mailto:${TANDEM_SUPPORT_EMAIL}`}
             target="_blank"
             rel="noopener noreferrer">{TANDEM_SUPPORT_EMAIL}</a
-          > for your free license.
+          > for a free one.
         {/if}
       </span>
       {#if !unverifiable}
