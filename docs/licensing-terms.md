@@ -276,13 +276,20 @@ Roughly in priority order:
    question: the terms leave it unrestricted (A2). #1943 is built (local only:
    deletes the file, releases no seat, the key stays activatable from its
    email); open is only whether resale law requires more than that.
-7. **BUSL Change Date** ([LICENSE](../LICENSE)) — *decided 2026-10-09 (A6):*
-   four years from the date each version is first made publicly available, and
-   a version is a release on the repository's Releases page, so that release's
+7. **BUSL Change Date** ([LICENSE](../LICENSE)) — *decided 2026-12-30:* two
+   years from the date each version is first made publicly available, for every
+   version released after 1.5.1. Versions 0.29.0 to 1.5.1 keep the four years
+   decided on 2026-10-09 (A6); 0.11.0 to 0.28.0 keep the date in their own
+   `LICENSE` (2029-06-10 at the latest), except the 0.11.0 to 0.14.3 desktop
+   builds, which are MIT, as is every version before 0.11.0. A
+   released version's date never moves later. In all of these a version is a
+   release on the repository's Releases page, so that release's
    publication date is the tracking record. (Reading "first made publicly
    available" as the earlier of the release and its tag is the conservative
    reading; the decision does not settle it.) Still open: on that date the
-   *code* becomes MIT while the shipped v1.0 binary still refuses its AI features without a key. Answering that support ticket
+   *code* becomes MIT while that version's shipped binary (1.0 and later) still
+   refuses its AI features without a key. The first version released after
+   1.5.1 gets there before 1.0 does. Answering that support ticket
    requires shipping something.
 
 ## 7. Customer-facing documents
