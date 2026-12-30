@@ -75,7 +75,7 @@ What Tandem leads with, next to Docs. The first two are contrasts with Docs: whe
 - **The file stays on your disk and is edited in place.** A Docs document lives in your Claude account. Tandem works on the Markdown already in your notes folder or repo, so there is nothing to export, and git or any other editor sees the same file.
 - **The discussion happens on the file, not on a copy.** The help page says a Doc is saved in your Claude account and exports to .md, .docx and other formats, and that from the terminal "Claude gives you a link to open the doc on the web" (checked 2026-12-18). So a Doc made from a local file is a separate copy, and the file on disk catches up only when Claude writes it back or you export it (an inference from those two facts; the page does not describe a sync). In Tandem the file is the finished version when you're done.
 - **Claude Code or Claude Desktop on your local files**, with your existing Claude subscription, or Codex or OpenCode if you use one of those.
-- **A local model as an alternative** (it answers chat; local-model commenting is experimental and off).
+- **Local models are supported.** One can read your document and answer your chat, and comment and suggest changes once you turn that on in Settings. Say so plainly, beside the other AI choices, without hedging about quality (Bryan, 2026-12-30). Never imply that a local model comments without that switch; the [user guide](user-guide.md#local-models) and [security.md](security.md) keep the full detail.
 - **Private notes and highlights, plus Solo**, which holds annotations until you're ready. Whether Docs has an equivalent has not been checked.
 - **No Tandem account.**
 
