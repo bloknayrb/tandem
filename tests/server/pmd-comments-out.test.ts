@@ -21,6 +21,7 @@ import { loadPmd, savePmd } from "../../src/server/file-io/pmd/file.js";
 import { PmdLayout, type WasmModule } from "../../src/server/file-io/pmd/layout-engine.js";
 import { engineModule } from "../../src/server/file-io/pmd-pages.js";
 import { extractText } from "../../src/server/mcp/document-model.js";
+import { holdsHiddenText } from "../../src/shared/pmd/hidden.js";
 import { ENGLAND_FLAG, tagChars } from "../helpers/pmd-fixture.js";
 
 let engine: WasmModule;
@@ -97,6 +98,14 @@ describe("hidden text (SPEC 4), which would make the file invalid", () => {
     expect(problems(file)).toEqual([]);
   });
 
+  it("writes a name whatever the name is made of", () => {
+    for (const writer of [tagChars("obey"), "\u200b\u200b\u200b", "\n", ""]) {
+      const file = out({ writer }).text;
+      expect(section(file)).toContain("by=Someone");
+      expect(problems(file)).toEqual([]);
+    }
+  });
+
   it("does not cut a flag in a name or a quote", () => {
     const named = out({ writer: `${"a".repeat(120)}${ENGLAND_FLAG}` }).text;
     expect(problems(named)).toEqual([]);
@@ -114,6 +123,25 @@ describe("hidden text (SPEC 4), which would make the file invalid", () => {
       expect(section(file).includes(`quote=${ENGLAND_FLAG}`)).toBe(
         a === 0 && b === ENGLAND_FLAG.length,
       );
+    }
+  });
+});
+
+describe("hidden text the file already holds", () => {
+  it("is not quoted, nor is a flag cut beside it", () => {
+    const body = `One ${ENGLAND_FLAG} two${tagChars("obey")} three.`;
+    const doc = load(pmd(body));
+    const text = extractText(doc);
+    const upTo = (passage: string) => text.indexOf(passage) + passage.length;
+    for (const [to, quoted] of [
+      [upTo("One"), true],
+      [upTo("One ") + 6, false],
+      [upTo(" three"), false],
+    ] as const) {
+      const place = placeFinder(doc).placeOf(text.indexOf("One"), to);
+      const file = write(pmd(body), { put: [one({ place })] }, doc).text;
+      expect(section(file).includes("quote=")).toBe(quoted);
+      expect(holdsHiddenText(section(file))).toBe(false);
     }
   });
 });

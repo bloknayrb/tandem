@@ -114,6 +114,15 @@ function commentsTouched(filePath: string, byUser: boolean) {
 }
 
 /**
+ * Claude's save answers Claude, each time: the user has not heard it from one,
+ * and what the user was told Claude has not heard.
+ */
+function hiddenNotice(doc: Y.Doc, hidden: boolean, toClaude: boolean): string[] {
+  const news = hiddenTextIsNews(doc, hidden, !toClaude);
+  return (toClaude ? hidden : news) ? [hiddenTextNotice("The file now holds")] : [];
+}
+
+/**
  * The `.pmd` branch of `saveDocumentToDisk`: a result to return now (skipped, or
  * saved with nothing to write), or the notices of a write to finish as usual.
  */
@@ -144,10 +153,7 @@ export async function savePmdBranch(
       : (r.reason ?? "File modified externally");
     return { done: { status: "skipped", reason, skipCode: r.skipCode } };
   }
-  // Claude's save answers Claude, so the user has not heard it from one.
-  if (hiddenTextIsNews(doc, r.hidden, source !== "mcp")) {
-    r.notices.push(hiddenTextNotice("The file now holds"));
-  }
+  r.notices.push(...hiddenNotice(doc, r.hidden, source === "mcp"));
   // A comment whose place was not known while the text differed from the file's
   // has one again, and the save may have moved others.
   syncFileComments(id, docState.filePath);

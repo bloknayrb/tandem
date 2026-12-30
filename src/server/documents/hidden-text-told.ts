@@ -21,3 +21,8 @@ export function hiddenTextIsNews(doc: Y.Doc, hidden: boolean, heard = true): boo
   if (heard) told.add(doc);
   return news;
 }
+
+/** The Y.Doc Hocuspocus puts in another's place (`onDocSwapped`) is of the same file. */
+export function copyHiddenTextTold(from: Y.Doc, to: Y.Doc): void {
+  if (told.has(from)) told.add(to);
+}

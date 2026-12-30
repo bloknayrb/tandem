@@ -374,14 +374,15 @@ function attrLine(c: OutComment, { at, quote, re }: Where): string {
     ["re", re],
     ["at", at],
     ["quote", quote],
-    // The cut may not leave half of a two-unit character, nor of a flag.
+    // The cut may not leave half of a two-unit character, nor of a flag. Every
+    // comment has a name (SPEC 2.4), one of nothing but hidden text too.
     [
       "by",
       withoutHiddenText(
         clean(c.writer)
           .slice(0, MAX_NAME_CHARS)
           .replace(/[\ud800-\udbff]$/, ""),
-      ),
+      ) || "Someone",
     ],
     ["date", c.date],
   ];
@@ -677,11 +678,8 @@ function quoteIn({ chars, length, text }: Passage, range: NonNullable<TreePlace[
   if (/[\ud800-\udbff]/.test(chars[last].ch) && last + 1 < chars.length) last++;
   const quote = text.slice(first, last + 1);
   if (quote.length > MAX_QUOTE_CHARS || /[\n\ufffc]/.test(quote)) return undefined;
-  return text.indexOf(quote) === first && !cutsFlag(quote, text) ? quote : undefined;
+  return text.indexOf(quote) === first && !holdsHiddenText(quote) ? quote : undefined;
 }
-
-/** Part of a flag's emoji is hidden text, though the whole of it is not. */
-const cutsFlag = (quote: string, text: string) => holdsHiddenText(quote) && !holdsHiddenText(text);
 
 /** A place in a block the editor shows as source: the block of it on that line. */
 function inSource(value: string, e: IndexedBlock, ix: BodyIndex, range: TreePlace["range"]): Where {
@@ -705,5 +703,5 @@ function sourceQuote(value: string, range: { from: number; to: number }, text: s
   if (quote === "" || quote.length > MAX_QUOTE_CHARS || /[\n\ufffc]/.test(quote)) return undefined;
   const first = text.indexOf(quote);
   const once = first !== -1 && first === text.lastIndexOf(quote);
-  return once && !cutsFlag(quote, text) ? quote : undefined;
+  return once && !holdsHiddenText(quote) ? quote : undefined;
 }

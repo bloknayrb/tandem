@@ -282,6 +282,8 @@ const FAN_IN = [
   "server/acp/permission-view.ts -> server/documents/open.ts (value) x1",
   "server/bootstrap/hocuspocus-lifecycle.ts -> server/documents/crash-saves.ts (value) x1",
   "server/bootstrap/hocuspocus-lifecycle.ts -> server/documents/dirty.ts (value) x1",
+  // A swapped-in Y.Doc keeps what the user was told of its file.
+  "server/bootstrap/hocuspocus-lifecycle.ts -> server/documents/hidden-text-told.ts (value) x1",
   "server/bootstrap/hocuspocus-lifecycle.ts -> server/documents/registry.ts (value) x1",
   "server/events/observers/ctrl-meta.ts -> server/documents/registry.ts (value) x1",
   "server/events/queue.ts -> server/documents/dirty.ts (value) x1",

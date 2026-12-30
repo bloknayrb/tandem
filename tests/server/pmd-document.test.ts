@@ -13,7 +13,7 @@ import fs from "fs/promises";
 import os from "os";
 import path from "path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type * as Y from "yjs";
+import * as Y from "yjs";
 import { tagChars } from "../helpers/pmd-fixture.js";
 
 vi.mock(import("../../src/server/platform"), async (importOriginal) => {
@@ -33,7 +33,9 @@ vi.mock(import("../../src/server/file-watcher"), async (importOriginal) => ({
   suppressNextChange: vi.fn(),
 }));
 
+import { createHocuspocusLifecycle } from "../../src/server/bootstrap/hocuspocus-lifecycle.js";
 import { flagExternalConflict } from "../../src/server/documents/conflict.js";
+import { hiddenTextIsNews } from "../../src/server/documents/hidden-text-told.js";
 import { openFromDisk } from "../../src/server/documents/open.js";
 import { savePmdToDisk } from "../../src/server/documents/pmd-save.js";
 import { getOpenDocs } from "../../src/server/documents/registry.js";
@@ -262,16 +264,28 @@ describe(".pmd open, edit and Save", () => {
       detectedAt: Date.now(),
     });
     await resolveExternalConflict(documentId, "keep");
-    // Claude's save answers Claude, so the user's own still says it, once.
+    // Claude's save answers Claude, each time. The user's own says it once.
     for (const [source, times] of [
       ["mcp", 1],
       ["manual", 1],
       ["manual", 0],
+      ["mcp", 1],
     ] as const) {
       const said = JSON.stringify(await saveDocumentToDisk(documentId, source));
       expect(said).toContain('"saved"');
       expect(said.match(/now holds characters that can't be seen/g) ?? []).toHaveLength(times);
     }
+  });
+
+  it("a document put in another's place when the editor connects keeps what the user was told", async () => {
+    const p = await writeFixture("hidden-swap.pmd", FILE.replace("A single", `A${tagChars("x")}`));
+    const { documentId } = await openFromDisk(p);
+    const old = getOrCreateDocument(documentId);
+    const swapped = new Y.Doc();
+    Y.applyUpdate(swapped, Y.encodeStateAsUpdate(old));
+    createHocuspocusLifecycle().onDocSwapped(documentId, swapped, old);
+    expect(hiddenTextIsNews(swapped, true)).toBe(false);
+    swapped.destroy();
   });
 
   it("a save with nothing to write still clears the session's unsaved mark", async () => {
