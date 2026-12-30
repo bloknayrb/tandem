@@ -21,6 +21,9 @@ export interface Rebuilds {
 /** How many past anchors {@link Rebuilds} keeps, for a long walk back through undo. */
 const MAX_PAST = 64;
 
+/** How many records {@link Rebuilds} are kept of: Enter in a long list rebuilds every item after it. */
+export const MAX_REBUILT = 1000;
+
 /** `known` after its anchor `rel`, which held `was`, was replaced by one holding `now`. */
 export function rebuiltFrom(
   known: Rebuilds | undefined,

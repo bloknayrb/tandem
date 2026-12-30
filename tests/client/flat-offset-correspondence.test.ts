@@ -398,8 +398,13 @@ describe("a ProseMirror position in a document asked about many times", () => {
     "",
   ])("reads the same offset from the index as from a walk: %j", (markdown) => {
     const { pmDoc } = docPair(markdown);
-    // A copy is another object, so its first question is answered by walking.
-    const walked = (pos: number) => pmPosToFlatOffset(pmDoc.copy(pmDoc.content), toPmPos(pos));
+    // The first question about a document is answered by walking, and this makes a new
+    // one each time (`copy` would hand back the same object).
+    const walked = (pos: number) => {
+      const fresh = pmDoc.type.create(pmDoc.attrs, pmDoc.content);
+      expect(fresh).not.toBe(pmDoc);
+      return pmPosToFlatOffset(fresh, toPmPos(pos));
+    };
     for (let pos = 0; pos <= pmDoc.content.size + 1; pos++) {
       expect([pos, pmPosToFlatOffset(pmDoc, toPmPos(pos))]).toEqual([pos, walked(pos)]);
     }

@@ -471,8 +471,9 @@ export function rangeOverlapsHeadingPrefix(
  * Convert a flat text offset to a JSON-serialized Yjs RelativePosition.
  * Returns null if the offset falls in a heading prefix or can't be resolved.
  *
- * Sole mint of `SerializedRelPos` — no other code path constructs the wire
- * shape. Readers (`relPosToFlatOffset` here + `relRangeToPmPositions` in
+ * Sole mint of `SerializedRelPos` from an offset. {@link mintAgain} is the one
+ * other place that builds the wire shape, and only from an anchor minted here.
+ * Readers (`relPosToFlatOffset` here + `relRangeToPmPositions` in
  * `src/client/positions.ts`) must tolerate `Y.createRelativePositionFromJSON`
  * throwing on stale items after `reloadFromDisk` replaces the Y.Doc content;
  * see `docs/lessons-learned.md` "Dead CRDT RelativePositions Must Be Stripped,

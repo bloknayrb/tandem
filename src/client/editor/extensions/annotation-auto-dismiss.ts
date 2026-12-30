@@ -88,7 +88,7 @@ import {
   type UndoCandidate,
   undoneRegion,
 } from "./annotation-auto-dismiss-plan";
-import { findPast, onlyCopy, type Rebuilds, rebuiltFrom } from "./annotation-rebuilds";
+import { findPast, MAX_REBUILT, onlyCopy, type Rebuilds, rebuiltFrom } from "./annotation-rebuilds";
 
 /**
  * How many of the user's edits after a dismissal may still type (or paste) its
@@ -393,7 +393,7 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
       const prev = writeKeep(ydoc, doc, { ...step, anchored: true }, lookup);
       if (!prev) return false;
       const known = rebuiltFrom(rebuilds.get(step.id), prev, was, step.text);
-      bounded(rebuilds, step.id, known, MAX_REMEMBERED);
+      bounded(rebuilds, step.id, known, MAX_REBUILT);
       return true;
     };
 
