@@ -663,8 +663,8 @@ jobs:
         run: src-tauri/binaries/node-sidecar-x86_64-pc-windows-msvc.exe --version
 
   # Tandem's server on the bundled Node, on a real Mac of each kind (#2742). The
-  # release build starts only the Apple silicon one, so a new Node major would
-  # otherwise reach Intel Macs without ever having run on one. This is the
+  # release build starts both too, but only on a tag; here a new Node major that
+  # cannot run on one of them shows on master. This is the
   # nodejs.org binary, before Tandem signs it, on macOS 15 or 26: it proves the server
   # starts and answers MCP calls there, not that the signed app opens, nor
   # anything about the oldest macOS Tandem supports. Advisory, and on master or
