@@ -34,6 +34,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import {
+  Y_MAP_DIRTY,
   Y_MAP_DOCUMENT_META,
   Y_MAP_EXTERNAL_CONFLICT,
   Y_MAP_SAVED_AT_VERSION,
@@ -58,7 +59,7 @@ vi.mock(import("../../src/server/platform"), async (importOriginal) => ({
 
 const hooks = vi.hoisted(() => ({
   saveSession: null as null | ((filePath: string) => Promise<void> | void),
-  atomicWrite: null as null | ((filePath: string) => Promise<void> | void),
+  atomicWrite: null as null | ((filePath: string, content: string) => Promise<void> | void),
   sessionAttempts: [] as string[],
   backupPath: "",
 }));
@@ -92,7 +93,7 @@ vi.mock(import("../../src/server/file-io/index.js"), async (importOriginal) => {
     ...actual,
     atomicWrite: vi.fn(async (...args: Parameters<typeof actual.atomicWrite>) => {
       order.push("atomicWrite");
-      if (hooks.atomicWrite) return hooks.atomicWrite(args[0]);
+      if (hooks.atomicWrite) return hooks.atomicWrite(args[0], args[1] as string);
       return actual.atomicWrite(...args);
     }),
   };
@@ -142,7 +143,7 @@ vi.mock(import("../../src/server/file-io/doc-backup.js"), async (importOriginal)
 }));
 
 import { ensureAutoSave } from "../../src/server/documents/autosave.js";
-import { isDirty, markDirty } from "../../src/server/documents/dirty.js";
+import { isDirty, markDirty, registerDirtyObserver } from "../../src/server/documents/dirty.js";
 import { addDoc, removeDoc } from "../../src/server/documents/registry-testing.js";
 import { restoreDocumentFromBackup } from "../../src/server/documents/reload-family.js";
 import { docIdFromPath } from "../../src/server/mcp/document-model.js";
@@ -624,6 +625,72 @@ describe("#1749 — the re-arm is unconditional, per required function", () => {
     expect(result.status).toBe("error");
     expect(order).toContain("rearmWatch");
     expect(order).not.toContain("wireFileWatcher");
+  });
+
+  describe("saveDocumentAsToDisk and text typed while it saves", () => {
+    const typed = (doc: Y.Doc, text: string) => {
+      const p = new Y.XmlElement("paragraph");
+      p.insert(0, [new Y.XmlText(text)]);
+      doc.getXmlFragment("default").push([p]);
+    };
+    const openUpload = (name: string) => {
+      const id = docIdFromPath(path.join(tmpDir, name));
+      addDoc(id, {
+        id,
+        filePath: `upload://${name}/${name}.md`,
+        format: "md",
+        readOnly: false,
+        source: "upload",
+      });
+      openedIds.push(id);
+      const doc = getOrCreateDocument(id);
+      registerDirtyObserver(id, doc);
+      typed(doc, "before");
+      return { id, doc };
+    };
+    const sessionOf = (filePath: string) =>
+      JSON.parse(fsSync.readFileSync(sessionFileFor(filePath), "utf-8")) as { dirty?: boolean };
+
+    it.each(["md", "txt"] as const)(".%s: nothing typed, so the document is clean", async (ext) => {
+      const { id, doc } = openUpload(`quiet-${ext}`);
+      const target = path.join(tmpDir, `quiet.${ext}`);
+      expect((await saveDocumentAsToDisk(id, target, ext)).status).toBe("saved");
+      expect(isDirty(id)).toBe(false);
+      expect(doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_DIRTY)).toBe(false);
+      expect(sessionOf(target).dirty).toBeUndefined();
+    });
+
+    it(".txt: splitting a line break is not an edit", async () => {
+      const { id, doc } = openUpload("break");
+      const text = new Y.XmlText("one");
+      text.insertEmbed(3, new Y.XmlElement("hardBreak"));
+      text.insert(4, "two");
+      const p = new Y.XmlElement("paragraph");
+      p.insert(0, [text]);
+      doc.getXmlFragment("default").push([p]);
+      const target = path.join(tmpDir, "break.txt");
+      expect((await saveDocumentAsToDisk(id, target, "txt")).status).toBe("saved");
+      expect(doc.getXmlFragment("default").length).toBe(3); // It was split.
+      expect(isDirty(id)).toBe(false);
+    });
+
+    it.each(["md", "txt"] as const)(".%s: typed during the write", async (ext) => {
+      const { id, doc } = openUpload(`write-${ext}`);
+      const target = path.join(tmpDir, `write.${ext}`);
+      hooks.atomicWrite = (file, content) => {
+        fsSync.writeFileSync(file, content);
+        if (file === target) typed(doc, "during");
+      };
+      expect((await saveDocumentAsToDisk(id, target, ext)).status).toBe("saved");
+      expect(isDirty(id)).toBe(true);
+      expect(doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_DIRTY)).toBe(true);
+      expect(sessionOf(target).dirty).toBe(true);
+
+      hooks.atomicWrite = null;
+      expect((await saveDocumentToDisk(id, "auto-save")).status).toBe("saved");
+      expect(fsSync.readFileSync(target, "utf-8")).toContain("during");
+      expect(isDirty(id)).toBe(false);
+    });
   });
 
   it("restoreDocumentFromBackup: rearmWatch runs from the finally and precedes reloadFromDisk", async () => {

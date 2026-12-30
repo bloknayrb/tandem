@@ -32,7 +32,6 @@ import { changedOnDiskSince, readPendingConflict } from "../documents/conflict.j
 import {
   clearDirtyState,
   isDirty,
-  markClean,
   markCleanIfUnchanged,
   snapshotDirtyVersion,
 } from "../documents/dirty.js";
@@ -773,6 +772,8 @@ export async function saveDocumentAsToDisk(
   try {
     const doc = getOrCreateDocument(docId);
 
+    // Text typed from here on is not in the file: it keeps the document dirty.
+    let written = snapshotDirtyVersion(docId);
     const output = adapter.save(doc);
 
     // The file shouldn't exist yet (we're saving as new), but if it does,
@@ -829,26 +830,14 @@ export async function saveDocumentAsToDisk(
     // back. Flattening first meant a failed `atomicWrite` (permissions, ENOSPC,
     // vanished path) returned an error having already split the user's scratchpad
     // and re-anchored its annotations, with the document still `.md` and still
-    // unsaved. Found in review. It must still precede `saveSession` below, so the
-    // persisted snapshot matches the bytes on disk.
+    // unsaved. It must still precede the session below, which then matches the file.
     //
-    // `withInternal`, not `withFileSync`. The two have identical skip profiles, so
-    // this is a labelling choice — and per ADR-031 the helper choice IS the
-    // contract, which is why it is worth getting right. `FILE_SYNC_ORIGIN` means
-    // "an echo from the durable-annotation file-writer or the watcher reload path";
-    // this is a server-internal content restructure, which is what
-    // `INTERNAL_ORIGIN` enumerates. Neither generates channel events.
+    // `withInternal`, not `withFileSync`: a server-internal content restructure,
+    // not an echo from a file (ADR-031). Neither generates channel events.
     if (isPlaintextFormat(format)) {
+      const unchanged = snapshotDirtyVersion(docId) === written;
       withInternal(doc, () => flattenPlaintextBreaks(doc));
-    }
-
-    // Persist a session for the promoted path so a restart restores the
-    // newly-saved doc rather than dropping content on the floor.
-    try {
-      await saveSession(resolved, format, doc);
-    } catch (err) {
-      // Session persistence is best-effort; the disk write is the contract.
-      console.error("[SaveAs] saveSession failed for", resolved, err);
+      if (unchanged) written = snapshotDirtyVersion(docId); // The same bytes.
     }
 
     // Capture the pre-promote upload:// path BEFORE `addDoc` overwrites it.
@@ -859,7 +848,7 @@ export async function saveDocumentAsToDisk(
     // Promote in place — keep the Hocuspocus room ID, swap source/filePath/format.
     const fileName = path.basename(resolved);
     // The registry write cannot be deferred to where the broadcast used to sit:
-    // `markClean` below reads this entry's `source` via `isDirtyMirrorEligible`,
+    // `markCleanIfUnchanged` below reads this entry's `source` via `isDirtyMirrorEligible`,
     // and a stale "upload" would silently suppress the dirty mirror for a
     // now-real file. So the write stays here and the PUBLISH moves to the end of
     // the prepare block — otherwise clients would see the promoted identity
@@ -911,11 +900,18 @@ export async function saveDocumentAsToDisk(
         // attach as a non-upload doc so post-promote annotations reach Claude.
         attachObservers(docId, doc);
 
-        // The promoted doc's body was just written to disk, so its dirty baseline
-        // is the current content — clear the flag so the next autosave pass doesn't
-        // immediately re-write it (#851). attachObservers re-registered the body
-        // observer above (preserving the version counter), so mark clean here.
-        markClean(docId);
+        // Clean, so autosave doesn't write the same bytes again (#851), unless
+        // someone typed during the save: then autosave writes that.
+        markCleanIfUnchanged(docId, written);
+
+        // So a restart restores it. Last (#1750), marked dirty when it holds
+        // text the file lacks: the upload's session, deleted below, is no backup.
+        try {
+          await saveSession(resolved, format, doc, { dirty: isDirty(docId) });
+        } catch (err) {
+          // Session persistence is best-effort; the disk write is the contract.
+          console.error("[SaveAs] saveSession failed for", resolved, err);
+        }
       },
     );
 

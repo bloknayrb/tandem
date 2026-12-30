@@ -33,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A margin card whose text is gone no longer has a line.** The line led to other text.
 - **Changing the text size keeps your place.** Making the text larger or smaller part way through a long document used to scroll you away from what you were reading. The same text now stays at the top.
 - **Delete no longer cuts an emoji in half.** An emoji typed by another program, such as an automation tool, could leave a "�" behind when you deleted it. Emoji already in your documents are covered too, but a "�" that is already in the text stays.
+- **A new document starts empty after you save the last one.** After Save As, the next new document opened with the old one's text in it. Tandem now lets go of its recovery copy of the text once the file has it, and keeps the copy if the save fails or if some of the text hasn't been saved.
+- **The cursor stays put when you save a new document or rename a file.** After Save As or a rename the cursor jumped to the start of the document, so what you typed next went in front of the text, and Undo no longer worked. Now you can go on typing and undo as before. After saving as plain text, Undo starts afresh.
+- **Text you type while Save As is writing the file is saved too.** Tandem counted it as saved when it wasn't, so it reached the file only with your next edit.
 
 ## [1.5.0] - 2026-12-29
 
