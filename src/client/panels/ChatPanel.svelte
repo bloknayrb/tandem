@@ -4,6 +4,7 @@ import { untrack } from "svelte";
 import type { OwnershipSummary, PublishedChatMessageOwner } from "../../shared/ownership-published";
 import type { FlatOffset } from "../../shared/positions/types";
 import { type CapturedAnchor, type ChatMessage, isChatNoticeRow } from "../../shared/types";
+import { composerReach } from "../actions/composerReach.js";
 import { scrollFade } from "../actions/scrollFade.svelte.js";
 import LiveRegion from "../components/LiveRegion.svelte";
 import { SR_ONLY_STYLE } from "../components/live-region.js";
@@ -39,9 +40,8 @@ const TYPING_DOT_DELAYS = [0, 0.2, 0.4];
 /** Composer auto-grows with its content up to this many lines, then scrolls. */
 const COMPOSER_MAX_LINES = 8;
 /**
- * Mirrors `--tandem-ui-leading` (index.html), which `.chat-textarea` sets as
- * its line-height. Only read if that declaration ever disappears — see
- * `resizeComposer()`.
+ * Mirrors `--tandem-ui-leading` (index.html), `.chat-textarea`'s line-height.
+ * Only read if that declaration ever disappears: see `resizeComposer()`.
  */
 const COMPOSER_FALLBACK_LEADING = 1.4;
 
@@ -906,7 +906,7 @@ async function exportChat() {
     </div>
   {/if}
   <AcpChatControls controls={acpControls} {aiDisabled} {localPeriod} />
-  <div class="chat-input-area">
+  <div class="chat-input-area" use:composerReach>
     <textarea
       bind:this={internalInputEl}
       value={inputText}

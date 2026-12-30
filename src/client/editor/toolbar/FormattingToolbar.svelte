@@ -432,6 +432,7 @@ function dismissLinkInput() {
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
         <div
           bind:this={headingMenuEl}
+          class="console-menu"
           role="menu"
           aria-label="Heading level"
           tabindex="-1"

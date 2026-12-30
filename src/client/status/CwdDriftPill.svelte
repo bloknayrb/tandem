@@ -124,7 +124,7 @@ function choose(run: () => void, { unmounts = false }: { unmounts?: boolean } = 
   </button>
 
   {#if menuOpen}
-    <div bind:this={menuEl} class="menu" role="menu" aria-label="Working folder">
+    <div bind:this={menuEl} class="menu console-menu" role="menu" aria-label="Working folder">
       <div class="menu-head">Working folder</div>
       <p class="menu-help">{pill.explanation}</p>
 

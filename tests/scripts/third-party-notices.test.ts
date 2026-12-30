@@ -17,6 +17,7 @@ import {
   chimeLicenceProblems,
   classifyLicence,
   findVendoredLicenceFiles,
+  fontLicenceProblems,
   hasFullLicenceText,
   licenceCovered,
   licenceFullyCovered,
@@ -66,6 +67,50 @@ describe("chimeLicenceProblems", () => {
     expect(chimeLicenceProblems(files, read(cc0))).toEqual([
       `chimes/hi.wav is not listed in ${CHIME_LICENCE_PATH}`,
     ]);
+  });
+});
+
+describe("fontLicenceProblems", () => {
+  const read = () => "SIL OPEN FONT LICENSE Version 1.1";
+
+  it("pairs each font with its family's text", () => {
+    const files = [
+      "inter-tight-latin.woff2",
+      "inter-tight-latin-ext.woff2",
+      "OFL-InterTight.txt",
+      "NotoSerif-BoldItalic-GreekCyrillic.ttf",
+      "OFL-NotoSerif.txt",
+      "pin.json",
+    ];
+    expect(fontLicenceProblems(files, read)).toEqual([]);
+  });
+
+  it("fails for a font with no text, and for a text that is another licence", () => {
+    expect(fontLicenceProblems(["NotoSerif-Bold.ttf", "OFL-NotoSans.txt"], () => "MIT")).toEqual([
+      "OFL-NotoSans.txt is not a SIL Open Font License text",
+      "NotoSerif-Bold.ttf has no licence text for its family beside it",
+    ]);
+  });
+
+  it("takes a public-domain text for a font Tandem drew", () => {
+    const files = ["TandemBox-Regular.ttf", "TandemBox-Regular-Emoji.ttf", "CC0-TandemBox.txt"];
+    expect(fontLicenceProblems(files, () => "CC0 1.0 Universal")).toEqual([]);
+    expect(fontLicenceProblems(files, read)).toEqual(["CC0-TandemBox.txt is not a CC0 1.0 text"]);
+  });
+
+  it.each(["sub/Foo.ttf", "Foo.ttc", "Foo.TTF", "evil.node"])("does not let %s by", (stray) => {
+    const files = ["Inter-Bold.ttf", "OFL-Inter.txt", stray];
+    expect(fontLicenceProblems(files, read)).toEqual([
+      `${stray} is neither a font nor a font's licence`,
+    ]);
+  });
+
+  it("does not take one family's name for the start of another's", () => {
+    expect(fontLicenceProblems(["Inter-Boldonse.ttf", "OFL-Inter.txt"], read)).toHaveLength(1);
+  });
+
+  it("fails for a folder with no fonts", () => {
+    expect(fontLicenceProblems([], read)).toEqual(["there are no fonts"]);
   });
 });
 

@@ -263,7 +263,7 @@ async function doRestore(name: string, discardUnsavedEdits: boolean) {
       aria-labelledby="version-history-title"
       tabindex="-1"
       bind:this={dialogEl}
-      class="version-history"
+      class="version-history console-window"
       data-testid="version-history-modal"
       onclick={(e) => e.stopPropagation()}
       onkeydown={(e) => {

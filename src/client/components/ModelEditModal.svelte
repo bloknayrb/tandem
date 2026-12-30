@@ -273,7 +273,7 @@ function selectProvider(next: ModelProvider) {
   }}
 >
   {#if providerUnavailable}
-  <div class="mem-dialog">
+  <div class="mem-dialog console-window">
     <div class="mem-header">
       <h3 class="mem-title">{UNAVAILABLE_TITLE}</h3>
       <button
@@ -313,7 +313,7 @@ function selectProvider(next: ModelProvider) {
     </div>
   </div>
   {:else}
-  <form class="mem-dialog" onsubmit={handleSubmit}>
+  <form class="mem-dialog console-window" onsubmit={handleSubmit}>
     <div class="mem-header">
       <h3 class="mem-title">
         {isEditing ? "Edit model" : "Add model"}

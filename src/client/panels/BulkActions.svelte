@@ -78,6 +78,7 @@ const offWhenEmpty = $derived(selectedCount === 0 ? "opacity: 0.5; cursor: defau
       <button
         bind:this={confirmRef}
         data-testid="bulk-confirm-btn"
+        data-accepts={isAccept || undefined}
         onclick={isAccept ? onConfirmAccept : onConfirmDismiss}
         style="{smallBtnBase} background: {isAccept
           ? 'var(--tandem-success-bg)'
