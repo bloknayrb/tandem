@@ -106,6 +106,7 @@ test.describe("OpenCode as the agent Tandem runs (ADR-060)", () => {
     const hiddenSideways = () => body.evaluate((el) => el.scrollWidth - el.clientWidth);
 
     await serveCard(page, "HOWDY");
+    expect(await body.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
     await expect(allow).toBeEnabled();
     await expect(more).toHaveCount(0);
     expect(await hiddenSideways()).toBe(0);

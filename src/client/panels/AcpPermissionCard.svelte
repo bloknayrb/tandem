@@ -213,7 +213,9 @@ $effect(() => {
     display: flex;
     flex-direction: column;
     gap: var(--tandem-space-2);
-    max-height: 45%;
+    /* Room for a one-word change with some to spare, without pushing the message
+       box out of a short window. */
+    max-height: max(45%, min(60%, 100% - 240px));
     padding: var(--tandem-space-2) var(--tandem-space-3);
     border-top: 1px solid var(--tandem-border);
     background: var(--tandem-surface-muted);
@@ -333,6 +335,7 @@ $effect(() => {
   .acp-perm-btn {
     border-radius: var(--tandem-r-2);
     padding: var(--tandem-space-1) var(--tandem-space-3);
+    font-family: inherit;
     font-size: var(--tandem-text-xs);
     font-weight: 500;
     cursor: pointer;
