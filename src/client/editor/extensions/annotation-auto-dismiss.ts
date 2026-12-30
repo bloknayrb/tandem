@@ -76,6 +76,7 @@ import {
   findRetype,
   findUndone,
   hasContent,
+  heldBefore,
   insertedFlatRanges,
   isTextDeleted,
   planLocalDeletion,
@@ -86,7 +87,7 @@ import {
   type UndoCandidate,
   undoneRegion,
 } from "./annotation-auto-dismiss-plan";
-import { findPast, type Rebuilds, rebuiltFrom, wordsStayed } from "./annotation-rebuilds";
+import { findPast, onlyCopy, type Rebuilds, rebuiltFrom } from "./annotation-rebuilds";
 
 /**
  * How many of the user's edits after a dismissal may still type (or paste) its
@@ -276,11 +277,15 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
     };
     // Records this tab re-anchored because their block was rebuilt.
     const rebuilds = new Map<string, Rebuilds>();
+    /** What a rebuilt record's present anchor holds. */
+    const nowHolds = (id: string, text: string | undefined) => {
+      const known = rebuilds.get(id);
+      if (known && text) rebuilds.set(id, { ...known, now: text });
+    };
     /** The record's anchor `prev` was replaced by one on `text`, a copy of its words. */
     const moved = (id: string, prev: RelativeRange, text: string) => {
       remember(id, prev, text);
-      const known = rebuilds.get(id);
-      if (known) rebuilds.set(id, { ...known, now: text });
+      nowHolds(id, text);
     };
     // The text a record held when part of it last started changing here: the
     // start of a Backspace run, so its end can be undone or retyped whole.
@@ -355,12 +360,10 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
      * Forget records that can no longer come back: removed, accepted, or
      * dismissed by hand. A restored (pending) one stays, for a redo.
      */
-    const prune = () => {
-      for (const known of [memory, rebuilds]) {
-        for (const id of known.keys()) {
-          const raw = annotations.get(id) as Partial<Annotation> | undefined;
-          if (!raw || (raw.status !== "pending" && !isTextDeleted(raw))) known.delete(id);
-        }
+    const prune = (known: Map<string, unknown>) => {
+      for (const id of known.keys()) {
+        const raw = annotations.get(id) as Partial<Annotation> | undefined;
+        if (!raw || (raw.status !== "pending" && !isTextDeleted(raw))) known.delete(id);
       }
     };
 
@@ -414,7 +417,7 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
     const onLocal = (trs: readonly Transaction[], oldState: EditorState, newState: EditorState) => {
       const steps = planLocalDeletion(ydoc, annotations, trs, oldState.doc, newState.doc);
       if (seen.size > 0) endRuns(trs, oldState.doc, steps);
-      if (memory.size + rebuilds.size > 0) prune();
+      if (memory.size > 0) prune(memory);
       // A retype is looked for only for a while after the dismissal, so a
       // session's later keystrokes stop paying a whole-document read for it.
       for (const [id, left] of retypeLeft) {
@@ -462,7 +465,7 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
       doc: PmNode,
       id: string,
       lookup: PmAnchorLookup,
-      around?: { from: number; to: number },
+      around: { from: number; to: number } | null,
     ): boolean => {
       const known = rebuilds.get(id);
       const past = known && findPast(ydoc, doc, flatOf(doc), known, lookup, around);
@@ -481,20 +484,32 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
       if (!memo || !back) return false;
       if (writeKeep(ydoc, doc, { id, range: back.range, text: back.text }, lookup)) {
         remember(id, rel, memo.text, memo.alts);
+        nowHolds(id, back.text);
       }
       return true;
+    };
+
+    /** A rebuilt record's words may be in the document with none of its anchors on them. */
+    const followOnly = (doc: PmNode, oldDoc: PmNode, id: string, lookup: PmAnchorLookup) => {
+      const known = rebuilds.get(id);
+      const only = known && onlyCopy(known, flatOf(oldDoc), flatOf(doc));
+      if (only) follow(doc, { id, ...only }, known.now, lookup);
+      return !!only;
     };
 
     /** One record whose start or end an undo or redo deleted. */
     const onUndoCandidate = (
       doc: PmNode,
       oldDoc: PmNode,
-      since: number,
+      undo: { ds: DeleteSet; since: number },
       region: DocumentRange | null,
       lookup: PmAnchorLookup,
-      { id, rel, collapsed, near, snapshot }: UndoCandidate,
+      { id, rel, collapsed, left, near, snapshot }: UndoCandidate,
     ) => {
-      if (undoMove(doc, id, rel, lookup) || followPast(doc, id, lookup)) return;
+      // The user may have typed inside the words since they were last re-anchored.
+      nowHolds(id, heldBefore(ydoc, rel, undo));
+      // With only its end gone, it goes back only onto more than it still covers.
+      if (undoMove(doc, id, rel, lookup) || followPast(doc, id, lookup, left)) return;
       // Only a record whose text this tab knows (its memo, or a whole
       // snapshot) is dismissed: a redo must be able to bring it back.
       const text = rebuilds.get(id)?.now ?? memory.get(id)?.text ?? snapshot;
@@ -503,15 +518,13 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
       // heading change touched (#1764), so undoing one deletes the items an
       // anchor sat on while the text itself stays: find it where it was. Only
       // text this undo rebuilt counts; an older copy nearby is not it.
-      const kept = region && findRebuilt(ydoc, flatOf(doc), text, region, near, since);
+      const kept = region && findRebuilt(ydoc, flatOf(doc), text, region, near, undo.since);
       if (kept) {
         const prev = writeKeep(ydoc, doc, { id, range: kept, text }, lookup);
         if (prev) moved(id, prev, text);
         return;
       }
-      // Its words may be in the document although none of its anchors is on them.
-      const known = rebuilds.get(id);
-      if (known && wordsStayed(known, flatOf(oldDoc), flatOf(doc))) return;
+      if (followOnly(doc, oldDoc, id, lookup)) return;
       if (writeDismiss(ydoc, doc, id)) remember(id, rel, text);
     };
 
@@ -523,7 +536,8 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
       const undo = lastUndo;
       const region = undoneRegion(oldState.doc, newState.doc);
       later(newState.doc, (doc, unchanged, lookup) => {
-        prune();
+        prune(memory);
+        prune(rebuilds);
         for (const [id, memo] of memory) {
           // Read against the current doc, so a later batch in the same tick
           // cannot make the span stale. The memo stays: a redo deletes the
@@ -549,7 +563,7 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
           if (hasContent(doc, live.from, live.to)) followPast(doc, id, lookup, live);
         }
         for (const c of planUndoDeletion(ydoc, annotations, doc, undo.ds, lookup)) {
-          onUndoCandidate(doc, oldState.doc, undo.since, where, lookup, c);
+          onUndoCandidate(doc, oldState.doc, undo, where, lookup, c);
         }
       });
     };

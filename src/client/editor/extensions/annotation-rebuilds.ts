@@ -7,6 +7,7 @@
 import type { Node as PmNode } from "@tiptap/pm/model";
 import * as Y from "yjs";
 import type { DocumentRange, RelativeRange } from "../../../shared/positions/types";
+import { toFlatOffset } from "../../../shared/positions/types";
 import { type PmAnchorLookup, pmPosToFlatOffset, relRangeToPmPositions } from "../../positions";
 import { hasContent } from "./annotation-auto-dismiss-plan";
 
@@ -65,7 +66,7 @@ export function findPast(
   flat: string,
   known: Rebuilds,
   lookup: PmAnchorLookup,
-  around?: { from: number; to: number },
+  around: { from: number; to: number } | null,
 ): { range: DocumentRange; text: string } | null {
   let some: { range: DocumentRange; text: string } | null = null;
   for (const { rel, text } of [...known.past].reverse()) {
@@ -80,17 +81,21 @@ export function findPast(
   return some;
 }
 
-/** How many times `text` is in `flat`. */
-const copies = (flat: string, text: string) => (text ? flat.split(text).length - 1 : 0);
-
 /**
- * Whether an undo or redo that took a rebuilt record's anchor away left its words,
- * as they were at some time, in the document. Another copy of a common word is not
- * them: then this undo removed one.
+ * Where a rebuilt record's words are when an undo or redo left none of its anchors
+ * on them: a text it held, in the document once, as it was before. With a second
+ * copy, or one gone, nothing says that what is left is its own.
  */
-export function wordsStayed(known: Rebuilds, before: string, after: string): boolean {
-  return [...new Set([known.now, ...known.past.map((p) => p.text)])].some((text) => {
-    const left = copies(after, text);
-    return left > 0 && left >= copies(before, text);
-  });
+export function onlyCopy(
+  { now, past }: Rebuilds,
+  before: string,
+  after: string,
+): { range: DocumentRange; text: string } | null {
+  const once = (flat: string, text: string) => flat.indexOf(text) === flat.lastIndexOf(text);
+  for (const text of new Set([now, ...past.map((p) => p.text).reverse()])) {
+    const at = text ? after.indexOf(text) : -1;
+    if (at < 0 || !once(after, text) || !before.includes(text) || !once(before, text)) continue;
+    return { range: { from: toFlatOffset(at), to: toFlatOffset(at + text.length) }, text };
+  }
+  return null;
 }

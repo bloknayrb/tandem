@@ -2,6 +2,7 @@ import type * as Y from "yjs";
 import { Y_MAP_ANNOTATIONS } from "../../../shared/constants.js";
 import { atMapKey, type OnLossy, sanitizeAnnotation } from "../../../shared/sanitize.js";
 import type { Annotation } from "../../../shared/types.js";
+import { DECISION, deepEqual } from "../../annotations/arbiter-merge.js";
 import { relaySanitizationEvent } from "../../annotations/migration-log.js";
 import {
   acceptedPayload,
@@ -56,8 +57,9 @@ function decision(
   ann: ChannelEligible,
   oldRaw: Annotation | undefined,
 ): TandemEvent | undefined {
-  // Decided before this write, which moved the anchor or merged two writes.
-  if (oldRaw?.status === ann.status) return undefined;
+  // Decided before this write, which only moved the anchor. The write arbiter
+  // corrects a decision without changing the status, and that is an event.
+  if (oldRaw && DECISION.every((f) => deepEqual(oldRaw[f], ann[f]))) return undefined;
   const base = { id: generateEventId(), timestamp: Date.now(), documentId: docName };
   let flip: TandemEvent;
   if (ann.status === "accepted") {

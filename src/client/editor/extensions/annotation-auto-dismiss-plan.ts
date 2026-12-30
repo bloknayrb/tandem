@@ -336,7 +336,7 @@ class LocalBatch {
     const kept =
       findIn(this.newFlat, text, region, near) ?? movedTo(this.newFlat, text, this.inserted);
     if (kept) return { kind: "keep", id: ann.id, range: kept, text };
-    const whole = ann.textSnapshot && !ann.textSnapshotTruncated ? ann.textSnapshot : undefined;
+    const whole = wholeSnapshot(ann);
     return {
       kind: "dismiss",
       id: ann.id,
@@ -643,6 +643,8 @@ export interface UndoCandidate {
   rel: RelativeRange;
   /** Its start went, and no text is left inside its anchor. */
   collapsed: boolean;
+  /** Only its end went: what it still covers. */
+  left: { from: number; to: number } | null;
   /**
    * Where to look for text an undo rebuilt: its live anchor's collapse point,
    * else its stored flat `range.from` (browser edits never refresh that).
@@ -651,6 +653,10 @@ export interface UndoCandidate {
   /** Its `textSnapshot`, when whole. */
   snapshot?: string;
 }
+
+/** A record's `textSnapshot`, when it is all of its text. */
+const wholeSnapshot = (ann: Annotation): string | undefined =>
+  ann.textSnapshot && !ann.textSnapshotTruncated ? ann.textSnapshot : undefined;
 
 const isEmptied = (doc: PmNode, live: { from: number; to: number } | null): boolean =>
   !live || !hasContent(doc, live.from, live.to);
@@ -678,17 +684,19 @@ export function planUndoDeletion(
     const startGone = deletedIn(ds, rel.fromRel);
     if (!startGone && !deletedIn(ds, rel.toRel)) return;
     const live = relRangeToPmPositions(ydoc, doc, rel, lookup);
-    // Its start went in this undo; whether the rest did is the caller's call
-    // (a move's anchor need not collapse cleanly when its copy is removed).
+    // One end went in this undo, or both. When the start did, whether the rest
+    // went too is the caller's call (a move's anchor need not collapse cleanly
+    // when its copy is removed).
     const collapsed = startGone && isEmptied(doc, live);
     // A browser-made record carries no snapshot: read what the undo took
     // from the deleted Yjs items themselves (the UndoManager keeps them).
-    const whole = ann.textSnapshot && !ann.textSnapshotTruncated ? ann.textSnapshot : undefined;
+    const whole = wholeSnapshot(ann);
     const snapshot = whole ?? (collapsed ? itemText(ydoc, rel) : undefined);
     out.push({
       id: key,
       rel,
       collapsed,
+      left: startGone ? null : live,
       near: live ? pmPosToFlatOffset(doc, live.from) : ann.range.from,
       ...(snapshot ? { snapshot } : {}),
     });
@@ -699,11 +707,29 @@ export function planUndoDeletion(
 /** Longest text `itemText` reads; a longer record is not judged by it. */
 const MAX_ITEM_TEXT = 2000;
 
+/** The text an anchor held just before the undo `ds` and `since` describe, when both ends sit in one text type. */
+export function heldBefore(
+  ydoc: Y.Doc,
+  rel: RelativeRange,
+  undo: { ds: DeleteSet; since: number },
+): string | undefined {
+  return itemText(ydoc, rel, (item, clock) =>
+    item.deleted
+      ? Y.isDeleted(undo.ds, Y.createID(item.id.client, clock))
+      : item.id.client !== ydoc.clientID || clock < undo.since,
+  );
+}
+
 /**
  * The text a relRange's own Yjs items hold, deleted or not, when both ends
  * sit in one text type: what the record covered before an undo took it.
+ * `held`: only the characters it answers true for.
  */
-export function itemText(ydoc: Y.Doc, rel: RelativeRange): string | undefined {
+export function itemText(
+  ydoc: Y.Doc,
+  rel: RelativeRange,
+  held?: (item: Y.Item, clock: number) => boolean,
+): string | undefined {
   const holds = (item: Y.Item, id: Y.ID) =>
     item.id.client === id.client &&
     id.clock >= item.id.clock &&
@@ -720,7 +746,9 @@ export function itemText(ydoc: Y.Doc, rel: RelativeRange): string | undefined {
       if (item.content instanceof Y.ContentString) {
         const start = holds(item, fromId) ? fromId.clock - item.id.clock : 0;
         const stop = end ? toId.clock - item.id.clock + 1 : item.length;
-        out += item.content.str.slice(start, stop);
+        const { str } = item.content;
+        if (!held) out += str.slice(start, stop);
+        else for (let i = start; i < stop; i++) if (held(item, item.id.clock + i)) out += str[i];
       }
       if (end) return out || undefined;
       item = item.right;
