@@ -940,7 +940,9 @@ describe("IntegrationWizardModal — the v1.0 walkthrough (#2198)", () => {
     expect(keep?.textContent?.trim()).toBe("Keep this setup");
     expect(keep?.className).toContain("iw-btn-primary");
     expect(q(container, "integration-wizard-connect-btn")?.className).toContain("iw-btn-secondary");
-    expect(q(container, "integration-wizard-walkthrough-intro")).not.toBeNull();
+    expect(q(container, "integration-wizard-walkthrough-intro")?.textContent?.trim()).toBe(
+      "Check how Tandem connects to your AI, then keep it or change it.",
+    );
     expect(q(container, "integration-wizard-reopen-hint")?.textContent).toMatch(
       /opens again the next time you start Tandem/,
     );
@@ -954,6 +956,11 @@ describe("IntegrationWizardModal — the v1.0 walkthrough (#2198)", () => {
     expect(keep?.textContent?.trim()).toBe("Continue without connecting");
     expect(keep?.className).toContain("iw-btn-secondary");
     expect(q(container, "integration-wizard-connect-btn")?.className).toContain("iw-btn-primary");
+    // A new install has nothing to check: it gets the line naming the apps.
+    expect(q(container, "integration-wizard-walkthrough-intro")).toBeNull();
+    expect(container.querySelector(".iw-subtitle")?.textContent).toContain(
+      "Works with Claude Code",
+    );
   });
 
   it("Keep confirms the version it was shown for, tells App, then closes", async () => {

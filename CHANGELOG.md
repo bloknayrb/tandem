@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The setup window greets a new install with the apps it works with.** It opened with "Tandem 1.0: check how Tandem connects to your AI", though nothing was connected yet. If something is already set up, it still asks you to check it, without the version number.
+
 ## [1.5.1] - 2026-12-30
 
 ### What's New
