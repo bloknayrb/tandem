@@ -41,6 +41,7 @@ const wizardStub: {
   claudeConnected: boolean;
   existing: IntegrationWizardState["existing"];
   hasSetupToKeep: boolean;
+  startedWithSetup: boolean;
   keepError: string | null;
   keepResult: boolean;
   channelRegistered: boolean | null;
@@ -58,6 +59,7 @@ const wizardStub: {
   claudeConnected: false,
   existing: [],
   hasSetupToKeep: false,
+  startedWithSetup: false,
   keepError: null,
   keepResult: true,
   channelRegistered: null,
@@ -90,10 +92,12 @@ vi.mock(import("../../src/client/hooks/useIntegrationWizard.svelte"), async (imp
     get existing() {
       return wizardStub.existing;
     },
+    get startedWithSetup() {
+      return wizardStub.startedWithSetup;
+    },
     get hasSetupToKeep() {
       return wizardStub.hasSetupToKeep;
     },
-    startedWithSetup: false,
     get keepError() {
       return wizardStub.keepError;
     },
@@ -898,6 +902,7 @@ describe("IntegrationWizardModal — the v1.0 walkthrough (#2198)", () => {
     wizardStub.applyResults = [];
     wizardStub.existing = [];
     wizardStub.hasSetupToKeep = false;
+    wizardStub.startedWithSetup = false;
     wizardStub.keepError = null;
     keepSetupSpy.mockReset();
     keepSetupSpy.mockImplementation(async () => true);
@@ -932,6 +937,7 @@ describe("IntegrationWizardModal — the v1.0 walkthrough (#2198)", () => {
 
   it("a user with a setup: Keep this setup is the primary action, with the walkthrough copy", async () => {
     wizardStub.hasSetupToKeep = true;
+    wizardStub.startedWithSetup = true;
     // The pre-fill: the card is the saved setup, not a new pick.
     wizardStub.picked = [{ ...pickedCode(), fromRecord: true }];
     const { container } = mountWalkthrough();
@@ -961,6 +967,13 @@ describe("IntegrationWizardModal — the v1.0 walkthrough (#2198)", () => {
     expect(container.querySelector(".iw-subtitle")?.textContent).toContain(
       "Works with Claude Code",
     );
+  });
+
+  it("a new install that connects something in this window keeps the line naming the apps", async () => {
+    wizardStub.hasSetupToKeep = true;
+    const { container } = mountWalkthrough();
+    await tick();
+    expect(q(container, "integration-wizard-walkthrough-intro")).toBeNull();
   });
 
   it("Keep confirms the version it was shown for, tells App, then closes", async () => {

@@ -772,7 +772,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
       <header class="iw-header">
         <div class="iw-header-text">
           <h2 class="iw-title" id="iw-title">Connect your AI to Tandem</h2>
-          {#if wizard.step === "connect" && walkthrough && wizard.hasSetupToKeep}
+          {#if wizard.step === "connect" && walkthrough && wizard.startedWithSetup}
             <p class="iw-subtitle" data-testid="integration-wizard-walkthrough-intro">
               Check how Tandem connects to your AI, then keep it or change it.
             </p>
