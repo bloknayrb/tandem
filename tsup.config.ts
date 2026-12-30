@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, readFileSync } from "node:fs";
 import { builtinModules, createRequire } from "node:module";
 import { join } from "node:path";
 import { defineConfig } from "tsup";
@@ -149,6 +149,11 @@ export default defineConfig([
       mkdirSync("dist/server/file-io/harfbuzz-subset", { recursive: true });
       for (const f of ["harfbuzz-subset.wasm", "pin.json", "LICENSE"])
         copyFileSync(`vendor/harfbuzz-subset/${f}`, `dist/server/file-io/harfbuzz-subset/${f}`);
+      // The fonts a new `.pmd` starts with, read by the same bundle beside it
+      // (`pmd/new-file/starter.ts`), with their OFL texts.
+      cpSync("vendor/pmd-starter-fonts", "dist/server/file-io/pmd-starter-fonts", {
+        recursive: true,
+      });
     },
   },
   sidecarBundle("channel"),

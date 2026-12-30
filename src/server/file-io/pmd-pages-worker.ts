@@ -63,6 +63,9 @@ import {
   pageRanges,
   pathOfFileLine,
 } from "./pmd/layout-hits.js";
+import { finishCopy, readCopy } from "./pmd/new-file/job.js";
+import type { PageSize } from "./pmd/new-file/starter.js";
+import type { CopyPicture, WrittenCopy } from "./pmd/new-file/write.js";
 import { stripPage } from "./pmd/page-strip.js";
 import { checkPdf } from "./pmd/pdf-check.js";
 import { recordLayout } from "./pmd/record-layout.js";
@@ -122,6 +125,16 @@ export type PagesRequest =
       editedJson: string;
       maxComments: number;
       maxBytes: number;
+    }
+  /** Read a Markdown document for a new `.pmd` (`pmd-new-file.ts`), in a worker of its own. */
+  | { id: number; kind: "new-read"; markdown: string; name: string; maxDepth: number }
+  /** Write the one read last, with its pictures; the same worker then lays it out. */
+  | {
+      id: number;
+      kind: "new-write";
+      pictures: CopyPicture[];
+      pageSize: PageSize;
+      maxBytes: number;
     };
 
 export interface LaidOut {
@@ -166,7 +179,11 @@ export type PagesFailure =
   /** `pdf`: the PDF links to targets a PDF from Tandem may not carry (`links`). */
   | "links"
   /** `page-without`: an ordinal the token's runs do not hold. */
-  | "unknown-block";
+  | "unknown-block"
+  /** `new-read`: the document nests deeper than Tandem reads. */
+  | "too-deep"
+  /** `new-write`: nothing in the document would show on a page. */
+  | "empty";
 
 export type PagesReply =
   | {
@@ -183,6 +200,9 @@ export type PagesReply =
       runs?: RunsAnswer;
       /** `page-without`: the ordinals removed from the page, or null when it is drawn whole. */
       removed?: number[] | null;
+      /** `new-read`: the pictures the caller must fetch. */
+      pictures?: string[];
+      copy?: WrittenCopy;
     }
   | { id: number; ok: false; failure: PagesFailure; links?: string[] };
 
@@ -263,10 +283,8 @@ function dispatch(message: PagesRequest): PagesReply {
       fontsWanted = message.fonts === true;
       return { id, ok: true };
     case "layout":
-      if (!engine) return { id, ok: false, failure: "gone" };
-      return layOutText(id, engine, message.key, message.text, true);
     case "live":
-      return engine ? liveReply(id, engine, message) : { id, ok: false, failure: "gone" };
+      return engine ? layoutReply(id, engine, message) : { id, ok: false, failure: "gone" };
     case "page":
       return pageReply(id, message.key, message.index);
     case "page-without":
@@ -284,6 +302,9 @@ function dispatch(message: PagesRequest): PagesReply {
       return sourceReply(id, message.key, message.have);
     case "fonts":
       return { id, ok: true, fonts: rebuildFonts(message.assets) };
+    case "new-read":
+    case "new-write":
+      return copyReply(id, message);
   }
 }
 
@@ -300,6 +321,16 @@ function failed(message: PagesRequest, err: unknown): PagesReply {
   if ("key" in message) forget(message.key);
   console.error("[pmd-pages] request failed:", err instanceof Error ? err.name : "unknown");
   return { id, ok: false, failure: "bad-output" };
+}
+
+function layoutReply(
+  id: number,
+  engine: WasmModule,
+  message: Extract<PagesRequest, { kind: "layout" | "live" }>,
+): PagesReply {
+  return message.kind === "live"
+    ? liveReply(id, engine, message)
+    : layOutText(id, engine, message.key, message.text, true);
 }
 
 function liveReply(
@@ -373,6 +404,27 @@ function recordReply(id: number, message: Extract<PagesRequest, { kind: "record"
   if (text === null) return { id, ok: false, failure: "invalid" };
   if (Buffer.byteLength(text) > message.maxBytes) return { id, ok: false, failure: "too-large" };
   return { id, ok: true, text };
+}
+
+function copyReply(
+  id: number,
+  message: Extract<PagesRequest, { kind: "new-read" | "new-write" }>,
+): PagesReply {
+  if (message.kind === "new-read") {
+    const pictures = readCopy(message.markdown, message.name, message.maxDepth);
+    return pictures ? { id, ok: true, pictures } : { id, ok: false, failure: "too-deep" };
+  }
+  let copy: WrittenCopy | null;
+  try {
+    copy = finishCopy(message.pictures, message.pageSize);
+  } catch (err) {
+    if (err instanceof PmdSaveError) return { id, ok: false, failure: "cannot-merge" };
+    throw err;
+  }
+  if (!copy) return { id, ok: false, failure: "empty" };
+  if (Buffer.byteLength(copy.text) > message.maxBytes)
+    return { id, ok: false, failure: "too-large" };
+  return { id, ok: true, copy };
 }
 
 /**
