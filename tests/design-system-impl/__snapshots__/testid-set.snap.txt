@@ -8,6 +8,7 @@ acp-chat-cancel
 acp-chat-start
 acp-chat-status
 acp-chat-stop
+acp-permission-ai-off
 acp-permission-blocked
 acp-permission-btn-allow
 acp-permission-btn-deny
@@ -16,6 +17,8 @@ acp-permission-dock
 acp-permission-error
 acp-permission-fields
 acp-permission-live
+acp-permission-more
+acp-permission-saving
 acp-permission-target
 acp-permission-title
 acp-permission-waiting

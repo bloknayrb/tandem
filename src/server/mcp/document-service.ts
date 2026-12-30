@@ -2,10 +2,10 @@ import { randomUUID } from "node:crypto";
 import fs from "fs/promises";
 import path from "path";
 import {
-  AUTO_SAVE_FORMATS,
   CTRL_ROOM,
   EXPLICIT_SAVE_FORMATS,
   SAVEABLE_FORMATS,
+  savingOf,
   Y_MAP_ACTIVE_DOCUMENT_EPOCH,
   Y_MAP_ACTIVE_DOCUMENT_ID,
   Y_MAP_CHAT,
@@ -1013,8 +1013,7 @@ export async function saveDocumentToDiskRetryingLock(
  */
 export async function autoSaveAllToDisk(): Promise<void> {
   for (const [docId, state] of openDocs) {
-    if (state.source === "upload" || state.readOnly) continue;
-    if (!AUTO_SAVE_FORMATS.has(state.format)) continue;
+    if (savingOf(state) !== "by-itself") continue;
     // #851: skip docs with no unsaved body edits. Merely opening a file to view
     // it must not round-trip it through the serializer + rewrite it on disk.
     if (!isDirty(docId)) continue;

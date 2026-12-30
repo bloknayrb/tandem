@@ -634,7 +634,8 @@ The Tandem desktop app can run [OpenCode](https://opencode.ai) in the background
 
 - It answers comments, replies and chat by itself, as Tandem's Claude does. Solo holds back your comments and replies, not chat.
 - It works only on documents that are open in Tandem. It can't run commands, browse the web or read other files.
-- It reads, comments, replies and resolves comments without asking. Before it changes text, opens, saves, renames or closes a file, restores a backup, or removes a comment, a card in the chat panel shows what it wants to do, with **Allow once** and **Deny**. A card nobody answers is denied after two minutes.
+- It reads, comments, replies and resolves comments without asking. Before it changes text, opens, saves, renames or closes a file, restores a backup, or removes a comment, a card in the chat panel shows what it wants to do, with **Allow once** and **Deny**. **Allow once** turns on when you have seen the whole request, so scroll to the end of a long one. A card nobody answers is denied after two minutes.
+- A change you allowed is in the document, and [autosave](#saving) writes it to a Markdown (`.md`) or plain-text file within about a minute, like your own changes. Denying a later request to save doesn't stop that. To keep the change out of the file, take it out of the document again, or ask for it to be changed back. A `.pmd` file is different: it is written only when it is saved on purpose.
 - What it reads goes to the model provider you set up in OpenCode, and OpenCode keeps its own history of it.
 - Its **Start mode** is in the same place: automatic, on click, or off. It stops after 15 idle minutes and starts again when you write. Each start is a new conversation: it can read the chat and the comments again, but it doesn't remember its earlier thinking.
 - OpenCode 1 downloads helper files the first time it starts, so that start can take several minutes. Leave it running until then.
