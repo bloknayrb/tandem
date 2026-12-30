@@ -754,6 +754,12 @@ To reset only chat history without losing per-document state, delete just `__tan
 
 Durable annotations live in a separate `annotations/` directory alongside `sessions/`. Corrupted annotation files are quarantined automatically (renamed to `<name>.json.corrupt.<timestamp>`) instead of being deleted, so you can recover them by hand if needed. Nothing reads them back or deletes them. `tandem doctor`, run in your own terminal, lists each set-aside file by its full path next to the live file it belongs to; [Recovering annotations Tandem set aside](#recovering-annotations-tandem-set-aside) explains how to recover one by hand.
 
+### "Tandem couldn't load the saved comments of ..."
+
+Another program, such as a virus scanner, a backup, or a sync client, was holding the document's annotation file when you opened the document, or Tandem isn't allowed to read it, or it couldn't set a damaged one aside. Tandem doesn't write to that file while this lasts, so whatever was in it still is. Comments you add meanwhile are not saved, and the document can't be renamed.
+
+Close the document and open it again. If the message comes back, close the program that holds the file, or check that your account can read and write the `annotations/` folder and that the disk isn't full. A damaged file, or one from a newer Tandem, is set aside once that works, as the next section describes.
+
 ## Recovering annotations Tandem set aside
 
 When Tandem cannot safely load a document's annotation file, it moves the file aside instead of deleting it. These files sit in the `annotations/` folder next to `sessions/` (per-OS paths in [Reset session state](#reset-session-state)), beside the live `<hash>.json` they belong to:

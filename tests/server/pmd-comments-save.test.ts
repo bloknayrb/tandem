@@ -39,6 +39,7 @@ import {
   kept,
   PMD_COMMENTS_FILE_NAME,
 } from "../../src/server/annotations/pmd-comment-store.js";
+import { getAnnotationsDir } from "../../src/server/annotations/store.js";
 import { forgetTombstones, getTombstones } from "../../src/server/annotations/sync.js";
 import { openFromDisk } from "../../src/server/documents/open.js";
 import { fileCommentsSettled } from "../../src/server/documents/pmd-comments-in.js";
@@ -46,8 +47,12 @@ import { mayStillGo, ownCommentId } from "../../src/server/documents/pmd-comment
 import { commentsWritten } from "../../src/server/documents/pmd-save.js";
 import { reloadFromDisk } from "../../src/server/documents/watcher.js";
 import type { CommentsOut } from "../../src/server/file-io/pmd/comments-out.js";
-import { extractText } from "../../src/server/mcp/document-model.js";
-import { renameDocument, saveDocumentToDisk } from "../../src/server/mcp/document-service.js";
+import { docIdFromPath, extractText } from "../../src/server/mcp/document-model.js";
+import {
+  closeDocumentById,
+  renameDocument,
+  saveDocumentToDisk,
+} from "../../src/server/mcp/document-service.js";
 import { makePmdCommentsHandler } from "../../src/server/mcp/routes/pmd-comments.js";
 import { createOwnWindowPolicy } from "../../src/server/models/own-window.js";
 import { getBuffer, resetForTesting } from "../../src/server/notifications.js";
@@ -272,6 +277,49 @@ describe("asking", () => {
     await save();
     expect(await read()).toBe(one);
     expect(stateOf(doc)).toEqual({ answer: null, waiting: 2 });
+  });
+});
+
+describe("while the saved comments can't be read", () => {
+  it("the file's own are left as they are, and so is the margin", async () => {
+    // The store makes its folder once a run, and `beforeEach` took it away.
+    await fs.mkdir(getAnnotationsDir(), { recursive: true });
+    const { p, doc, read, save, say } = await open(undefined, SAM);
+    put(doc, "first part");
+    await say({ answer: "in", name: "Bryan" });
+    const both = await read();
+    expect(both).toContain("About first part");
+    await closeDocumentById(docIdFromPath(p));
+    removeDocument(docIdFromPath(p));
+
+    const target = path.join(getAnnotationsDir(), `${docHash(p)}.json`);
+    const kept = await fs.readFile(target, "utf-8");
+    const real = fs.readFile as (...args: unknown[]) => Promise<unknown>;
+    const spy = vi.spyOn(fs, "readFile").mockImplementation((async (...args: unknown[]) => {
+      if (args[0] === target) throw Object.assign(new Error("EBUSY"), { code: "EBUSY" });
+      return real(...args);
+    }) as never);
+    try {
+      const { documentId } = await openFromDisk(p);
+      await fileCommentsSettled(documentId);
+      const again = getOrCreateDocument(documentId);
+      expect(annotations(again).size).toBe(0);
+      put(again, "second");
+      expect((await save()).pmdNotices).toEqual([
+        "The comments in the file were left as they are.",
+      ]);
+      expect(await read()).toBe(both);
+      // Nor is the user asked about them.
+      expect(stateOf(again)).toBeUndefined();
+      await closeDocumentById(documentId);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await fs.readFile(target, "utf-8")).toBe(kept);
+    removeDocument(docIdFromPath(p));
+    const { documentId } = await openFromDisk(p);
+    await fileCommentsSettled(documentId);
+    expect(annotations(getOrCreateDocument(documentId)).size).toBe(2);
   });
 });
 

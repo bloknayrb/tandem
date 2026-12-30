@@ -71,6 +71,11 @@ vi.mock(import("../../src/server/file-watcher.js"), async (importOriginal) => {
   };
 });
 
+vi.mock(import("../../src/server/documents/pmd-comments-in.js"), async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, syncFileComments: vi.fn(actual.syncFileComments) };
+});
+
 // Mock notifications — the failure path calls pushNotification; assert via spy.
 vi.mock(import("../../src/server/notifications.js"), async (importOriginal) => {
   const actual = await importOriginal();
@@ -209,6 +214,75 @@ describe("wireAnnotationStore — internal-failure signalling (#1057)", () => {
     const result = await wireAnnotationStore(docId, doc, filePath, { allowRecovery: false });
     expect(result).toEqual({ wired: false });
     expect(clearFileSyncContext(docId)).toBeUndefined();
+  });
+});
+
+describe("a failure after the comments were wired", () => {
+  it("does not say that they can't be saved, or keep the document from being renamed", async () => {
+    const { docId, filePath, doc } = await openFileDoc("after.md", "body", { wire: false });
+    const { syncFileComments } = await import("../../src/server/documents/pmd-comments-in.js");
+    vi.mocked(syncFileComments).mockImplementationOnce(() => {
+      throw new Error("simulated failure of the comments in the file");
+    });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const result = await wireAnnotationStore(docId, doc, filePath, { allowRecovery: false });
+    expect(error).toHaveBeenCalledOnce();
+    error.mockRestore();
+    expect(result).toEqual({ wired: true });
+    expect(pushNotification).not.toHaveBeenCalled();
+    expect(await renameDocument(docId, "after-2.md")).toMatchObject({ status: "renamed" });
+  });
+});
+
+describe("a document whose comments were read but not merged", () => {
+  it("is not renamed, which would delete the only file that has them", async () => {
+    const { docId, filePath, doc } = await openFileDoc("unmerged.md", "body", { wire: false });
+    const store = createStore(docHash(filePath), { filePath });
+    store.queueWrite(() => ({
+      schemaVersion: 1,
+      docHash: docHash(filePath),
+      meta: { filePath, lastUpdated: 0 },
+      annotations: [makeAnnotation("a")] as never,
+      tombstones: [],
+      replies: [],
+    }));
+    await store.flush();
+    syncOverride.loadAndMergeImpl = () => {
+      throw new Error("simulated merge failure");
+    };
+    await wireAnnotationStore(docId, doc, filePath, { allowRecovery: false });
+    expect(await renameDocument(docId, "other.md")).toMatchObject({ errorCode: "COMMENTS_UNREAD" });
+    expect(await fileExists(envelopePath(docHash(filePath)))).toBe(true);
+
+    syncOverride.loadAndMergeImpl = null;
+    await wireAnnotationStore(docId, doc, filePath, { allowRecovery: false });
+    expect(await renameDocument(docId, "other.md")).toMatchObject({ status: "renamed" });
+  });
+});
+
+describe("an old annotation file that can't be read by the time of a rename", () => {
+  it("stays where it is, and the comments of the document go along", async () => {
+    const { docId, filePath, doc } = await openFileDoc("later.md", "body");
+    withBrowser(doc, () => doc.getMap(Y_MAP_ANNOTATIONS).set("A", makeAnnotation("A")));
+    const old = envelopePath(docHash(filePath));
+    await createStore(docHash(filePath), { filePath }).flush();
+    const { default: fsMutable } = await import("node:fs/promises");
+    const before = await fsReal.readFile(old, "utf-8");
+    const read = fsMutable.readFile as (...args: unknown[]) => Promise<unknown>;
+    const spy = vi.spyOn(fsMutable, "readFile").mockImplementation((async (...args: unknown[]) => {
+      if (args[0] === old) throw Object.assign(new Error("EACCES"), { code: "EACCES" });
+      return read(...args);
+    }) as never);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await renameDocument(docId, "later-2.md")).toMatchObject({ status: "renamed" });
+    } finally {
+      spy.mockRestore();
+      error.mockRestore();
+    }
+    expect(await fsReal.readFile(old, "utf-8")).toBe(before);
+    const moved = envelopePath(docHash(path.join(docDir, "later-2.md")));
+    expect(JSON.parse(await fsReal.readFile(moved, "utf-8")).annotations).toHaveLength(1);
   });
 });
 
