@@ -492,6 +492,7 @@ const FAN_OUT = [
   "server/documents/hidden-text-told.ts -> server/file-io/regular-file.ts (value) x1",
   "server/documents/hidden-text-told.ts -> server/notifications.ts (value) x1",
   "server/documents/hidden-text-told.ts -> server/yjs/provider.ts (value) x1",
+  "server/documents/hidden-text-told.ts -> shared/paths.ts (value) x1",
   "server/documents/hidden-text-told.ts -> shared/utils.ts (value) x1",
   "server/documents/populate.ts -> server/events/queue.ts (value) x1",
   "server/documents/populate.ts -> server/file-io/index.ts (value) x1",

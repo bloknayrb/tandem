@@ -36,7 +36,7 @@ vi.mock(import("../../src/server/file-watcher"), async (importOriginal) => ({
 import { createHocuspocusLifecycle } from "../../src/server/bootstrap/hocuspocus-lifecycle.js";
 import { flagExternalConflict } from "../../src/server/documents/conflict.js";
 import { hiddenTextIsNews, hiddenTextIsTold } from "../../src/server/documents/hidden-text-told.js";
-import { openFromDisk } from "../../src/server/documents/open.js";
+import { openFromDisk, openFromUpload } from "../../src/server/documents/open.js";
 import { savePmdToDisk } from "../../src/server/documents/pmd-save.js";
 import { getOpenDocs } from "../../src/server/documents/registry.js";
 import { resolveExternalConflict } from "../../src/server/documents/reload-family.js";
@@ -358,6 +358,31 @@ describe(".pmd open, edit and Save", () => {
     openWindow();
     await new Promise((done) => setTimeout(done, 50));
     expect(about()).toHaveLength(2);
+  });
+
+  it("a file the busy parser could not check is checked for the next window", async () => {
+    const reopen = await comesBack("hidden-busy.pmd");
+    resetForTesting();
+    openWindow();
+    const busy = Object.assign(new Error("busy"), { code: "PARSE_BUSY" });
+    const parse = vi.spyOn(getAdapter("pmd"), "parse").mockRejectedValueOnce(busy);
+    await reopen();
+    await vi.waitFor(() => expect(parse).toHaveBeenCalledTimes(1), PARSED);
+    parse.mockRestore();
+    expect(saysHidden()).toEqual([]);
+    await new Promise((done) => setTimeout(done, 50));
+    openWindow();
+    await vi.waitFor(() => expect(saysHidden()).toHaveLength(1), PARSED);
+  });
+
+  it("an upload with no window there is not read from disk later", async () => {
+    resetForTesting();
+    const logged = vi.spyOn(console, "error");
+    await openFromUpload("hidden-upload.pmd", WITH_HIDDEN);
+    openWindow();
+    await new Promise((done) => setTimeout(done, 200));
+    expect(JSON.stringify(logged.mock.calls)).not.toContain("not checked for hidden text");
+    logged.mockRestore();
   });
 
   it("a document put in another's place when the editor connects keeps what the user was told", async () => {

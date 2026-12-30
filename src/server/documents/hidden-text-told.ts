@@ -12,6 +12,7 @@
  */
 import path from "node:path";
 import type * as Y from "yjs";
+import { isUploadPath } from "../../shared/paths.js";
 import { generateNotificationId } from "../../shared/utils.js";
 import { getAdapter } from "../file-io/index.js";
 import { hiddenTextNotice, mayHide } from "../file-io/pmd/hidden-text.js";
@@ -46,7 +47,7 @@ export function tellHiddenText(doc: Y.Doc, holds: "holds" | "now holds", filePat
     type: "annotation-error",
     severity: "warning",
     message: hiddenTextNotice(`${path.basename(filePath)} ${holds}`),
-    dedupKey: `load-other:${path.resolve(filePath)}`,
+    dedupKey: `hidden-text:${path.resolve(filePath)}`,
     timestamp: Date.now(),
   });
   toldInWindow(doc, filePath);
@@ -71,7 +72,8 @@ export async function checkHiddenText(doc: Y.Doc, filePath: string): Promise<voi
 async function check(doc: Y.Doc, filePath: string): Promise<void> {
   try {
     const source = await readRegularFile(filePath);
-    if (!Buffer.isBuffer(source) || !mayHide(source.toString("utf-8"))) return;
+    if (source === "changing") return waitForWindow(filePath);
+    if (source === null || !mayHide(source.toString("utf-8"))) return;
     const prepared = await getAdapter("pmd").parse(source);
     // Hocuspocus may have put another Y.Doc in its place meanwhile.
     const now = openAt(filePath) ?? doc;
@@ -79,6 +81,7 @@ async function check(doc: Y.Doc, filePath: string): Promise<void> {
     tellHiddenText(now, "holds", filePath);
   } catch (err) {
     const code = (err as NodeJS.ErrnoException | null)?.code ?? "unreadable";
+    if (code === "PARSE_BUSY") return waitForWindow(filePath);
     console.error("[Tandem] A .pmd was not checked for hidden text:", code);
   }
 }
@@ -90,7 +93,9 @@ function openAt(filePath: string): Y.Doc | undefined {
   return undefined;
 }
 
+/** For the next window. An upload has no file to read again, and comes from a window. */
 function waitForWindow(filePath: string): void {
+  if (isUploadPath(filePath)) return;
   if (waiting.size === 0) onNextOwnWindow(() => void tellWaiting());
   waiting.add(filePath);
 }
