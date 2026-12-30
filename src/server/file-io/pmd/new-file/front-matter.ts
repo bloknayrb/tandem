@@ -13,6 +13,7 @@
 import type { Root, RootContent } from "mdast";
 import { isMap, isScalar, isSeq, type Pair, parseDocument } from "yaml";
 import { startsWithProperties } from "../../../../shared/frontmatter.js";
+import { withoutHiddenText } from "../../../../shared/pmd/hidden.js";
 import { mdParser } from "../../md-parser.js";
 import { cleanCharacters } from "./characters.js";
 import { type CopyReport, count, newReport } from "./report.js";
@@ -34,7 +35,9 @@ const MAX_VALUE = 500;
 /** One line of meta: no line ends, no controls, no empty value; `report` when it is the text's one use. */
 export function metaValue(text: string, report = newReport()): string | undefined {
   const line = cleanCharacters(text, report).replace(/\s+/g, " ").trim();
-  return line === "" ? undefined : [...line].slice(0, MAX_VALUE).join("").trim();
+  // Again, as the cut can take the end off a flag.
+  const kept = withoutHiddenText([...line].slice(0, MAX_VALUE).join("")).trim();
+  return kept === "" ? undefined : kept;
 }
 
 function day(text: string): string | undefined {

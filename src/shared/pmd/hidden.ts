@@ -15,6 +15,7 @@ const INVISIBLE =
   "\\u{2060}-\\u{2065}\\u{206A}-\\u{206F}\\u{3164}\\u{FE00}-\\u{FE0F}\\u{FEFF}\\u{FFA0}" +
   "\\u{FFF0}-\\u{FFF8}\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}";
 const ONE = new RegExp(`[${INVISIBLE}]`, "u");
+const ENDS = new RegExp(`^[${INVISIBLE}]+|[${INVISIBLE}]+$`, "gu");
 const STRETCH = new RegExp(`[${INVISIBLE}]+`, "gu");
 const TAGS = /[\u{E0000}-\u{E007F}]+/gu;
 /** What makes a flag of the black one before it: its name in tags, and the tag that ends it. */
@@ -36,5 +37,8 @@ export function withoutHiddenText(text: string): string {
     return [...others].length >= MANY ? flag : flag + others;
   });
 }
+
+/** `text` without the invisible characters it starts and ends with. */
+export const withoutInvisibleEnds = (text: string): string => text.replace(ENDS, "");
 
 export const holdsHiddenText = (text: string): boolean => withoutHiddenText(text) !== text;
