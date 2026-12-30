@@ -316,6 +316,25 @@ export class Trial {
     fs.copyFileSync(this.opts.skill, path.join(dir, "SKILL.md"));
   }
 
+  /**
+   * Whether the end of the skill stands in Claude Code's own record of the conversation. The stream
+   * doesn't tell: a typed `/tandem` puts the skill in without a tool call.
+   */
+  hadSkill(): boolean {
+    if (this.opts.skill === null) return false;
+    const end = fs.readFileSync(this.opts.skill, "utf8").trimEnd().split("\n").at(-1) ?? "";
+    const records = path.join(this.home, ".claude/projects");
+    if (!fs.existsSync(records)) return false;
+    return fs
+      .readdirSync(records, { recursive: true, withFileTypes: true })
+      .filter((f) => f.isFile() && f.name.endsWith(".jsonl"))
+      .some((f) =>
+        fs
+          .readFileSync(path.join(f.parentPath, f.name), "utf8")
+          .includes(JSON.stringify(end).slice(1, -1)),
+      );
+  }
+
   /** Whether the skill under test is still the one installed: a server start can replace it. */
   skillUnchanged(): boolean {
     const file = path.join(this.home, ".claude/skills/tandem/SKILL.md");

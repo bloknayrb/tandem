@@ -16,7 +16,6 @@ import {
   redactToken,
   Stalled,
   type StartedBy,
-  type StreamLine,
   shortName,
   Trial,
   toolCalls,
@@ -29,7 +28,8 @@ interface Outcome extends Judged {
   startedBy: StartedBy;
   rep: number;
   model?: string;
-  openedSkill: boolean;
+  /** The whole of SKILL.md was in the conversation, by whatever way it got there. */
+  hadSkill: boolean;
   refusedByClaudeCode: string[];
   tools: string[];
   turns: number;
@@ -67,12 +67,6 @@ const claudeProgram =
     ? (process.env.RIG_CLAUDE ?? "claude")
     : path.join(import.meta.dirname, "scripted-claude.mjs");
 
-function openedSkill(stream: StreamLine[]): boolean {
-  return toolCalls(stream).some(
-    (c) => c.name === "Skill" || JSON.stringify(c.input).includes("skills/tandem/SKILL.md"),
-  );
-}
-
 const readDocs = (trial: Trial): Record<string, string> =>
   Object.fromEntries(
     Object.keys(trial.opts.docs).map((n) => [n, fs.readFileSync(trial.doc(n), "utf8")]),
@@ -87,7 +81,8 @@ async function play(c: BehaviorCase, trial: Trial): Promise<Evidence> {
   const before = await look();
   if (byHand) {
     trial.startHand();
-    trial.say(c.opening);
+    // With no skill installed there is no such command, and Claude Code answers by itself.
+    trial.say(trial.opts.skill === null ? c.opening.replace(/^\/tandem /, "") : c.opening);
   }
   await trial.waitForFinish(0);
   const steps: StepEvidence[] = [];
@@ -179,7 +174,7 @@ async function runOne(c: BehaviorCase, startedBy: StartedBy, rep: number): Promi
     why: judged.why.map(withoutToken),
     toRead: judged.toRead && withoutToken(judged.toRead),
     model: stream.find((l) => l.subtype === "init")?.model,
-    openedSkill: openedSkill(stream),
+    hadSkill: trial.hadSkill(),
     refusedByClaudeCode: [...new Set(refusedTools(stream).map((d) => d.tool_name ?? "?"))],
     tools: toolCalls(stream).map((t) => shortName(t.name)),
     turns: results.length,
