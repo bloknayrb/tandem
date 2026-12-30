@@ -15,7 +15,7 @@ The integration policy is set by [ADR-038](decisions.md#adr-038-mcp-first-integr
 >
 > **Integration setup** runs through the integration setup wizard (#477 PR 3). The earlier transitional behavior — Tandem auto-writing its MCP entry to Claude's config files on Tauri startup — was **removed in #477 PR 3c-ii-c**. Every integration (Claude included) is now configured via the wizard, never silently; `tandem setup --apply` is the scriptable non-interactive equivalent.
 
-In plain terms: Claude is the AI Tandem is built and tested with, and other MCP clients can connect but nobody has verified them. Tandem never changes an AI client's settings behind your back. You connect a client from the in-app setup wizard, or with `tandem setup --apply` from a terminal.
+In plain terms: Claude is the AI Tandem is built with and tested with most. The wizard also connects Codex and OpenCode, which have been tested less (see the table). Other MCP clients can connect, but nobody has verified them. Tandem never changes an AI client's settings behind your back. You connect a client from the in-app setup wizard, or with `tandem setup --apply` from a terminal.
 
 Client compatibility:
 
@@ -23,6 +23,8 @@ Client compatibility:
 |---|---|
 | **Claude Code** (local CLI) | Default. Validated. Real-time push through the self-armed watch, the plugin wake or the opt-in channel shim (see [Real-time push](#real-time-push)); Tandem can also start and supervise its own Claude Code session. |
 | **Claude Desktop** (local app) | Supported on all three platforms — the wizard and `tandem setup --apply` write `claude_desktop_config.json` wherever Claude Desktop puts it (`%APPDATA%\Claude\`, `~/Library/Application Support/Claude/`, `~/.config/claude/`, plus the Microsoft Store's MSIX location). Request/response only — none of the push transports apply. **Cowork**, its separate agent mode, which Anthropic [is merging with chat](https://support.claude.com/en/articles/16761823-claude-cowork-and-chat-are-one-claude), is not a supported surface, and Tandem's own setup for it has been removed ([ADR-062](decisions.md#adr-062-tandems-cowork-setup-is-removed)). |
+| **Codex** (local CLI) | Connected by the wizard. The desktop app can run it in Claude's place, and Tandem can wake one you open yourself: see [User guide → Using Codex instead](user-guide.md#using-codex-instead). Used on Windows with a real account; not tried on a Mac. |
+| **OpenCode** (local CLI) | Connected by the wizard. The desktop app can run it in Claude's place: see [User guide → Using OpenCode instead](user-guide.md#using-opencode-instead). Tested only with a scripted model so far. |
 | **claude.ai web chat** | Not supported. Would require exposing the local server publicly via a tunnel, which is outside scope. |
 | **Other MCP-capable clients** (Cursor, Continue.dev, LM Studio as an MCP host, …) | Best-effort, MCP-contract-compatible, not validated. |
 | **Non-MCP AIs** | **Local models** (Ollama, LM Studio, llama.cpp or another OpenAI-compatible server on this computer or your local network) work from v0.32.0 through Tandem's own loop, not MCP: see [User guide → Local models](user-guide.md#local-models) ([ADR-039](decisions.md#adr-039-non-mcp-model-providers-local-slice-v10-cloud-slice-v11), #1123). Other non-MCP AIs are not supported today; cloud providers (ChatGPT direct, Gemini direct) are planned for a later release. |

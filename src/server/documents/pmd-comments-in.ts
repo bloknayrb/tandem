@@ -38,6 +38,7 @@ import { docHash } from "../annotations/doc-hash.js";
 import { commentChoice, forgetCommentIds } from "../annotations/pmd-comment-store.js";
 import { IMPORT_REPLY_BODY_CAP, nextRev } from "../annotations/schema.js";
 import { forgetTombstones, getTombstones } from "../annotations/sync.js";
+import { isEnvelopeUnread } from "../annotations/unread-envelope.js";
 import { listPmdCommentsInWorker } from "../file-io/md-parse.js";
 import { yDocToMdast } from "../file-io/mdast-ydoc.js";
 import type { FileComment, FileComments } from "../file-io/pmd/comment-list.js";
@@ -63,6 +64,8 @@ const running = new Map<string, { again: boolean; filePath: string; done: Promis
 /** Bring the margin in step with the file's comments, in the background. */
 export function syncFileComments(id: string, filePath: string): void {
   if (!isPmdPath(filePath) || filePath.startsWith("upload://")) return;
+  // Which comments are ours, or were removed, is only known beside the saved ones.
+  if (isEnvelopeUnread(docHash(filePath))) return;
   const now = running.get(id);
   if (now) {
     now.again = true;

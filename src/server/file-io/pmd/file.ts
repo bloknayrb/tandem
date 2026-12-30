@@ -40,6 +40,7 @@ import {
   withSection,
 } from "./container.js";
 import { openersAtTop, verifyWritten } from "./gate.js";
+import { pushAll } from "./push-all.js";
 import { mergeBody, PmdSaveError, type SaveBodyResult } from "./save.js";
 import { textSignature } from "./signature.js";
 
@@ -344,7 +345,8 @@ function bareCloserPlaces(
   bare: number,
   restored: number[],
 ): number[] {
-  const first = Math.min(...open.carried);
+  let first = Number.POSITIVE_INFINITY;
+  for (const at of open.carried) if (at < first) first = at;
   const before = closerIndex(lines, Number.isFinite(first) ? first - 1 : lines.length);
   const above =
     open.now.filter((l) => l < first).length - restored.filter((at) => at <= before).length;
@@ -562,7 +564,7 @@ export function savePmd(
     // still lost (the file never gets it), so they are told, as they are of
     // a table closer put back.
     if (saved.rawClosed > 0) notices.push({ kind: "directive-closed", count: saved.rawClosed });
-    notices.push(...lossNotices(saved));
+    pushAll(notices, lossNotices(saved));
     return { text: diskText, changed: false, notices };
   }
   const bodyLines = saved.body === "" ? [] : saved.body.split("\n");
@@ -580,10 +582,10 @@ export function savePmd(
   // The closer notice stays: the editor still lacks the closer the file kept,
   // and it is the only word on why that deletion did not reach the file.
   if (closed.lines.join("\n") === diskBody) {
-    notices.push(...lossNotices(saved));
+    pushAll(notices, lossNotices(saved));
     return { text: diskText, changed: false, notices };
   }
-  notices.push(...lossNotices(saved));
+  pushAll(notices, lossNotices(saved));
   if (saved.reshaped || unwrapped.reshaped) notices.push({ kind: "reshaped" });
   // Not refused: the user made the copy. Reported only for ids this save duplicated.
   const onDisk = duplicateIds(diskBody);
@@ -600,7 +602,7 @@ export function savePmd(
 
   const current = withoutStale(container);
   container = current.container;
-  notices.push(...current.notices);
+  pushAll(notices, current.notices);
 
   const text = serializeContainer(container);
   // The closer passes, the comment remap and the serializer all ran after

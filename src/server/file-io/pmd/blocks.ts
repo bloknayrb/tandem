@@ -44,6 +44,7 @@ import {
   type PNode,
   parseTree,
 } from "./block-parse.js";
+import { pushAll } from "./push-all.js";
 import { tableToMdast } from "./table.js";
 
 export { isCloserLine, isDirectiveOpen } from "../../../shared/pmd/block-starts.js";
@@ -586,7 +587,7 @@ function directiveOf(ctx: Ctx, d: PCont, frame: Line[]): PmdBlock[] {
       ids: directiveIds(open),
     },
   ];
-  out.push(...children);
+  pushAll(out, children);
   if (close)
     out.push({ kind: "leaf", node: rawNode([close]), lines: [close], gap: 0, marker: "close" });
   return out;
@@ -662,7 +663,7 @@ function leafDefinitions(leaf: PLeaf): FoundDefinition[] {
 function collectDefinitions(c: PCont, out: FoundDefinition[]): void {
   for (const n of c.children) {
     if (n.t === "cont") collectDefinitions(n, out);
-    else if (n.kind === "para" || n.kind === "setext") out.push(...leafDefinitions(n));
+    else if (n.kind === "para" || n.kind === "setext") pushAll(out, leafDefinitions(n));
   }
 }
 

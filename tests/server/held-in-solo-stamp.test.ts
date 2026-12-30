@@ -22,7 +22,12 @@ import { resetInbox } from "../../src/server/inbox/state.js";
 import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
 import { registerAwarenessTools } from "../../src/server/mcp/inbox-tools.js";
 import { getDocument, getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
-import { CTRL_ROOM, Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
+import {
+  CTRL_ROOM,
+  Y_MAP_ANNOTATIONS,
+  Y_MAP_MODE,
+  Y_MAP_USER_AWARENESS,
+} from "../../src/shared/constants.js";
 import { MODE_RELEASE_ORIGIN, transactForTest, withMcp } from "../../src/shared/origins.js";
 import { setCtrlMode } from "../helpers/ctrl-mode.js";
 import { clearOpenDocs } from "../helpers/doc-service.js";
@@ -131,6 +136,31 @@ describe("the server-side heldInSolo stamp (#1769)", () => {
     const after = rec("u1");
     expect(after.heldInSolo).toBe(true);
     expect(after.editedAt).toBe(7);
+  });
+
+  it("does not stamp a comment whose words only moved, in Solo or with the mode absent", () => {
+    // Enter before a comment's words makes the browser write its new place.
+    setCtrlMode("tandem");
+    browserWrite(() => annMap().set("m1", userComment("m1")));
+    for (const mode of ["solo", null] as const) {
+      if (mode) setCtrlMode(mode);
+      else getOrCreateDocument(CTRL_ROOM).getMap(Y_MAP_USER_AWARENESS).delete(Y_MAP_MODE);
+      const relRange = { fromRel: { mode }, toRel: { mode } };
+      const moved = { ...rec("m1"), range: { from: 9, to: 14 }, relRange };
+      browserWrite(() => annMap().set("m1", moved));
+      expect(rec("m1")).toEqual(moved);
+    }
+    // A record of an older version is written back without its old fields.
+    withMcp(doc, () => annMap().set("old", userComment("old", { directedAt: "claude" })));
+    setCtrlMode("solo");
+    const { directedAt: _gone, ...now } = rec("old");
+    browserWrite(() => annMap().set("old", { ...now, range: { from: 9, to: 14 } }));
+    expect(rec("old").heldInSolo).toBeUndefined();
+    // Moved and edited in one write is an edit.
+    browserWrite(() =>
+      annMap().set("m1", { ...rec("m1"), range: { from: 1, to: 2 }, content: "x" }),
+    );
+    expect(rec("m1").heldInSolo).toBe(true);
   });
 
   it("does not stamp while the room reads Tandem", () => {

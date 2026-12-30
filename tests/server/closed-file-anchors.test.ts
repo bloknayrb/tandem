@@ -22,9 +22,13 @@ vi.mock("../../src/server/file-watcher", async (original) => ({
 import { MAX_ANCHOR_TEXT } from "../../src/server/annotations/anchor-text.js";
 import { docHash } from "../../src/server/annotations/doc-hash.js";
 import { closeStore, getAnnotationsDir } from "../../src/server/annotations/store.js";
+import {
+  setWriteRetryForTesting,
+  withOpenRetry,
+} from "../../src/server/annotations/write-retry.js";
 import { openFromDisk } from "../../src/server/documents/open.js";
 import { removeDoc } from "../../src/server/documents/registry-testing.js";
-import { clearFileSyncContext } from "../../src/server/events/queue.js";
+import { clearFileSyncContext, reattachObservers } from "../../src/server/events/queue.js";
 import { docIdFromPath, extractText } from "../../src/server/mcp/document-model.js";
 import {
   closeDocumentById,
@@ -34,6 +38,11 @@ import {
 import { getBuffer, resetForTesting } from "../../src/server/notifications.js";
 import { rangeReader } from "../../src/server/positions.js";
 import { saveSession } from "../../src/server/session/manager.js";
+import {
+  beginStartupRestore,
+  endStartupRestore,
+  getStartupNotices,
+} from "../../src/server/startup-notices.js";
 import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
 import { Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
 import { withBrowser } from "../../src/shared/origins.js";
@@ -398,16 +407,23 @@ describe("the annotation file is not made worse", () => {
     await open();
     expect(on("c")).toBe("brown fox");
   });
+});
 
-  /** Run `during` while the annotation file cannot be read, and expect it untouched. */
-  async function unreadable(during: () => Promise<void>): Promise<void> {
+describe("an annotation file that can't be used", () => {
+  const busy = () => Object.assign(new Error("EBUSY"), { code: "EBUSY" });
+
+  /** Run `during` while `call` on the annotation file fails, and expect it untouched. */
+  async function failing(
+    call: "readFile" | "rename" | "copyFile",
+    during: () => Promise<void>,
+  ): Promise<void> {
     const target = envelopePath();
     const before = await fs.readFile(target, "utf-8");
-    const read = fs.readFile;
-    const spy = vi.spyOn(fs, "readFile").mockImplementation((async (...args: unknown[]) => {
-      if (args[0] === target) throw Object.assign(new Error("EBUSY"), { code: "EBUSY" });
-      return (read as (...a: unknown[]) => unknown)(...args);
-    }) as typeof fs.readFile);
+    const real = fs[call] as (...args: unknown[]) => Promise<unknown>;
+    const spy = vi.spyOn(fs, call).mockImplementation((async (...args: unknown[]) => {
+      if (args[0] === target) throw busy();
+      return real(...args);
+    }) as never);
     try {
       await during();
     } finally {
@@ -415,8 +431,43 @@ describe("the annotation file is not made worse", () => {
     }
     expect(await fs.readFile(target, "utf-8")).toBe(before);
   }
+  const unreadable = (during: () => Promise<void>) => failing("readFile", during);
+  const warnings = () =>
+    getBuffer().filter((n) => n.message.includes("couldn't load the saved comments"));
 
-  it("a file that could not be read is not replaced when the document closes", async () => {
+  /** A document with a saved comment `c`, closed. */
+  async function savedOnce(): Promise<void> {
+    await open(TEXT);
+    annotate("c", "brown fox");
+    await saveAndClose();
+    removeDocument(id());
+  }
+
+  it("keeps its comments when one is added, and gives them back at the next open", async () => {
+    await savedOnce();
+    await unreadable(async () => {
+      await open();
+      expect(warnings()).toHaveLength(1);
+      annotate("new", "First line");
+      await closeStore(docHash(file));
+      // The observers move to the document the editor's connection brings.
+      const swapped = new Y.Doc();
+      Y.applyUpdate(swapped, Y.encodeStateAsUpdate(doc()));
+      reattachObservers(id(), swapped);
+      withBrowser(swapped, () => swapped.getMap(Y_MAP_ANNOTATIONS).delete("new"));
+      await closeStore(docHash(file));
+      await saveAndClose();
+    });
+    removeDocument(id());
+    await open();
+    expect(on("c")).toBe("brown fox");
+    expect(warnings()).toHaveLength(1);
+    annotate("new", "First line");
+    await closeStore(docHash(file));
+    expect((await envelope()).annotations).toHaveLength(2);
+  });
+
+  it("is not replaced by the comments a new document starts with", async () => {
     file = path.join(dir, `tutorial-${count++}`, "sample", "welcome.md");
     await fs.mkdir(path.dirname(file), { recursive: true });
     await open(await fs.readFile("sample/welcome.md", "utf-8"));
@@ -442,6 +493,160 @@ describe("the annotation file is not made worse", () => {
       await open();
       expect([...records().keys()]).toEqual(["c"]);
       await closeStore(docHash(file));
+    });
+  });
+
+  it("is laid out by the text kept with it when a reload reads it after all", async () => {
+    await savedOnce();
+    await unreadable(() => open(`Added outside.\n\n${TEXT}`));
+    annotate("new", "First line");
+    await openFromDisk(file, { force: true });
+    expect(on("c")).toBe("brown fox");
+    expect(on("new")).toBe("First line");
+    await closeStore(docHash(file));
+    expect((await envelope()).annotations).toHaveLength(2);
+    // From here it is a document like any other.
+    expect(await renameDocument(id(), `renamed-${count++}.md`)).toMatchObject({
+      status: "renamed",
+    });
+  });
+
+  it("is told of to a window that connects after Tandem started", async () => {
+    await savedOnce();
+    beginStartupRestore();
+    try {
+      await unreadable(() => open());
+    } finally {
+      endStartupRestore();
+    }
+    expect(getStartupNotices()).toEqual(warnings());
+    await closeDocumentById(id());
+    expect(getStartupNotices()).toEqual([]);
+  });
+
+  it("does not hold up the start for every document of a folder nobody may read", async () => {
+    const sleep = vi.fn((ms: number) => {
+      vi.setSystemTime(Date.now() + ms);
+      return Promise.resolve();
+    });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    setWriteRetryForTesting({ enabled: true, sleep });
+    const held = () => withOpenRetry(() => Promise.reject(busy())).catch(() => {});
+    beginStartupRestore();
+    try {
+      for (let tab = 0; tab < 10; tab++) await held();
+      expect(sleep).toHaveBeenCalledTimes(3);
+      endStartupRestore();
+      await held();
+      expect(sleep).toHaveBeenCalledTimes(6);
+    } finally {
+      endStartupRestore();
+      setWriteRetryForTesting(undefined);
+      vi.useRealTimers();
+    }
+  });
+
+  it("still gets its wait at the start after many slow reads that worked", async () => {
+    const sleep = vi.fn(async () => {});
+    vi.useFakeTimers({ toFake: ["Date"] });
+    setWriteRetryForTesting({ enabled: true, sleep });
+    beginStartupRestore();
+    try {
+      await withOpenRetry(async () => vi.setSystemTime(Date.now() + 60_000));
+      await withOpenRetry(async () => {
+        if (sleep.mock.calls.length === 0) throw busy();
+      });
+      expect(sleep).toHaveBeenCalledTimes(1);
+    } finally {
+      endStartupRestore();
+      setWriteRetryForTesting(undefined);
+      vi.useRealTimers();
+    }
+  });
+
+  it("holds up only the first open of other documents when it can never be read", async () => {
+    await savedOnce();
+    const sleep = vi.fn(async () => {});
+    setWriteRetryForTesting({ enabled: true, sleep });
+    try {
+      await unreadable(async () => {
+        for (let i = 0; i < 3; i++) {
+          const other = path.join(path.dirname(file), `other-${count++}.md`);
+          await fs.writeFile(other, `Another one, ${i}.\n`);
+          await closeDocumentById((await openFromDisk(other)).documentId);
+        }
+      });
+    } finally {
+      setWriteRetryForTesting(undefined);
+    }
+    expect(sleep).toHaveBeenCalledTimes(3); // one wait, in its three parts
+  });
+
+  it("is waited for when it is only held for a moment", async () => {
+    await savedOnce();
+    const sleep = vi.fn(async () => {});
+    setWriteRetryForTesting({ enabled: true, sleep });
+    const target = envelopePath();
+    const read = fs.readFile as (...args: unknown[]) => Promise<unknown>;
+    const spy = vi.spyOn(fs, "readFile").mockImplementation((async (...args: unknown[]) => {
+      if (args[0] === target && sleep.mock.calls.length === 0) throw busy();
+      return read(...args);
+    }) as never);
+    try {
+      await open();
+    } finally {
+      spy.mockRestore();
+      setWriteRetryForTesting(undefined);
+    }
+    expect(sleep).toHaveBeenCalled();
+    expect(on("c")).toBe("brown fox");
+    expect(warnings()).toHaveLength(0);
+  });
+
+  it("keeps the document from being renamed until it has been read", async () => {
+    await savedOnce();
+    const renamed = `renamed-${count++}.md`;
+    await unreadable(async () => {
+      await open();
+      expect(await renameDocument(id(), renamed)).toMatchObject({
+        status: "error",
+        errorCode: "COMMENTS_UNREAD",
+      });
+      await fs.access(file);
+      await closeDocumentById(id());
+    });
+    removeDocument(id());
+    await open();
+    expect(await renameDocument(id(), renamed)).toMatchObject({ status: "renamed" });
+    file = path.join(dir, renamed);
+    expect((await envelope()).annotations).toHaveLength(1);
+  });
+
+  it.each<[string, "rename" | "copyFile", () => Promise<string>]>([
+    ["a damaged one", "rename", async () => "{ not json"],
+    [
+      "one of a later version",
+      "rename",
+      async () => JSON.stringify({ ...(await envelope()), schemaVersion: 99 }),
+    ],
+    [
+      "one with a comment this version can't read",
+      "copyFile",
+      async () => {
+        // As a version before 1.5.1 wrote it, whose copy is of the file itself.
+        const { anchors: _, ...stored } = await envelope();
+        stored.annotations.push({ ...stored.annotations[0], id: "later", type: "hologram" });
+        return JSON.stringify(stored);
+      },
+    ],
+  ])("%s stays when it can't be set aside", async (_name, call, contents) => {
+    await savedOnce();
+    await fs.writeFile(envelopePath(), await contents());
+    await failing(call, async () => {
+      await open();
+      expect(warnings()).toHaveLength(1);
+      annotate("new", "First line");
+      await closeDocumentById(id());
     });
   });
 });

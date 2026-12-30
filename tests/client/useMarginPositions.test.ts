@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   _computeNextPositionsForTesting as computeNextPositions,
   createScheduler,
+  leaderRowY,
   _mapsEqualForTesting as mapsEqual,
 } from "../../src/client/hooks/useMarginPositions.svelte.js";
 import type { Annotation } from "../../src/shared/types.js";
@@ -28,6 +29,9 @@ function ann(id: string, overrides: Partial<Annotation> = {}): Annotation {
     ...overrides,
   } as Annotation;
 }
+
+/** A line of text 20px tall. */
+const row = (top: number) => ({ top, bottom: top + 20 });
 
 describe("useMarginPositions / mapsEqual", () => {
   it("treats two empty maps as equal", () => {
@@ -74,12 +78,33 @@ describe("useMarginPositions / mapsEqual", () => {
   });
 });
 
+describe("leaderRowY", () => {
+  it("sits just under a line of text", () => {
+    expect(leaderRowY({ top: 100, bottom: 122 })).toBe(124);
+  });
+
+  it("stays near the top of something tall, such as a picture", () => {
+    expect(leaderRowY({ top: 100, bottom: 700 })).toBe(112);
+  });
+});
+
 describe("useMarginPositions / computeNextPositions", () => {
+  it("gives the row's height apart from the card's top, from the same origin", () => {
+    const r = computeNextPositions(
+      [ann("a")],
+      () => ({ from: 0, to: 1 }),
+      () => ({ top: 150, bottom: 180 }),
+      () => 50,
+    );
+    expect(r.positions.get("a")).toBe(100);
+    expect(r.rowYs.get("a")).toBe(132);
+  });
+
   it("returns empty result for empty annotation list", () => {
     const r = computeNextPositions(
       [],
       () => ({ from: 0, to: 0 }),
-      () => 0,
+      () => row(0),
       () => 0,
     );
     expect(r.positions.size).toBe(0);
@@ -91,7 +116,7 @@ describe("useMarginPositions / computeNextPositions", () => {
     const r = computeNextPositions(
       [ann("a"), ann("b"), ann("c")],
       () => null,
-      () => 0,
+      () => row(0),
       () => 0,
     );
     expect(r.positions.size).toBe(0);
@@ -103,7 +128,7 @@ describe("useMarginPositions / computeNextPositions", () => {
     const r = computeNextPositions(
       [ann("a")],
       () => ({ from: 5, to: 10 }),
-      () => 150,
+      () => row(150),
       () => 50,
     );
     expect(r.positions.get("a")).toBe(100);
@@ -124,7 +149,7 @@ describe("useMarginPositions / computeNextPositions", () => {
     const r = computeNextPositions(
       [ann("a"), ann("b"), ann("c")],
       () => ({ from: 0, to: 0 }),
-      () => 150,
+      () => row(150),
       () => layerTops[call++],
     );
     expect(r.positions.get("a")).toBe(100);
@@ -150,7 +175,7 @@ describe("useMarginPositions / computeNextPositions", () => {
       () => {
         coordsCall++;
         if (coordsCall === 2) throw new Error("stale position");
-        return 150;
+        return row(150);
       },
       () => layerTops[layerCall++],
     );
@@ -166,7 +191,7 @@ describe("useMarginPositions / computeNextPositions", () => {
     const r = computeNextPositions(
       [ann("a")],
       () => ({ from: 0, to: 0 }),
-      () => Number.NaN,
+      () => row(Number.NaN),
       () => 0,
     );
     expect(r.positions.has("a")).toBe(false);
@@ -178,7 +203,7 @@ describe("useMarginPositions / computeNextPositions", () => {
     const r = computeNextPositions(
       [ann("a")],
       () => ({ from: 0, to: 0 }),
-      () => Number.POSITIVE_INFINITY,
+      () => row(Number.POSITIVE_INFINITY),
       () => 0,
     );
     expect(r.positions.has("a")).toBe(false);
@@ -193,7 +218,7 @@ describe("useMarginPositions / computeNextPositions", () => {
       () => {
         call++;
         if (call === 2) throw new Error("stale position");
-        return 100;
+        return row(100);
       },
       () => 0,
     );
@@ -226,7 +251,7 @@ describe("useMarginPositions / computeNextPositions", () => {
       () => {
         call++;
         if (call % 2 === 0) throw new Error("stale");
-        return 100;
+        return row(100);
       },
       () => 0,
     );

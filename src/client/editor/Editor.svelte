@@ -49,6 +49,7 @@ import { SizeGuardExtension } from "./extensions/size-guard";
 import { SoftWrapExtension } from "./extensions/soft-wrap";
 import { UpdateFreezeExtension } from "./extensions/update-freeze";
 import PropertiesPanel from "./properties/PropertiesPanel.svelte";
+import { readSelectionNow } from "./read-selection-now";
 import { SlashCommandExtension } from "./slash-menu";
 import { restoreHeldCaret, setLiveEditor, startsAtTop } from "./swap-caret";
 import { applyLink, getInitialLinkHref } from "./toolbar/handlers";
@@ -630,6 +631,8 @@ function handleEditorClick(e: MouseEvent) {
     const parent = cursor.parentElement;
     cursor = parent ? (parent.closest("[data-annotation-id]") as HTMLElement | null) : null;
   }
+  // Selecting or clearing one sends a transaction.
+  if (editor && !editor.isDestroyed) readSelectionNow(editor.view);
   if (bestId && onAnnotationClick) {
     onAnnotationClick(bestId);
   } else if (!bestId) {

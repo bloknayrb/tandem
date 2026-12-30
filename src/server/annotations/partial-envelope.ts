@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import { flushCopiedFile } from "../file-io/flush-copy.js";
 import { tolerateFlushUnsupported } from "../file-io/flush-unsupported.js";
 import { withoutAnchorText } from "./anchor-text.js";
+import { withOpenRetry } from "./write-retry.js";
 
 /**
  * Copy a partially-readable envelope to `<file>.partial.<8 hex of sha256(raw)>`
@@ -14,25 +15,33 @@ import { withoutAnchorText } from "./anchor-text.js";
 export async function preservePartialEnvelope(file: string, raw: string): Promise<string | null> {
   const digest = crypto.createHash("sha256").update(raw, "utf-8").digest("hex").slice(0, 8);
   const partialPath = `${file}.partial.${digest}`;
+  const kept = withoutAnchorText(raw);
+  const text = kept ? JSON.stringify(kept) : raw;
+  const copy = () =>
+    kept
+      ? tolerateFlushUnsupported(
+          fs.writeFile(partialPath, text, { flag: "wx", mode: 0o600, flush: true }),
+        )
+      : fs.copyFile(file, partialPath, fs.constants.COPYFILE_EXCL);
   try {
-    const kept = withoutAnchorText(raw);
-    if (kept) {
-      const text = JSON.stringify(kept);
-      await tolerateFlushUnsupported(
-        fs.writeFile(partialPath, text, { flag: "wx", mode: 0o600, flush: true }),
-      );
-    } else await fs.copyFile(file, partialPath, fs.constants.COPYFILE_EXCL);
+    // Something can hold the file for a moment, as for the read before this (#2623).
+    await withOpenRetry(async () => {
+      try {
+        await copy();
+      } catch (err) {
+        const exists = (err as NodeJS.ErrnoException).code === "EEXIST";
+        if (exists && (await fs.readFile(partialPath, "utf-8")) === text) return;
+        // One that stopped partway, now or in an earlier run, is not a copy.
+        await fs.rm(partialPath, { force: true });
+        if (!exists) throw err;
+        await copy();
+      }
+    });
   } catch (copyErr) {
-    if ((copyErr as NodeJS.ErrnoException).code !== "EEXIST") {
-      // A copy that stopped partway must not stay: the next run's EEXIST would
-      // report it as preserved.
-      await fs.rm(partialPath, { force: true }).catch(() => {});
-      console.error(
-        `[ANNOTATION-STORE] Failed to preserve partially-readable file ${file}: ${(copyErr as Error).message}`,
-      );
-      return null;
-    }
-    return partialPath;
+    console.error(
+      `[ANNOTATION-STORE] Failed to preserve partially-readable file ${file}: ${(copyErr as Error).message}`,
+    );
+    return null;
   }
   // The only copy of the unreadable entries once a later snapshot replaces the
   // envelope. A copy that could not be flushed is whole unless the power goes
