@@ -50,6 +50,7 @@ async function serveCard(page: Page, newText: string): Promise<void> {
     tool: "tandem_edit",
     target: { name: "plan.md", detail: "C:\\Users\\someone\\Documents\\plan.md" },
     fields,
+    agentTitle: "tandem_edit",
     digest: "d1",
     options: [
       { optionId: "once", kind: "allow_once" },
@@ -66,6 +67,10 @@ async function serveCard(page: Page, newText: string): Promise<void> {
     }),
   );
   await page.goto("/");
+  // It arrives behind the Annotations tab, where it has no height and nobody
+  // can read it.
+  await expect(page.getByTestId("acp-permission-card")).toBeAttached();
+  await expect(page.getByTestId("acp-permission-card")).toBeHidden();
   await page.getByTestId("chat-tab").click();
   await expect(page.getByTestId("acp-permission-card")).toBeVisible();
 }

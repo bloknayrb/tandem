@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as Y from "yjs";
 
 import { describeCall } from "../../../src/server/acp/permission-view.js";
-import { resetForTesting as resetDirtyState } from "../../../src/server/documents/dirty.js";
+import {
+  isDirty,
+  resetForTesting as resetDirtyState,
+} from "../../../src/server/documents/dirty.js";
 import { openFromDisk } from "../../../src/server/documents/open.js";
 import { addDoc } from "../../../src/server/documents/registry-testing.js";
 import { autoSaveAllToDisk, getOpenDocs } from "../../../src/server/mcp/document-service.js";
@@ -32,17 +35,21 @@ afterEach(async () => {
   await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
 });
 
-async function editedDocument(name: string, over: { readOnly?: boolean; source?: "upload" } = {}) {
-  const filePath = path.join(dir, name);
-  await fs.writeFile(filePath, "Before.\n");
-  const { documentId } = await openFromDisk(filePath);
-  addDoc(documentId, { ...getOpenDocs().get(documentId)!, ...over });
+function append(documentId: string): void {
   const ydoc = getOrCreateDocument(documentId);
   withBrowser(ydoc, () => {
     const block = new Y.XmlElement("paragraph");
     ydoc.getXmlFragment("default").push([block]);
     block.push([new Y.XmlText("An allowed change.")]);
   });
+}
+
+async function editedDocument(name: string, over: { readOnly?: boolean; source?: "upload" } = {}) {
+  const filePath = path.join(dir, name);
+  await fs.writeFile(filePath, "Before.\n");
+  const { documentId } = await openFromDisk(filePath);
+  addDoc(documentId, { ...getOpenDocs().get(documentId)!, ...over });
+  append(documentId);
   return { documentId, filePath };
 }
 
@@ -66,16 +73,18 @@ describe("a save card and the autosave", () => {
     expect(describeCall("tandem_save", { documentId })).toEqual(card);
   });
 
-  it("says a .pmd is written only when asked", () => {
-    addDoc("pmd-doc", {
-      id: "pmd-doc",
-      filePath: path.join(dir, "plan.pmd"),
-      format: "pmd",
-      readOnly: false,
-      source: "file",
-    });
-    const { target } = describeCall("tandem_save", { documentId: "pmd-doc" });
+  it("says a .pmd is written only when asked, and the autosave leaves it alone", async () => {
+    const filePath = path.join(dir, "plan.pmd");
+    await fs.copyFile("tests/fixtures/pmd/invoice.pmd", filePath);
+    const before = await fs.readFile(filePath);
+    const { documentId } = await openFromDisk(filePath);
+    append(documentId);
+    expect(isDirty(documentId)).toBe(true);
+    const { target } = describeCall("tandem_save", { documentId });
     expect(target?.saving).toBe("when-asked");
+
+    await autoSaveAllToDisk();
+    expect((await fs.readFile(filePath)).equals(before)).toBe(true);
   });
 
   it("is said on a save only", async () => {

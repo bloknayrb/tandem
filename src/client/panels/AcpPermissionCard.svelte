@@ -1,4 +1,5 @@
 <script lang="ts">
+import { untrack } from "svelte";
 import type { AcpPermissionRequestView } from "../../shared/acp/contract";
 import { AI_OFF_TITLE } from "../utils/license-ui";
 import { blockedText, permissionAction, savingText } from "./acp-permission-text";
@@ -95,7 +96,8 @@ $effect(() => {
   if (content === null || !body) return;
   const el = body;
   el.scrollTop = 0;
-  measure();
+  // Untracked: it reads what it writes, and a rerun would scroll back to the top.
+  untrack(measure);
   // A wider panel may show all of it without scrolling, and the tab may open.
   const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
   observer?.observe(el);
@@ -124,6 +126,7 @@ $effect(() => {
             tabindex="0"
             role="group"
             aria-label="What {agentName} wants to do"
+            aria-describedby={off?.why === "unread" ? reasonId : undefined}
           >
             <div class="acp-perm-title" data-testid="acp-permission-title">
               {agentName} wants to {permissionAction(card.tool)}
@@ -231,7 +234,7 @@ $effect(() => {
   .acp-perm-more {
     position: absolute;
     inset: auto 0 0;
-    padding-top: var(--tandem-space-5);
+    padding-top: var(--tandem-space-4);
     background: linear-gradient(to bottom, transparent, var(--tandem-surface) var(--tandem-space-4));
     pointer-events: none;
     font-size: var(--tandem-text-xs);
@@ -244,6 +247,8 @@ $effect(() => {
     gap: var(--tandem-space-1);
     min-height: 0;
     overflow-y: auto;
+    /* So that paging by keyboard doesn't leave lines under the hint. */
+    scroll-padding-bottom: var(--tandem-space-7);
   }
   .acp-perm-title {
     font-size: var(--tandem-text-sm);

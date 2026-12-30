@@ -210,10 +210,20 @@ describe("AcpPermissionCard", () => {
     expect(card.allow().disabled).toBe(true);
     expect(card.find("more")).not.toBeNull();
 
+    // Looking at another tab halfway through doesn't lose the place.
+    const body = card.container.querySelector(".acp-perm-body")!;
+    body.scrollTop = 100;
+    for (const h of [0, 200]) {
+      height = h;
+      resized();
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    expect(body.scrollTop).toBe(100);
+
     // One that fits still waits for its moment on screen, each time it appears.
     whole = 200;
     resized();
-    await vi.advanceTimersByTimeAsync(0);
+    await card.settle();
     expect(card.allow().disabled).toBe(false);
     height = 0;
     resized();

@@ -14,7 +14,7 @@ type AcpUpdate = AcpSessionUpdateParams["update"];
  */
 
 export const ACP_WAKE_PROMPT =
-  "Something is waiting for you in Tandem. Call tandem_checkInbox (passing back the cursor from your last call, if you have one), then handle each item: answer a chat message with tandem_reply, and a comment with tandem_annotationReply in its own thread. Only what you send through those tools reaches the user; anything you write here is not shown. Tandem normally saves .md and .txt files by itself about once a minute, so call tandem_save only when the user asks you to save. If the user denies a save, the changes they allowed are still in the document: say so, and say that Tandem normally writes them to a .md or .txt file anyway, while a .pmd file stays as it is until it is saved. When the inbox is empty, stop.";
+  "Something is waiting for you in Tandem. Call tandem_checkInbox (passing back the cursor from your last call, if you have one), then handle each item: answer a chat message with tandem_reply, and a comment with tandem_annotationReply in its own thread. Only what you send through those tools reaches the user; anything you write here is not shown. Tandem normally saves .md and .txt files by itself about once a minute, so call tandem_save only when the user asks you to save. If the user denies a save, the changes they allowed are still in the document: say so, and say that Tandem normally writes them to a .md or .txt file on disk anyway, while a .pmd file stays as it is until it is saved, and a scratchpad has no file until the user saves it as one. When the inbox is empty, stop.";
 
 export type AcpCancelledBy = "user" | "gate";
 /** Refusals of the agent's model provider that only the user can put right. */
