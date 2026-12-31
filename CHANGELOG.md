@@ -43,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Tandem checks where a link in a file's path leads before it uses the path.** If the link leads to a network location, or can't be checked, Tandem doesn't use the file or folder.
 - **The status bar no longer says Codex or OpenCode starts when you write to it before you have finished the first setup.** It now says it can start once you finish setting up Tandem, and the chat no longer offers a Start button that does nothing yet.
 - **Claude is told more plainly not to change your file behind Tandem's back.** When a document is read-only, Tandem isn't running or your trial is over, Claude could edit the file on disk instead. Tandem's own messages now tell it to stop, say why, and leave the choice to you, and to throw away unsaved edits only when you ask.
+- **A private note's card has room for its text in a narrow window.** Where the margin cards get shorter, "Edit" broke over two lines, "You" and the time were cut off, and **Send to Assistant** stuck out of the card.
+- **In a `.pmd`, the line from a comment on a box's label no longer runs through the words below it.**
 
 ## [1.5.1] - 2026-12-30
 

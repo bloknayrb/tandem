@@ -233,9 +233,9 @@ const glyphFill = $derived(glyph.filled ? getHighlightSwatchColor(annotation) : 
     gap: 8px;
     overflow: hidden;
   }
-  /* In the 160px margin band the pill leaves no room for the author and time,
-     which `overflow: hidden` would cut off: they go to a second line. */
-  .ach-row:has(.ach-held-pill) {
+  /* In the 160px margin band a pill, or a note's Edit button, leaves no room for the
+     author and time, which `overflow: hidden` would cut off: they go to a second line. */
+  .ach-row:has(.ach-held-pill, .ach-edit-btn, :global([data-testid="annotation-private-pill"])) {
     flex-wrap: wrap;
     row-gap: 2px;
   }
@@ -306,6 +306,7 @@ const glyphFill = $derived(glyph.filled ? getHighlightSwatchColor(annotation) : 
     color: var(--tandem-fg-subtle);
     cursor: pointer;
     line-height: 1;
+    white-space: nowrap;
     border-radius: var(--tandem-r-2);
   }
   .ach-edit-btn:hover,

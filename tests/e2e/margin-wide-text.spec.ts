@@ -12,10 +12,14 @@ import {
   createFixtureDir,
   McpTestClient,
   nextFrames,
+  openAnnotatePopup,
+  selectTextStable,
+  submitAnnotation,
 } from "./helpers";
 
 /**
- * Margin cards beside text at line width "Full", and where a line at rest starts.
+ * Margin cards beside text at line width "Full", where a line at rest starts, and
+ * what has to fit in the short cards of a narrower window.
  */
 
 let mcp: McpTestClient;
@@ -37,8 +41,13 @@ const LONG = "This paragraph is long enough to take up several rows at any width
   8,
 );
 
-async function open(page: Page, text: string, settings: Partial<TandemSettings> = {}) {
-  const filePath = path.join(tmpDir, "wide.md");
+async function open(
+  page: Page,
+  text: string,
+  settings: Partial<TandemSettings> = {},
+  name = "wide.md",
+) {
+  const filePath = path.join(tmpDir, name);
   fs.writeFileSync(filePath, text);
   await mcp.callTool("tandem_open", { filePath });
   await page.addInitScript(([key, value]) => localStorage.setItem(key, value), [
@@ -53,7 +62,9 @@ async function open(page: Page, text: string, settings: Partial<TandemSettings> 
     }),
   ] as const);
   await page.goto("/");
-  await expect(page.locator(".tiptap")).toContainText(text.slice(2, 7), { timeout: 10_000 });
+  // The first word of the text itself, past a `.pmd`'s opening lines.
+  const begins = text.slice(text.indexOf("# ") + 2).slice(0, 5);
+  await expect(page.locator(".tiptap")).toContainText(begins, { timeout: 10_000 });
 }
 
 /** Comments on the first place the document has `words`. Answers the comment's id. */
@@ -228,4 +239,60 @@ test("a line is one path, as thick at its words as at its card", async ({ page }
   }));
   // Its box counts the band's own width.
   expect(halo!.x).toBeGreaterThan(edge - 12);
+});
+
+test("the line from a .pmd box's label keeps clear of the row under it", async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  const text = `%PMD-0.1\n%PMD:meta\ntitle: Boxes\n%PMD:body\n# Boxes\n\n::: note\n${LONG}\n:::\n%PMD:end\n`;
+  await open(page, text, {}, "box.pmd");
+  const id = await comment("note");
+  const dot = page.locator(`[data-testid='margin-anchor-dot'][data-annotation-id='${id}']`);
+  await expect(dot).toHaveCount(1);
+  const room = () =>
+    page.locator(".tiptap .pmd-open").evaluate((label, dotId) => {
+      const row = document.createRange();
+      row.selectNodeContents(label.nextElementSibling!);
+      const line = document
+        .querySelector(`[data-testid='margin-anchor-dot'][data-annotation-id='${dotId}']`)!
+        .getBoundingClientRect();
+      return row.getClientRects()[0].top - (line.top + line.bottom) / 2;
+    }, id);
+  await expect.poll(room).toBeGreaterThan(1);
+});
+
+test("nothing on a private note's short card is cut off or sticks out", async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await open(page, "# Notes\n\nA first paragraph here.\n\nAnother one.\n");
+  const paragraphs = page.locator(".tiptap p");
+  await selectTextStable(paragraphs.first());
+  await openAnnotatePopup(page);
+  await page.getByTestId("popup-annotation-input").fill("Ask about the date");
+  await submitAnnotation(page, "note");
+  const card = page.getByTestId("margin-column-left").locator("[data-testid^='margin-bubble-']");
+  await expect(card).toBeVisible();
+
+  const problems = () =>
+    card.evaluate((el) => {
+      const { right } = el.getBoundingClientRect();
+      const top = el.querySelector(".ach-row")!;
+      return {
+        cutOff: top.scrollWidth - top.clientWidth,
+        // One row of text each: "Edit" once dropped below its pencil.
+        tallest: Math.max(...[...top.children].map((c) => c.getBoundingClientRect().height)),
+        out: [...el.querySelectorAll("button")].filter(
+          (b) => b.getBoundingClientRect().right > right,
+        ).length,
+      };
+    });
+  await paragraphs.nth(1).click();
+  await expect(card.locator(".ach-edit-btn")).toBeVisible();
+  for (const act of [async () => {}, () => card.click({ position: { x: 20, y: 20 } })]) {
+    await act();
+    await expect.poll(async () => (await problems()).cutOff).toBeLessThanOrEqual(0);
+    const { tallest, out } = await problems();
+    expect(tallest).toBeLessThan(24);
+    expect(out).toBe(0);
+  }
+  // The second pass was of the opened card.
+  await expect(card.locator(".aca-btn--send")).toBeVisible();
 });
