@@ -101,22 +101,23 @@ async function whyNoMode(page: Page): Promise<string> {
   const read = page
     .evaluate(() => {
       const sw = document.querySelector(".pmd-view-switch");
-      const text = (s: string) =>
-        document.querySelector(s)?.textContent?.trim().slice(0, 60) ?? "-";
+      const text = (s: string) => document.querySelector(s)?.textContent?.trim() ?? "-";
       return [
         `title ${JSON.stringify(document.title)}`,
-        `text ${JSON.stringify(text(".tiptap"))}`,
+        `text ${JSON.stringify(text(".tiptap").slice(0, 60))}`,
         sw ? `switch why ${JSON.stringify(sw.getAttribute("data-edit-why"))}` : "no switch",
+        // The note whole: it names the refusal.
         `note ${JSON.stringify(text('[data-testid="pmd-edit-note"]'))}`,
         `edit button ${document.querySelector('[data-testid="pmd-view-switch-edit"]') ? "shown" : "absent"}`,
         `page images ${document.querySelectorAll('img[data-testid="pmd-page"]').length}`,
       ].join(", ");
     })
     .catch((e: unknown) => `? (${String(e).slice(0, 80)})`);
-  const late = new Promise<string>((r) =>
-    setTimeout(() => r("? (page did not answer in 2 s)"), 2000),
-  );
-  return Promise.race([read, late]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<string>((r) => {
+    timer = setTimeout(() => r("? (page did not answer in 2 s)"), 2000);
+  });
+  return Promise.race([read, late]).finally(() => clearTimeout(timer));
 }
 
 /** Longer than the view's slow re-layout pause (2 s) plus a layout. */
