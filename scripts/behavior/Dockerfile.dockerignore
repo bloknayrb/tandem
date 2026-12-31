@@ -1,0 +1,11 @@
+.git
+**/node_modules
+**/target
+dist
+behavior-results
+test-results
+playwright-report
+.env*
+.mcp.json
+private
+keys

@@ -1,0 +1,40 @@
+# The sessions run on a network with no way out except the proxy, which passes only the hosts named
+# in ALLOW. Nothing is published to the host. See README.md.
+name: tandem-behavior
+services:
+  proxy:
+    image: tandem-behavior
+    build: &build { context: ../.., dockerfile: scripts/behavior/Dockerfile }
+    entrypoint: [node, scripts/behavior/proxy.mjs]
+    environment: { ALLOW: "api.anthropic.com,platform.claude.com" }
+    networks: [inside, outside]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+  signin:
+    <<: &sealed
+      image: tandem-behavior
+      networks: [inside]
+      depends_on: [proxy]
+      environment: { HTTPS_PROXY: "http://proxy:8888", HTTP_PROXY: "http://proxy:8888" }
+      cap_drop: [ALL]
+      security_opt: [no-new-privileges:true]
+      init: true
+      mem_limit: 5g
+      pids_limit: 1000
+      shm_size: 1g
+    command: [signin]
+    volumes: ["signin:/signin"]
+  run:
+    <<: *sealed
+    volumes: ["signin:/signin:ro", "${RESULTS:-../../behavior-results}:/results"]
+networks:
+  inside:
+    internal: true
+    driver_opts:
+      # Without this the host's own published ports would answer on the network's gateway address.
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  outside: {}
+volumes:
+  signin: {}
