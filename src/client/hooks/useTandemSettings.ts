@@ -63,6 +63,8 @@ export const THEMES: readonly ThemePreference[] = ["light", "dark", "warm", "con
  * is unaffected — a dark OS appearance always resolves to `"dark"`.
  */
 export type SystemLightVariant = "light" | "warm";
+export const MARGIN_LINE_REACHES = ["hover", "always"] as const;
+export type MarginLineReach = (typeof MARGIN_LINE_REACHES)[number];
 export type SidecarRetryStrategy = "exponential" | "constant-2s";
 
 /**
@@ -96,6 +98,9 @@ export type ChatSound = (typeof CHAT_SOUNDS)[number];
 function isOneOf<T extends string>(values: readonly T[], value: unknown): value is T {
   return typeof value === "string" && (values as readonly string[]).includes(value);
 }
+
+const parseLineReach = (value: unknown): MarginLineReach =>
+  isOneOf(MARGIN_LINE_REACHES, value) ? value : DEFAULTS.marginLineReach;
 
 function clampVolume(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value)
@@ -216,6 +221,8 @@ export interface TandemSettings extends TextSizeSettings {
   // #649: opt-in Word-style margin view; the next field hides it while the right panel is PINNED.
   marginView: boolean;
   hideMarginWithRightPanel: boolean;
+  /** When a margin card's line runs on under the text to the words it is about. */
+  marginLineReach: MarginLineReach;
   // #596 → 1.13: per-annotation-type display toggles (split from the old single
   // showAnnotationDecorations). When false, suppresses that type's inline marks
   // in the editor; side-panel cards stay. Display-only — `showNotes:false` hides
@@ -337,7 +344,7 @@ function prefersReducedMotion(): boolean {
 const DEFAULTS: TandemSettings = {
   leftPanelVisible: false,
   rightPanelVisible: true,
-  schemaVersion: 22,
+  schemaVersion: 23,
   primaryTab: "annotations",
   panelOrder: "chat-editor-annotations",
   editorMeasure: "comfortable",
@@ -363,6 +370,7 @@ const DEFAULTS: TandemSettings = {
   sidecarRetryStrategy: "exponential",
   marginView: false,
   hideMarginWithRightPanel: true,
+  marginLineReach: "hover",
   showComments: true,
   showHighlights: true,
   showNotes: true,
@@ -564,35 +572,17 @@ function parseFontByExtension(raw: unknown): Partial<Record<string, EditorFont>>
  *   safe regardless of the version step. Empty default preserves fresh-install
  *   behavior: with no override, `resolveFont` falls back to the global
  *   `editorFont`.
- * v13→v14: introduce `systemLightVariant: "light"` (#993). Structural no-op —
- *   pure version bump; `normalizeKnownFields` defaults a missing field to
- *   `"light"` (preserving prior behavior: system-light always resolved to the
- *   neutral `light` theme) and preserves an explicit `"warm"`.
- * v14→v15: introduce `railHoverReveal: true` (hover-reveal floating rails).
- *   Cross-branch fold-in — the rail feature branched while v14 was the head and
- *   independently reused v14; renumbered to v15 to keep the chain monotonic now
- *   that #993's `systemLightVariant` owns v14. Pure version bump —
- *   `normalizeKnownFields` defaults a missing field to true, preserving the new
- *   hover-to-float behavior for existing users.
+ * v13→v14: introduce `systemLightVariant: "light"` (#993), what a light OS
+ *   appearance always resolved to. Pure bump, as below.
+ * v14→v15: introduce `railHoverReveal: true` (hover-reveal floating rails),
+ *   renumbered from v14 when #993 landed first. Pure bump, as below.
  * v16→v17 (A4/A5, UX writing experience): introduce BOTH `smartTypography:
- *   false` (opt-in Tiptap Typography extension) and `spellcheck: true`
- *   (native browser spellcheck underlines) in a single combined bump — two
- *   independent fields landing in the same PR share one version step rather
- *   than each claiming its own. Pure version bump for both — do NOT set
- *   either field here (that would clobber an explicit override);
- *   `normalizeKnownFields` defaults a missing `smartTypography` to `false`
- *   and a missing `spellcheck` to `true`, and preserves any explicit value
- *   already present on the blob.
+ *   false` (opt-in Tiptap Typography extension) and `spellcheck: true` (native
+ *   browser spellcheck underlines) in one pure bump, as below.
  * v17→v18: introduce `uniformTabWidth: true` (settings-driven tab-strip
- *   sizing). Pure version bump — do NOT set the field here (that would clobber
- *   an explicit override); `normalizeKnownFields` defaults a missing field to
- *   `true`, preserving the uniform strip existing users already see when the
- *   strip is crowded, and preserves an explicit `false`.
+ *   sizing), the uniform strip existing users already saw when it was crowded.
  * v18→v19: introduce `scrollPill: true` (the editor's proximity-faded scroll
- *   thumb). Pure version bump — do NOT set the field here (that would clobber
- *   an explicit override); `normalizeKnownFields` defaults a missing field to
- *   `true` so upgrading users gain the affordance without opting in, and
- *   preserves an explicit `false`.
+ *   thumb), so upgrading users gain it without opting in. Both pure bumps, as below.
  * v19→v20: remove `defaultMode` (#1623). It was stored, validated, migrated
  *   and unit-tested, and read by nothing — the live mode has always come from
  *   the `tandem:mode` localStorage key that the mode toggle writes, so a user
@@ -605,16 +595,22 @@ function parseFontByExtension(raw: unknown): Partial<Record<string, EditorFont>>
  *   `chatNotifications: true`, `chatNotificationContent: "document"`,
  *   `chatAttentionFlash: true`, `chatSound: "chime"`, `chatSoundVolume: 60`,
  *   `chatSeenWhenVisible: false` — in one combined bump.
- * v21→v22: introduce `hideMarginWithRightPanel: true`. Both pure bumps — do NOT set fields
- *   here; `normalizeKnownFields` fills each missing default and keeps explicit values.
+ * v21→v22: introduce `hideMarginWithRightPanel: true`.
+ * v22→v23: introduce `marginLineReach: "hover"`. All pure bumps — do NOT set fields here;
+ *   `normalizeKnownFields` fills each missing default and keeps explicit values.
  */
-export const CURRENT_SCHEMA_VERSION = 22;
+export const CURRENT_SCHEMA_VERSION = 23;
 
 /**
  * Closed string-enum fields whose unknown value from a newer client is coerced
  * to the default on a forward-compat load — `loadSettings` warns for each.
  */
-const CLOSED_ENUM_FIELDS = ["editorMeasure", "chatNotificationContent", "chatSound"] as const;
+const CLOSED_ENUM_FIELDS = [
+  "editorMeasure",
+  "marginLineReach",
+  "chatNotificationContent",
+  "chatSound",
+] as const;
 
 /**
  * Validate + clamp every known field on a parsed settings blob.
@@ -718,6 +714,7 @@ function normalizeKnownFields(parsed: Record<string, unknown>): TandemSettings {
         : DEFAULTS.sidecarRetryStrategy,
     marginView: parsed.marginView === true,
     hideMarginWithRightPanel: parsed.hideMarginWithRightPanel !== false, // absent → true
+    marginLineReach: parseLineReach(parsed.marginLineReach),
     showComments: parsed.showComments === false ? false : DEFAULTS.showComments,
     showHighlights: parsed.showHighlights === false ? false : DEFAULTS.showHighlights,
     showNotes: parsed.showNotes === false ? false : DEFAULTS.showNotes,
@@ -980,9 +977,9 @@ export function loadSettings(): TandemSettings {
         delete next.defaultMode;
         parsed = next;
       }
-      if ([20, 21].includes(parsed.schemaVersion as number)) {
-        // v20→v21 (#2168) + v21→v22: pure bumps, in one step for the complexity ceiling.
-        parsed = { ...parsed, schemaVersion: 22 };
+      if ([20, 21, 22].includes(parsed.schemaVersion as number)) {
+        // v20→v21 (#2168) to v22→v23: pure bumps, in one step for the complexity ceiling.
+        parsed = { ...parsed, schemaVersion: 23 };
       }
       // Forward-compat: an on-disk version newer than what we can migrate
       // is loaded defensively and never written back. `_readOnly: true`
@@ -1100,6 +1097,7 @@ export function mergeAndClampSettings(
     editorMeasure: isOneOf(EDITOR_MEASURES, merged.editorMeasure)
       ? merged.editorMeasure
       : DEFAULTS.editorMeasure,
+    marginLineReach: parseLineReach(merged.marginLineReach),
     degradedBannerDelayMs: Math.max(5000, Math.min(120000, merged.degradedBannerDelayMs)),
     chatNotificationContent: isOneOf(CHAT_NOTIFICATION_CONTENTS, merged.chatNotificationContent)
       ? merged.chatNotificationContent

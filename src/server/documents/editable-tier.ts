@@ -12,9 +12,10 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { SAVEABLE_FORMATS } from "../../shared/constants.js";
 import type { EditableTier } from "../../shared/editable-tier.js";
+import { pathBelow } from "../file-io/path-below.js";
 import { expandShortNames } from "../file-io/short-names.js";
 import { findRepoFile } from "../mcp/repo-files.js";
-import { isTauriSidecar } from "../platform.js";
+import { isTauriSidecar, resolveAppDataDir } from "../platform.js";
 
 /**
  * The folder Tandem was installed into, or null in a source checkout, where
@@ -48,11 +49,26 @@ function placeInInstall(filePath: string): string | null | undefined {
   if (installRoot === "unread") installRoot = findInstallRoot();
   if (installRoot === null) return null;
   if (installRoot === undefined) return undefined;
-  // macOS volumes usually ignore case and `path.relative` does not (on Windows it does).
-  const fold = (p: string) => (process.platform === "darwin" ? p.toLowerCase() : p);
-  const rel = path.relative(fold(installRoot), fold(filePath));
-  const outside = rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel);
-  return outside ? null : rel;
+  return pathBelow(installRoot, filePath);
+}
+
+/**
+ * Whether the file is in a folder of Tandem's own, where the user would not
+ * look for a new file: the installed app (yes when that can't be told), which
+ * an update can also take away, or its data, where the desktop app keeps the
+ * welcome.md it opens.
+ */
+export const isInTandemFolder = (filePath: string): boolean =>
+  placeInInstall(filePath) !== null || isAppData(filePath);
+
+function isAppData(filePath: string): boolean {
+  try {
+    const root = expandShortNames(fs.realpathSync(resolveAppDataDir())).path;
+    return pathBelow(root, filePath) !== null;
+  } catch {
+    // Not there, so nothing is in it.
+    return false;
+  }
 }
 
 /**

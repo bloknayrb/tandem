@@ -92,8 +92,9 @@ function tracked(dir: string): string[] {
 /** Every tracked `.ts` file under `src/`. */
 const srcTsFiles = (): string[] => tracked("src").filter((f) => f.endsWith(".ts"));
 
-/** Every tracked file under `src/` that is neither `.ts` nor `.css` (today: Svelte only). */
-const srcOtherFiles = (): string[] => tracked("src").filter((f) => !/\.(ts|css)$/.test(f));
+/** Every tracked file under `src/` but `.ts`, `.css` and the `CLAUDE.md` instruction files. */
+const srcOtherFiles = (): string[] =>
+  tracked("src").filter((f) => !/\.(ts|css)$/.test(f) && !f.endsWith("/CLAUDE.md"));
 
 type Leaf = {
   devAllowanceBuild: (argv: readonly string[]) => string;
@@ -208,15 +209,14 @@ describe("the one call, and nothing else decides it", () => {
 
   it("no other kind of source file under src/ names the variable or the harness argument", () => {
     const others = srcOtherFiles();
-    // .svelte components, and the colocated CLAUDE.md instruction files
-    // (ADR-058's placement rule), the doctor's Node security floors data
-    // file (#2305) and the Node end-of-life table (ADR-059). All are read
-    // below, so none may name it.
+    // .svelte components, the doctor's Node security floors data file (#2305)
+    // and the Node end-of-life table (ADR-059). All are read below, so none may
+    // name it. The colocated CLAUDE.md files are left out: they are prose, and
+    // the rule about this variable may live in one (ADR-058).
     expect(
       others.every(
         (f) =>
           f.endsWith(".svelte") ||
-          f.endsWith("/CLAUDE.md") ||
           f === "src/cli/node-security-floors.json" ||
           f === "src/shared/node-eol.json",
       ),

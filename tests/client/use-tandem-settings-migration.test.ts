@@ -768,6 +768,7 @@ describe("loadSettings — migration chain", () => {
       sidecarRetryStrategy: "constant-2s" as const, // non-default (default exponential)
       marginView: true, // #649 — the canonical "resets on update" field
       hideMarginWithRightPanel: false, // non-default (default true); field added at v22
+      marginLineReach: "always" as const, // non-default (default hover)
       smartTypography: true, // A4 — non-default (default false)
       spellcheck: false, // A5 — non-default (default true)
       uniformTabWidth: false, // non-default (default true)
@@ -801,6 +802,7 @@ describe("loadSettings — migration chain", () => {
     expect(s.sidecarRetryStrategy).toBe("constant-2s");
     expect(s.marginView).toBe(true);
     expect(s.hideMarginWithRightPanel).toBe(false);
+    expect(s.marginLineReach).toBe("always");
     expect(s.smartTypography).toBe(true);
     expect(s.spellcheck).toBe(false);
     expect(s.uniformTabWidth).toBe(false);
@@ -1092,9 +1094,22 @@ describe("loadSettings — migration chain", () => {
     expect(loadSettings().hideMarginWithRightPanel).toBe(false);
   });
 
+  it("v22→v23: marginLineReach defaults to hover when absent, and the rest survives", () => {
+    writeRaw({ schemaVersion: 22, hideMarginWithRightPanel: false });
+    const s = loadSettings();
+    expect(s.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
+    expect(s.marginLineReach).toBe("hover");
+    expect(s.hideMarginWithRightPanel).toBe(false);
+  });
+
   it("hideMarginWithRightPanel reads anything but a literal false as true", () => {
     writeRaw({ schemaVersion: CURRENT_SCHEMA_VERSION, hideMarginWithRightPanel: "no" });
     expect(loadSettings().hideMarginWithRightPanel).toBe(true);
+  });
+
+  it.each([undefined, "ALWAYS", true])("marginLineReach reads %s as hover", (marginLineReach) => {
+    writeRaw({ schemaVersion: CURRENT_SCHEMA_VERSION, marginLineReach });
+    expect(loadSettings().marginLineReach).toBe("hover");
   });
 
   it("chatSeenWhenVisible accepts only a literal true", () => {

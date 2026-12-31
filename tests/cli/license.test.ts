@@ -92,7 +92,8 @@ describe("formatLicenseStatus", () => {
     // "of 14" states the trial length: the LICENSE file's Additional Use Grant
     // names the same 14 days the gate enforces, so the status line says the
     // number outright and a reader can check one against the other.
-    expect(out).toContain("trial (9 of 14 days remaining)");
+    expect(out).toContain("free trial of the AI features (9 of 14 days remaining)");
+    expect(out).toContain("Editor:        always free");
     expect(out).toContain("Enforcement:   on");
   });
 

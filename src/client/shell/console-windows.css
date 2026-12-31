@@ -1,0 +1,383 @@
+/* Windows, menus and small bars in the Console theme.
+
+   The hook classes sit in the markup and mean nothing in the other themes:
+     console-window  a window over the app
+     console-menu    a menu or pop-up list
+     console-bar     a small bar floating over the document (find, link, edits)
+     console-bare    a control inside one of them that is not a key
+   Every other button inside is drawn as a key, so a new window needs only the
+   class on its card; the lists below pick out main and removing keys.
+   `tests/design-system-impl/console-windows.test.ts` fails on a dialog or menu
+   without one. The `!important`s are for inline styles.
+
+   Loads after console-theme.css and before console-keys.css, which moves the
+   toolbar's menus. */
+
+/* ── Frames ─────────────────────────────────────────────────────────────── */
+:root[data-theme="console"] :is(.console-window, .console-menu, .console-bar) {
+  --tandem-surface: var(--tandem-lcars-ink);
+  --tandem-surface-muted: var(--tandem-lcars-ink);
+  --tandem-r-3: 0px;
+  background: var(--tandem-lcars-ink) !important;
+  border: 0 solid var(--tandem-lcars-amber) !important;
+  border-bottom-color: var(--tandem-lcars-trim) !important;
+  box-shadow: 0 0 0 5px var(--tandem-lcars-ink) !important;
+  text-transform: none;
+}
+/* Key names and counts. A window keeps the token: it uses it for commands,
+   paths and keys to copy, where l, 1 and I must differ. */
+:root[data-theme="console"] :is(.console-menu, .console-bar) {
+  --tandem-font-mono: var(--tandem-font-sans);
+}
+:root[data-theme="console"] .console-window {
+  border-width: 8px 0 8px 16px !important;
+  border-radius: 32px 0 0 32px !important;
+}
+:root[data-theme="console"] .console-menu {
+  border-width: 8px 0 8px 12px !important;
+  border-radius: 24px 0 0 24px !important;
+  padding: 6px !important;
+}
+:root[data-theme="console"] .console-bar {
+  border-width: 4px 0 4px 12px !important;
+  border-radius: 18px 0 0 18px !important;
+}
+/* A window takes the focus itself when it opens. The frame says as much. */
+:root[data-theme="console"] .console-window:focus {
+  outline: none;
+}
+/* The picker's pointer is drawn for a card with a hairline border. */
+:root[data-theme="console"] .console-menu::before,
+:root[data-theme="console"] .console-menu::after {
+  display: none;
+}
+
+/* ── Titles ─────────────────────────────────────────────────────────────── */
+:root[data-theme="console"]
+  .console-window
+  :is([id="iw-title"], .mem-title, .frm-title, .modal-header h2, [id="update-lock-title"]),
+:root[data-theme="console"] [data-testid="file-open-dialog"].console-window h3 {
+  color: var(--tandem-lcars-orange) !important;
+  font: 400 30px / 1.25 var(--tandem-font-sans) !important;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: normal;
+}
+/* These titles name the file. */
+:root[data-theme="console"] .console-window .modal-header h2 {
+  text-transform: none;
+}
+
+/* ── Keys ───────────────────────────────────────────────────────────────── */
+:root[data-theme="console"]
+  :is(.console-window, .console-menu, .console-bar)
+  button:not(.console-bare) {
+  --key: var(--tandem-lcars-bluegrey);
+  min-height: 28px;
+  padding: 4px 12px;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: var(--key) !important;
+  color: var(--tandem-lcars-ink) !important;
+  font: 600 14px / 1.25 var(--tandem-font-sans) !important;
+  letter-spacing: 0.035em;
+  text-transform: uppercase;
+  opacity: 1;
+}
+:root[data-theme="console"]
+  :is(.console-window, .console-menu, .console-bar)
+  button:not(.console-bare)
+  :is(span, svg) {
+  color: inherit;
+}
+:root[data-theme="console"]
+  :is(.console-window, .console-bar)
+  button:is(
+    .iw-btn-primary,
+    .mem-btn--primary,
+    .frm-btn-primary,
+    .btn--primary,
+    .fr-replace-btn.primary,
+    .de-btn.primary,
+    [data-testid="file-open-browse"],
+    [data-testid$="link-submit"]
+  ) {
+  --key: var(--tandem-lcars-tan);
+}
+/* Red is for what removes something. */
+:root[data-theme="console"]
+  .console-window
+  button:is(
+    .btn--danger,
+    [data-testid="compare-reload-anyway"],
+    [data-testid="session-delete-confirm"],
+    [data-testid="sessions-clear-all-confirm"]
+  ) {
+  --key: var(--tandem-lcars-red);
+}
+/* The last key of a row has the rounded end. */
+:root[data-theme="console"]
+  .console-window
+  :is(.iw-footer, .mem-actions, .frm-actions, .row-actions, .modal-footer)
+  button:last-child,
+:root[data-theme="console"]
+  .console-window
+  button:is(.iw-close, .mem-close, .frm-close, .modal-close, [data-testid="file-open-browse"]),
+:root[data-theme="console"] .console-menu button:not(.console-bare),
+:root[data-theme="console"] .console-bar button.fr-close,
+:root[data-theme="console"] .console-bar .de-foot button:last-child {
+  border-radius: 0 16px 16px 0 !important;
+}
+/* The console's own typeface draws a multiplication sign the size of a dot. */
+:root[data-theme="console"]
+  .console-window
+  button:is(.iw-close, .mem-close, .frm-close, .modal-close),
+:root[data-theme="console"] .settings-modal .settings-modal-close {
+  width: 44px;
+  padding: 0;
+  font:
+    400 24px / 1 system-ui,
+    sans-serif !important;
+}
+:root[data-theme="console"]
+  .console-bar
+  button:is(.fr-nav, .fr-toggle, .fr-expand, .fr-close, .de-step) {
+  min-width: 28px;
+  padding: 0 6px;
+}
+/* "Aa" and "\b" are what these stand for. */
+:root[data-theme="console"] .console-bar button.fr-toggle {
+  text-transform: none;
+}
+:root[data-theme="console"]
+  :is(.console-window, .console-menu, .console-bar)
+  button:not(.console-bare):hover,
+:root[data-theme="console"] .chip-bar .chip:hover {
+  filter: brightness(1.15);
+}
+:root[data-theme="console"]
+  :is(.console-window, .console-menu, .console-bar)
+  button:not(.console-bare):active,
+:root[data-theme="console"] .chip-bar .chip:active {
+  filter: brightness(1.3);
+}
+/* Lit, the way the menus of the frame show the row in use. */
+:root[data-theme="console"]
+  :is(.console-window, .console-menu, .console-bar)
+  button:not(.console-bare):is(
+    .on,
+    .open,
+    [aria-checked="true"],
+    [aria-pressed="true"],
+    [aria-selected="true"]
+  ) {
+  --key: var(--tandem-lcars-orange);
+  box-shadow: inset 6px 0 var(--tandem-lcars-ink);
+}
+:root[data-theme="console"]
+  :is(.console-window, .console-menu, .console-bar)
+  button:not(.console-bare):focus-visible,
+:root[data-theme="console"] .chip-bar .chip:focus-visible,
+:root[data-theme="console"] .ctx-menu button:focus {
+  outline: 2px solid var(--tandem-lcars-ink);
+  outline-offset: -3px;
+  box-shadow: inset 0 0 0 4px var(--tandem-lcars-periwinkle);
+}
+/* A key that is off is an empty frame. Dimming it would dim its words too. */
+:root[data-theme="console"]
+  :is(.console-window, .console-menu, .console-bar)
+  button:not(.console-bare):is(:disabled, [aria-disabled="true"]) {
+  --key: var(--tandem-lcars-ink);
+  border: 1px solid var(--tandem-border) !important;
+  color: var(--tandem-fg-muted) !important;
+  filter: none;
+}
+:root[data-theme="console"] .console-window .console-bare:focus-visible {
+  outline: 2px solid var(--tandem-lcars-periwinkle);
+  outline-offset: 1px;
+}
+
+/* ── Menu rows ──────────────────────────────────────────────────────────── */
+:root[data-theme="console"] .console-menu button:not(.console-bare) {
+  min-height: 32px;
+  margin-block: 2px;
+  font-size: 15px !important;
+  text-align: left;
+}
+/* These rows name sessions and files. */
+:root[data-theme="console"] .console-menu button:is(.owner-row, .message-owner-choice) {
+  text-transform: none;
+}
+:root[data-theme="console"] .console-menu :is(.ctx-separator, .menu-div) {
+  height: 4px;
+  margin: 4px 0;
+  background: var(--tandem-lcars-trim);
+}
+:root[data-theme="console"] .console-menu :is(.menu-head, .owner-section) {
+  color: var(--tandem-lcars-orange);
+  font-size: 14px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+:root[data-theme="console"]
+  .tandem-slash-menu
+  :is(.tandem-slash-menu__icon, .tandem-slash-menu__shortcut) {
+  border: 0;
+  border-radius: 0;
+  background: var(--tandem-lcars-ink);
+  color: var(--tandem-lcars-tan) !important;
+}
+:root[data-theme="console"] .highlight-picker-swatch,
+:root[data-theme="console"] .highlight-picker-swatch-inner {
+  border-radius: 0;
+}
+
+/* ── Fields ─────────────────────────────────────────────────────────────── */
+:root[data-theme="console"]
+  :is(.console-window, .console-bar, .settings-modal)
+  :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea) {
+  background-color: var(--tandem-lcars-ink) !important;
+  border-radius: 0 !important;
+}
+:root[data-theme="console"]
+  :is(.console-window, .console-bar, .settings-modal)
+  :is(
+    input:not([type="checkbox"], [type="radio"], [type="range"]),
+    select,
+    textarea
+  ):focus-visible {
+  outline: 2px solid var(--tandem-lcars-periwinkle) !important;
+  outline-offset: 1px;
+  box-shadow: none;
+}
+:root[data-theme="console"]
+  :is(.console-window, .settings-modal)
+  input:is([type="checkbox"], [type="radio"]) {
+  width: 18px;
+  height: 18px;
+}
+/* High contrast draws the slider itself. */
+@media (forced-colors: none) {
+  :root[data-theme="console"] input[type="range"] {
+    height: 24px;
+    appearance: none;
+    background: none;
+  }
+  :root[data-theme="console"] input[type="range"]::-webkit-slider-runnable-track {
+    height: 10px;
+    background: var(--tandem-lcars-bluegrey);
+  }
+  :root[data-theme="console"] input[type="range"]::-moz-range-track {
+    height: 10px;
+    background: var(--tandem-lcars-bluegrey);
+  }
+  :root[data-theme="console"] input[type="range"]::-webkit-slider-thumb {
+    width: 16px;
+    height: 24px;
+    margin-top: -7px;
+    appearance: none;
+    border: 0;
+    border-inline: 3px solid var(--tandem-lcars-ink);
+    border-radius: 0;
+    background: var(--tandem-lcars-orange);
+  }
+  :root[data-theme="console"] input[type="range"]::-moz-range-thumb {
+    width: 10px;
+    height: 24px;
+    border: 0;
+    border-inline: 3px solid var(--tandem-lcars-ink);
+    border-radius: 0;
+    background: var(--tandem-lcars-orange);
+  }
+}
+/* The buttons of a Settings page keep their own fills, with the frame's corners. */
+:root[data-theme="console"] .settings-modal .settings-modal-content {
+  --tandem-r-1: 0px;
+  --tandem-r-2: 0px;
+  --tandem-r-3: 0px;
+}
+:root[data-theme="console"] .settings-section-heading {
+  text-transform: uppercase;
+}
+
+/* ── Filter keys above the comments ─────────────────────────────────────── */
+:root[data-theme="console"] .chip-bar {
+  gap: 3px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+:root[data-theme="console"] .chip-thumb {
+  display: none;
+}
+:root[data-theme="console"] .chip-bar .chip {
+  height: 26px;
+  border-radius: 0;
+  background: var(--tandem-lcars-bluegrey);
+  color: var(--tandem-lcars-ink);
+  font-size: 14px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+:root[data-theme="console"] .chip-bar .chip:last-child {
+  border-radius: 0 13px 13px 0;
+}
+:root[data-theme="console"] .chip-bar .chip svg {
+  color: inherit;
+}
+:root[data-theme="console"] .chip-bar .chip .pip {
+  border-radius: 0;
+  box-shadow: 0 0 0 3px var(--tandem-lcars-ink);
+}
+:root[data-theme="console"] .chip-bar .chip:hover {
+  color: var(--tandem-lcars-ink);
+}
+:root[data-theme="console"] .chip-bar .chip.is-checked {
+  background: var(--tandem-lcars-orange);
+}
+
+/* ── Notices across the top ─────────────────────────────────────────────── */
+/* A block of the notice's colour at the start and black behind the words, like
+   the pop-up notices. A border, not a block of its own: not all have an icon.
+   The padding gives back what the borders take: a notice that grew a line would
+   leave a small window without room for its column of keys. */
+:root[data-theme="console"] :is(.tandem-banner, .license-trial-banner) {
+  --alert-band: var(--tandem-lcars-blue);
+  background: var(--tandem-lcars-ink);
+  color: var(--tandem-fg);
+  border: 0 solid var(--alert-band);
+  border-width: 0 0 4px 16px;
+  padding: calc(var(--tandem-space-2) - 1px) calc(var(--tandem-space-4) - 8px)
+    calc(var(--tandem-space-2) - 2px);
+}
+:root[data-theme="console"] .tandem-banner--warning {
+  --alert-band: var(--tandem-lcars-warning);
+}
+:root[data-theme="console"] .tandem-banner--error {
+  --alert-band: var(--tandem-lcars-red);
+}
+:root[data-theme="console"] .tandem-banner__icon,
+:root[data-theme="console"] .tandem-banner__dismiss {
+  color: var(--alert-band);
+}
+
+/* High contrast takes the fills away, and with them the edge of each key. */
+@media (forced-colors: active) {
+  :root[data-theme="console"]
+    :is(.console-window, .console-menu, .console-bar)
+    button:not(.console-bare),
+  :root[data-theme="console"] .chip-bar .chip {
+    border: 1px solid ButtonBorder !important;
+  }
+  :root[data-theme="console"]
+    :is(.console-window, .console-menu, .console-bar)
+    button:not(.console-bare):is(
+      .on,
+      [aria-checked="true"],
+      [aria-pressed="true"],
+      [aria-selected="true"]
+    ),
+  :root[data-theme="console"] .chip-bar .chip.is-checked {
+    border: 2px solid Highlight !important;
+  }
+}

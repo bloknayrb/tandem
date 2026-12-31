@@ -1,0 +1,192 @@
+/* What a document looks like in the Console theme: headings, lists, quotes,
+   rules, pictures and the selection. The frame around it is console-theme.css.
+
+   Every rule on the editor leaves out `.pmd-pe-on`: a .pmd's laid-out pages are
+   white paper with the file's own ink in every theme. */
+
+:root[data-theme="console"] {
+  --console-quote-bar: 10px;
+}
+:root[data-console-colors="slate"]:where([data-theme="console"]) {
+  --console-quote-bar: 5px;
+}
+
+/* ── Headings ───────────────────────────────────────────────────────────── */
+:root[data-theme="console"] .tandem-editor:where(:not(.pmd-pe-on)) h4 {
+  color: var(--tandem-lcars-lilac);
+}
+:root[data-theme="console"] .tandem-editor:where(:not(.pmd-pe-on)) h5 {
+  color: var(--tandem-lcars-blue);
+}
+:root[data-theme="console"] .tandem-editor:where(:not(.pmd-pe-on)) h6 {
+  color: var(--tandem-lcars-periwinkle);
+}
+/* A highlight or find-match fill needs the body colour, as under a link. */
+:root[data-theme="console"]
+  .tandem-editor:where(:not(.pmd-pe-on))
+  :is(h1, h2, h3, h4, h5, h6)
+  :is(.tandem-highlight, .tandem-find-match, .tandem-find-active) {
+  color: var(--tandem-fg);
+}
+
+/* ── Selection ──────────────────────────────────────────────────────────── */
+:root[data-theme="console"]
+  .tandem-editor:where(:not(.pmd-pe-on)):where(:not(.ProseMirror-hideselection))::selection,
+:root[data-theme="console"]
+  .tandem-editor:where(:not(.pmd-pe-on)):where(:not(.ProseMirror-hideselection))
+  ::selection,
+:root[data-theme="console"] :is(input, textarea)::selection,
+:root[data-theme="console"] .tandem-markdown ::selection {
+  background: var(--tandem-lcars-orange);
+  color: var(--tandem-lcars-ink);
+}
+/* Source kept in the line only so the caret has somewhere to stand. It is drawn
+   transparent, and selecting it must not bring it back. */
+:root[data-theme="console"]
+  .tandem-editor
+  :is(
+    .pmd-anchor,
+    .pmd-anchor *,
+    .pmd-close:not(.pmd-reveal),
+    .pmd-open:is(.pmd-box-contents, .pmd-box-figure):not(.pmd-reveal),
+    .tandem-frontmatter-caret
+  )::selection {
+  color: transparent;
+}
+
+/* ── Rules, code, pictures ──────────────────────────────────────────────── */
+/* High contrast drops fills, so there it keeps the thin line every theme has. */
+@media (forced-colors: none) {
+  :root[data-theme="console"] .tandem-editor:where(:not(.pmd-pe-on)) hr {
+    height: 6px;
+    border: 0;
+    border-radius: 3px;
+    background: var(--tandem-lcars-rule);
+  }
+}
+:root[data-theme="console"] .tandem-editor:where(:not(.pmd-pe-on)) :is(pre, code) {
+  border-radius: 0;
+}
+:root[data-theme="console"] .tandem-editor:where(:not(.pmd-pe-on)) img {
+  border: 2px solid var(--tandem-lcars-trim);
+  border-radius: 0;
+}
+:root[data-theme="console"] .tandem-editor:where(:not(.pmd-pe-on)) a[href] {
+  text-underline-offset: 0.2rem;
+}
+
+/* ── Quotes ─────────────────────────────────────────────────────────────── */
+/* `.pmd-in` is a paragraph inside a .pmd note box, which has a side of its own.
+   The bar is `::after`: `::before` belongs to the AI's focus rail. */
+@media (forced-colors: none) {
+  :root[data-theme="console"] .tandem-editor:where(:not(.pmd-pe-on)) blockquote:not(.pmd-in) {
+    position: relative;
+    font-style: normal;
+  }
+  :root[data-theme="console"]
+    .tandem-editor:where(:not(.pmd-pe-on))
+    blockquote:not(.pmd-in, .tandem-claude-focus) {
+    border-left: 0;
+    padding-left: calc(var(--console-quote-bar) + 20px);
+  }
+  /* The rail takes 3px of the same indent, so the text stays where it is. */
+  :root[data-theme="console"]
+    .tandem-editor:where(:not(.pmd-pe-on))
+    blockquote.tandem-claude-focus:not(.pmd-in) {
+    padding-left: calc(var(--console-quote-bar) + 17px);
+  }
+  :root[data-theme="console"]
+    .tandem-editor:where(:not(.pmd-pe-on))
+    blockquote:not(.pmd-in)::after {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: var(--console-quote-bar);
+    border-radius: 5px;
+    background: var(--tandem-lcars-rule);
+    print-color-adjust: exact;
+  }
+}
+
+/* ── Lists ──────────────────────────────────────────────────────────────── */
+/* An oval for each bullet. The real marker stays, unseen, so the list is still
+   read out as one; high contrast shows it instead of the oval. The 16px keep
+   the oval clear of the author line, which runs 14px left of the text. A
+   numbered list takes the same indent, and a task keeps the usual one. */
+@media (forced-colors: none) {
+  :root[data-theme="console"] .tandem-editor:where(:not(.pmd-pe-on)) :is(ul, ol):not(.pmd-in) {
+    --oval: 1.15em;
+    padding-left: calc(var(--oval) + 18px);
+  }
+  :root[data-theme="console"]
+    .tandem-editor:where(:not(.pmd-pe-on))
+    :is(ul, ol).tandem-claude-focus:not(.pmd-in) {
+    padding-left: calc(var(--oval) + 15px);
+  }
+  :root[data-theme="console"] .tandem-editor:where(:not(.pmd-pe-on)) li[data-checked]:not(.pmd-in) {
+    margin-left: calc(1.5em - var(--oval) - 18px);
+  }
+  :root[data-theme="console"]
+    .tandem-editor:where(:not(.pmd-pe-on))
+    ul
+    > li:not([data-checked], .pmd-in) {
+    position: relative;
+  }
+  :root[data-theme="console"]
+    .tandem-editor:where(:not(.pmd-pe-on))
+    ul
+    > li:not([data-checked], .pmd-in)::marker,
+  :root[data-theme="console"] .tandem-markdown ul > li::marker {
+    color: transparent;
+  }
+  :root[data-theme="console"]
+    .tandem-editor:where(:not(.pmd-pe-on))
+    ul
+    > li:not([data-checked], .pmd-in)::before {
+    content: "";
+    position: absolute;
+    top: 0.44em;
+    left: calc(-1 * var(--oval) - 16px);
+    width: var(--oval);
+    height: 0.62em;
+    border-radius: 99px;
+    background: var(--tandem-lcars-peach);
+    print-color-adjust: exact;
+  }
+  :root[data-theme="console"] .tandem-editor:where(:not(.pmd-pe-on)) li :is(ul, ol):not(.pmd-in) {
+    --oval: 0.9em;
+  }
+  :root[data-theme="console"]
+    .tandem-editor:where(:not(.pmd-pe-on))
+    li
+    ul
+    > li:not([data-checked], .pmd-in)::before {
+    top: 0.49em;
+    height: 0.5em;
+    background: var(--tandem-lcars-lilac);
+  }
+  :root[data-theme="console"] .tandem-markdown ul {
+    padding-inline-start: 1.4em;
+  }
+  :root[data-theme="console"] .tandem-markdown ul > li {
+    position: relative;
+  }
+  :root[data-theme="console"] .tandem-markdown ul > li::before {
+    content: "";
+    position: absolute;
+    top: 0.46em;
+    left: -1.3em;
+    width: 0.95em;
+    height: 0.52em;
+    border-radius: 99px;
+    background: var(--tandem-lcars-peach);
+  }
+}
+:root[data-theme="console"]
+  .tandem-editor:where(:not(.pmd-pe-on))
+  li[data-checked]
+  > .tandem-list-checkbox
+  input {
+  width: 1.1em;
+  height: 1.1em;
+}

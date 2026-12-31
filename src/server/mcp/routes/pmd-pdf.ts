@@ -3,8 +3,7 @@ import { yDocToMdast } from "../../file-io/mdast-ydoc.js";
 import { decodePmd } from "../../file-io/pmd-adapter.js";
 import { exportPmdPdf } from "../../file-io/pmd-pdf.js";
 import type { OwnWindowPolicy } from "../../models/own-window.js";
-import { getDocument } from "../../yjs/provider.js";
-import { covers, front, MAX_SV_CHARS } from "./pmd-pages.js";
+import { caughtUpDoc, front } from "./pmd-pages.js";
 import { readPmdBytes } from "./pmd-view.js";
 
 /**
@@ -28,21 +27,8 @@ export function makePmdPdfHandler(policy: OwnWindowPolicy | undefined) {
     if (!entry) return;
     res.setHeader("Cache-Control", "no-store");
     const sv = typeof req.query.sv === "string" ? req.query.sv : "";
-    const doc = getDocument(entry.id);
-    if (!doc) {
-      // The room is not loaded yet (just after a restart) or is being swapped.
-      res.status(503).json({ error: "UNAVAILABLE", reason: "not-loaded" });
-      return;
-    }
-    const covered = sv.length > MAX_SV_CHARS ? true : covers(doc, sv);
-    if (covered === null) {
-      res.status(400).json({ error: "BAD_REQUEST", message: "A state vector is required." });
-      return;
-    }
-    if (!covered) {
-      res.json({ behind: true });
-      return;
-    }
+    const doc = caughtUpDoc(res, entry.id, sv);
+    if (!doc) return;
     let out: Awaited<ReturnType<typeof exportPmdPdf>>;
     try {
       const read = await readPmdBytes(entry.filePath);

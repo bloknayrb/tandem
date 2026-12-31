@@ -14,14 +14,14 @@ Real-world patterns for using Tandem with Claude on the kinds of documents an in
 
 ```bash
 npm install -g tandem-editor
-tandem            # launches the editor; the first-run wizard connects Claude
+tandem            # launches the editor; the first-run wizard connects your AI
 ```
 
-Prefer a non-interactive setup (CI / dotfiles)? `tandem setup --apply` detects Claude Code and Claude Desktop, writes MCP config, and installs a Claude Code skill with workflow guidance:
+Prefer a non-interactive setup (CI / dotfiles)? `tandem setup --apply` finds Claude Code, Claude Desktop, OpenCode and Codex, connects each one it finds, and installs a Claude Code skill with workflow guidance. With only Claude Code installed it prints:
 ```
 Tandem Setup (--apply)
 
-Detecting Claude installations...
+Detecting AI assistants...
   Found: Claude Code (~/.claude.json)
 
 Writing MCP configuration...
@@ -57,7 +57,9 @@ Then try:
 
 Claude connects to the running Tandem server, opens the document, and starts reading. Asking for Tandem by name is what runs the bundled skill on first use. Where Claude Code offers a Monitor tool, the skill makes one automatic attempt to open a watch on Tandem's wake stream on the first Tandem response carrying a wake-stream address — `tandem_open`, `tandem_scratchpad` or a read-mode `tandem_status` — so your comments and chat messages reach it while it is idle.
 
-If that route is not available to you, the channel shim is the fallback — and it needs both halves, registration and the flag:
+The [Tandem plugin](https://github.com/bloknayrb/tandem/blob/master/README.md#plugin-install) is a second route: it needs no flag and no Monitor tool, but it does need Claude Code 2.1.333 or newer.
+
+If neither route is available to you, the channel shim is the fallback — and it needs both halves, registration and the flag:
 
 ```bash
 tandem setup --apply --with-channel-shim
@@ -378,7 +380,7 @@ Only pending annotations can be edited — accepted or dismissed annotations are
 
 1. Usually nothing to do — Tandem watches open files and reloads them automatically, preserving annotations
 2. **Unless the document has unsaved edits.** Then the reload is held and the editor shows a keep-vs-reload banner, because reloading would discard the only copy of those edits (the CRDT undo stack does not cover a server-side content replacement). Saves stay blocked until the user answers; `tandem_save` returns `EXTERNAL_CONFLICT` rather than reporting a success that didn't happen. Only the user can resolve it — there is no MCP tool for the choice
-3. Call `tandem_open({ filePath: "...", force: true })` to force a reload regardless
+3. Call `tandem_open({ filePath: "...", force: true })` to force a reload regardless, only when the user asks for it
 4. Force-reload discards unsaved edits and the session; annotations are kept and re-anchored, but one whose text changed may come back `degraded` — don't use it mid-review
 
 **If chat is set to a local model** (Settings → Models & chat → Who answers your chat; see [User Guide → Local models](https://github.com/bloknayrb/tandem/blob/master/docs/user-guide.md#local-models)):

@@ -7,9 +7,9 @@
  * "settle" lay-in that stays smooth even at large vertical deltas
  * (collision-pushed bubbles).
  *
- * Endpoints are GEOMETRIC column-X, not glyph-X. The leader runs from the
- * text-track edge to the margin-column edge; the anchor dot sits at the
- * bezier's text-edge endpoint (same X as the bezier start).
+ * The leader runs from just outside the text's edge, under the anchored row, to
+ * the margin column's near edge. The anchor dot sits at the bezier's text-side
+ * endpoint.
  *
  * Sibling pattern matches `marginCollision.ts` — pure module, importable from
  * both `.svelte` template and vitest.
@@ -21,11 +21,11 @@ import { agentColor } from "../utils/agent-color.js";
 export interface LeaderEndpoints {
   /** SVG-local X at the text-edge endpoint (= dot center X). */
   readonly startX: number;
-  /** SVG-local Y at the text-edge endpoint (= dot center Y = raw anchor top). */
+  /** SVG-local Y at the text-edge endpoint (= dot center Y): just under the anchored row. */
   readonly startY: number;
   /** SVG-local X at the bubble-edge endpoint. */
   readonly endX: number;
-  /** SVG-local Y at the bubble-edge endpoint (= bubble title row baseline). */
+  /** SVG-local Y at the bubble-edge endpoint (= just under the card's title row). */
   readonly endY: number;
 }
 

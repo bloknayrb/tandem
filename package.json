@@ -1,8 +1,8 @@
 {
   "name": "tandem-editor",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "mcpName": "io.github.bloknayrb/tandem",
-  "description": "Edit and iterate on documents with any MCP-capable AI (Claude by default). Real-time push via the channel shim.",
+  "description": "A Markdown editor for the files on your disk, with Claude, Codex, or OpenCode working on them in place.",
   "repository": {
     "type": "git",
     "url": "https://github.com/bloknayrb/tandem"
@@ -118,7 +118,7 @@
     "ws": "^8.23.0",
     "@hono/node-server": "^2.1.6",
     "postcss": "^8.5.23",
-    "@tiptap/y-tiptap": "^3.0.9",
+    "@tiptap/y-tiptap": "3.0.9",
     "prosemirror-model": "^1.25.11",
     "prosemirror-state": "^1.4.4",
     "prosemirror-view": "^1.42.3",

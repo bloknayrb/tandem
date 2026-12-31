@@ -50,6 +50,7 @@ import { Y_MAP_ANNOTATION_REPLIES, Y_MAP_ANNOTATIONS } from "../../shared/consta
 import { withInternal } from "../../shared/origins.js";
 import { isUploadPath } from "../../shared/paths.js";
 import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
+import { linkLeadsAwayAsync } from "../file-io/screened-real-path.js";
 import { extractText } from "../mcp/document-model.js";
 import { getAliasLedger } from "./alias-ledger.js";
 import { contentHash, ENVELOPE_FILENAME_RE } from "./doc-hash.js";
@@ -76,6 +77,8 @@ import {
   isStoreReadOnly,
 } from "./store.js";
 import { normalizeReply, quarantineReplies, recordTombstone } from "./sync.js";
+import { unreadableFiles } from "./unread-envelope.js";
+import { isTransientWriteError, withOpenRetry } from "./write-retry.js";
 
 // Envelope filename shape is hoisted to ./doc-hash.ts as ENVELOPE_FILENAME_RE
 // so rename-recovery + session-cleanup share one source of truth (any drift
@@ -115,6 +118,7 @@ async function isVanishedRenameSource(
   // fully-resolved path; re-check to catch a `..` traversal onto a share.
   const resolvedOldPath = path.resolve(oldPath);
   if (rejectUnsafeWindowsPrefix(resolvedOldPath) !== null) return false;
+  if (await linkLeadsAwayAsync(resolvedOldPath)) return false;
 
   // The rename signal: the old path must no longer exist. If it still
   // exists, this is a copy — do NOT steal its annotations.
@@ -141,9 +145,9 @@ async function isVanishedRenameSource(
  *   `normalizeReply` rejects would be dropped by the next snapshot, so the
  *   recovered copy replaces it.
  * - `private` is sticky either way, applied HERE rather than left to the next
- *   `loadAndMerge`, whose fast path (an unreadable file reads as empty) skips
- *   the merge: a winning live copy is stamped private if the recovered one is,
- *   and a recovered copy is stamped if the live one is.
+ *   `loadAndMerge`, which merges nothing when the file can't be read: a winning
+ *   live copy is stamped private if the recovered one is, and a recovered copy
+ *   is stamped if the live one is.
  */
 function recoveredReplyToWrite(
   reply: AnnotationReplyRecordV1,
@@ -178,6 +182,27 @@ interface RenameScan {
   seen: Set<string>;
 }
 
+/** Reads files for one scan, `null` for one it can't. It waits for one held file at most. */
+function patientReader(): (file: string) => Promise<string | null> {
+  let patient = true; // a folder can hold hundreds
+  return async (file) => {
+    let raw = "";
+    const read = async () => (raw = await fs.readFile(file, "utf-8"));
+    const wait = patient && !unreadableFiles.has(file);
+    try {
+      await (wait ? withOpenRetry(read) : read());
+      unreadableFiles.delete(file);
+      return raw;
+    } catch (err) {
+      if (isTransientWriteError(err)) {
+        if (wait) patient = false;
+        unreadableFiles.add(file);
+      }
+      return null;
+    }
+  };
+}
+
 /** The orphaned envelopes stored against `wantHash`: content-hash match + old path vanished. */
 async function findRenameSources(
   { dir, files, currentFile, currentFilePath, seen }: RenameScan,
@@ -189,16 +214,13 @@ async function findRenameSources(
   // be used to build a filesystem path (path-injection + a legacy envelope's
   // `docHash` can disagree with its filename, e.g. `docHash: ""`).
   const candidates: { doc: AnnotationDocV1; file: string }[] = [];
+  const read = patientReader();
   for (const file of files) {
     if (!ENVELOPE_FILENAME_RE.test(file)) continue;
     if (file === currentFile) continue; // can't be its own source
 
-    let raw: string;
-    try {
-      raw = await fs.readFile(path.join(dir, file), "utf-8");
-    } catch {
-      continue; // unreadable — skip, never fail the whole recovery
-    }
+    const raw = await read(path.join(dir, file));
+    if (raw === null) continue; // unreadable: skip, never fail the whole recovery
     const met = /"contentHash":"([a-f0-9]+)"/.exec(raw)?.[1];
     if (met) seen.add(met);
     // Perf: short-circuit on hash mismatch before the Zod parse. The store

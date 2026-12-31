@@ -380,7 +380,7 @@ export async function reloadFromDisk(
 
     const swap = reloadSwap(opts, diskStat, rawConflictBeforeReload);
     notifyDetached(id, doc, swapContent(id, doc, filePath, reloadPrepared, swap));
-    notifyReloadIssues(reloadPrepared, filePath);
+    notifyReloadIssues(doc, reloadPrepared, filePath);
     syncFileComments(id, filePath);
     console.error("[FileWatcher] reloadFromDisk: complete for %s", id);
     return true;

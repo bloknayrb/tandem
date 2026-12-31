@@ -10,7 +10,7 @@ on:
   # merges only if the required checks pass THERE. The queue was meant to replace `strict: true` (require-branches-up-
   # to-date), but as measured on 2026-10-21 a PR behind master is still refused
   # by the merge API until it is updated and re-run, and a direct merge works
-  # without the queue. See CLAUDE.md's Status section before relying on either.
+  # without the queue. See .github/CLAUDE.md before relying on either.
   #
   # **Without this trigger the queue does not fail — it HANGS.** No workflow runs
   # on the merge group, the required checks never report, and each PR sits until
@@ -663,8 +663,8 @@ jobs:
         run: src-tauri/binaries/node-sidecar-x86_64-pc-windows-msvc.exe --version
 
   # Tandem's server on the bundled Node, on a real Mac of each kind (#2742). The
-  # release build starts only the Apple silicon one, so a new Node major would
-  # otherwise reach Intel Macs without ever having run on one. This is the
+  # release build starts both too, but only on a tag; here a new Node major that
+  # cannot run on one of them shows on master. This is the
   # nodejs.org binary, before Tandem signs it, on macOS 15 or 26: it proves the server
   # starts and answers MCP calls there, not that the signed app opens, nor
   # anything about the oldest macOS Tandem supports. Advisory, and on master or

@@ -134,6 +134,9 @@ export interface AcpStatusResponse {
   agentName?: string;
   startMode: AcpStartMode;
   pendingPermissionCount: number;
+  /** The first setup has not been finished (closing its window does not finish
+   *  it), and nothing starts before it is. */
+  waitsForSetup?: true;
   lastError?: AcpErrorCode;
   lastErrorDetail?: string;
   /** License refusal metadata when state === "unlicensed" (ADR-060). */
@@ -173,6 +176,9 @@ export interface AcpPermissionTarget {
   name: string;
   /** The file's full path, or the comment's text. */
   detail?: string;
+  /** On a save: whether Tandem writes the file without being asked. Absent
+   *  when neither is so. */
+  saving?: "by-itself" | "when-asked";
 }
 
 /** One argument of the call, whole. Hidden characters are shown as tokens. */

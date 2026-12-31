@@ -258,6 +258,7 @@ const CONTROLS: Record<keyof TandemSettings, [SettingsTabId, string] | "none"> =
   soloRailHidden: ["collaboration", "settings-modal-solo-rail-hidden-toggle"],
   marginView: ["collaboration", "settings-modal-margin-view-toggle"],
   hideMarginWithRightPanel: ["collaboration", "settings-modal-margin-hide-with-panel-toggle"],
+  marginLineReach: ["collaboration", "margin-line-reach-always-btn"],
   showAuthorship: ["collaboration", "appearance-show-authorship"],
   showComments: ["collaboration", "appearance-show-comments"],
   showHighlights: ["collaboration", "appearance-show-highlights"],

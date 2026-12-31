@@ -46,6 +46,7 @@ import {
 } from "../../../shared/pmd/space.js";
 import { isDelimiterLine } from "../../../shared/pmd/table.js";
 import { endsWithShortcut } from "./disk-runs.js";
+import { pushAll } from "./push-all.js";
 import { guardUnderDefinitions, isDefinitions } from "./write-definitions.js";
 import { boxedItemLines, itemLines } from "./write-items.js";
 import {
@@ -632,7 +633,8 @@ function joinBlocks(groups: string[][], blank: boolean, nodes?: BlockContent[]):
     if (out.length > 0 && sep) out.push("");
     const first =
       out.length > 0 && !sep && (node?.type === "paragraph" || node?.type === "heading");
-    out.push(first ? guardUnderDefinitions(g[0], prev, g.slice(1)) : g[0], ...g.slice(1));
+    out.push(first ? guardUnderDefinitions(g[0], prev, g.slice(1)) : g[0]);
+    pushAll(out, g.slice(1));
     prev = node;
   });
   return out;

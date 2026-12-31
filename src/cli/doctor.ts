@@ -34,13 +34,13 @@ import {
   isTandemLikeProcessName,
   probeProcessIdentity,
 } from "../server/annotations/process-identity.js";
+import { WIN_EXTENDED_DRIVE_RE } from "../server/file-io/screened-real-path.js";
 import type { ClaudeCodeBridgeVerdict } from "../server/integrations/apply.js";
 import {
   isRecordedPathAbsolute,
   isRecordedPathGone,
   probeNodeBinary,
   SYSTEM_NODE_MIN_VERSION,
-  WIN_EXTENDED_DRIVE_RE,
 } from "../server/integrations/node-binary.js";
 import { readClaudeConfig } from "../shared/claude-config-read.js";
 import { DEFAULT_MCP_PORT, DEFAULT_WS_PORT, TANDEM_SUPPORT_EMAIL } from "../shared/constants.js";

@@ -58,6 +58,7 @@ function handleKeyDown(event: KeyboardEvent): void {
 {#if open}
   <div
     use:clickOutside={onClose}
+    class="console-bar"
     role="dialog"
     aria-label={label}
     style={`${positionStyle}

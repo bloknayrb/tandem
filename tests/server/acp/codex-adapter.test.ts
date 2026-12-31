@@ -5,19 +5,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createCodexAdapter } from "../../../src/server/acp/adapters/codex.js";
 import {
+  type CodexInEffect,
   codexEnv,
   codexLimits,
+  isTooOldCodex,
+  leftOn,
   limitArguments,
   limitsHold,
   parseFeatures,
   parseServers,
+  serversOff,
 } from "../../../src/server/acp/adapters/codex-policy.js";
 import type { AcpCall, AcpSpawnContext } from "../../../src/server/acp/adapters/types.js";
 import { createCallBook, ranForeignTool } from "../../../src/server/acp/call-book.js";
 import { AcpRpcError } from "../../../src/server/acp/transport.js";
 
 /** Codex as the managed agent (ADR-060): what Tandem reads of it, and the
- *  limits it checks. Shapes as measured on codex 0.179.0 and codex-acp 2.17.0. */
+ *  limits it checks. Shapes as measured on codex 0.165 to 0.181 and codex-acp 2.17.0. */
 
 const SERVER = "tandem_a1b2c3";
 const adapter = createCodexAdapter();
@@ -134,43 +138,123 @@ describe("Codex's limits", () => {
       ["a", false],
       ["b.c", true],
     ]);
-    expect(() => parseFeatures("shell_tool  on")).toThrow();
+    // A heading, a warning, a name of a kind not seen yet: a later Codex may.
+    expect([...parseFeatures("NAME STAGE ENABLED\nnew-tool  under development  true")]).toEqual([
+      ["new-tool", true],
+    ]);
+    // No stage. And one that cannot be read may be a feature that stays on.
+    expect([...parseFeatures("shell_tool true")]).toEqual([["shell_tool", true]]);
+    for (const row of [
+      "--flag  stable  true",
+      "  shell_tool  stable  true",
+      "\u00e9t\u00e9  new  true",
+    ]) {
+      expect(() => parseFeatures(`${LISTED}\n${row}`), row).toThrow("without a name");
+    }
+    // None at all is no list: nothing could be switched off.
+    for (const none of ["", "shell_tool  on"]) expect(() => parseFeatures(none)).toThrow();
     for (const bad of ["", "{}", "[{}]", "[null]"]) expect(() => parseServers(bad)).toThrow();
   });
 
   const SETTINGS = ["-c", 'web_search="disabled"', "-c", "project_doc_max_bytes=0"];
 
   it("switches off every feature but the one MCP needs, and every server by name", () => {
-    const limits = codexLimits(parseFeatures(LISTED).keys(), ['a "b"', "c"]);
-    // `pets` cannot be named in a config, and gives the model nothing.
-    expect(limits.features).toEqual({ apps: false, shell_tool: false });
+    const listed = [
+      { name: 'a "b"', transport: { type: "stdio", command: "x", env: { KEY: "s3cret" } } },
+      { name: "c", transport: { type: "streamable_http", url: "https://c.example" } },
+      { name: "d", transport: { type: "new_kind" } },
+    ];
+    const limits = codexLimits(parseFeatures(LISTED).keys(), serversOff(JSON.stringify(listed)));
+    expect(limits.features).toEqual({
+      apps: false,
+      shell_tool: false,
+      pets: false,
+      tool_call_mcp_elicitation: true,
+    });
     expect(limitArguments(limits)).toEqual([
+      ...["--disable", "apps", "--disable", "shell_tool", "--disable", "pets"],
+      ...["--enable", "tool_call_mcp_elicitation"],
       "-c",
-      'features={"apps"=false,"shell_tool"=false}',
-      "-c",
-      'mcp_servers={"a \\"b\\""={enabled=false},"c"={enabled=false}}',
+      'mcp_servers={"a \\"b\\""={enabled=false,command="/none.invalid/none"},' +
+        '"c"={enabled=false,url="https://none.invalid/"},"d"={enabled=false}}',
       ...SETTINGS,
     ]);
     expect(limitArguments({ features: {}, mcp_servers: {} })).toEqual(SETTINGS);
   });
 
-  it("holds only when nothing unknown stayed on", () => {
-    const on = { tool_call_mcp_elicitation: true, pets: true, apps: false };
-    const settings = { web_search: "disabled", project_doc_max_bytes: 0 };
-    const holds = (features: object, servers: object = { a: false }, config: object = settings) =>
-      limitsHold(new Map(Object.entries(features)), new Map(Object.entries(servers)), {
-        ...config,
-      });
-    expect(holds(on)).toBe(true);
-    expect(holds({ ...on, apps: true })).toBe(false);
-    expect(holds({ ...on, new_shell: true })).toBe(false);
-    expect(holds({ ...on, tool_call_mcp_elicitation: false })).toBe(false);
-    expect(holds(on, { a: true })).toBe(false);
-    expect(holds({})).toBe(false);
-    for (const changed of [{ web_search: "live" }, { project_doc_max_bytes: 32_768 }]) {
-      expect(holds(on, undefined, { ...settings, ...changed })).toBe(false);
+  const KEPT = "tool_call_mcp_elicitation";
+  const holds = (on: object, over: Partial<CodexInEffect> = {}) =>
+    limitsHold({
+      features: new Map(Object.entries({ [KEPT]: true, apps: false, ...on })),
+      servers: new Map([["a", false]]),
+      config: { web_search: "disabled", project_doc_max_bytes: 0 },
+      decidedElsewhere: new Map(),
+      saysWhoDecided: true,
+      ...over,
+    });
+
+  it("takes a feature that Codex keeps on by itself, also one it has never heard of", () => {
+    expect(holds({})).toBe(true);
+    expect(holds({ pets: true, new_in_this_release: true })).toBe(true);
+    expect(holds({ hooks: true })).toBe(true);
+    const features = new Map([
+      [KEPT, true],
+      ["pets", true],
+      ["quiet", false],
+      ["new_in_this_release", true],
+    ]);
+    expect(leftOn(features)).toEqual(["new_in_this_release"]);
+  });
+
+  it("does not take one that a setting turned on, whatever the setting calls it", () => {
+    const by = (name: string, on = true) => ({ decidedElsewhere: new Map([[name, on]]) });
+    expect(holds({ apps: true }, by("apps"))).toBe(false);
+    expect(holds({ new_one: true }, by("new_one"))).toBe(false);
+    expect(holds({ new_one: true }, by("new_one.enabled"))).toBe(false);
+    // `memory_tool` is an old name that Codex takes and lists as `memories`.
+    expect(holds({ memories: true }, by("memory_tool"))).toBe(false);
+    // About another feature, about none that is on, or about a harmless one.
+    expect(holds({ new_one: true }, by("apps"))).toBe(true);
+    expect(holds({}, by("memory_tool"))).toBe(true);
+    expect(holds({ pets: true }, by("pets"))).toBe(true);
+    // Left in a config from an older Codex, and switched off there.
+    expect(holds({ new_one: true }, by("gone_long_ago", false))).toBe(true);
+  });
+
+  it("goes by what a feature does when Codex cannot say who turned it on", () => {
+    const unsaid = { saysWhoDecided: false };
+    expect(holds({ new_one: true }, unsaid)).toBe(true);
+    expect(holds({ shell_tool: true }, unsaid)).toBe(false);
+    // What it did say still counts.
+    const decidedElsewhere = new Map([["new_one", true]]);
+    expect(holds({ new_one: true }, { ...unsaid, decidedElsewhere })).toBe(false);
+  });
+
+  it("needs the servers and web search off, and the feature MCP needs not switched off", () => {
+    expect(holds({}, { servers: new Map([["a", true]]) })).toBe(false);
+    const config = (over: object) => ({
+      config: { web_search: "disabled", project_doc_max_bytes: 0, ...over },
+    });
+    expect(holds({}, config({ web_search: "live" }))).toBe(false);
+    expect(holds({}, config({ web_search: undefined }))).toBe(false);
+    expect(holds({}, config({ project_doc_max_bytes: 32_768 }))).toBe(false);
+    expect(holds({}, config({ project_doc_max_bytes: undefined }))).toBe(true);
+    // Codex lists some it has made permanent as off.
+    expect(holds({ [KEPT]: false })).toBe(true);
+    expect(holds({ [KEPT]: false }, { decidedElsewhere: new Map([[KEPT, false]]) })).toBe(false);
+  });
+
+  it("refuses a version for being old, never for being new", () => {
+    for (const old of ["0.164.2", "0.99.0", "0.100.0-alpha.3"]) {
+      expect(isTooOldCodex(`codex-cli ${old}\n`), old).toBe(true);
     }
-    expect(holds(on, undefined, {})).toBe(false);
+    for (const fine of ["0.165.0", "0.181.0-alpha.34", "0.999.0", "1.0.0", "12.3.4", "0.0.0"]) {
+      expect(isTooOldCodex(`codex-cli ${fine}`), fine).toBe(false);
+    }
+    expect(isTooOldCodex("Codex, next edition")).toBe(false);
+    for (const said of ["codex 0.150.0", "A new version is out!\ncodex-cli v0.150.0"]) {
+      expect(isTooOldCodex(said), said).toBe(true);
+    }
   });
 
   it("passes on how Codex signs in, and none of its other settings", () => {
@@ -207,24 +291,46 @@ const args = process.argv.slice(2);
 const says = JSON.parse(fs.readFileSync(path.join(__dirname, "says.json"), "utf8"));
 if (args[0] === "--version") { console.log(says.version); process.exit(0); }
 const limited = args.includes("-c") && !says.ignoresLimits;
+const off = args.includes("--disable") && args[args.indexOf("--disable") + 1] === "shell_tool";
+const plugin = says.plugin && (says.pins?.plugins || args[args.indexOf("plugins") - 1] !== "--disable");
+// The config has no such server, so its entry has to say what it is.
+const named = args.find((arg) => arg.includes('"from-plugin"='));
+const field = says.plugin === "stdio" ? "command" : "url";
+if (named && !named.includes('"from-plugin"={enabled=false,' + field + "=")) process.exit(1);
 if (args.includes("app-server")) {
   if (says.noAnswer) process.exit(0);
-  process.stdout.write('{"id":1,"result":{}}\\n{"method":"other"}\\n');
+  process.stdout.write('Update available!\\n{"id":1,"result":{}}\\n{"method":"other"}\\n');
   const web_search = says.webSearch ?? (limited ? "disabled" : "cached");
-  const config = { web_search, project_doc_max_bytes: limited ? 0 : 32768 };
-  const line = JSON.stringify({ id: 2, result: { config } }) + "\\n";
+  const config = { web_search, project_doc_max_bytes: limited ? 0 : 32768, features: says.set ?? {} };
+  const origins = { "features.shell_tool": { name: { type: says.ignoresLimits ? "user" : "sessionFlags" } } };
+  for (const [name, value] of Object.entries(says.set ?? {})) {
+    const inner = typeof value === "object" ? "." + Object.keys(value)[0] : "";
+    origins["features." + name + inner] = { name: { type: "user" } };
+  }
+  const line = JSON.stringify({ id: 2, result: { config, origins } }) + "\\n";
+  const second = says.noRequirements
+    ? { id: 3, error: { code: -32600 } }
+    : { id: 3, result: { requirements: says.pins ? { featureRequirements: says.pins } : null } };
   // In two pieces, and gone only once its input ends, as the real one.
   process.stdout.write(line.slice(0, 20));
-  setTimeout(() => process.stdout.write(line.slice(20)), 20);
+  setTimeout(() => process.stdout.write(line.slice(20) + JSON.stringify(second) + "\\n"), 20);
   process.stdin.resume();
   process.stdin.on("end", () => process.exit(0));
 } else if (args.includes("features")) {
-  console.log("shell_tool  stable  " + !limited);
+  if (says.listsNothing) process.exit(0);
+  console.log("shell_tool  stable  " + (says.ignoresLimits || !off));
   console.log("tool_call_mcp_elicitation  stable  true");
+  if (says.plugin) console.log("plugins  stable  " + plugin);
+  for (const name of says.keepsOn ?? []) console.log(name + "  stable  true");
 } else {
   if (says.broken) { console.error("bad config: secret-value"); process.exit(1); }
   const enabled = !limited || fs.existsSync(path.join(__dirname, "added"));
-  console.log(JSON.stringify([{ name: "notes", enabled }]));
+  const servers = [{ name: "notes", enabled }];
+  if (plugin || named) {
+    const transport = { type: field === "url" ? "streamable_http" : "stdio" };
+    servers.push({ name: "from-plugin", enabled: !named || !!says.pluginStays, transport });
+  }
+  console.log(JSON.stringify(servers));
 }
 `;
   const says = (over: object = {}) =>
@@ -294,8 +400,72 @@ if (args.includes("app-server")) {
     expect(await launch()).toMatchObject({ ok: false, code: "config-conflict" });
   });
 
-  it("does not start a version nobody tested, or one that is missing", async () => {
-    says({ version: "codex-cli 0.181.0" });
+  it("starts a version nobody has tested, with a feature nobody has heard of", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    says({ version: "codex-cli 1.7.0-alpha.2", keepsOn: ["only_told_once"] });
+    const found = await launch();
+    if (!found.ok) throw new Error(found.detail);
+    expect(found.version).toBe("1.7.0-alpha.2");
+    expect(JSON.parse(found.env.CODEX_CONFIG ?? "").features).toEqual({
+      shell_tool: false,
+      tool_call_mcp_elicitation: true,
+      only_told_once: false,
+    });
+    expect(await found.recheck?.()).toBeNull();
+    const lines = log.mock.calls.filter(([line]) => String(line).includes("only_told_once"));
+    expect(lines).toHaveLength(1);
+    // One that cannot say what a company pins starts too.
+    says({ version: "codex-cli 1.7.0", keepsOn: ["brand_new"], noRequirements: true });
+    expect(await launch()).toMatchObject({ ok: true });
+    log.mockRestore();
+  });
+
+  it("starts one with a plugin that brings its own server, and switches both off", async () => {
+    for (const [plugin, nowhere] of [
+      ["http", { url: "https://none.invalid/" }],
+      ["stdio", { command: "/none.invalid/none" }],
+    ] as const) {
+      says({ plugin });
+      const found = await launch();
+      if (!found.ok) throw new Error(found.detail);
+      expect(JSON.parse(found.env.CODEX_CONFIG ?? "")).toMatchObject({
+        features: { plugins: false },
+        mcp_servers: { notes: { enabled: false }, "from-plugin": { enabled: false, ...nowhere } },
+      });
+    }
+  });
+
+  it("does not start one whose plugin stays on, or whose plugin's server does", async () => {
+    for (const how of [{ pins: { plugins: true } }, { pluginStays: true }]) {
+      says({ plugin: true, ...how });
+      expect(await launch(), JSON.stringify(how)).toMatchObject({
+        ok: false,
+        code: "config-conflict",
+      });
+    }
+  });
+
+  it("starts one whose config has a dead name switched off, not one switched on", async () => {
+    says({ keepsOn: ["brand_new"], set: { dead_name: false } });
+    expect(await launch()).toMatchObject({ ok: true });
+    for (const set of [{ dead_name: true }, { brand_new: true }, { brand_new: { depth: 2 } }]) {
+      says({ keepsOn: ["brand_new"], set });
+      expect(await launch()).toMatchObject({ ok: false, code: "config-conflict" });
+      // Also when it does not answer about pins.
+      says({ keepsOn: ["brand_new"], set, noRequirements: true });
+      expect(await launch()).toMatchObject({ ok: false, code: "config-conflict" });
+    }
+  });
+
+  it("does not start one whose unknown feature a company pins, or that lists none", async () => {
+    says({ keepsOn: ["brand_new"], pins: { brand_new: true } });
+    expect(await launch()).toMatchObject({ ok: false, code: "config-conflict" });
+    says({ listsNothing: true });
+    expect(await launch()).toMatchObject({ ok: false, code: "config-unreadable" });
+  });
+
+  it("does not start one that is too old, or missing", async () => {
+    says({ version: "codex-cli 0.164.0" });
     expect(await launch()).toMatchObject({ ok: false, code: "unsupported-version" });
     fs.rmSync(path.join(dir, "codex"));
     expect(await launch()).toMatchObject({ ok: false, code: "cli-missing" });

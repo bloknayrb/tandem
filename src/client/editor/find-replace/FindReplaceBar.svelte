@@ -337,7 +337,7 @@ async function handleReplaceAll() {
       tabindex="-1"
       aria-modal="false"
       aria-label="Find and replace"
-      class="fr"
+      class="fr console-bar"
       class:no-match={noMatch}
       onkeydown={handleKeydown}
     >

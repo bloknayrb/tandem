@@ -391,7 +391,7 @@ function handleBrowse() {
 >
   <div
     style="background: var(--tandem-surface); border: 1px solid var(--tandem-border); border-radius: var(--tandem-r-5); box-shadow: var(--tandem-shadow-3); width: 440px; padding: 20px;"
-    data-testid="file-open-dialog"
+    class="console-window" data-testid="file-open-dialog"
   >
     <div style="display: flex; justify-content: space-between; margin-bottom: 16px;">
       <h3 style="margin: 0; font-size: 15px; font-weight: 600; color: var(--tandem-fg);">
@@ -502,7 +502,7 @@ function handleBrowse() {
             Recent
           </span>
           <button
-            data-testid="clear-recent-files"
+            class="console-bare" data-testid="clear-recent-files"
             onclick={handleClearRecent}
             type="button"
             style="background: none; border: none; color: var(--tandem-fg-subtle); font-size: 11px; cursor: pointer; padding: 0; text-decoration: underline;"
@@ -521,7 +521,7 @@ function handleBrowse() {
             {@const dir = parts.slice(0, -1).join("/") || "/"}
             <button
               type="button"
-              data-testid={`recent-file-${i}`}
+              class="console-bare" data-testid={`recent-file-${i}`}
               onclick={() => openByPath(p)}
               style="background: none; border: none; padding: 6px 8px; border-radius: var(--tandem-r-2); cursor: pointer; text-align: left; display: flex; flex-direction: column; gap: 1px;"
               onmouseenter={(e) => {
@@ -548,7 +548,7 @@ function handleBrowse() {
     <div data-testid="sessions-section" style="margin-top: 16px;">
       <button
         type="button"
-        data-testid="sessions-toggle"
+        class="console-bare" data-testid="sessions-toggle"
         bind:this={sessionsToggleEl}
         onclick={toggleSessions}
         aria-expanded={sessionsExpanded}
@@ -621,7 +621,7 @@ function handleBrowse() {
               </button>
             {:else}
               <button
-                data-testid="sessions-clear-all"
+                class="console-bare" data-testid="sessions-clear-all"
                 {@attach focusIfDisarmed(CLEAR_ALL_FOCUS_KEY)}
                 onclick={() => {
                   if (actionInFlight) return;
@@ -650,7 +650,7 @@ function handleBrowse() {
               >
                 <button
                   type="button"
-                  data-testid="session-reopen"
+                  class="console-bare" data-testid="session-reopen"
                   onclick={() => openByPath(session.filePath)}
                   title={session.filePath}
                   style="flex: 1; min-width: 0; background: none; border: none; padding: 0; cursor: pointer; text-align: left; display: flex; flex-direction: column; gap: 1px;"

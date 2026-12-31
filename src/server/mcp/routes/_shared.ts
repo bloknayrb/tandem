@@ -155,7 +155,7 @@ const API_ERRORS: Readonly<Record<string, { status: number; label?: string }>> =
 
   READ_ONLY: { status: 403, label: "READ_ONLY" },
   // Convert's permission classification (#1796): EACCES/EPERM from the
-  // `fs.access` probe or the write — a distinct producer from the raw
+  // probe for a free name or the write — a distinct producer from the raw
   // `EACCES` errno below, but the same actionable meaning.
   PERMISSION_DENIED: { status: 403, label: "PERMISSION_DENIED" },
   EACCES: { status: 403, label: "PERMISSION_DENIED" },
@@ -164,9 +164,10 @@ const API_ERRORS: Readonly<Record<string, { status: number; label?: string }>> =
   NOT_RENAMABLE: { status: 409 },
   ALREADY_EXISTS: { status: 409 },
   RENAME_IN_PROGRESS: { status: 409 },
+  COMMENTS_UNREAD: { status: 409 },
   RELOAD_IN_PROGRESS: { status: 409, label: "RELOAD_IN_PROGRESS" },
   EXTERNAL_CONFLICT: { status: 409, label: "EXTERNAL_CONFLICT" },
-  // `findAvailablePath` (convert.ts) exhausted its numbered-suffix budget.
+  // `firstFree` (new-file-beside.ts) exhausted its numbered-suffix budget.
   // Its own label, not folded onto EXTERNAL_CONFLICT: the two are different
   // conditions ("the file changed under us" vs. "every candidate name was
   // already taken") and a caller can only act on CONFLICT by renaming, not
@@ -275,7 +276,7 @@ export function sendApiError(res: Response, err: unknown): void {
  */
 export const GENERIC_ERROR_MESSAGE: Record<string, string> = {
   NOT_FOUND: "The requested file was not found.",
-  NO_DOCUMENT: "No document is open.",
+  NO_DOCUMENT: "No document is open, or the one named is not open.",
   INVALID_PATH: "The path is not valid.",
   BAD_REQUEST: "The request was not valid.",
   FORMAT_ERROR: "The file is not valid for its format.",

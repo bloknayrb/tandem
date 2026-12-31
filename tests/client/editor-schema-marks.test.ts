@@ -1,9 +1,9 @@
 import { type AnyExtension, Editor } from "@tiptap/core";
-import Collaboration from "@tiptap/extension-collaboration";
 import StarterKit from "@tiptap/starter-kit";
 import { afterEach, describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
+import { editorCollaboration } from "../../src/client/editor/extensions/collaboration";
 
 /**
  * The editor schema MUST register a mark for every name a stored document can
@@ -51,7 +51,7 @@ function mount(extensions: AnyExtension[], ydoc?: Y.Doc): Editor {
   document.body.appendChild(container);
   const editor = new Editor({
     element: container,
-    extensions: ydoc ? [...extensions, Collaboration.configure({ document: ydoc })] : extensions,
+    extensions: ydoc ? [...extensions, editorCollaboration(ydoc)] : extensions,
   });
   mounted.push({ editor, container });
   return editor;

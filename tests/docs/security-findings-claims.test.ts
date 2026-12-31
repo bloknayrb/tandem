@@ -1,6 +1,7 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { claudeMdFiles } from "./claude-md-files.js";
 
 /**
  * `CLAUDE.md` states a COUNT of open security findings and then enumerates
@@ -341,6 +342,11 @@ describe("open security-findings claims (CLAUDE.md vs docs/security.md)", () => 
  * recorded here — the exemption and the rule are the same sentence.
  */
 const CLOSED_NOT_IN_CLAUDE_MD = [
+  { issue: 1829, why: "tracker for #1745/#1746: FIXED AND VERIFIED by execution; not counted" },
+  { issue: 1292, why: "the last HIGH: FIXED and CLOSED 2026-09-08; entry kept for the mechanism" },
+  // Not closed: an open tracker that #1654's entry cites. The last test below stops this row from
+  // excusing an entry of its own.
+  { issue: 1671, why: "the revisit issue of accepted #1654, which the bullet does carry" },
   // Retained under the closed-findings heading because the mechanism is load-bearing for the
   // entry above it; closed findings are deliberately not carried in CLAUDE.md's bullet at all.
   { issue: 1537, why: "hyphenated-scheme render bypass — CLOSED, kept for the mechanism" },
@@ -391,5 +397,116 @@ describe("the register does not outgrow CLAUDE.md's enumeration", () => {
         "the enumeration (and move the count word), or add a row to CLOSED_NOT_IN_CLAUDE_MD " +
         "with a written reason if the finding is closed.",
     ).toEqual([]);
+  });
+
+  it("the #1671 exemption covers a citation, never an entry of its own", () => {
+    const heads = entryOpenings().map((opening) => issueRefsAtTopLevel(opening)[0]);
+    expect(heads, "control: read the entries' own issues").toContain(1654);
+    expect(heads).not.toContain(1671);
+  });
+});
+
+/**
+ * The root bullet gives each finding one line: its number and what would undo it. The bound
+ * itself lives in the register and in the CLAUDE.md of the folder whose code can break it
+ * (ADR-058, amended 2026-12-29). That only helps if the right folder file names the finding, so
+ * each register entry lists the files that can undo it, and this checks the list both ways.
+ */
+describe("a finding's bound is in front of whoever edits the code it depends on", () => {
+  const MARKER = "**Files to watch:**";
+
+  /** Every not-counted finding in the root bullet, with the paths its register entry lists. */
+  function watched(): Map<number, string[]> {
+    const out = new Map<number, string[]>();
+    // An entry runs from its bullet to the next top-level bullet or heading.
+    const entries = registerSection().split(/\n(?=- |#{2,3} )/);
+    for (const n of issueRefsAtTopLevel(segments().notCounted)) {
+      const paths = entries
+        .filter((e) => e.startsWith(`- **[#${n}](`))
+        .flatMap((e) => e.split("\n").filter((l) => l.trim().startsWith(MARKER)))
+        .flatMap((l) => [...l.matchAll(/`([^`]+)`/g)].map((m) => m[1]));
+      out.set(n, paths);
+    }
+    return out;
+  }
+
+  it("every accepted or unverified finding lists files to watch, and they exist", () => {
+    const list = [...watched()];
+    expect(list.length, "derived no findings at all").toBeGreaterThan(20);
+    expect(
+      list.filter(([, paths]) => paths.length === 0).map(([n]) => n),
+      `these entries in docs/security.md have no "${MARKER}" line`,
+    ).toEqual([]);
+    const gone = list.flatMap(([n, paths]) =>
+      paths.filter((p) => !existsSync(join(REPO_ROOT, p))).map((p) => `#${n}: ${p}`),
+    );
+    expect(gone, "watched paths that no longer exist; follow the code to its new home").toEqual([]);
+  });
+
+  /** A finding with no watched path under any folder file needs a row here, with its reason. */
+  const NO_FOLDER_FILE: number[] = [];
+
+  it("a folder CLAUDE.md that loads for each watched file has the finding's own bullet", () => {
+    const folders = claudeMdFiles()
+      .filter((rel) => rel !== "CLAUDE.md")
+      .map((rel) => ({
+        dir: rel.slice(0, -"CLAUDE.md".length),
+        lines: readFileSync(join(REPO_ROOT, rel), "utf-8").split("\n"),
+      }));
+    // Its own bullet, not a mention: #2410's text cites #2404, which hid #2404's missing line.
+    // The length floor refuses a bare `- #1654.`, which names the finding and says nothing.
+    const hasBullet = (lines: string[], n: number) =>
+      lines.some(
+        (l) => new RegExp(`^- (?:fixed, unverified: )?#${n}(?!\\d)`).test(l) && l.length > 60,
+      );
+    const missing: string[] = [];
+    const unplaced: number[] = [];
+    for (const [n, paths] of watched()) {
+      let placed = false;
+      for (const p of paths) {
+        const loading = folders.filter(({ dir }) => p.startsWith(dir));
+        // A path outside every folder file (docs/, scripts/, a root config) has only the root's
+        // one-line trigger.
+        if (loading.length === 0) continue;
+        placed = true;
+        if (!loading.some(({ lines }) => hasBullet(lines, n))) missing.push(`#${n}: ${p}`);
+      }
+      if (!placed && !NO_FOLDER_FILE.includes(n)) unplaced.push(n);
+    }
+    expect(missing, "add the finding's bound to that folder's CLAUDE.md").toEqual([]);
+    expect(unplaced, "no watched path of these is under a folder with a CLAUDE.md").toEqual([]);
+  });
+
+  it("the root says, for every finding, what would undo it or what is unchecked", () => {
+    // `#A (…)`. A few share one parenthesis, named here so a finding that loses its own cannot
+    // pass by borrowing its neighbour's.
+    const shared = [
+      [2245, 2340, 2341],
+      [2804, 2015],
+      [2811, 2839],
+    ];
+    const text = segments().notCounted;
+    const bare = issueRefsAtTopLevel(text).filter((n) => {
+      const last = shared.find((g) => g.includes(n))?.at(-1) ?? n;
+      return !new RegExp(`#${last} \\([^)]{8,}`).test(text);
+    });
+    expect(bare, "these findings carry no trigger in CLAUDE.md").toEqual([]);
+  });
+
+  it("the fixed-but-unverified count word matches the enumeration", () => {
+    const text = segments().notCounted;
+    const label = "**Fixed but unverified:**";
+    const start = indexAtTopLevel(text, label);
+    if (start === -1) {
+      expect(claimBullet()).not.toMatch(/fixed-but-unverified/);
+      return;
+    }
+    const rest = text.slice(start);
+    const end = indexAtTopLevel(rest, "**Accepted");
+    const n = issueRefsAtTopLevel(end === -1 ? rest : rest.slice(0, end)).length;
+    expect(NUMBER_WORDS[n], `no number word for ${n} unverified findings`).toBeTruthy();
+    expect(claimBullet().toLowerCase()).toContain(
+      `${NUMBER_WORDS[n].toLowerCase()} ${n === 1 ? "is" : "are"} fixed-but-unverified`,
+    );
   });
 });

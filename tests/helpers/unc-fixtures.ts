@@ -26,7 +26,7 @@
  * Add a newly-found spelling HERE and every guard's test picks it up.
  *
  * The Rust guards keep their own copies — no cross-language sharing is
- * available — so `src-tauri/src/cowork_workspace_scan.rs` and `lib.rs` must be
+ * available — so `src-tauri/src/cowork_workspace_scan.rs` and `open_candidate.rs` must be
  * updated by hand when this list grows.
  */
 

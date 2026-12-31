@@ -10,9 +10,17 @@ import {
   normalizeHighlightColor,
   Y_MAP_ANNOTATIONS,
 } from "../../../shared/constants";
+import type { PmRangeResult } from "../../../shared/positions/index";
 import { atMapKey, sanitizeAnnotation } from "../../../shared/sanitize";
+import { snapshotContradicts } from "../../../shared/snapshot";
 import type { Annotation } from "../../../shared/types";
-import { annotationToPmRange, pmAnchorLookup, wholeCharacters } from "../../positions";
+import {
+  annotationToPmRange,
+  flatTextForPmRange,
+  pmAnchorLookup,
+  pmDocFlatText,
+  wholeCharacters,
+} from "../../positions";
 import { agentColor } from "../../utils/agent-color";
 import { agentBylineLabel, CLAUDE_AGENT_LABEL } from "../../utils/agentLabel";
 
@@ -106,6 +114,25 @@ export function renderedDecorationType(rawType: unknown): keyof DecorationVisibi
 }
 
 /**
+ * Can a mark be drawn at a resolved range? Not at an empty or impossible one, nor
+ * where a stored offset has other text on it than the record's own: that is only
+ * where its words once were, and the card still shows them. A live anchor follows
+ * its text through edits, so its text is not compared. A margin line follows the
+ * same rule, so there is one exactly where there is a mark to lead to.
+ */
+export function drawableRanges(doc: PmNode): (ann: Annotation, at: PmRangeResult) => boolean {
+  let flat: string | undefined;
+  return (ann, { from, to, method }) => {
+    if (from >= to || from < 0 || to > doc.content.size) return false;
+    if (method === "rel" || ann.textSnapshot === undefined) return true;
+    // `snapshotContradicts` says the same, with a console warning: here one per keystroke.
+    if (typeof ann.textSnapshot !== "string") return false;
+    flat ??= pmDocFlatText(doc);
+    return !snapshotContradicts(ann, flatTextForPmRange(doc, from, to, flat));
+  };
+}
+
+/**
  * Build a DecorationSet from all pending annotations in the Y.Map.
  */
 function buildDecorations(
@@ -117,9 +144,9 @@ function buildDecorations(
   activeId: string | null,
 ): DecorationSet {
   const decorations: Decoration[] = [];
-  const maxPos = doc.content.size;
   // One lookup for the whole build: `doc` and `ydoc` do not change inside it.
   const lookup = ydoc ? pmAnchorLookup(ydoc, doc) : undefined;
+  const isDrawable = drawableRanges(doc);
   const whole = wholeCharacters(doc);
 
   annotationsMap.forEach((value, key) => {
@@ -150,8 +177,7 @@ function buildDecorations(
 
     const { from, to } = whole(resolved);
 
-    // Skip invalid ranges
-    if (from >= to || from < 0 || to > maxPos) return;
+    if (!isDrawable(ann, resolved)) return;
 
     let attrs: Record<string, string> = {};
 

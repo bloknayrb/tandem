@@ -97,10 +97,17 @@ class MockEventSource {
 }
 
 describe("AcpPermissionCard", () => {
-  beforeEach(() => void vi.useFakeTimers());
+  let height = 200;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    height = 200;
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => height);
+  });
   afterEach(() => {
     cleanup();
     vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   const show = (over: Partial<AcpPermissionRequestView> = {}, props: object = {}) => {
@@ -159,21 +166,102 @@ describe("AcpPermissionCard", () => {
     expect(card.allow().disabled).toBe(true);
   });
 
+  it("starts the moment again when the user comes back to the window", async () => {
+    const card = show();
+    await card.settle();
+    expect(card.allow().disabled).toBe(false);
+    await fireEvent.focus(window);
+    expect(card.allow().disabled).toBe(true);
+    await card.settle();
+    expect(card.allow().disabled).toBe(false);
+  });
+
+  it("says there is more to read also where reading it turns nothing on", async () => {
+    let whole = 900;
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(() => whole);
+    const deny = makePermission().options.filter((o) => o.kind !== "allow_once");
+    for (const [over, props] of [
+      [{}, { aiDisabled: true }],
+      [{ blocked: "too-long" }, {}],
+      [{ options: deny }, {}],
+    ] as const) {
+      whole = 900;
+      expect(show(over, props).find("more")?.textContent?.trim()).toBe("Scroll to see the rest.");
+      cleanup();
+      whole = 200;
+      expect(show(over, props).find("more")).toBeNull();
+      cleanup();
+    }
+  });
+
   it("allows a long card only once it was read to its end", async () => {
     vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(900);
-    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(200);
-    try {
-      const card = show();
-      await card.settle();
-      expect(card.allow().disabled).toBe(true);
-      expect(card.container.textContent).toContain("Scroll to the end");
-      const body = card.container.querySelector(".acp-perm-body")!;
-      body.scrollTop = 700;
-      await fireEvent.scroll(body);
-      expect(card.allow().disabled).toBe(false);
-    } finally {
-      vi.restoreAllMocks();
+    const card = show();
+    await card.settle();
+    expect(card.allow().disabled).toBe(true);
+    // The button says why it is off, by the line that says there is more.
+    const more = card.find("more")!;
+    expect(more.textContent?.trim()).toBe("Scroll to the end to turn on Allow once.");
+    expect(card.allow().getAttribute("aria-describedby")).toBe(more.id);
+    expect(card.allow().title).toBe(more.textContent?.trim());
+    const body = card.container.querySelector(".acp-perm-body")!;
+    body.scrollTop = 700;
+    await fireEvent.scroll(body);
+    expect(card.allow().disabled).toBe(false);
+    expect(card.find("more")).toBeNull();
+    expect(card.allow().hasAttribute("aria-describedby")).toBe(false);
+  });
+
+  it("does not count a card as shown or read while the chat is behind another tab", async () => {
+    let resized = () => {};
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: () => void) {
+          resized = cb;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    let whole = 0;
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(() => whole);
+    height = 0;
+    const card = show();
+    await card.settle();
+    expect(card.allow().disabled).toBe(true);
+
+    // The tab opens on a card that is too tall to show whole.
+    [height, whole] = [200, 900];
+    resized();
+    await card.settle();
+    expect(card.allow().disabled).toBe(true);
+    expect(card.find("more")).not.toBeNull();
+
+    // Looking at another tab halfway through doesn't lose the place.
+    const body = card.container.querySelector(".acp-perm-body")!;
+    body.scrollTop = 100;
+    for (const h of [0, 200]) {
+      height = h;
+      resized();
+      await vi.advanceTimersByTimeAsync(0);
     }
+    expect(body.scrollTop).toBe(100);
+
+    // One that fits still waits for its moment on screen, each time it appears.
+    whole = 200;
+    resized();
+    await card.settle();
+    expect(card.allow().disabled).toBe(false);
+    height = 0;
+    resized();
+    await vi.advanceTimersByTimeAsync(0);
+    height = 200;
+    resized();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(card.allow().disabled).toBe(true);
+    await card.settle();
+    expect(card.allow().disabled).toBe(false);
   });
 
   it.each(["waiting-for-details", "too-long", "unknown-target", "details-disagree"] as const)(
@@ -194,6 +282,25 @@ describe("AcpPermissionCard", () => {
     expect(card.allow().disabled).toBe(true);
     expect(card.deny().disabled).toBe(false);
     expect(card.find("waiting")?.textContent?.trim()).toBe("2 more waiting");
+    expect(card.find("ai-off")?.textContent?.trim()).toBe("AI features are off");
+    expect(card.allow().getAttribute("aria-describedby")).toBe(card.find("ai-off")?.id);
+  });
+
+  it("says on a save what Deny does and doesn't do to the file", () => {
+    const save = (saving?: "by-itself" | "when-asked") => {
+      const target = { name: "plan.md", detail: "/home/u/plan.md", saving };
+      const { find } = show({ tool: "tandem_save", fields: [], target });
+      const text = find("saving")?.textContent?.trim();
+      cleanup();
+      return text;
+    };
+    expect(save("by-itself")).toBe(
+      "Tandem normally saves this file by itself about once a minute, including changes you allowed. Deny only stops OpenCode from saving it now.",
+    );
+    expect(save("when-asked")).toBe(
+      "Tandem doesn't save this kind of file by itself. If you deny, the file stays as it is until it is saved.",
+    );
+    expect(save()).toBeUndefined();
   });
 
   it("has words for every tool that asks", () => {
@@ -207,40 +314,47 @@ describe("AcpPermissionCard", () => {
 describe("AcpChatControls", () => {
   afterEach(() => cleanup());
 
-  it("renders OpenCode status bar, Cancel while busy, permission card, and live region", async () => {
-    const onCancel = vi.fn();
-    const { container } = render(AcpChatControls, {
-      props: {
-        enabled: true,
-        aiDisabled: false,
-        localPeriod: false,
-        controls: {
-          agentName: "OpenCode",
-          pickup: { agentName: "OpenCode", state: "busy", pendingPermissions: 1 },
-          status: makeStatus({ state: "busy", pendingPermissionCount: 1 }),
-          pendingPermissions: [makePermission()],
-          waitingPermissions: 1,
-          permissionAnnouncement: "OpenCode asks for your permission: change text in plan.md",
-          decidingPermissionId: null,
-          permissionError: null,
-          onStart: vi.fn(),
-          onStop: vi.fn(),
-          onCancel,
-          onDecidePermission: vi.fn(),
+  // The polled status can still say what was true before the turn began.
+  it.each(["busy", "ready", "stopped"] as const)(
+    "shows Cancel, the card and the live region while a card waits (status %s)",
+    async (state) => {
+      const onCancel = vi.fn();
+      const { container } = render(AcpChatControls, {
+        props: {
+          enabled: true,
+          aiDisabled: false,
+          localPeriod: false,
+          controls: {
+            agentName: "OpenCode",
+            pickup: { agentName: "OpenCode", state: "busy", pendingPermissions: 1 },
+            status: makeStatus({ state, pendingPermissionCount: 1 }),
+            pendingPermissions: [makePermission()],
+            waitingPermissions: 1,
+            permissionAnnouncement: "OpenCode asks for your permission: change text in plan.md",
+            decidingPermissionId: null,
+            permissionError: null,
+            onStart: vi.fn(),
+            onStop: vi.fn(),
+            onCancel,
+            onDecidePermission: vi.fn(),
+          },
         },
-      },
-    });
+      });
 
-    expect(container.querySelector("[data-testid='acp-chat-status']")?.textContent?.trim()).toBe(
-      "OpenCode · 2 permissions",
-    );
-    const cancelBtn = container.querySelector<HTMLButtonElement>("[data-testid='acp-chat-cancel']");
-    expect(cancelBtn).not.toBeNull();
-    await fireEvent.click(cancelBtn!);
-    expect(onCancel).toHaveBeenCalledTimes(1);
-    expect(container.querySelector("[data-testid='acp-permission-dock']")).not.toBeNull();
-    expect(container.querySelector("[data-testid='acp-permission-live']")).not.toBeNull();
-  });
+      expect(container.querySelector("[data-testid='acp-chat-status']")?.textContent?.trim()).toBe(
+        "OpenCode · 2 permissions",
+      );
+      const cancelBtn = container.querySelector<HTMLButtonElement>(
+        "[data-testid='acp-chat-cancel']",
+      );
+      expect(cancelBtn).not.toBeNull();
+      expect(container.querySelector("[data-testid='acp-chat-stop']")).toBeNull();
+      await fireEvent.click(cancelBtn!);
+      expect(onCancel).toHaveBeenCalledTimes(1);
+      expect(container.querySelector("[data-testid='acp-permission-dock']")).not.toBeNull();
+      expect(container.querySelector("[data-testid='acp-permission-live']")).not.toBeNull();
+    },
+  );
 });
 
 describe("SettingsManagedAgentSection", () => {
@@ -761,7 +875,14 @@ describe("ACP pure view helpers & App wiring pins", () => {
     expect(acpStatusView(makeStatus({ state: "starting" }), 0, true)?.tone).toBe("busy");
     expect(acpStatusView(makeStatus({ state: "unlicensed" }), 0, true)?.tone).toBe("muted");
     expect(acpStatusView(makeStatus({ state: "error" }), 0, true)?.tone).toBe("error");
-    expect(acpStatusView(makeStatus({ state: "stopped" }), 0, true)?.tone).toBe("muted");
+    const stopped = (over: Partial<AcpStatusResponse> = {}) =>
+      acpStatusView(makeStatus({ state: "stopped", ...over }), 0, true);
+    expect(stopped()).toMatchObject({ tone: "muted", detail: "It starts when you write to it." });
+    // Writing to it starts nothing before the first setup is finished.
+    expect(stopped({ waitsForSetup: true })?.detail).toBe(
+      "It can start once you finish setting up Tandem.",
+    );
+    expect(stopped({ waitsForSetup: true, startMode: "off" })?.detail).toContain("in Settings");
     expect(acpStatusView(makeStatus({ state: "busy" }), 2, true)).toMatchObject({
       label: "OpenCode · 2 permissions",
       tone: "attention",

@@ -25,6 +25,7 @@ import {
   serializeContainer,
 } from "./container.js";
 import { FILE_FACES_MAX, FILE_FONTS_MAX_BYTES, rebuildFile } from "./fonts/rebuild.js";
+import { pushAll } from "./push-all.js";
 
 const FONT_TYPES = new Set(["font/ttf", "font/otf"]);
 
@@ -80,7 +81,7 @@ export function fontAssetSignature(container: PmdContainer): string {
   for (const section of container.sections) {
     if (section.name !== "asset") continue;
     parts.push(section.marker);
-    if (FONT_TYPES.has(section.marker.split(" ")[2] ?? "")) parts.push(...section.lines);
+    if (FONT_TYPES.has(section.marker.split(" ")[2] ?? "")) pushAll(parts, section.lines);
   }
   return parts.join("\n");
 }
@@ -151,6 +152,9 @@ export function rebuildFonts(assets: FontAsset[], clock?: () => number): FontsOu
   return { ok: true, families, faces: names.map((family, i) => ({ family, bytes: r.faces[i] })) };
 }
 
+/** An asset's bytes as its section holds them. */
+export const base64Lines = (b64: string): string[] => b64.match(/.{1,76}/g) ?? [b64];
+
 /**
  * `text` with each font asset `faces` names replaced by those bytes, for the
  * engine to lay out with the faces the window draws (ADR-063 rule 5). Null
@@ -167,8 +171,7 @@ export function withFaces(text: string, faces: Record<string, Uint8Array>): stri
     if (!FONT_TYPES.has(type)) return section;
     const bytes = Object.hasOwn(faces, id) ? faces[id] : undefined;
     if (!bytes) return null;
-    const b64 = Buffer.from(bytes).toString("base64");
-    return { ...section, lines: b64.match(/.{1,76}/g) ?? [b64] };
+    return { ...section, lines: base64Lines(Buffer.from(bytes).toString("base64")) };
   });
   if (sections.includes(null)) return null;
   return serializeContainer({

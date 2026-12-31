@@ -12,7 +12,6 @@ import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { mdastToYDoc, yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js";
 import { parseBody } from "../../src/server/file-io/pmd/blocks.js";
-import { PMD_SPEC_COMMIT } from "../../src/server/file-io/pmd/container.js";
 import { loadPmd, savePmd } from "../../src/server/file-io/pmd/file.js";
 import { newReport, writeBlock } from "../../src/server/file-io/pmd/write.js";
 import { parseInlines } from "../../src/shared/pmd/inlines.js";
@@ -52,12 +51,6 @@ function itemsOf(body: string): ListItem[] {
 function firstList(tree: Root): List {
   return tree.children.find((n) => n.type === "list") as List;
 }
-
-describe("PMD spec pin", () => {
-  it("follows spec aad68c6", () => {
-    expect(PMD_SPEC_COMMIT).toBe("aad68c6774784d691399dc9e8d56916895a8176b");
-  });
-});
 
 describe("struck text (SPEC 3.3, e097755)", () => {
   it("reads a run of two tildes or of one on each side as struck text", () => {

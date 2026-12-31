@@ -42,7 +42,7 @@ interface Span {
 }
 
 /** A paragraph, heading or table cell: what holds marks. */
-interface Leaf {
+export interface Leaf {
   path: number[];
   children: PhrasingContent[];
   /** The leaf holding `children` instead, as a block that can stand alone. */
@@ -87,7 +87,7 @@ function spotOf(diskBody: string, edited: Root): PmdSaveSpot | undefined {
 }
 
 /** Can these blocks be saved as a whole file of their own? */
-function savesAlone(blocks: RootContent[]): boolean {
+export function savesAlone(blocks: RootContent[]): boolean {
   try {
     mergeBody("", { type: "root", children: blocks });
     return true;
@@ -210,8 +210,31 @@ function rebuild(runs: Run[], kept: Span[], spaces: number[]): PhrasingContent[]
   return out;
 }
 
+/**
+ * A leaf's content with every mark that can be written there and no other, for
+ * a copy, which may leave one off. Null when its marks are not what is wrong.
+ */
+export function writableMarks(leaf: Leaf): PhrasingContent[] | null {
+  const runs = runsOf(leaf.children);
+  const spans = spansOf(runs);
+  const saves = (marks: Span[]) => savesAlone([leaf.as(rebuild(runs, marks, []))]);
+  if (!saves([])) return null;
+  let kept: Span[] = [];
+  // By halves: a paragraph can hold hundreds, and most are not at fault.
+  const add = (more: Span[]) => {
+    if (more.length === 0) return;
+    if (saves([...kept, ...more])) kept = [...kept, ...more];
+    else if (more.length > 1) {
+      add(more.slice(0, more.length >> 1));
+      add(more.slice(more.length >> 1));
+    }
+  };
+  add(spans);
+  return kept.length < spans.length ? rebuild(runs, kept, []) : null;
+}
+
 /** Every paragraph, heading and table cell, in document order. */
-function leavesOf(nodes: RootContent[], prefix: number[] = []): Leaf[] {
+export function leavesOf(nodes: RootContent[], prefix: number[] = []): Leaf[] {
   return nodes.flatMap((node, k): Leaf[] => {
     const path = [...prefix, k];
     switch (node.type) {
@@ -239,7 +262,7 @@ function leavesOf(nodes: RootContent[], prefix: number[] = []): Leaf[] {
   });
 }
 
-const whole = (leaf: Leaf) => leaf.as(leaf.children);
+export const whole = (leaf: Leaf) => leaf.as(leaf.children);
 
 /** In one pass: a scratch Y.Doc per block would be slow for a long document. */
 const keysOf = (blocks: RootContent[]) => canonicalize(blocks).map(keyOf);

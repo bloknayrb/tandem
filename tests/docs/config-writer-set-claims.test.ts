@@ -327,10 +327,13 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // unlinking it. Both destinations are inside Tandem's OWN annotations dir —
   // no Claude config file is reachable from either — so this is a census
   // update, not a widening of the accepted scope in docs/security.md.
-  "src/server/annotations/store.ts": 6,
+  "src/server/annotations/store.ts": 3,
+  // The three `fs.rename` moves of store.ts, now one in `moveAside`. The same
+  // files in the same folder, no scope change.
+  "src/server/annotations/write-retry.ts": 1,
   // The `fs.copyFile` above, moved out of store.ts with `preservePartialEnvelope`
   // (#2777). Same destination, no scope change.
-  "src/server/annotations/partial-envelope.ts": 1,
+  "src/server/annotations/partial-envelope.ts": 2,
   // #2009: rename recovery's bounded READ of its target envelope's head, an
   // `fs.open(file, "r")`. The idiom list counts every `fs.open`
   // conservatively; this one writes nothing, and never a Claude config, so the
@@ -398,6 +401,13 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // list counts every `fs.open` conservatively; this one writes nothing, and
   // never a Claude config, so the accepted #1599 scope is unchanged.
   "src/server/mcp/routes/compare.ts": 1,
+  // A document's copy in another format, beside the document: the empty
+  // file that takes the name, the write over it, its Windows internet mark, and
+  // the bounded read of the original's. Never a Claude config, so the accepted
+  // #1599 scope is unchanged.
+  "src/server/file-io/new-file-beside.ts": 4,
+  // The pictures a document names, for such a copy: one bounded READ.
+  "src/server/file-io/document-pictures.ts": 1,
   // pmd-render PR A: `GET /api/pmd/view`'s bounded READ of an open `.pmd`, the
   // same `fs.open(O_RDONLY | O_NONBLOCK)` idiom as compare above. It writes
   // nothing, and never a Claude config, so the accepted #1599 scope is unchanged.
@@ -406,7 +416,6 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // `resolveWelcomeSamplePath()` names. A document, never a Claude config, so
   // the accepted #1599 scope is unchanged.
   "src/server/mcp/routes/replay-tutorial.ts": 1,
-  "src/server/mcp/convert.ts": 1,
   "src/server/mcp/document-service.ts": 3,
   "src/server/mcp/document.ts": 1,
   // The write of one restore triple (moved out of reload-family.ts with the

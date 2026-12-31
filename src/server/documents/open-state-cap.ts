@@ -29,6 +29,7 @@ import {
   MAX_DOCUMENT_STATE_BYTES,
   releaseUnservedDocument,
 } from "../yjs/provider.js";
+import { checkHiddenText } from "./hidden-text-told.js";
 import { type KeptBackup, keepUnsavedEdits, unsavedEditsText } from "./keep-unsaved.js";
 import { evictPartialDocState, loadContentIntoDoc } from "./populate.js";
 import { documentTooLargeError, syncStateBytes } from "./sync-state-cap.js";
@@ -186,6 +187,7 @@ export async function admitFileContent<R extends AdmittedRestore>(
     if (bytes > MAX_DOCUMENT_STATE_BYTES) {
       throw documentTooLargeError(fileName, bytes, restore.restored ? "session" : "open");
     }
+    if (restore.restored && format === "pmd") void checkHiddenText(doc, resolved);
     return { doc, restore };
   } catch (err) {
     // Nothing was admitted, whatever refused it: a size limit, a busy parser or a worker

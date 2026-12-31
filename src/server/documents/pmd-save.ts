@@ -72,7 +72,8 @@ export class PmdSaveRefusal extends Error {
 }
 
 export type PmdSaveOutcome =
-  | { kind: "written" | "unchanged"; notices: string[] }
+  /** `hidden`: the file holds hidden text (SPEC 4), whoever put it there. */
+  | { kind: "written" | "unchanged"; notices: string[]; hidden: boolean }
   | {
       kind: "skipped";
       skipCode: "FILE_MODIFIED" | "EXTERNAL_CONFLICT" | "SOURCE_MISSING" | "SAVE_IN_PROGRESS";
@@ -315,7 +316,8 @@ export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome
       `${left} ${counted(left, "comment", "comments")} couldn't be written into the file and ${counted(left, "stays", "stay")} in Tandem only.`,
     );
   }
-  if (!payload.changed) return { kind: "unchanged", notices };
+  const { hidden } = payload;
+  if (!payload.changed) return { kind: "unchanged", notices, hidden };
   if (Buffer.byteLength(payload.text) > MAX_FILE_SIZE) {
     throw new PmdSaveRefusal(
       `The saved file would be too large for Tandem to open. ${EXPORT_HINT}`,
@@ -361,5 +363,5 @@ export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome
     rearmWatch(docState.filePath);
   }
   laidOut.written();
-  return { kind: "written", notices };
+  return { kind: "written", notices, hidden };
 }

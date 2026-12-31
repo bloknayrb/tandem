@@ -861,10 +861,11 @@ describe("partially-readable file on load (#1791)", () => {
       .mockRejectedValueOnce(Object.assign(new Error("no space"), { code: "ENOSPC" }));
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      await createStore(HASH_A, { filePath: FILE_A }).load();
+      // Without a copy the file is the only one with those rows, so it isn't loaded.
+      const loading = createStore(HASH_A, { filePath: FILE_A }).load();
+      await expect(loading).rejects.toThrow(/1 unreadable annotation.*no copy was kept/);
       const lines = errorSpy.mock.calls.map((c) => c.map(String).join(" "));
-      expect(lines.some((l) => l.includes("a full copy was kept"))).toBe(false);
-      expect(lines.some((l) => l.includes("NOT preserved"))).toBe(true);
+      expect(lines.some((l) => l.includes("a copy of all its rows was kept"))).toBe(false);
     } finally {
       copySpy.mockRestore();
       errorSpy.mockRestore();
@@ -934,6 +935,41 @@ describe("repeated future-schema parks (#1791)", () => {
     expect(await fs.readFile(path.join(annotationsDir, archives[0] as string), "utf-8")).toContain(
       "CYCLE-1",
     );
+  });
+});
+
+describe("a damaged file that another load set aside first", () => {
+  it("is not taken for one that could not be read", async () => {
+    const target = path.join(getAnnotationsDir(), `${HASH_A}.json`);
+    await fs.mkdir(getAnnotationsDir(), { recursive: true });
+    await fs.writeFile(target, "{ not json");
+    const load = () => createStore(HASH_A, { filePath: FILE_A }).load();
+    const docs = await Promise.all([load(), load()]);
+    expect(docs.map((doc) => doc.annotations)).toEqual([[], []]);
+    expect((await fs.readdir(getAnnotationsDir())).join()).toContain(".corrupt.");
+  });
+});
+
+describe("a previous .future that can't be archived", () => {
+  it("stays, and so does the file that would have replaced it", async () => {
+    const annotationsDir = getAnnotationsDir();
+    await fs.mkdir(annotationsDir, { recursive: true });
+    const target = path.join(annotationsDir, `${HASH_A}.json`);
+    const newer = (marker: string) => JSON.stringify({ schemaVersion: 2, marker });
+    await fs.writeFile(`${target}.future`, newer("CYCLE-1"));
+    await fs.writeFile(target, newer("CYCLE-2"));
+    const rename = fs.rename.bind(fs);
+    const spy = vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+      if (from === `${target}.future`) throw Object.assign(new Error("EACCES"), { code: "EACCES" });
+      return rename(from, to);
+    });
+    try {
+      await expect(createStore(HASH_A, { filePath: FILE_A }).load()).rejects.toThrow("park");
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await fs.readFile(`${target}.future`, "utf-8")).toBe(newer("CYCLE-1"));
+    expect(await fs.readFile(target, "utf-8")).toBe(newer("CYCLE-2"));
   });
 });
 

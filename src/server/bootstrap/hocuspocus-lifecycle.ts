@@ -26,6 +26,7 @@ import { copyThreadFieldsTrust } from "../annotations/thread-answers-trust.js";
 import { copyArbiterHistory } from "../annotations/write-arbiter.js";
 import { trackControl } from "../documents/crash-saves.js";
 import { setDirtyMirrorEligibility } from "../documents/dirty.js";
+import { copyHiddenTextTold } from "../documents/hidden-text-told.js";
 import { getOpenDocs, isDirtyMirrorEligible } from "../documents/registry.js";
 import { detachObservers, reattachCtrlObservers, reattachObservers } from "../events/queue.js";
 import { getGenerationId } from "../mcp/document-service.js";
@@ -68,6 +69,7 @@ export function createHocuspocusLifecycle(): HocuspocusLifecycle {
         // keeps the old one's thread-field trust (a later content reload
         // clears the file-sync context before it re-attaches).
         copyThreadFieldsTrust(oldDoc, newDoc);
+        copyHiddenTextTold(oldDoc, newDoc);
       }
       const openDoc = getOpenDocs().get(docName);
       const uploadDoc = openDoc ? isUploadPath(openDoc.filePath) : false;

@@ -2,9 +2,11 @@ import type * as Y from "yjs";
 import { Y_MAP_ANNOTATIONS } from "../../../shared/constants.js";
 import { atMapKey, type OnLossy, sanitizeAnnotation } from "../../../shared/sanitize.js";
 import type { Annotation } from "../../../shared/types.js";
+import { DECISION, deepEqual } from "../../annotations/arbiter-merge.js";
 import { relaySanitizationEvent } from "../../annotations/migration-log.js";
 import {
   acceptedPayload,
+  type ChannelEligible,
   createdPayload,
   describeRefusal,
   dismissedPayload,
@@ -47,6 +49,32 @@ function sanitizeOldType(
     );
     return undefined;
   }
+}
+
+/** The user's accept or dismiss of Claude's own annotation, when this write made it. */
+function decision(
+  docName: string,
+  ann: ChannelEligible,
+  oldRaw: Annotation | undefined,
+): TandemEvent | undefined {
+  // Decided before this write, which only moved the anchor. The write arbiter
+  // corrects a decision without changing the status, and that is an event.
+  if (oldRaw && DECISION.every((f) => deepEqual(oldRaw[f], ann[f]))) return undefined;
+  const base = { id: generateEventId(), timestamp: Date.now(), documentId: docName };
+  let flip: TandemEvent;
+  if (ann.status === "accepted") {
+    flip = { ...base, type: "annotation:accepted", payload: acceptedPayload(ann) };
+  } else if (ann.status === "dismissed") {
+    flip = { ...base, type: "annotation:dismissed", payload: dismissedPayload(ann) };
+  } else {
+    return undefined;
+  }
+  // The user's accept or dismiss on the local model's own annotation is
+  // local-model activity: never pushed, replayed or a round, during the
+  // local period or after it (#1123 A2, R3.4). Its `agentIdentity` stamp
+  // is the only mark (`sanitizeAnnotation` keeps it).
+  if (isLocalModelRecord(ann)) markWithheldForLocalPeriod(flip);
+  return flip;
 }
 
 export function makeAnnotationsObserver(deps: {
@@ -161,35 +189,10 @@ export function makeAnnotationsObserver(deps: {
         };
       }
 
-      if (action === "update" && ann.author === "claude") {
-        // No `type` check here any more: the narrow already refused notes, and
-        // it refused them against the SANITIZED value rather than the raw one,
-        // which is strictly stronger than the guard this replaces.
-        let flip: TandemEvent | undefined;
-        if (ann.status === "accepted") {
-          flip = {
-            id: generateEventId(),
-            type: "annotation:accepted",
-            timestamp: Date.now(),
-            documentId: docName,
-            payload: acceptedPayload(ann),
-          };
-        } else if (ann.status === "dismissed") {
-          flip = {
-            id: generateEventId(),
-            type: "annotation:dismissed",
-            timestamp: Date.now(),
-            documentId: docName,
-            payload: dismissedPayload(ann),
-          };
-        }
-        // The user's accept or dismiss on the local model's own annotation is
-        // local-model activity: never pushed, replayed or a round, during the
-        // local period or after it (#1123 A2, R3.4). Its `agentIdentity` stamp
-        // is the only mark (`sanitizeAnnotation` keeps it).
-        if (flip && isLocalModelRecord(ann)) markWithheldForLocalPeriod(flip);
-        return flip;
-      }
+      // No `type` check here any more: the narrow already refused notes, and
+      // it refused them against the SANITIZED value rather than the raw one,
+      // which is strictly stronger than the guard this replaces.
+      if (action === "update" && ann.author === "claude") return decision(docName, ann, oldRaw);
 
       return undefined;
     },

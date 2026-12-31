@@ -304,7 +304,7 @@ function handleSkip() {
     aria-describedby="first-run-subtitle-text"
     tabindex={-1}
     bind:this={dialogEl}
-    class="frm-dialog"
+    class="frm-dialog console-window"
     onkeydown={(e) => {
       if (e.key === "Escape") handleSkip();
       if (e.key !== "Tab") e.stopPropagation();

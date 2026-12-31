@@ -26,6 +26,7 @@ import { loadPmdInWorker, PmdWorkerRefusal } from "./md-parse.js";
 import type { PmdLoadPayload } from "./md-parse-worker.js";
 import { mdastToYDoc } from "./mdast-ydoc.js";
 import { describePmdFileError } from "./pmd/file.js";
+import { hiddenTextNotice } from "./pmd/hidden-text.js";
 import type { FormatAdapter, LoadIssue, Prepared } from "./types.js";
 
 /** Decode a `.pmd`'s bytes, refusing invalid UTF-8 rather than writing U+FFFD back later. */
@@ -79,6 +80,7 @@ function loadIssues(payload: PmdLoadPayload): LoadIssue[] {
   const { bom, cr, unterminated } = payload.conditions;
   const parts = [
     ...(bom || cr || unterminated ? [unsafeNotice(payload.conditions)] : []),
+    ...(payload.hidden ? [hiddenTextNotice("This file holds")] : []),
     ...(payload.issueCount > 0 ? [issueCountNotice(payload.issueCount)] : []),
   ];
   if (parts.length === 0) return [];
@@ -103,6 +105,7 @@ export const pmdAdapter: FormatAdapter = {
       tree: payload.tree as MarkdownRoot,
       issues: loadIssues(payload),
       unsafe: bom || cr || unterminated,
+      hidden: payload.hidden,
     };
   },
   apply(doc, prepared) {

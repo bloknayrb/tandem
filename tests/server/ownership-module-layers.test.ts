@@ -145,6 +145,7 @@ const OUTSIDE_IMPORTS: Record<string, readonly string[]> = {
     "controlMessageOwner",
   ],
   "src/server/mcp/routes/ownership.ts <- records": ["ownersList"],
+  "src/server/mcp/routes/pmd-copy.ts <- changes": ["applyUserOpenDefault"],
   "src/server/mcp/routes/replay-tutorial.ts <- changes": ["applyUserOpenDefault"],
   "src/server/mcp/routes/send-open-result.ts <- changes": ["applyUserOpenDefault"],
   "src/server/mcp/server.ts <- lifecycle": ["noteTransportChanged", "noteTransportRegistered"],

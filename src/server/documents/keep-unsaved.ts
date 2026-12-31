@@ -111,8 +111,8 @@ export function backupFailedError(filePath: string): Error & { code: "BACKUP_FAI
   return Object.assign(
     new Error(
       `Couldn't keep a backup of the unsaved edits in ${path.basename(filePath)}, so nothing was ` +
-        "changed. Tandem's backup folder may be full or not writable. Save the document first " +
-        "(tandem_save), or ask the user how to proceed.",
+        "changed. Tandem's backup folder may be full or not writable. Tell the user and ask how to " +
+        "proceed; don't retry before they answer.",
     ),
     { code: "BACKUP_FAILED" as const },
   );

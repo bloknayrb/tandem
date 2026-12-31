@@ -42,7 +42,7 @@ If the Tandem plugin is installed and `--apply` writes a Claude Code entry, it w
 
 ### `tandem doctor`
 
-Diagnoses setup issues: Node version (and whether it has the latest Node security fix) and toolchain, macOS App Translocation, MCP registration in `.mcp.json` / `~/.claude.json` / the Claude Desktop config (including whether an entry is a shape an older Tandem wrote, and which part this version would write differently: `transport` or `npx-version`), the Claude CLI and the Tandem plugin, a stale global install, ports, the licence state (silent on a build that ships licensing dark), `/health`, the SSE event stream, and annotation-store and `integrations.json` health. Exits `1` when any check fails. `--json` emits a single machine-readable report on stdout instead of the human-readable list.
+Diagnoses setup issues: Node version (and whether it has the latest Node security fix) and toolchain, macOS App Translocation, MCP registration in `.mcp.json` / `~/.claude.json` / the Claude Desktop config (including whether an entry is a shape an older Tandem wrote, and which part this version would write differently: `transport` or `npx-version`), the Claude CLI and the Tandem plugin, a stale global install, OpenCode's and Codex's own settings (when Tandem finds them), ports, the licence state (silent on a build that ships licensing dark), `/health`, the SSE event stream, and annotation-store and `integrations.json` health. Exits `1` when any check fails. `--json` emits a single machine-readable report on stdout instead of the human-readable list.
 
 The Node security check (`node-security`) only warns. It compares your Node against the newest Node security release it knows about on your line (one per supported line, kept in `src/cli/node-security-floors.json` and checked against nodejs.org in CI), and names that release, so a Node that meets the 22.12.0 floor can still get a warning. It also warns on a prerelease Node (an alpha, release candidate or nightly) and on a Node whose line has reached end of life (dates kept in `src/shared/node-eol.json`, copied from Node's release schedule and checked against it in CI), naming the end-of-life date and the next supported LTS line. Any other line it has no fix for is pointed at the next line up. The desktop app ships its own Node, so this matters for the npm install.
 
@@ -67,7 +67,7 @@ It never deletes your data (sessions, annotations, document backups, keychain en
 
 ### `tandem rotate-token`
 
-Generates a new 32-byte [auth token](glossary.md#auth-token), posts it to the running server's `/api/rotate-token` endpoint, and updates Claude's MCP configs to the new value. The previous token remains valid for a **60-second grace window**.
+Generates a new 32-byte [auth token](glossary.md#auth-token), posts it to the running server's `/api/rotate-token` endpoint, and updates Claude's MCP configs, and OpenCode's if you connected it, to the new value. (Codex's entry holds no token.) The previous token remains valid for a **60-second grace window**.
 
 ```bash
 tandem rotate-token
@@ -112,7 +112,7 @@ tandem activate ~/Downloads/tandem.license
 tandem activate "eyJ...blob..."
 ```
 
-The desktop equivalent is Settings → License. From v1.0, Tandem's AI features need an activated key once the trial ends ([licensing gate](glossary.md#licensing-gate)); activating as soon as the key arrives is worth doing anyway, because an unactivated key is easy to lose.
+The desktop equivalent is Settings → License. Tandem's AI features need an activated key once the trial ends ([licensing gate](glossary.md#licensing-gate)); activating as soon as the key arrives is worth doing anyway, because an unactivated key is easy to lose.
 
 ### `tandem deactivate`
 
@@ -128,7 +128,7 @@ tandem deactivate
 
 ### `tandem license`
 
-Prints the current license or trial status: whether enforcement is on at all (it is off until v1.0), then either the licensee's email and license type plus what updates the key includes, or the days remaining on the trial. Every issued key includes all future updates, and the command says so; only a key hand-signed with a dated window shows one. An expired window is called out explicitly, because "Tandem keeps running but new releases are no longer offered" otherwise shows up only as the app saying you are up to date forever. On a build where licensing is enforced, an installed license that fails its check shows its grace period (#2231): the date the AI features stay on until, the days left, and what to do. On a build that ships the gate dark, the output is unchanged.
+Prints the current license or trial status: whether enforcement is on at all (it is in every release since v1.0), then either the licensee's email and license type plus what updates the key includes, or the days remaining on the trial. Every issued key includes all future updates, and the command says so; only a key hand-signed with a dated window shows one. An expired window is called out explicitly, because "Tandem keeps running but new releases are no longer offered" otherwise shows up only as the app saying you are up to date forever. On a build where licensing is enforced, an installed license that fails its check shows its grace period (#2231): the date the AI features stay on until, the days left, and what to do. On a build that ships the gate dark, the output is unchanged.
 
 ```bash
 tandem license
@@ -181,6 +181,7 @@ Prints usage and exits.
 | `npm run build` | Production build: typecheck, Vite client build, font-asset check, then tsup's four bundles — `dist/server`, `dist/cli`, `dist/channel`, `dist/stdio-bridge` — then writes `dist/THIRD_PARTY_NOTICES.txt`. The client step is `scripts/build-client.mjs`, not a bare `vite build`. |
 | `npm run build:server` | tsup only — bundles server, CLI, channel shim and the stdio bridge into `dist/`. A missing `dist/stdio-bridge/` is not a build error: the generated `tandem` MCP entry silently falls back to bare `npx` behind a `log::warn!`. |
 | `npm run build:reaper` | Builds the `tandem-reaper` sidecar. Both declared `externalBin`s must exist or `tauri dev` / `tauri build` fails its existence check. |
+| `npm run build:tauri:staging` | Builds the desktop app for testing updates: it checks a feed on this computer instead of the public one, so an update can be tried end to end before a release. See [the staging update channel](bad-release-runbook.md#the-staging-update-channel). |
 | `npm run build:tauri` | Downloads the Node sidecar, builds `tandem-reaper`, then runs the Tauri production build with the repo's own `@tauri-apps/cli` — produces installers. |
 | `npm run check:fonts` | Validates that all referenced font assets are present. Requires a prior `npm run build`: it inspects the built `dist/client/index.html` and errors if that file is absent. |
 
@@ -192,9 +193,11 @@ Prints usage and exits.
 | `npm run coverage:manifest` | `scripts/ci/coverage-manifest.mjs` — writes `coverage/baseline-manifest.json`, and refuses (exit **1**) a measurement it judges partial. Run it **after** `test:coverage`. |
 | `npm run coverage:gate` | `scripts/ci/coverage-gate.mjs` — the per-module floors. Run it **after** `coverage:manifest`: it exits **3**, "the gate could not evaluate", when there is no manifest to vouch for the measurement, and 3 is its convention alone (`coverage-manifest.mjs` exits 1 on every refusal). |
 | `npm test` | Vitest unit tests. **Needs Python 3.10+ on `PATH`** (as `python3` or `python`) — see the acceptance-harness row below for why, and CONTRIBUTING.md's Prerequisites. |
+| `npm run coverage:merge` | Merges the coverage blobs CI's shards leave in `coverage-blobs/` into one report. |
+| `npm run check:pmd-fidelity` | Checks that a `.pmd` drawn by the browser engine matches the reference page layout (ADR-063). Advisory in CI. |
 | `npm run test:e2e` | Playwright E2E tests (auto-starts servers via `webServer` config). |
 | `npm run test:e2e:ui` | Playwright UI mode for interactive E2E debugging. |
-| `npm run test:acceptance-harness` | First-use arming acceptance harness (#1393), through the fail-closed runner `scripts/spikes/run_acceptance_tests.py` — launched by `scripts/spikes/run-acceptance-harness.mjs`, which resolves `python3` then `python`. Also run by CI's `check` job (#1399). The 82-test harness itself is still **not** run by `npm test` or the pre-push hook, but **Python is a prerequisite of those anyway**: `tests/scripts/acceptance-harness-wiring.test.ts` spawns that runner against broken fixtures and fails, rather than skips, with no interpreter on `PATH`. Preconditions: Python 3.10+ on `PATH` as `python3` or `python` (needed for `npm test` too), and — for this command alone — the `v0.21.0` tag present, which is where the harness reads its immutable v9 skill baseline. A fresh shallow clone has neither. Takes **no arguments**: unittest flags and selectors (`-v`, `-k`, `Class.test_name`) are refused with exit 2, because the runner always loads the whole module and honouring them is not possible — run `python -m unittest test_session_monitor_acceptance <args>` directly to narrow, remembering that bare `unittest` is not the gate. |
+| `npm run test:acceptance-harness` | First-use arming acceptance harness (#1393), through the fail-closed runner `scripts/spikes/run_acceptance_tests.py` — launched by `scripts/spikes/run-acceptance-harness.mjs`, which resolves `python3` then `python`. Also run by CI's `check-static` job, which the required `check` job judges (#1399). The harness itself is still **not** run by `npm test` or the pre-push hook, but **Python is a prerequisite of those anyway**: `tests/scripts/acceptance-harness-wiring.test.ts` spawns that runner against broken fixtures and fails, rather than skips, with no interpreter on `PATH`. Preconditions: Python 3.10+ on `PATH` as `python3` or `python` (needed for `npm test` too), and — for this command alone — the `v0.21.0` tag present, which is where the harness reads its immutable v9 skill baseline. A fresh shallow clone has neither. Takes **no arguments**: unittest flags and selectors (`-v`, `-k`, `Class.test_name`) are refused with exit 2, because the runner always loads the whole module and honouring them is not possible — run `python -m unittest test_session_monitor_acceptance <args>` directly to narrow, remembering that bare `unittest` is not the gate. |
 | `npm run capture:screenshots` | Re-captures README screenshots via Playwright. |
 | `npm run capture:design-baselines` | Regenerates the design-system baseline gallery, a single self-contained HTML page (`docs/design-system-impl/preview/baselines/baselines.html`) showing each covered surface in light and dark. |
 
@@ -209,7 +212,7 @@ Prints usage and exits.
 | `npm run lint` | ESLint across the repo. |
 | `npm run format` | Biome auto-format. |
 | `npm run check:tokens` | Scans `src/client/` for raw hex / rgba violations of the semantic-token system. |
-| `npm run check:links` | Resolves every relative Markdown link, `#anchor` and local image in the repo, and checks that every live doc is reachable from `docs/README.md`. CI's `check` job runs it; run it yourself before and after moving any doc — a moved file with a dangling inbound link is worse than one left where it was. |
+| `npm run check:links` | Resolves every relative Markdown link, `#anchor` and local image in the repo, and checks that every live doc is reachable from `docs/README.md`. CI's `check-static` job runs it; run it yourself before and after moving any doc — a moved file with a dangling inbound link is worse than one left where it was. |
 
 ### Audits
 

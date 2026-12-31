@@ -1264,14 +1264,19 @@ describe("rows already on disk (#2360 §3)", () => {
   });
 
   it("the rename carries trust before its RMW snapshot (pinned from source)", () => {
-    const src = fs.readFileSync(
-      path.join(process.cwd(), "src/server/mcp/document-service.ts"),
-      "utf8",
-    );
-    const carry = src.indexOf("carryThreadFieldsTrustOnRename(oldHash, newHash, oldFileMarked);");
-    expect(carry).toBeGreaterThan(src.indexOf("mergeEnvelopeForward(doc, oldFile, newHash);"));
+    const read = (file: string) =>
+      fs.readFileSync(path.join(process.cwd(), "src/server", file), "utf8");
+    const src = read("mcp/document-service.ts");
+    const fold = src.indexOf("const old = await foldOldEnvelope(doc, oldPath, newHash);");
+    const carry = src.indexOf("carryThreadFieldsTrustOnRename(oldHash, newHash, old.marked);");
+    expect(fold).toBeGreaterThan(-1);
+    expect(carry).toBeGreaterThan(fold);
     expect(carry).toBeLessThan(src.indexOf("// RMW step 1: write the NEW envelope"));
-    expect(src).toContain("oldFileMarked = oldFile.meta.threadAnswersTrusted === true;");
+    // The mark is the file's own, read before the merge that could fail.
+    const folding = read("annotations/rename-fold.ts");
+    const marked = folding.indexOf("marked = file.meta.threadAnswersTrusted === true;");
+    expect(marked).toBeGreaterThan(-1);
+    expect(marked).toBeLessThan(folding.indexOf("mergeEnvelopeForward(doc, file, newHash);"));
   });
 
   it("the corrupt-winner fallback strips an unmarked session's fields before the clone (#2574 review)", async () => {

@@ -112,8 +112,10 @@ export const AI_CTA: Record<
 > = {
   connect: {
     label: "Connect AI",
-    title: "AI isn't set up — connect Claude Code",
-    ariaLabel: "AI isn't set up. Connect Claude Code.",
+    title: "AI not connected. Open your AI app, or click to set one up.",
+    // Holds both visible labels it stands behind (WCAG 2.5.3): the status bar's
+    // "AI not connected" and this entry's own "Connect AI".
+    ariaLabel: "AI not connected. Connect AI, or open your AI app.",
     action: "connect",
   },
   setup: {

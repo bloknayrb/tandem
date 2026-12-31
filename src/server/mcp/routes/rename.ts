@@ -36,6 +36,7 @@ const RENAME_GENERIC_MESSAGE: Record<string, string> = {
   ALREADY_EXISTS: "A file with that name already exists.",
   RENAME_IN_PROGRESS: "A rename is already in progress.",
   SAVE_IN_PROGRESS: "A save is in progress; try again.",
+  COMMENTS_UNREAD: "The document's saved comments could not be read.",
 };
 
 /**

@@ -43,7 +43,7 @@ aliases: [How Tandem licensing works, Licensing explained, Licence system, AI ad
 
 ## The idea in four sentences
 
-You buy Tandem once. You get a **license key** by email — a long block of
+You buy a license for the AI features once. You get a **license key** by email — a long block of
 letters and numbers, plus a `tandem.license` file attached. You paste the key in
 (**double-clicking the file does nothing** — Tandem registers no `.license` file
 association; its only associations are `.md`/`.markdown`, `.txt` and `.html`,
@@ -90,7 +90,7 @@ The cost is length: you can't make a self-proving document short. So we made
 sure you never have to type it. The email attaches it as a file, and you can
 paste it in one go.
 
-## Before any of that: the public beta is free for personal use
+## The public beta stays free for personal use
 
 Everything on this page describes v1.0 and later. **Every pre-1.0 release is free
 for personal use and individual self-hosting, with no time limit and nothing to
@@ -99,22 +99,25 @@ activate.** That is the first paragraph of the BUSL Additional Use Grant in
 gap you are getting away with. The grant also reaches back: it covers every
 pre-1.0 release that shipped under an earlier wording of the licence, including
 v0.14.2 to v0.25, whose own `LICENSE` offered only a thirty-day evaluation. This wording
-first ships in v0.29: v0.26 to v0.28 still carry the earlier wording in their
+first shipped in v0.29: v0.26 to v0.28 carry the earlier wording in their
 own `LICENSE`. Releases
 before v0.11.0, and the v0.11.0 to v0.14.3 desktop builds whose package metadata
 said MIT, are MIT-licensed. None of it was enforced in those builds: the gate
 shipped dark until v1.0, so a beta build has no trial clock running at all and
 the states below are unreachable in it.
 
-At v1.0 the gate flips, and the 14-day trial starts on every install at its first
-launch of v1.0 or later — beta installs included — and an activated key takes
+v1.0 turned the gate on. The 14-day trial starts on every install at its first
+launch of v1.0 or later, beta installs included, and an activated key takes
 precedence over it. **Beta testers who sent feedback get a free license, and they skip the
 trial by activating it** — see the README's "The beta tester license" paragraph. Tandem has no telemetry
 and therefore no list of beta users to work from, so the cohort is the beta testers who sent feedback.
 
 ## The states Tandem can be in
 
-1. **Trial** — 14 days from first launch. Everything works. A banner counts down, and can
+**The editor is free in every one of them**, for personal use and individual self-hosting. The trial
+and the license are only about the AI features.
+
+1. **Trial** — the AI features are free for 14 days from first launch. A banner counts down, and can
    be put away for a few days or for good. The choice is kept per browser or
    desktop app (`tandem:trial-reminder` in localStorage). Settings → License keeps
    the buy link and the days left.
@@ -232,9 +235,9 @@ Four moving parts:
    Paddle's `transaction.completed` webhook (Paddle is the merchant of record),
    looks the buyer's email up through the Paddle API, because the
    webhook carries none, then mints and signs the license, records it, and
-   emails it. Refunds and chargebacks arrive as `adjustment.*` events. This has
-   run against a Paddle sandbox account (#2244), not yet the live one; what the
-   sandbox runs settled, and what is still open, is U1–U12
+   emails it. Refunds and chargebacks arrive as `adjustment.*` events. It ran
+   against a Paddle sandbox account first (#2244), and the first live purchase went through
+   on 2026-12-03; what those runs settled, and what is still open, is U1–U12
    in [licensing-operations.md §8](licensing-operations.md#8-pre-launch-gate-all-of-these-before-a-stranger-can-pay).
 2. **`infra/license-update-worker/`** — a second Worker. Decides whether a given
    license id may be served the update manifest.
@@ -343,8 +346,8 @@ restart, then email support): it cannot know a licence exists, so it never says 
 it carries no purchase URL either (#2206). `kind: "unlicensed"` carries the URL
 in its message. On the wire, the `/api` 403 body is that object, `{ error, kind, message }`
 (`res.status(403).json({ ...extra, ...refusal })` in `ai-refusal.ts`). The MCP refusal is a JSON-RPC
-`-32003` error whose `message` is the refusal's message and whose `data` is `{ error, kind, purchaseUrl }`,
-with `purchaseUrl` present only for `unlicensed` (`licenseRefusalRpcError` in `src/server/mcp/server.ts`).
+`-32003` error whose `message` is the refusal reworded for Claude (`aiRefusalForClaude`) and whose `data` is `{ error, kind, purchaseUrl }`,
+with `purchaseUrl` present only for `unlicensed` (`licenseRefusalRpcError` in `src/server/license/ai-refusal.ts`).
 
 Until #1521 enforcement worked the other way round, and that history explains several tests: **Surface
 A** marked [Hocuspocus](glossary.md#hocuspocus) document rooms read-only, and **Surface B** (`gatedTool()` on 14 MCP write tools,
@@ -367,9 +370,9 @@ points**, each of which asks `aiRefusal()`:
 | The launcher's Claude Code | `startInternal` (`run.ts`) and `respawn` (`stop.ts`) in `src/server/launcher/supervisor/` | Boot, the deferred start and crash-respawn refuse by **returning** (`lastError: "unlicensed"`); relaunch and start-fresh refuse by **throwing** before anything is stopped, and the routes answer 403 `LAUNCHER_UNLICENSED`. `POST /api/license/activate` resumes a refused launcher (`resumeAfterLicence`), including one whose chip shows an earlier diagnosis; no other way of becoming licensed does — `tandem activate` reaches it through that route when a server is running (#2205). `requestWake` and start-or-wake (#2358 PR 3b-2a, ownership, dark): `requestWake` is called inside the supervisor by the start-or-wake pass for a live child, and from outside only by ownership's run-start wake (#2358 PR 3b-2b4b: take-back and the self re-owe, which ask `tandemWorkWaiting` first) and its failed-bind wake (#2358 PR 3b-2b5: a live unbound child woken for work its failed bind left unowned, after a stranded-work check that holds a Solo-held item back), both through a second sink `index.ts` sets; `startOrWake` is called by ownership's document forward (#2358 PR 3b-2b1c-a), which a change of a document's owner to Tandem's Claude reaches through a sink `index.ts` sets, by its message forward (3b-2b1c-b), which an admitted change of a chat message's owner reaches through the same sink, and by the Solo-release check (3b-2b4b, `POST /api/mode/release` through the same sink), and its pass asks the waiting decision (`workWaiting: tandemWorkWaiting`) before it wakes or starts anything. The forward consults no licence itself (`src/server/ownership/` imports nothing from `license/`): refusal is the supervisor's, at the call and at its writer and `respawn`. `requestWake` writes a wake turn outside `pushEvent`, so it asks `aiRefusal()` itself, at the spawn's writer, and a refusal there (or a decision that throws) writes and owes nothing; a wake it leaves pending behind a running turn is written after that turn's `result` without a second check, as an event's wake is. `startOrWake` is dropped at the call when refused; a start its pass then makes is refused by `respawn` as a message start is (recorded, the wake kept for activation), and a pass that finds a crash restart pending owes that restart's spawn the wake, which the spawn's own admission refuses or writes. |
 | Local-model collaborator | `onEvent` in `src/server/local-model/collaborator.ts` | Per run: no turn, no chat write, one stderr line per refused state. |
 
-**Open, deliberately:** every browser and editor write — the seven routes Surface B gated
-(`scratchpad`, `apply-changes`, `document/reload`, `backups/restore`, `external-conflict/resolve`,
-`annotation-reply`, `remove-annotation`), `POST /api/open` including `force: true`, `POST /api/replay-tutorial`
+**Open, deliberately:** every browser and editor write — the six that remain of the seven routes Surface B gated
+(`scratchpad`, `document/reload`, `backups/restore`, `external-conflict/resolve`,
+`annotation-reply`, `remove-annotation`; the seventh, `apply-changes`, went with Word support), `POST /api/open` including `force: true`, `POST /api/replay-tutorial`
 (Settings → Help & about → Replay tutorial, #2605), save, rename, convert, mode release and `DELETE /api/chat` — plus licence activation itself, `/health`, launcher
 status, and the shim's diagnostics (`channel-awareness`, `channel-error`). `tandem_resolveAnnotation`
 is **kept**: ADR-040 decision 2 planned to retire it, but with the handshake refusing unlicensed
@@ -385,8 +388,8 @@ pins which files import each `src/server/license/` module, and that the bundles 
 licence `define` — the stdio bridge, the channel shim, the shared SSE consumer —
 reach none of them; those key only on the wire payload `error === "LICENSE_REQUIRED"`.
 `tests/server/license-armed-restricted.test.ts` is the armed probe of the MCP, push, chat and stdio
-admission points, each paired with a fresh-trial twin, and proves the seven browser write routes
-Surface B used to gate (scratchpad, apply-changes, document/reload, backups/restore,
+admission points, each paired with a fresh-trial twin, and proves the six remaining browser write routes
+Surface B used to gate (scratchpad, document/reload, backups/restore,
 external-conflict/resolve, annotation-reply, remove-annotation) and `/api/open` with `force` still
 succeed armed. `tests/server/license-armed-editing.test.ts` proves the browser's own Hocuspocus
 writes still land armed: document edits, accept and dismiss, and the Solo/Tandem mode in `CTRL_ROOM`,
@@ -478,10 +481,9 @@ also refuses Claude Desktop and Cowork. It only needed to stop calling a licence
 lost", which is what its latch does.
 
 **Row 3 is the browser, and correcting that removed work rather than adding it.** Every one of the
-seven routes Surface B gated is called from `src/client/` and nowhere else — `annotation-reply` and
+seven routes Surface B gated was, and the six that remain are, called from `src/client/` and nowhere else — `annotation-reply` and
 `remove-annotation` from `panels/annotation-actions.ts` (Archive) and, since #2553, from
-`editor/toolbar/highlight-remover.ts` (the highlight toggle-off and eraser), `apply-changes` from
-`ApplyChangesButton.svelte`, `scratchpad` from `actions/builtin.svelte.ts`, `backups/restore` from `utils/backups.ts` (the Version history),
+`editor/toolbar/highlight-remover.ts` (the highlight toggle-off and eraser), `scratchpad` from `actions/builtin.svelte.ts`, `backups/restore` from `utils/backups.ts` (the Version history),
 `document/reload` from `editor/SourceView.svelte`, `external-conflict/resolve` from
 `hooks/useExternalConflict.svelte.ts` (the changed-on-disk banner and its Compare window); and `POST /api/open` with `force: true` from
 `client/utils/server-paths.ts`. They are the **browser's** write path, twins of an MCP tool only in
@@ -490,11 +492,11 @@ The genuinely AI-facing `/api` surface is the `/api/channel-*` family plus `/api
 `/api/wake` — rows 4 and 5.
 
 Worth stating plainly, because the opposite reading is available and alarming: *an unlicensed install
-serves `POST /api/apply-changes` ungated.* It does, and that is correct — but for a narrower reason
+serves `POST /api/backups/restore` ungated.* It does, and that is correct — but for a narrower reason
 than "the caller owns the document", which these routes do not establish. `annotation-reply` and
 `remove-annotation` are two of the **six** routes that call neither `assertLoopbackForMutation` nor
-`assertOriginAllowlisted` (the inventory in `CLAUDE.md`); what stands behind them is the **path-wide
-loopback invariant** and nothing else. `apply-changes` holds `assertOriginAllowlisted` as well, to
+`assertOriginAllowlisted` (the inventory in `src/server/CLAUDE.md`); what stands behind them is the **path-wide
+loopback invariant** and nothing else. `backups/restore` holds `assertOriginAllowlisted` as well, to
 close a simple-request CSRF. So the accurate claim is *any loopback-local process*, which is the same
 trust boundary they had before — the licence gate was never what kept them safe, and removing it takes
 nothing away. Their authorization posture is a separate question, tracked in
@@ -578,13 +580,22 @@ activate correctly today**.
 
 ## Updates, and the endpoint that must not lie
 
-> **None of this runs today.** `LICENSE_UPDATE_ENDPOINT` is `""` (`src-tauri/src/lib.rs`),
-> so the updater takes the `app.updater()` branch and checks the public GitHub manifest for
-> every build. Everything in this section, and the failure mode in Part 3, describes what
-> happens **after** that const is pointed at the Worker
+> **Live since v1.0.** `LICENSE_UPDATE_ENDPOINT` (`src-tauri/src/lib.rs`) is
+> `https://updates.tandem.ink/latest.json`, the update Worker. Before each check the desktop app
+> asks its own local server for the licence state, and `resolve_update_route()` picks one of three:
+>
+> - **Licensed** (a key that verifies): the Worker, with the license id. That holds even when the
+>   device's own copy says the update window has ended, because the Worker decides.
+> - **Trial, or the grace period:** the public GitHub manifest, with no license id sent.
+> - **Unlicensed** (the trial is over and no key verifies): no manifest at all, never the public one.
+>   A manual check says updates are unavailable until you activate a license; the automatic check only
+>   logs it. Tandem keeps running. If the local server can't answer, no manifest is used either, and
+>   a manual check says that instead.
+>
+> Before v1.0 the const was `""`, so every build checked the public manifest
 > ([#1785](https://github.com/bloknayrb/tandem/issues/1785)).
 
-The desktop updater sends only an opaque UUID (`X-Tandem-License-Id`) — never
+For a licensed install, the desktop updater sends only an opaque UUID (`X-Tandem-License-Id`) — never
 the key or the email. The Worker looks it up and either proxies the
 signed public manifest or returns `204`.
 
@@ -730,7 +741,7 @@ Worth stating plainly, because they look like bugs:
   buyer keeps the license and the operator gets a notice (decided 2026-10-18).
 - **Nothing counts devices or people.** `LICENSE` sets no per-key limit either,
   and customer copy states no device or person count: how a key is used is left
-  to good faith (decided 2026-10-15). Checkout copy is still to state its one
+  to good faith (decided 2026-10-15). Checkout copy states its one
   exclusion, until a commercial SKU exists: a shared or hosted deployment (see
   *What is not built yet*).
 - **In restricted mode a Claude Code with shell access can still reach Tandem

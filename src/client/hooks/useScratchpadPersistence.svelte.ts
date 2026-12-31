@@ -15,6 +15,7 @@
  *     targets the latest persisted text rather than an exact UUID match). When
  *     the server reopened a scratchpad without text this browser still has, that
  *     text goes to a new scratchpad instead (`scratchpad-recovery.ts`).
+ *     Text that Save As wrote to a file is not unsaved: its copy goes (`letGo`).
  *  3. Registers a `beforeunload` warning when any scratchpad has unsaved
  *     content, and exposes `hasUnsavedContent(uuid)` for the tab-close
  *     confirmation.
@@ -33,6 +34,7 @@ import { type Debounced, debounce } from "../utils/debounce.js";
 import { encodeHeldEdits, fillBlank, holdsEdits, isBlankFragment } from "./scratchpad-recovery.js";
 import {
   keysWithPrefix,
+  purgeLegacyScratchpadKeys,
   readCopy,
   readStorage,
   removeCopy,
@@ -41,6 +43,7 @@ import {
   writeCopy,
   writeStorage,
 } from "./scratchpad-storage.js";
+import { hasUnsentText } from "./unsent-changes.svelte.js";
 
 /**
  * localStorage key for a scratchpad's persisted text.
@@ -91,57 +94,21 @@ function unsentKey(installId: string, uuid = "", attachId = ""): string {
   return scratchpadStorageKey(installId, `unsent-${uuid}${attachId && `-${attachId}`}`);
 }
 
-/**
- * Delete the pre-#1387 unscoped keys (`tandem:scratchpad:<uuid>` and
- * `tandem:scratchpad:latest`) on hook creation, without reading them.
- *
- * Nothing addresses those keys any more, so left alone they sit in the user's
- * browser forever holding document text — and it is precisely the text that
- * crossed installs, so "forever" is the wrong retention for it.
- *
- * Deliberately a purge and not a migration. Adopting a legacy value would have
- * to guess which install wrote it, and the whole class of gated read-throughs
- * was rejected on the plan: the gating condition is not client-detectable, so
- * every variant fails open on a foreign install's content. The cost is one
- * release's worth of unsaved scratchpad text for someone upgrading mid-edit —
- * already the accepted cost of not reading these at all. This only makes the
- * loss immediate instead of leaving the content behind to be lost silently.
- *
- * The discriminator is segment count: a scoped key is
- * `tandem:scratchpad:<install>:<uuid|latest>` (four segments) and neither an
- * install id (8 hex chars) nor a `randomUUID()` contains a colon, so exactly
- * three segments means legacy. The `tandem:scratchpad:` prefix check is the
- * other half of the guard and is load-bearing: `tandem:headingCollapse:<docId>`
- * is a real neighbour with the same segment count, and sweeping it would wipe
- * every user's heading-collapse state on every start.
- *
- * Scoped keys belonging to an install this browser no longer talks to are
- * deliberately NOT swept. Two installs alternate legitimately on one machine —
- * the desktop sidecar and a dev server take turns on the same port — so
- * "not the current install" does not mean "dead", and deleting on that basis
- * would destroy a real draft. Growth is bounded in practice because the paths
- * that vary are fixed, not per-run (`playwright.config.ts` pins
- * `/tmp/tandem-e2e-data`, design baselines pin their own); a user accumulates
- * one or two ids for life, and a new one is minted only by something as rare as
- * an app-data root move.
- */
-function purgeLegacyScratchpadKeys(): void {
-  try {
-    const doomed: string[] = [];
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (key === null) continue;
-      if (!key.startsWith("tandem:scratchpad:")) continue;
-      if (key.split(":").length === 3) doomed.push(key);
-    }
-    // Collected first: removing during the walk reindexes localStorage under
-    // the loop and would skip every other match.
-    for (const key of doomed) localStorage.removeItem(key);
-  } catch {
-    // Ignore — storage-disabled browsers (CLAUDE.md gotcha). A SecurityError
-    // mid-loop leaves a PARTIAL purge rather than none; harmless, since this
-    // runs again on the next hook creation and nothing writes these keys.
-  }
+/** Stop offering this scratchpad's text to the next new one. */
+function forgetLatest(installId: string, uuid: string): void {
+  const key = scratchpadLatestKey(installId);
+  if (readStorage(key) === uuid) removeStorage(key);
+}
+
+function encodedText(ydoc: Y.Doc): string {
+  return encodeScratchpadBlocks(extractFragmentBlocks(ydoc.getXmlFragment("default")));
+}
+
+/** Whether the document has everything in `copy`. */
+function hasAllOf(ydoc: Y.Doc, { blocks, held }: SavedCopy): boolean {
+  if (held !== null && holdsEdits(ydoc, held)) return true;
+  // Edits can be missing with the same text: moving the cursor is one.
+  return blocks === encodedText(ydoc);
 }
 
 const PERSIST_DEBOUNCE_MS = 500;
@@ -345,6 +312,8 @@ interface ScratchpadEntry {
   settledBlocks: string | null;
   /** Names this attachment's own unsent text, apart from other windows'. */
   attachId: string;
+  /** Save As has made a file of it, so its copies are no longer needed: see `letGo`. */
+  isFile: boolean;
 }
 
 export interface ScratchpadPersistence {
@@ -452,7 +421,7 @@ export function createScratchpadPersistence(
     // the recovery net is exactly what is missing. (The pre-existing storage
     // wrappers swallow QuotaExceededError for the same reason: on a failed
     // write the flag stays true and the user is warned.)
-    unsaved[entry.uuid] = !isBlankFragment(fragment);
+    unsaved[entry.uuid] = !entry.isFile && !isBlankFragment(fragment);
 
     const installId = resolveInstallId(entry);
     if (installId === null) return; // fail closed on STORAGE only — see getInstallId
@@ -505,6 +474,7 @@ export function createScratchpadPersistence(
       copyAtAttach: null,
       settledBlocks: null,
       attachId: crypto.randomUUID(),
+      isFile: false,
     };
     entry.persist = debounce(() => persistEntry(entry), PERSIST_DEBOUNCE_MS);
     // Observe the Y.Doc `update` event (NOT a content-reading $effect, which
@@ -540,7 +510,9 @@ export function createScratchpadPersistence(
         entry.syncedHandler = null;
         provider.off("synced", onSynced);
         // The entry may have been detached while waiting.
-        if (entries.get(uuid) === entry) settle(entry);
+        if (entries.get(uuid) !== entry) return;
+        if (entry.isFile) letGo(entry);
+        else settle(entry);
       };
       entry.syncedHandler = onSynced;
       provider.on("synced", onSynced);
@@ -572,7 +544,7 @@ export function createScratchpadPersistence(
       if (copy !== null) {
         reconcileCopy(entry, scratchpadStorageKey(installId, entry.uuid), copy, installId);
       }
-      entry.settledBlocks = encodeScratchpadBlocks(extractFragmentBlocks(fragment));
+      entry.settledBlocks = encodedText(entry.ydoc);
       return;
     }
 
@@ -662,11 +634,7 @@ export function createScratchpadPersistence(
   ) => {
     // Another window has already dealt with it.
     if (readCopy(key)?.held !== copy.held) return;
-    const synced = extractFragmentBlocks(entry.ydoc.getXmlFragment("default"));
-    // Edits can be missing with the same text: moving the cursor is one.
-    const missing =
-      (copy.held === null || !holdsEdits(entry.ydoc, copy.held)) &&
-      copy.blocks !== encodeScratchpadBlocks(synced);
+    const missing = !hasAllOf(entry.ydoc, copy);
     removeCopy(key); // First: storage may not fit both.
     const aside = `${setAsideKey(installId, entry.uuid)}-${crypto.randomUUID()}`;
     if (missing && !writeStorage(aside, copy.blocks)) {
@@ -693,6 +661,34 @@ export function createScratchpadPersistence(
       const copy = readCopy(key);
       if (copy !== null) reconcileCopy(entry, key, copy, installId);
     }
+  };
+
+  /**
+   * Save As wrote this scratchpad to a file. Delete its copies, or the next new
+   * scratchpad would start with its text. Called again until it can: text the
+   * server has not received is in no file, and until then only a copy has it.
+   * Text the document lacks (typed in another window while the server was down)
+   * is in no file either, so such a copy stays.
+   */
+  const letGo = (entry: ScratchpadEntry) => {
+    unsaved[entry.uuid] = false; // `unsent-changes.svelte.ts` warns for it, as for any file.
+    // Read first: the tabs effect must follow it, and then calls again.
+    if (hasUnsentText(entry.ydoc) || entry.syncedHandler !== null) return;
+    // Not flushed: what is waiting to be stored is in the document.
+    entry.persist.cancel();
+    const installId = resolveInstallId(entry);
+    if (installId !== null) {
+      const ownKey = scratchpadStorageKey(installId, entry.uuid);
+      for (const key of [ownKey, ...keysWithPrefix(unsentKey(installId, entry.uuid))]) {
+        const copy = readCopy(key);
+        if (copy === null) continue;
+        // A copy without its record can still be the one this window stored.
+        const stored = copy.held === null && copy.blocks === entry.settledBlocks;
+        if (stored || hasAllOf(entry.ydoc, copy)) removeCopy(key);
+      }
+      if (readStorage(ownKey) === null) forgetLatest(installId, entry.uuid);
+    }
+    detach(entry.uuid);
   };
 
   const detach = (uuid: string) => {
@@ -733,8 +729,7 @@ export function createScratchpadPersistence(
     if (installId !== null) {
       removeCopy(scratchpadStorageKey(installId, uuid));
       if (entry) removeCopy(unsentKey(installId, uuid, entry.attachId));
-      const latestKey = scratchpadLatestKey(installId);
-      if (readStorage(latestKey) === uuid) removeStorage(latestKey);
+      forgetLatest(installId, uuid);
     }
     // Drop any pending debounced write so it can't re-persist after discard.
     entry?.persist.cancel();
@@ -762,8 +757,14 @@ export function createScratchpadPersistence(
         attach(uuid, tab.ydoc, tab.provider);
         if (tab.provider.synced) ready.push(uuid);
       }
-      for (const uuid of [...entries.keys()]) {
-        if (!liveUuids.has(uuid)) detach(uuid);
+      for (const [uuid, entry] of [...entries]) {
+        if (liveUuids.has(uuid)) continue;
+        // Its document still open under another path: Save As made a file of it.
+        // The server changes the path only once the file is written.
+        const open = getTabs().some((tab) => tab.ydoc === entry.ydoc);
+        entry.isFile ||= open; // For good: closed, it is still not a scratchpad.
+        if (open) letGo(entry);
+        else detach(uuid);
       }
       for (const uuid of ready) {
         const entry = entries.get(uuid);
