@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **"Start typing…" shows only in a blank document.** It appeared on every empty line you put the cursor on. Now it is only on the first line of a blank file or scratchpad.
+
 ## [1.6.0] - 2026-12-31
 
 ### What's New
