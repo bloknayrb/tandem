@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Everything in the Console theme's bottom bar is drawn as part of the bar.** "Review Only", "Edit a copy", the zoom level, and the notices about saving, held comments, the folder, and your AI had kept the small pills and outlines of the other themes, and "isn't running" was hard to read. In a small window the bar no longer covers the Activity button, and when it needs more than two rows, the document and the message box move up to make room.
 - **The Solo and Tandem switch is square on both sides in the Console theme.** The side that was off had a rounded end.
 - **The Console frame's edge runs straight into its curve.** With Windows display scaling or a zoom other than 100%, the block above the outline could stick out by one pixel.
+- **Comment cards no longer glow in the Console theme.** The card's frame brightens under the mouse instead, and a selected card has a flat ring.
 
 ## [1.6.0] - 2026-12-31
 

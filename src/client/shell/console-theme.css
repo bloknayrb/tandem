@@ -2092,6 +2092,22 @@
 :root[data-theme="console"] .tandem-annotation-card.console-card:not(.is-review-target) {
   background-color: var(--tandem-lcars-ink) !important;
 }
+/* The other themes light a card under the mouse, and a selected one, with a
+   blurred halo in the accent color. Nothing in Console glows: the frame brightens
+   under the mouse, as a key does, and only the flat ring marks the selected or
+   focused card. The attribute and `!important` are for the margin's hover halo,
+   which carries both and used to replace the ring as well. */
+:root[data-theme="console"] .tandem-annotation-card[data-testid]:hover {
+  box-shadow: none !important;
+}
+:root[data-theme="console"]
+  .tandem-annotation-card[data-testid][data-testid]:is(.is-review-target, :focus-visible) {
+  box-shadow: 0 0 0 2px var(--tandem-accent-border) !important;
+}
+:root[data-theme="console"] .console-card:hover > .console-annotation-rail,
+:root[data-theme="console"] .console-card:hover .ach-row {
+  filter: brightness(1.15);
+}
 :root[data-theme="console"] .tandem-annotation-card[data-suggestion] {
   --band: var(--tandem-lcars-lilac);
 }
