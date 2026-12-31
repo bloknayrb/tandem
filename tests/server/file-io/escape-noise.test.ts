@@ -14,7 +14,9 @@ import {
   type MarkdownRoot,
   mdParser,
   saveMarkdown,
+  type Writer,
 } from "../../../src/server/file-io/markdown.js";
+import { RAW_MARKDOWN_MARK } from "../../../src/shared/constants.js";
 
 const open = (source: string): Y.Doc => {
   const doc = new Y.Doc();
@@ -46,6 +48,17 @@ describe("a save adds no backslash that changes nothing", () => {
     "_shared.ts is next to it\n",
     "the .claude* files\n",
     "x[^1]\n\n[^1]: see [REAL] ok\n\n[a]: /u\n",
+    // Links and pictures of note apps, whatever else the file or the line holds.
+    "See [[Note]], [[a|b]], [[N#^id]] and ![[image.png]]\n\n[a]: /u\n",
+    "- [ ] [[Note]]\n- [[some_note]] x[^1]\n\n[^1]: see [[Note]] and ![[image.png]]\n",
+    "So $x$ and [[Note]], not $[y]$ [[a $z$ b]]\n",
+    "[[Note]]: text\n",
+    "| a |\n| - |\n| [[Note\\|b]] ![[p.png\\|100]] |\n\n[a]: /u\n",
+    "C:\\\\[[Note]]\n\n[a]: /u\n",
+    // Highlights. `=` underlines a heading only when it has the line to itself.
+    "==marked== text\nand\n==**more** of it==\n",
+    "> ==marked==\n\n- ==marked==\n- = 5\n",
+    "x[^1]\n\n[^1]: ==marked== text\n",
   ])("%j", (source) => {
     expect(save(source)).toBe(source);
   });
@@ -68,6 +81,14 @@ describe("a backslash that is needed stays", () => {
     "x[^1]\n\n[^1]: see \\[a]\n\n[a]: /u\n",
     "x[^1]\n\n[^1]: see \\[^2]\n\n[^2]: b\n",
     "x[^1]\n\n[^1]: see [a]\\[b]\n\n[a]: /u\n",
+    // Double brackets round a label that is one, or before what makes them a link.
+    "\\[[a]] x[^1]\n\n[a]: /u\n\n[^1]: \\[\\[a]]\n",
+    "[[a]]\\(u)\n",
+    "[b]\\[[c]]\n\n[b]: /u\n",
+    // Heading underlines.
+    "a\n\\=\n",
+    "a\n\\==\nb\n",
+    "> a\n> \\===\n",
     // Task boxes: the first four lost their backslash before this module.
     "- \\[x] foo\n",
     "- \\[X] foo\n",
@@ -110,17 +131,70 @@ describe("a backslash that is needed stays", () => {
     expect(save("\\[ß] x\n\n[SS]: /u\n").startsWith("\\[ß]")).toBe(true);
   });
 
+  it.each([
+    // Written `[a_b]:`, which `[a_b]` in the footnote would then be a link to.
+    ["[a\\_b]: /u", "\\[[a_b]]"],
+    ["[a\\*b]: /u", "\\[[a*b]]"],
+    ["[a&amp;b]: /u", "\\[[a&b]]"],
+    ["[a&amp;b]: /u", "\\[a&b]"],
+  ])("a label is compared as its definition will be written: %j", (definition, text) => {
+    save(`x[^1]\n\n[^1]: see ${text}\n\n${definition}\n`);
+  });
+
+  it("an equals sign before raw source that may go on with the line", () => {
+    const doc = open("x\ny\n");
+    const text = (doc.getXmlFragment("default").get(0) as Y.XmlElement).get(0) as Y.XmlText;
+    text.delete(2, 1);
+    text.insert(2, "=");
+    text.insert(3, "=", { [RAW_MARKDOWN_MARK]: {} });
+    const saved = saveMarkdown(doc);
+    expect(content(open(saved))).not.toContain("<heading");
+  });
+
   it("an open bracket before a bare mail address does not unlink it", () => {
     save("\\[me@x.yz\n");
   });
 });
+
+it("random text with brackets and equals signs opens as it was saved", () => {
+  const pieces = [
+    ..."[[ ]] [[Note]] ![[p.png]] [[a_b]] \\[[a]] \\[\\[a]] [a] \\[ [ ] (u) ( == = \\= ==h==".split(
+      " ",
+    ),
+    ..."**b** `c` $x$ \\\\ x a_b : ]: a&b [l](u) [^1] ^ | \\|".split(" "),
+    " ",
+    "\ny ",
+    "\n==h== ",
+    "\n\\==\nz",
+  ];
+  const definitions = [
+    "[a]: /u",
+    "[a\\_b]: /u",
+    "[^1]: see [[Note]] ==x",
+    "[^1]: ==h== \\[[a_b]] \\[[a]]",
+    "[Note]: /u",
+  ];
+  let state = 7;
+  const random = (below: number): number => {
+    state = (state * 1_664_525 + 1_013_904_223) >>> 0;
+    return Math.floor((state / 2 ** 32) * below);
+  };
+  const pick = (from: string[]): string => from[random(from.length)];
+  for (let i = 0; i < 3_000; i++) {
+    let source = `w ${Array.from({ length: 1 + random(8) }, () => pick(pieces)).join("")}`;
+    while (random(5) < 3) source += `\n\n${pick(definitions)}`;
+    const doc = open(`${source}\n`);
+    const saved = saveMarkdown(doc);
+    expect(content(open(saved)), JSON.stringify(source)).toBe(content(doc));
+  }
+}, 60_000);
 
 it("a backslash in a web address is not doubled on every save", () => {
   const once = save("https://x.y/?a\\#b\n");
   expect(save(once)).toBe(once);
 });
 
-it.each(["[", "*", "_", "&", "#", "a_ ", "] ", "\\\\"])(
+it.each(["[", "[[", "[[_", "\n=", "*", "_", "&", "#", "a_ ", "] ", "\\\\"])(
   "stays quick on 16K of %j",
   (piece) => {
     const doc = open("start\n");
@@ -137,15 +211,15 @@ it("a file's labels are not gone through again for every footnote", () => {
   const source = Array.from({ length: 6_000 }, (_, i) => `x[^${i}]\n\n[^${i}]: note\n`).join("\n");
   const tree = mdParser.parse(source) as MarkdownRoot;
   // The best of three, so one pause of a busy machine does not decide it.
-  const time = (olderSource: boolean): number =>
+  const time = (as: Writer): number =>
     Math.min(
       ...[1, 2, 3].map(() => {
         const from = performance.now();
-        loadMarkdownTree(new Y.Doc(), source, tree, { olderSource });
+        loadMarkdownTree(new Y.Doc(), source, tree, { as });
         return performance.now() - from;
       }),
     );
   // The older source knows no labels, so it is this machine's own yardstick. When
   // each footnote copied them all the load took about ten times as long.
-  expect(time(false)).toBeLessThan(5 * time(true));
+  expect(time("now")).toBeLessThan(5 * time("1.2.1"));
 }, 60_000);

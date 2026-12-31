@@ -245,8 +245,10 @@ export const SESSION_MAX_AGE = 30 * 24 * 60 * 60 * 1000; // 30 days
  *       fewer backslashes in footnotes, definitions and images kept as source.
  *   8 — a `.pmd` table's cells keep the no-break spaces, U+FEFF and other Unicode
  *       spaces at their edges. Clean sessions of every format are read again, once, as for 6 and 7.
+ *   9 — no backslash in the `[[a]]` and `==a==` of a `.md` footnote, definition or
+ *       image kept as source; an older session holds one and would save it.
  */
-export const DOCUMENT_MODEL_REVISION = 8;
+export const DOCUMENT_MODEL_REVISION = 9;
 export const TYPING_DEBOUNCE = 3000; // 3 seconds
 export const DISCONNECT_DEBOUNCE_MS = 3000; // 3 seconds before showing "server not reachable"
 export const PROLONGED_DISCONNECT_MS = 30_000; // 30 seconds before showing App-level disconnect banner

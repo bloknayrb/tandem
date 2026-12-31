@@ -27,7 +27,7 @@ import type { OlderHash } from "../annotations/rename-recovery.js";
 import { StoredAnchorsSchema } from "../annotations/schema.js";
 import { getAnnotationsDir } from "../annotations/store.js";
 import { stripBom, toLf } from "../file-io/line-endings.js";
-import { loadMarkdownTree } from "../file-io/markdown.js";
+import { loadMarkdownTree, type Writer } from "../file-io/markdown.js";
 import { parseMarkdownTree } from "../file-io/md-parse.js";
 import { extractText } from "../mcp/document-model.js";
 import { decodeSessionToScratchDoc } from "../session/manager.js";
@@ -189,16 +189,35 @@ async function storedContentHash(filePath: string): Promise<string | undefined> 
   }
 }
 
+/** The older ways to read `text` that can differ from today's, for `olderReadings`. */
+function waysToRead(text: string): { math: boolean; evenTables: boolean; as?: Writer }[] {
+  // An escaped dollar can read differently too, so those count.
+  const math = /\$\$|\\\$/.test(text) || DOLLAR_REFERENCE.test(text) || scanMath(text).length > 0;
+  const table = mayHoldTable(text);
+  // A definition, or an image in a sentence, was kept with other backslashes.
+  const keptAsSource = text.includes("]:") || text.includes("![");
+  // `[[`, `\[[` or `\[\[`, and any `=`: more than can differ, which costs one reading.
+  const wrote16 = keptAsSource && /=|\[\\?\[/.test(text);
+  return [
+    ...(wrote16 ? [{ math: true, evenTables: true, as: "1.6.0" as const }] : []),
+    ...(keptAsSource ? [{ math: true, evenTables: true }] : []),
+    ...(table ? [{ math: true, evenTables: false }] : []),
+    ...(math ? [{ math: false, evenTables: true }] : []),
+    ...(math && table ? [{ math: false, evenTables: false }] : []),
+  ];
+}
+
 // Safe FS sink (CodeQL js/path-injection): `filePath` is the path `openValidated`
 // screened (`resolveAndValidatePath`: UNC, extension, size) and has just read to
 // open this document, so the read below reaches nothing the open did not.
 /**
- * The file as the versions before revisions 6 (math) and 7 (short table rows,
- * fewer backslashes in what is kept as source) read it, newest first, or nothing
- * where it holds none of them. Before 7 a table was stored even or not, depending
- * on whether an editor had shown it, so math is tried with both. Every reading
- * keeps source as 1.2.1 did: 6 and 7 came out together. A `.pmd` has the one
- * reading of its own, from before revision 8.
+ * The file as older versions read it, newest first, or nothing where it holds
+ * nothing they read differently. Those are the versions before revisions 9 (what
+ * is kept as source had backslashes in `[[a]]` and `==a==`), 7 (short table rows,
+ * more backslashes in what is kept as source), and 6 (math). Before 7 a table was
+ * stored even or not, depending on whether an editor had shown it, so math is
+ * tried with both. All but the first keep source as 1.2.1 did: 6 and 7 came out
+ * together. A `.pmd` has the one reading of its own, from before revision 8.
  */
 async function* olderReadings(filePath: string, format: string): AsyncGenerator<OldText> {
   try {
@@ -208,21 +227,10 @@ async function* olderReadings(filePath: string, format: string): AsyncGenerator<
       return;
     }
     const text = stripBom(toLf(source));
-    // An escaped dollar can read differently too, so those count.
-    const math = /\$\$|\\\$/.test(text) || DOLLAR_REFERENCE.test(text) || scanMath(text).length > 0;
-    const table = mayHoldTable(text);
-    // A definition, or an image in a sentence, was kept with other backslashes.
-    const keptAsSource = text.includes("]:") || text.includes("![");
-    const readings = [
-      ...(keptAsSource ? [{ math: true, evenTables: true }] : []),
-      ...(table ? [{ math: true, evenTables: false }] : []),
-      ...(math ? [{ math: false, evenTables: true }] : []),
-      ...(math && table ? [{ math: false, evenTables: false }] : []),
-    ];
-    for (const reading of readings) {
+    for (const { as = "1.2.1", ...reading } of waysToRead(text)) {
       const tree = await parseMarkdownTree(text, reading);
       const scratch = new Y.Doc();
-      withInternal(scratch, () => loadMarkdownTree(scratch, source, tree, { olderSource: true }));
+      withInternal(scratch, () => loadMarkdownTree(scratch, source, tree, { as }));
       yield capture(scratch, filePath);
     }
   } catch (err) {

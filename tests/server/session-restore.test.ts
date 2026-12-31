@@ -1003,6 +1003,11 @@ describe("corrupt ydocState quarantine (#1800)", () => {
         "A ![b](u?a=1&b=2&c=3) c.\n\n| a | b |\n|---|---|\n| 1 |",
         "A ![b](u?a=1\\&b=2\\&c=3) c.\na\nb\n1",
       ],
+      // As 1.3 to 1.6.0 stored it.
+      ["a note link", "x[^1]\n\n[^1]: a&b [[N]]", "x[^1]\n[^1]: a&b \\[[N]]"],
+      ["an escaped one", "x[^1]\n\n[^1]: a&b \\[\\[N]]", "x[^1]\n[^1]: a&b \\[[N]]"],
+      ["a highlight", "x[^1]\n\n[^1]: ==a&b==", "x[^1]\n[^1]: \\==a&b=="],
+      ["a highlight in a picture", "A ![a&b\n==h==](u) c.", "A ![a&b\n\\==h==](u) c."],
     ])("in a closed file with %s", async (name, source, before) => {
       const { resolved } = await writeDocFile(
         `${name.replaceAll(" ", "-")}.md`,

@@ -1,4 +1,4 @@
-import type { Nodes, PhrasingContent, Root, RootContent } from "mdast";
+import type { Association, Nodes, PhrasingContent, Root, RootContent } from "mdast";
 import { defaultHandlers } from "mdast-util-to-markdown";
 import remarkFrontmatter from "remark-frontmatter";
 import remarkGfm from "remark-gfm";
@@ -11,6 +11,7 @@ import { mathBlockSource } from "../../shared/math/scan.js";
 import { joinTightItemBlocks } from "./block-join.js";
 import {
   followsReference,
+  freeDoubleBrackets,
   freeNoise,
   NO_NOISE_CONTEXT,
   narrowUnsafe,
@@ -39,7 +40,7 @@ function normalizeLabel(s: string): string {
     .replace(/[\t\n\r ]+/g, " ")
     .trim()
     .toLowerCase();
-  return writeAsOlder ? lower : lower.toUpperCase();
+  return writer === "1.2.1" ? lower : lower.toUpperCase();
 }
 
 /**
@@ -91,23 +92,23 @@ export function loadMarkdown(doc: Y.Doc, markdown: string): void {
  * BOM exactly as `loadMarkdown` does; `tree` must be the parse of
  * `stripBom(toLf(markdown))`. `mdastToYDoc` does not mutate it, so one tree
  * can be applied more than once (a reload measures, then swaps).
- * `olderSource` keeps footnotes, references and images in a sentence as the
- * versions up to 1.2.1 wrote them (`stale-session-anchors.ts`).
+ * `as` keeps footnotes, references and images in a sentence as an older version
+ * wrote them (`stale-session-anchors.ts`).
  */
 export function loadMarkdownTree(
   doc: Y.Doc,
   markdown: string,
   tree: Root,
-  { olderSource = false } = {},
+  { as = "now" }: { as?: Writer } = {},
 ): void {
   stripAndRecordBom(doc, normalizeAndRecordLineEnding(doc, markdown));
-  fileRefDefs = olderSource ? NO_LABELS : treeRefDefs(tree);
-  writeAsOlder = olderSource;
+  writer = as;
+  fileRefDefs = as === "1.2.1" ? NO_LABELS : treeRefDefs(tree);
   try {
     mdastToYDoc(doc, tree);
   } finally {
     fileRefDefs = NO_LABELS;
-    writeAsOlder = false;
+    writer = "now";
   }
 }
 
@@ -157,8 +158,13 @@ let activeRefDefs = new Set<string>();
  */
 const NO_LABELS: ReadonlySet<string> = new Set();
 let fileRefDefs = NO_LABELS;
-/** Write as 1.2.1 did, for `olderSource` only: no math, and none of the rules added since. */
-let writeAsOlder = false;
+/**
+ * Whose rules to write by. The older two only read a file as such a version did:
+ * - `1.2.1`: that version and those before it. No math, and no rule added since.
+ * - `1.6.0`: 1.3 to 1.6.0. `[[Note]]` and `==marked==` could get a backslash.
+ */
+export type Writer = "now" | "1.6.0" | "1.2.1";
+let writer: Writer = "now";
 /** Dollars to escape in that tree, set and safe on the same terms (`math-save.ts`). */
 let activeDollars: ReadonlyMap<Nodes, readonly number[]> = new Map();
 /** What surrounds each text in that tree, on the same terms (`escape-noise.ts`). */
@@ -171,13 +177,13 @@ let shield: typeof shieldMath = shieldMath;
  * (#1753), anywhere in it: one nested in a footnote sits behind an indent, a `>`
  * or a bullet.
  *
- * Bounded quantifier and a class excluding `\`, `[`, `]` — the same linearity
- * posture rule 1's own label class documents. Footnote labels (`[^1]`) match and
+ * Bounded quantifier over a backslash pair or a character that is no `\`, `[` or
+ * `]`, so each start has one way to match. Footnote labels (`[^1]`) match and
  * are added; that is strictly conservative, since an extra member can only KEEP
  * an escape, never strip one.
  */
-const RAW_REF_DEF = /\[([^\\[\]\n]{1,999})\]:/g;
-/** Where 1.2.1 looked for one: at the start of a line (`writeAsOlder`). */
+const RAW_REF_DEF = /\[((?:\\[^\n]|[^\\[\]\n]){1,999})\]:/g;
+/** Where 1.2.1 looked for one: at the start of a line (the `1.2.1` writer). */
 const OLDER_RAW_REF_DEF = /^ {0,3}\[([^\\[\]\n]{1,999})\]:/gm;
 
 /**
@@ -207,11 +213,13 @@ const mdStringifier = unified()
     ...stringifyOptions,
     join: [
       (left, right, parent) =>
-        writeAsOlder ? undefined : joinTightItemBlocks(left, right, parent),
+        writer === "1.2.1" ? undefined : joinTightItemBlocks(left, right, parent),
     ],
     handlers: {
       root(node, parent, state, info) {
-        if (!writeAsOlder) state.unsafe = narrowUnsafe(state.unsafe);
+        if (writer !== "1.2.1") {
+          state.unsafe = narrowUnsafe(state.unsafe, writer === "1.6.0");
+        }
         return defaultHandlers.root(node, parent, state, info);
       },
       // Call state.safe() first (mirroring the default text handler) so
@@ -227,7 +235,7 @@ const mdStringifier = unified()
       text(node, parent, state, info) {
         // Nothing is an escape between `<` and `>`: a doubled backslash there
         // would be part of the address, and double again on every save.
-        if (state.stack.includes("autolink") && !writeAsOlder) return node.value;
+        if (state.stack.includes("autolink") && writer !== "1.2.1") return node.value;
         // A formula is taken out first and put back verbatim last: every rule
         // below, and `safe` itself, would rewrite the LaTeX inside it.
         const math = shield(
@@ -265,15 +273,13 @@ const mdStringifier = unified()
           if (offset === 0 && followsReference(info, activeNoise)) return match;
           // A task box the author escaped would become a live one.
           if (offset === 0 && opensTaskBox(match, activeNoise.facts.get(node))) return match;
-          const target = normalizeLabel(math.restore(label));
-          const defined = activeRefDefs.has(target) || fileRefDefs.has(target);
-          return defined ? match : `[${label}]`;
+          return isDefined(math.restore(label)) ? match : `[${label}]`;
         });
 
         // 2. `\_` runs strictly between word chars: intra-word underscores never
         //    open emphasis in CommonMark/GFM. Punctuation-flanked `_` (e.g.
         //    `(\_foo\_)`) stays escaped — those flanks CAN form emphasis.
-        const inWord = writeAsOlder ? /(?<=\w)\\_(?=\w)/g : /(?<=\w)(?:\\_)+(?=\w)/g;
+        const inWord = writer === "1.2.1" ? /(?<=\w)\\_(?=\w)/g : /(?<=\w)(?:\\_)+(?=\w)/g;
         s = s.replace(inWord, (run) => run.replaceAll("\\", ""));
 
         // 3. NO backtick un-escaping. There used to be a rule here that
@@ -361,6 +367,15 @@ const mdStringifier = unified()
         // 6. What the rest of the block shows to be harmless: `escape-noise.ts`.
         s = freeNoise(s, node, state, info, activeNoise, shielded);
 
+        // 7. `[[Note]]`: the same module.
+        if (writer === "now") {
+          s = freeDoubleBrackets(s, node, state, info, activeNoise, (label) => {
+            const source = math.restore(label);
+            // In a table cell the bar is escaped for the table, not for the label.
+            return isDefined(source) || isDefined(source.replaceAll("\\|", "|"));
+          });
+        }
+
         return math.restore(s);
       },
       // A `$$` block keeps the layout it was read with. Text that could not be
@@ -383,23 +398,41 @@ const mdStringifier = unified()
  * tree is a piece of a file, whose definitions it cannot see.
  */
 export function serializeMdast(tree: Root, { math = true, whole = true } = {}): string {
-  if (writeAsOlder) math = false;
-  activeNoise = writeAsOlder
-    ? { ...NO_NOISE_CONTEXT, definitions: false }
-    : noiseContext(tree, whole);
+  if (writer === "1.2.1") math = false;
+  activeNoise =
+    writer === "1.2.1" ? { ...NO_NOISE_CONTEXT, definitions: false } : noiseContext(tree, whole);
   activeRefDefs = treeRefDefs(tree);
   activeDollars = math ? crossNodeDollars(tree) : new Map();
   shield = math ? shieldMath : (text) => ({ text, restore: (s) => s });
   return settleMaybeBlocks(mdStringifier.stringify(tree));
 }
 
+/** Is this label, as it stands in the source, defined in the tree or the file being loaded? */
+function isDefined(label: string): boolean {
+  const target = normalizeLabel(label);
+  return activeRefDefs.has(target) || fileRefDefs.has(target);
+}
+
+/**
+ * A definition's labels: as its file spells it, and as it will be written. `[a\_b]:`
+ * is written `[a_b]:`, and labels are compared by their source, so a text `[a_b]`
+ * that was none before becomes a link to it.
+ */
+function definedAs({ identifier, label }: Association): string[] {
+  if (writer !== "now" || label == null) return [identifier];
+  return [identifier, label.replace(/[[\]]|\\(?=[!-/:-@[-`{-~])/g, "\\$&")];
+}
+
 /** The labels this tree defines, normalized, a footnote's with its `^`. */
 function treeRefDefs(tree: Root): Set<string> {
   const labels = new Set<string>();
   visit(tree, (node) => {
-    if (node.type === "definition") labels.add(normalizeLabel(node.identifier));
-    if (node.type === "footnoteDefinition" && !writeAsOlder)
-      labels.add(normalizeLabel(`^${node.identifier}`));
+    if (node.type === "definition") {
+      for (const label of definedAs(node)) labels.add(normalizeLabel(label));
+    }
+    if (node.type === "footnoteDefinition" && writer !== "1.2.1") {
+      for (const label of definedAs(node)) labels.add(normalizeLabel(`^${label}`));
+    }
   });
   // Reference and footnote definitions do NOT reach a Y.Doc-derived tree as
   // `definition` nodes: they are raw-carrier paragraphs (#981 / ADR-042)
@@ -410,7 +443,7 @@ function treeRefDefs(tree: Root): Set<string> {
   // suite is green on it. The `definition` visit stays: a tree built by
   // `appendMdast` from pasted markdown can still carry real definition nodes.
   visit(tree, "html", (node) => {
-    for (const m of node.value.matchAll(writeAsOlder ? OLDER_RAW_REF_DEF : RAW_REF_DEF)) {
+    for (const m of node.value.matchAll(writer === "1.2.1" ? OLDER_RAW_REF_DEF : RAW_REF_DEF)) {
       labels.add(normalizeLabel(m[1]));
     }
   });
