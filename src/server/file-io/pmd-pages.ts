@@ -246,7 +246,7 @@ async function ask(body: Body, limitMs: number): Promise<PagesReply & { ok: true
 }
 
 /** A layout job, refused at once if the same input ran out of time lately. */
-function timeLimited<T>(id: string, job: () => Promise<T>): Promise<T> {
+function timeLimited<T>(id: () => string, job: () => Promise<T>): Promise<T> {
   return unlessTimedOut(
     id,
     job,
@@ -263,8 +263,9 @@ export async function layoutKey(text: string): Promise<string> {
 
 /** Lay `text` out and keep it under `key` for drawing. */
 export async function layOut(key: string, text: string): Promise<LaidOut> {
-  const reply = await timeLimited(inputId("layout", key), () =>
-    ask({ kind: "layout", key, text }, LAYOUT_TIME_LIMIT_MS),
+  const reply = await timeLimited(
+    () => inputId("layout", key),
+    () => ask({ kind: "layout", key, text }, LAYOUT_TIME_LIMIT_MS),
   );
   if (!reply.laidOut) throw new PmdPagesError("crashed");
   return reply.laidOut;
@@ -281,7 +282,8 @@ export async function layOutLive(
   runs?: { token: string; editor: EditorBlocks; drop?: string },
 ): Promise<{ key: string; laidOut: LaidOut }> {
   const { sha256 } = await engineModule();
-  const id = inputId("live", sha256, diskText, editedJson, String(hits));
+  // Hashed only when a time-out is on record or this one runs out of time.
+  const id = () => inputId("live", sha256, diskText, editedJson, String(hits));
   const reply = await timeLimited(id, () =>
     ask(
       {

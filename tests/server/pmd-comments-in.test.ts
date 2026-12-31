@@ -470,14 +470,10 @@ describe("reading the file again", () => {
     );
     sync(doc, stale);
     expect(textAt(doc, notesOf(doc)[0])).toBe("two");
-    // A save writes the guess into the file: the read after it is still the guess.
-    const healed = (quote: string) =>
-      pmd(`Lead.\n\n${body}`, comment(`#a at=3 quote="${quote}" by="Sam" date=2026-10-06`));
-    sync(doc, healed("three"));
-    expect(textAt(doc, notesOf(doc)[0])).toBe("two");
-    // A real change of place in the file still moves it.
-    sync(doc, healed("One"));
-    expect(textAt(doc, notesOf(doc)[0])).toBe("One");
+    // A save writes the guess into the file as a real `at`: the read after it
+    // moves the note there, so the margin and the file agree (plan I3).
+    sync(doc, pmd(`Lead.\n\n${body}`, comment('#a at=3 quote="three" by="Sam" date=2026-10-06')));
+    expect(textAt(doc, notesOf(doc)[0])).toBe("three");
   });
 
   it("a lost note is re-made where the file says, as a new one would be", () => {

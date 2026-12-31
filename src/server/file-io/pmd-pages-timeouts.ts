@@ -25,31 +25,34 @@ export function inputId(...parts: string[]): string {
 }
 
 /**
- * Run `job` for input `id`, or refuse it with `timeOut()` when that input ran
+ * Run `job` for the input `input` names, or refuse it with `timeOut()` when that input ran
  * out of time `REFUSE_AFTER` times within `TIMED_OUT_KEEP_MS`. A job failing
  * with `isTimeOut` is counted, a success forgets the input, and any other
  * failure leaves its count alone.
  */
 export async function unlessTimedOut<T>(
-  id: string,
+  input: () => string,
   job: () => Promise<T>,
   timeOut: () => Error,
   isTimeOut: (err: unknown) => boolean,
 ): Promise<T> {
-  if ((kept(id)?.count ?? 0) >= REFUSE_AFTER) throw timeOut();
+  // The input is named only when there is a record to look in, or one to make.
+  let named: string | undefined;
+  const id = () => (named ??= input());
+  if (timedOut.size > 0 && (kept(id())?.count ?? 0) >= REFUSE_AFTER) throw timeOut();
   try {
     const done = await job();
-    timedOut.delete(id);
+    if (timedOut.size > 0) timedOut.delete(id());
     return done;
   } catch (err) {
     // Only its own time-out counts. Another failure ("unavailable" behind
     // another file's time-out, say) leaves the count as it was.
     if (isTimeOut(err)) {
       // Read again: another ask for the same input may have counted meanwhile.
-      const seen = kept(id);
-      timedOut.delete(id);
+      const seen = kept(id());
+      timedOut.delete(id());
       // The window runs from the latest time-out, so a refusal lasts `KEEP_MS`.
-      timedOut.set(id, { count: (seen?.count ?? 0) + 1, at: Date.now() });
+      timedOut.set(id(), { count: (seen?.count ?? 0) + 1, at: Date.now() });
       if (timedOut.size > MAX_KEPT) timedOut.delete(timedOut.keys().next().value as string);
     }
     throw err;

@@ -5,7 +5,8 @@ import { inputId, unlessTimedOut } from "../../src/server/file-io/pmd-pages-time
 class TimeOut extends Error {}
 const isTimeOut = (e: unknown) => e instanceof TimeOut;
 const refused = () => new Error("refused");
-const run = (id: string, job: () => Promise<string>) => unlessTimedOut(id, job, refused, isTimeOut);
+const run = (id: string, job: () => Promise<string>) =>
+  unlessTimedOut(() => id, job, refused, isTimeOut);
 const timesOut = () => Promise.reject(new TimeOut("time"));
 const fails = () => Promise.reject(new Error("unavailable"));
 const works = () => Promise.resolve("pages");
