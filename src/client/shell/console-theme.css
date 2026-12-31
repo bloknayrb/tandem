@@ -2121,7 +2121,9 @@
 :root[data-theme="console"] .console-card > div:not(:has(> input)) > div:has(> .ach-row) {
   display: contents !important;
 }
-:root[data-theme="console"] .console-card > div > div:has(> .ach-row) > :not(.ach-row) {
+/* Not `:has(> .ach-row) > :not(.ach-row)`: a rule for any element inside a
+   `:has()` match restyles the whole document on every key, in every theme. */
+:root[data-theme="console"] .console-card > div > div > .ach-row ~ * {
   grid-column: 2;
 }
 /* Keep the keys and the text clear of the chevron in the corner. */
