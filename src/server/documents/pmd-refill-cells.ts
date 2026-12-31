@@ -18,8 +18,8 @@ import { mayHaveCellEdges, pmdScratchDoc } from "./pmd-older-cells.js";
 const TRY_AGAIN_MS = 1000;
 /** Errors that pass: a busy parser, or a file that Windows holds for a moment. */
 const PASSING = new Set(["PARSE_BUSY", "EPERM", "EBUSY"]);
-/** Tries that find no open document: one still opening may take a while. */
-const MISSES = 60;
+/** For a file that is held, a parser that is busy, and a document that is still opening. */
+const TRIES = 60;
 const asked = new WeakSet<object>();
 
 /** The document to put right. Hocuspocus may put another Y.Doc in its place while a file is read. */
@@ -117,19 +117,22 @@ function grouped(tables: TableCells[]): Map<string, number[]> {
   return out;
 }
 
-/** Refill the tables of `target()` that are as an older version read them from `source`. */
+/**
+ * Refill the tables of `target()` that are as an older version read them from `source`.
+ * False if there is no document to do it in.
+ */
 async function refillFrom(
   target: Target,
   filePath: string,
   source: string,
   repair: Repair,
-): Promise<void> {
+): Promise<boolean> {
   // The two readings hold the same tables in the same places.
   const before = grouped(await tablesIn(source, true));
   const now = await tablesIn(source, false);
   // Asked for only here: nothing waits from now on.
   const doc = target();
-  if (!doc) return;
+  if (!doc) return false;
   const held = tablesOf(doc);
   const work: { cell: Y.XmlText | Y.XmlElement; lead: string; tail: string }[] = [];
   for (const [key, mine] of grouped(held)) {
@@ -145,7 +148,7 @@ async function refillFrom(
       });
     });
   }
-  if (work.length === 0) return;
+  if (work.length === 0) return true;
   // Tied to their text before it moves, and their offsets counted again after.
   const placeComments = () =>
     repair(doc, doc.getMap(Y_MAP_ANNOTATIONS), filePath, { skipTransact: false });
@@ -158,6 +161,7 @@ async function refillFrom(
     }
   });
   placeComments();
+  return true;
 }
 
 /**
@@ -175,38 +179,45 @@ export async function refillCellEdges(
 ): Promise<void> {
   if (session.format !== "pmd" || (session.modelRevision ?? 0) >= 8 || asked.has(session)) return;
   asked.add(session);
-  await compare(() => doc, filePath, repair);
+  await compare(() => (doc.isDestroyed ? undefined : doc), filePath, repair);
 }
 
 async function compare(
   target: Target,
   filePath: string,
   repair: Repair,
-  misses = MISSES,
+  tries = TRIES,
 ): Promise<void> {
-  // While the file is held or the parser is busy, again for as long as it is open:
-  // the next session write is stamped 8.
-  const later = (left = MISSES) =>
+  const later = (left: number) =>
     void setTimeout(
       () => void compare(() => openAt(filePath), filePath, repair, left),
       TRY_AGAIN_MS,
     ).unref();
   // Start-up's tabs share one parse budget, and come back before the server answers.
-  if (isStartupRestoreInProgress()) return later();
+  if (isStartupRestoreInProgress()) return later(tries);
   try {
-    const doc = target();
-    if (!doc) return misses > 0 ? later(misses - 1) : undefined;
-    if (tablesOf(doc).length === 0) return;
-    const raw = await readRegularFile(filePath);
-    if (raw === "changing") return later();
-    if (raw === null) return;
-    const source = decodePmd(raw);
-    // `&nbsp;` was never lost, so a file without such a character has nothing to put back.
-    if (mayHaveCellEdges(source)) await refillFrom(target, filePath, source, repair);
+    if (await compared(target, filePath, repair)) return;
   } catch (err) {
     const code = (err as NodeJS.ErrnoException | null)?.code ?? "unreadable";
     if (code === "ENOENT") return;
-    if (PASSING.has(code)) return later();
-    console.error("[Tandem] A restored session's tables were not compared with the file:", code);
+    if (!PASSING.has(code) || tries === 0) {
+      console.error("[Tandem] A restored session's tables were not compared with the file:", code);
+      return;
+    }
   }
+  // Soon, since the next session write is stamped 8.
+  if (tries > 0) later(tries - 1);
+}
+
+/** One try. False if another is worth it. */
+async function compared(target: Target, filePath: string, repair: Repair): Promise<boolean> {
+  const doc = target();
+  if (!doc) return false;
+  if (tablesOf(doc).length === 0) return true;
+  const raw = await readRegularFile(filePath);
+  if (raw === "changing") return false;
+  if (raw === null) return true;
+  const source = decodePmd(raw);
+  // `&nbsp;` was never lost, so a file without such a character has nothing to put back.
+  return !mayHaveCellEdges(source) || (await refillFrom(target, filePath, source, repair));
 }

@@ -357,11 +357,22 @@ describe("a file last read by an older version", () => {
     // As when a window connects while the file is read.
     const real = vi.mocked(readRegularFile).getMockImplementation() as typeof readRegularFile;
     vi.mocked(readRegularFile).mockImplementationOnce(async (p) => {
-      const state = Y.encodeStateAsUpdate(doc());
-      removeDocument(id());
-      Y.applyUpdate(doc(), state);
+      swapDocument();
       return real(p);
     });
+    await isPutBackLater();
+  });
+
+  it("with unsaved edits is put right in the document a window brought meanwhile", async () => {
+    await openAsBefore(SOURCE);
+    withBrowser(doc(), () => (element(0).get(0) as Y.XmlText).insert(5, " now"));
+    await quitBefore8({ dirty: true });
+    const real = vi.mocked(readRegularFile).getMockImplementation() as typeof readRegularFile;
+    vi.mocked(readRegularFile).mockImplementationOnce(async (p) => {
+      swapDocument();
+      return real(p);
+    });
+    await openFromDisk(at);
     await isPutBackLater();
   });
 
@@ -384,6 +395,14 @@ describe("a file last read by an older version", () => {
     });
     expect(saved).toBe(SOURCE.replace("Start.", "Start now."));
   });
+
+  /** As Hocuspocus does for the first window that connects. */
+  function swapDocument(): void {
+    const replaced = doc();
+    removeDocument(id());
+    Y.applyUpdate(doc(), Y.encodeStateAsUpdate(replaced));
+    replaced.destroy();
+  }
 
   async function isPutBackLater(): Promise<void> {
     expect(extractText(doc())).not.toContain(`${NBSP}a`);

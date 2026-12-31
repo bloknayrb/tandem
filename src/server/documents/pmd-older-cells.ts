@@ -29,6 +29,11 @@ export function mayHaveCellEdges(source: string): boolean {
 export async function pmdScratchDoc(source: string, asBefore8 = false): Promise<Y.Doc> {
   const prepared = await parsePmd(source, asBefore8);
   const doc = new Y.Doc();
-  withInternal(doc, () => pmdAdapter.apply(doc, prepared));
+  try {
+    withInternal(doc, () => pmdAdapter.apply(doc, prepared));
+  } catch (err) {
+    doc.destroy();
+    throw err;
+  }
   return doc;
 }
