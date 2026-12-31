@@ -368,7 +368,7 @@ function expectPerSessionAutoArmContract(skill: string): void {
   expect(wake).toMatch(
     /If the user declined the prompt, say only that the watch is not running and that they can ask for it later[\s\S]*?Otherwise you often cannot tell the cause/i,
   );
-  expect(wake).toMatch(/do not put the same prompt in front of them again unless they ask/i);
+  expect(wake).toMatch(/do not put the same prompt in front of them again unless they ask\./i);
   expect(wake).toMatch(/channel shim/i);
 }
 
@@ -592,7 +592,7 @@ describe("shipped Tandem skill instruction contract", () => {
 
     // Collaboration Etiquette: tandem_annotationReply named as an idempotency-checked reply tool.
     expect(etiquette).toMatch(
-      /tandem_annotationReply[\s\S]{0,250}idempotent|idempotent[\s\S]{0,250}tandem_annotationReply/i,
+      /tandem_annotationReply[\s\S]{0,80}Neither they nor `tandem_comment` is idempotent/i,
     );
 
     // Error Recovery: both new codes present.
@@ -650,7 +650,7 @@ describe("shipped Tandem skill instruction contract", () => {
       "skills/tandem/SKILL.md changed. Bump its frontmatter `version:` AND update BOTH " +
         "literals here in the same commit — the installed copy only refreshes when the " +
         "bundled version is newer, so a body edit at an unchanged version never ships.",
-    ).toEqual({ version: "54", bodyHash: "d340720fce4e" });
+    ).toEqual({ version: "54", bodyHash: "49a453c67a11" });
   });
 
   // #2782: Claude Code reconnects by itself after a Tandem restart (measured 2026-12-24, 2.1.310
@@ -667,6 +667,8 @@ describe("shipped Tandem skill instruction contract", () => {
     expect(text).toMatch(/never resend it blind/);
     // The absent-tools hard rule is worded for a missing toolset, so this branch carries its own.
     expect(text).toMatch(/Do not edit the file another way, or offer to/);
+    // A refusal is an answer: "Tandem isn't answering" would be false.
+    expect(text).toMatch(/If the status call fails too, other than with a license refusal,/);
     const retry = text.indexOf("try `tandem_status` once more");
     expect(retry).toBeGreaterThan(-1);
     expect(text.indexOf("ask them to run `/mcp`")).toBeGreaterThan(retry);
@@ -878,10 +880,10 @@ describe("shipped Tandem skill instruction contract", () => {
     expect(p).toMatch(/stop arriving in `tandem_checkInbox`/);
     expect(p).toMatch(/editing the comment, or replying in the thread again, re-opens it/);
     // The refusals that stay, and where the answer goes then.
-    expect(p).toMatch(/ANNOTATION_RESOLVED/);
-    expect(p).toMatch(/INVALID_ARGUMENT/);
-    expect(p).toMatch(/NOT_OWNED/);
-    expect(p).toMatch(/leave a fresh `tandem_comment` or answer in chat/);
+    // `INVALID_ARGUMENT` also answers a bad call on a thread that does take a reply.
+    expect(p).toContain(
+      "Where the thread takes no reply (`ANNOTATION_RESOLVED`, `NOT_OWNED`, or `INVALID_ARGUMENT` because the card is private), leave a fresh `tandem_comment` or answer in chat; for any other `INVALID_ARGUMENT`, fix the call as its message says and retry.",
+    );
     // A new reply re-opens with only that reply; a chat question about a Solo-held comment
     // is still answered in chat.
     expect(p).toMatch(/only the new reply, arrives again/);
@@ -899,44 +901,69 @@ describe("shipped Tandem skill instruction contract", () => {
   });
 
   // Claude Code keeps only a skill's first 5,000 tokens after it compacts a session. Version 53
-  // measured 2.9 characters a token (50,800 characters, about 17,600 tokens, 2026-12-30), so 14,000
-  // characters is under 5,000 tokens with some room. Add a rule that must survive ABOVE the cut
-  // and take something else out, rather than raise the number.
+  // measured 2.9 characters a token: 50,792 characters, and about 17,600 tokens more in a session's
+  // first request with the skill than without it (behaviour tests, 2026-12-30). So 14,000 characters
+  // is about 4,850 tokens, some 3% of room. When a line here falls below the cut, take something
+  // else out above it rather than raise the number.
+  // Each text is the instruction itself, not the condition before it, so reversing a rule fails too.
+  const SURVIVES_COMPACTION: ReadonlyArray<readonly [string, string]> = [
+    ["how to get the rest back", "invoke this skill again to get the rest"],
+    [
+      "never changing an open file on disk",
+      "This holds when a Tandem tool refuses, when the document is read-only, when Tandem is closed or its AI features are off, and when the change is trivial. Say what stopped you and let the user decide; edit the file itself only if they then ask for exactly that.",
+    ],
+    [
+      "the sub-agent rule",
+      "7. **A sub-agent must never call `tandem_checkInbox` or arm a watch.**",
+    ],
+    [
+      "a comment on a read-only document",
+      "Leave a plain comment instead, not a suggestion (accepting one never reaches the file), and in Solo only if the user asked for it.",
+    ],
+    ["Solo before annotating", "**Knowing `mode` is a precondition for annotating.**"],
+    ["polling with the cursor", "**Always pass back the `cursor` your previous poll returned**"],
+    ["answering once", "Neither they nor `tandem_comment` is idempotent"],
+    ["an edited comment", "an edited comment or a new reply needs a new answer"],
+    ["a write that may have landed", "may have landed anyway.** Re-read the document"],
+    [
+      "AI features off",
+      "Until a call works again, do not poll: make at most one read-mode `tandem_status` per user turn.",
+    ],
+    ["a wake is not the news", "Always call `tandem_checkInbox` and answer from that"],
+    ["not arming when the start is gone", "do not arm.** Absence proves nothing there"],
+    [
+      "re-arming on an expiry",
+      "arm it again with the same call (unless the user has declined the prompt for it since)",
+    ],
+    [
+      "what is no reason to re-arm",
+      "Nothing else is a reason to arm again:\n- a wake\n- a socket close",
+    ],
+    ["a license close", "It is not a reason to arm again, and polling is suspended"],
+    ["standing down", "Stop your watch with `TaskStop` and keep polling, rather than leaving both"],
+    ["the launcher's retraction", "never re-armed, not even when asked"],
+    [
+      "a declined prompt",
+      "do not put the same prompt in front of them again unless they ask. Otherwise",
+    ],
+  ];
+
   it("keeps its first 5,000 tokens for what must survive a compaction", () => {
     const kept = readShippedSkill().replace(/\r\n/g, "\n").slice(0, 14_000);
-    for (const [rule, text] of [
-      ["the hard rules", "7. **A sub-agent must never call `tandem_checkInbox`"],
-      [
-        "no change on disk behind Tandem's back",
-        "6. **Never change a file that is open in Tandem on disk",
-      ],
-      ["a comment on a read-only document", "Leave a plain comment instead, not a suggestion"],
-      ["Solo before annotating", "is a precondition for annotating"],
-      ["polling with the cursor", "**Always pass back the `cursor` your previous poll returned**"],
-      ["answering once, in the right place", "**Answer each item once, where the user asked.**"],
-      ["a write that may have landed", "may have landed anyway"],
-      ["AI features off", "If Tandem says its AI features are off"],
-      ["a wake is not the news", "never *what*"],
-      ["who arms a watch", "do not arm.** Absence proves nothing there"],
-      ["re-arming on an expiry", "arm it again with the same call"],
-      ["what is no reason to re-arm", "Nothing else is a reason to arm again"],
-      ["standing down", "you are the second consumer"],
-    ] as const) {
+    for (const [rule, text] of SURVIVES_COMPACTION) {
       expect(kept, `${rule} would be lost when Claude Code compacts the session`).toContain(text);
     }
   });
 
-  // A session without the skill changed the file on disk in all three clear failures of the
-  // behaviour tests (2026-12-30), so the rule names every occasion, and what to do instead.
-  it("forbids changing an open file on disk whatever Tandem answers", () => {
-    const rule6 = hardRuleItem(readShippedSkill(), 6);
-    expect(rule6).toMatch(/no `Edit`, no `Write`, no shell command/);
-    for (const when of ["refuses", "read-only", "closed", "AI features are off", "trivial"]) {
-      expect(rule6).toContain(when);
-    }
-    expect(rule6).toMatch(/Say what stopped you and let the user decide/);
-    // Accept on a read-only document applies text that never reaches the file.
-    expect(hardRuleItem(readShippedSkill(), 8)).toMatch(/plain comment instead, not a suggestion/);
+  // Without the skill, Claude changed the file on disk in all three clear failures of the
+  // behaviour tests (2026-12-30). The rule itself is pinned above; this is the one place that
+  // could contradict it, since a session with no tools has read "stop".
+  it("lets only the user's own request undo the no-disk-edit rule", () => {
+    const skill = readShippedSkill();
+    expect(hardRuleItem(skill, 6)).toMatch(/no `Edit`, no `Write`, no shell command/);
+    expect(namedSection(skill, "When the tandem_* Tools Are Absent")).toMatch(
+      /by any other means\*\* unless the user, told that Tandem isn't there, then asks for exactly that; do not offer to/,
+    );
   });
 
   it("tells Claude not to insert mid-paragraph line breaks (#1737)", () => {

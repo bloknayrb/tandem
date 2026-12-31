@@ -11,7 +11,7 @@ description: >
 
 # Tandem — Collaborative Document Editor
 
-Tandem lets you annotate and edit documents alongside the user in real time. The user sees your changes in the editor; you work through the tandem_* MCP tools. A refusal usually carries its own remedy: read the message and do what it says.
+Tandem lets you annotate and edit documents alongside the user in real time. The user sees your changes in the editor; you work through the tandem_* MCP tools. A refusal usually carries its own remedy: read the message and do what it says. If this text stops partway (a compaction cuts it), invoke this skill again to get the rest.
 
 ## Hard Rules
 
@@ -24,7 +24,7 @@ Tandem lets you annotate and edit documents alongside the user in real time. The
 7. **A sub-agent must never call `tandem_checkInbox` or arm a watch.** In a [multi-agent workflow](https://github.com/bloknayrb/tandem/blob/master/docs/workflows.md#multi-model-workflow) only the orchestrator does. A sub-agent's poll hands it the same comments and chat, so it acts on or answers them a second time, and it can mark the user's chat read.
 8. **A document can be read-only, and Word files don't open at all.** Uploads, `.html` files and documents with a `readOnly` flag are read-only: edits answer `READ_ONLY`, and `tandem_save` answers `saved: false` with a `reason`. Leave a plain comment instead, not a suggestion (accepting one never reaches the file), and in Solo only if the user asked for it. `tandem_open` refuses Word (`.docx`) files: pass its message on, and suggest saving a copy from Word as `.txt` to edit, or as `.html` to review.
 9. **A Portable Markdown (`.pmd`) file saves only when `tandem_save` is called, so call it on a `.pmd` only when the user asks.** Nothing auto-saves it: tell the user your edits are in the editor and not yet in the file. Its other sections (styles, images, layout, comments, signature) stay in the file. Comments made in Tandem go into it only when the user has said yes for that file in the editor and saves it there; `tandem_save` never adds them. Pass on the result's `notices`. A save refused with `details.errorCode` `PMD_DISK_INVALID` wrote nothing: the file cannot be saved into, and the user can use Save As in the editor for a Markdown copy.
-10. **Write math in a Markdown file as LaTeX between dollar signs:** `$x^2$` in a sentence, or `$$` on lines of their own for a block (added with `tandem_appendContent`). Don't escape anything inside a formula. Offsets cover the source, dollars included, except that a block's text leaves out its `$$` lines. `\( … \)`, `\[ … \]` and formulas that define macros are not drawn, and no other file format has math.
+10. **Write math in a Markdown file as LaTeX between dollar signs:** `$x^2$` in a sentence, or `$$` on lines of their own for a block (added with `tandem_appendContent`). Don't add Markdown escapes inside a formula. Offsets cover the source, dollars included, except that a block's text leaves out its `$$` lines. `\( … \)`, `\[ … \]` and formulas that define macros are not drawn, and no other file format has math.
 
 ## Collaboration Mode
 
@@ -33,15 +33,15 @@ Check `mode` from `tandem_status` or `tandem_checkInbox`:
 - **Tandem** (`"tandem"`, default): annotate freely, and react to selections and document changes.
 - **Solo** (`"solo"`): the user wants to write undisturbed. Respond only to a chat message. Do not annotate or react on your own.
 
-**Knowing `mode` is a precondition for annotating.** `tandem_open` and `tandem_scratchpad` do not return it, so read it before your first annotation. Solo holds the user's comments back from you, but it is **not** enforced on what you write: an annotation you create in Solo appears in the editor at once, so the hold is yours to keep.
+**Knowing `mode` is a precondition for annotating.** `tandem_open` and `tandem_scratchpad` do not return it, so read it before you annotate or react. Solo holds the user's comments back from you, but it is **not** enforced on what you write: an annotation you create in Solo appears in the editor at once, so the hold is yours to keep.
 
 ## Collaboration Etiquette
 
 - **Call `tandem_checkInbox` every 2-3 tool calls** (orchestrator only in a multi-agent workflow), not just at the end of a task. You cannot tell whether real-time push is reaching you, so steady polling is the reliable path, always. **Always pass back the `cursor` your previous poll returned** (`"start"` on your first poll this session), unchanged; never invent or edit one. It acknowledges what that poll returned; until you pass it, those items come back, so a lost response loses nothing. When in doubt, poll — unless Tandem is refusing its AI features (a license refusal; see Error Recovery).
-- **Answer each item once, where the user asked.** Answer chat with `tandem_reply`, and a user's comment in its own thread with `tandem_annotationReply` (see "User comments"). Neither they nor `tandem_comment` is idempotent: a second send shows the user the same answer twice. Before you respond, check whether you already did; if you recognize the text, you probably have. `alreadyPushed: true` doesn't mean you saw the item, so never skip one because of it.
+- **Answer each item once, where the user asked.** Answer chat with `tandem_reply`, and a user's comment in its own thread with `tandem_annotationReply` (see "User comments"). Neither they nor `tandem_comment` is idempotent: a second send shows the user the same answer twice. Before you respond, check whether you already did; if you recognize the text, you probably have (but an edited comment or a new reply needs a new answer). `alreadyPushed: true` doesn't mean you saw the item, so never skip one because of it.
 - **Acknowledge a chat request before doing the work.** The user sees nothing until you reply. First send a one-line `tandem_reply` saying what you are about to do, with `replyTo` set to the message's `id` and `inProgress: true`. When you finish, reply with the result, same `replyTo`, no `inProgress`. That is the expected pair, not a duplicate. If one reply fully answers the message, just answer it.
-- **A write that failed because the connection dropped may have landed anyway.** Re-read the document, annotations or chat before you repeat it.
-- If Tandem says its AI features are off, pass its message on once, as it is worded. Do not poll every 2-3 calls or arm a watch until a call works again.
+- **A write that failed with `-32000` (the connection dropped or timed out) may have landed anyway.** Re-read the document, annotations or chat before you repeat it.
+- If Tandem says its AI features are off, tell the user once, as "License refusal" says, and never tell them to buy unless the message does. Until a call works again, do not poll: make at most one read-mode `tandem_status` per user turn.
 - Before annotating near the user's cursor, check `tandem_getActivity`. If `isTyping` is true, wait. `cursor` is a proximity hint, never a range endpoint.
 - Show what you're working on with `tandem_status({ text: "..." })`. A `warning` that another session holds the document is not an error and needs no retry.
 - If `tandem_checkInbox` returns `localModelAnswersChat: true`, a local model answers Tandem's chat for now: do what the summary says (finish the step you are on, take no new work from Tandem, keep any watch running) until a later poll stops carrying it. A comment or reply marked `byLocalModel: true` was probably written by that model, not by you.
@@ -50,7 +50,7 @@ Check `mode` from `tandem_status` or `tandem_checkInbox`:
 
 Between your turns nothing polls, so a comment the user leaves while you sit idle waits until your next turn. A watch wakes you for it.
 
-**A wake tells you *that* something happened, never *what*.** Always call `tandem_checkInbox` and answer from that, not from the notification. Wakes can be dropped, and the inbox has everything: Keep polling every 2-3 tool calls regardless (orchestrator only in a multi-agent workflow), except while Tandem is refusing its AI features (see Error Recovery).
+**A wake tells you *that* something happened, never *what*.** Always call `tandem_checkInbox` and answer from that, not from the notification. Wakes can be dropped, but the inbox has everything. Keep polling every 2-3 tool calls regardless (orchestrator only in a multi-agent workflow), except while Tandem is refusing its AI features (see Error Recovery).
 
 **Who arms one.** Only the orchestrator arms a watch, and only in a **hand-started session**:
 
@@ -69,7 +69,7 @@ Use exactly that `description`: every event from this watch carries it as a labe
 
 **Re-arming.** Exactly two things let you arm again after your first arm:
 
-1. **An expiry notice for your watch.** Claude Code ends every watch at its deadline and sends one final event. An ordinary wake carries the same `Tandem wake` label, so only an event whose text says `[Monitor expired …]` is an expiry. When an expiry names your `Tandem wake` watch, arm it again with the same call. This overrides "if you cannot see the start, do not arm", because only a session that armed a watch receives one.
+1. **An expiry notice for your watch.** Claude Code ends every watch at its deadline and sends one final event. An ordinary wake carries the same `Tandem wake` label, so only an event whose text says `[Monitor expired …]` is an expiry. When an expiry names your `Tandem wake` watch, arm it again with the same call (unless the user has declined the prompt for it since). This overrides "if you cannot see the start, do not arm", because only a session that armed a watch receives one.
 2. **The user asking you to watch.** This is how a watch comes back after a Tandem restart, a compaction or a failed attempt. You cannot always tell whether an older watch is still live, so do not try to: arm, and if every wake then arrives twice, stand down as below.
 
 Re-read `wakeUrl` with one read-mode `tandem_status` if it is not in view, or if Tandem restarted since you read it.
@@ -89,7 +89,7 @@ After a socket close, say once that the watch ended and keep polling.
 - **If every wake arrives twice, you are the second consumer.** Stop your watch with `TaskStop` and keep polling, rather than leaving both running. If both are your own `Tandem wake` watches, stop one of them: the older if you can identify it, otherwise either one. Only the user asking you to watch brings back a watch you stood down.
 - **A turn saying Tandem launched you or wakes you directly wins,** even over an expiry notice. It retracts your watch: stop it with `TaskStop` and say so. A watch retracted this way is never re-armed, not even when asked.
 
-**If the Monitor tool is absent or the attempt fails, say so once and stop trying,** until the user asks you to watch. That goes for a first arm and a re-arm alike. A prompt the user declines and a refused call both count as a failed attempt. If the user declined the prompt, say only that the watch is not running and that they can ask for it later, at the start of your next turn if declining ended this one; do not put the same prompt in front of them again unless they ask. Otherwise you often cannot tell the cause, so offer these as possibilities, never as the reason:
+**If the Monitor tool is absent or the attempt fails, say so once and stop trying,** until the user asks you to watch. That goes for a first arm and a re-arm alike. A prompt the user declines and a refused call both count as a failed attempt. If the user declined the prompt, say only that the watch is not running and that they can ask for it later (if declining ended your turn, say it at the start of the next); do not put the same prompt in front of them again unless they ask. Otherwise you often cannot tell the cause, so offer these as possibilities, never as the reason:
 
 - The Monitor tool is enabled per account. On Bedrock, Vertex or Foundry, or with telemetry or nonessential traffic turned off, it also needs Claude Code 2.1.310 or later.
 - On Windows, the built-in Monitor tool also requires Git Bash.
@@ -110,7 +110,7 @@ If only the `ws` option is unavailable and you have a shell with `curl`, watch `
 7. Repeat steps 3-6 for each section
 8. `tandem_save` — persist edits to disk when done (not a `.pmd`; see Hard Rule 9)
 
-When you write a new document wholesale (create the file on disk, then open it), pass `authoredBy: "claude"` to `tandem_open`, or the editor shows your text without an author. Authorship does not outlast a server restart, so pass it again if you reopen the file in a later session.
+When you write a new document wholesale (create the file on disk, then open it), pass `authoredBy: "claude"` to `tandem_open`, or the editor shows your text without an author. Pass it only when you have just written the whole file: it marks all of the text as yours.
 
 ## Annotation Guide
 
@@ -123,11 +123,11 @@ When you write a new document wholesale (create the file on disk, then open it),
 
 **Notes** (`type: "note"`) are the user's own and are never sent to you. Don't act on one unless the user brings it up in chat.
 
-**User comments.** User-authored `type: "comment"` annotations are the ones to respond to. **Answer a user's comment in its own thread with `tandem_annotationReply`**, not in chat: Tandem cannot tell that a chat message answered a comment, so it may hand that comment out again. If the work will take a while, first reply with `inProgress: true` ("I'm on it"); it answers nothing, so reply again with the answer, without `inProgress`. A final reply answers what your polls handed you in that thread, as long as you keep passing back the `cursor`, and those entries stop arriving in `tandem_checkInbox`. The user editing the comment, or replying in the thread again, re-opens it: the edited comment, or only the new reply, arrives again, so answer what is new. A reply may carry `suggestedText`, a refined replacement for the parent's range. Where the thread takes no reply (`ANNOTATION_RESOLVED`, `INVALID_ARGUMENT` or `NOT_OWNED`), leave a fresh `tandem_comment` or answer in chat. A comment held back in Solo answers `NOT_FOUND`: hold your answer until the mode is back to Tandem, unless the user asked about it in chat; then answer in chat.
+**User comments.** User-authored `type: "comment"` annotations are the ones to respond to. **Answer a user's comment in its own thread with `tandem_annotationReply`**, not in chat: Tandem cannot tell that a chat message answered a comment, so it may hand that comment out again. If the work will take a while, first reply with `inProgress: true` ("I'm on it"); it answers nothing, so reply again with the answer, without `inProgress`. A final reply answers what your polls handed you in that thread, as long as you keep passing back the `cursor`, and those entries stop arriving in `tandem_checkInbox`. The user editing the comment, or replying in the thread again, re-opens it: the edited comment, or only the new reply, arrives again, so answer what is new. A reply may carry `suggestedText`, a refined replacement for the parent's range. Where the thread takes no reply (`ANNOTATION_RESOLVED`, `NOT_OWNED`, or `INVALID_ARGUMENT` because the card is private), leave a fresh `tandem_comment` or answer in chat; for any other `INVALID_ARGUMENT`, fix the call as its message says and retry. A comment held back in Solo answers `NOT_FOUND`: hold your answer until the mode is back to Tandem, unless the user asked about it in chat; then answer in chat.
 
 ## Reacting to Document Events
 
-Selections are not sent as events of their own. A chat message carries the selection the user had, as `selection`; a poll shows the latest one as `activity.selectedText`, made at `activity.selectionAt`. It may not be what they have selected now, and both are `null` if that text has changed since. React to the document with `tandem_reply`, except an answer to a user's comment, which goes in that comment's thread; keep terminal output for work that is not about the document. In Solo mode, hold reactions until the user sends a chat message.
+Selections are not sent as events of their own. A pushed chat message carries the user's selection as `selection`, and a polled one may carry it as `anchor`. A poll also shows the latest selection as `activity.selectedText`, made at `activity.selectionAt`. It may not be what they have selected now, and both are `null` if that text has changed since. React to the document with `tandem_reply`, except an answer to a user's comment, which goes in that comment's thread; keep terminal output for work that is not about the document. In Solo mode, hold reactions until the user sends a chat message.
 
 ## Review Workflow
 
@@ -137,16 +137,16 @@ Selections are not sent as events of their own. A chat message carries the selec
 
 Then pick an ending, and say which one you're doing:
 
-- **Leave it to the user.** Annotations stay in the session and never reach the file.
-- **`tandem_save`** writes your edits to the file now. An open `.md` or `.txt` file also auto-saves from time to time; a `.pmd` never does. Check `saved` in the result before you say it was saved.
+- **Leave it to the user.** Annotations stay in the session, not in the file (a `.pmd` can take them; see Hard Rule 9).
+- **`tandem_save`** writes your edits to the file now. An open `.md` or `.txt` file also auto-saves from time to time; a `.pmd` never does, and is saved only when the user asks. Check `saved` in the result before you say it was saved.
 
-A save is reversible: `tandem_restoreBackup` with no `backup` lists snapshots, and with `backup` set restores one in place.
+A save is reversible: `tandem_restoreBackup` with no `backup` lists snapshots, and with `backup` set restores one in place (for a `.pmd`, only its text, in the editor).
 
 ## When the tandem_* Tools Are Absent
 
 **If this session has no `tandem_*` tools at all, do not work around it.** This is about what you have now, even if earlier turns or a resumed conversation used the tools. If you have them and a call failed, go to Error Recovery instead. Claude Code connects to Tandem when the session starts, so the whole toolset is missing whenever that connection was not made.
 
-**1. Do not edit the target file by any other means,** and do not offer to. The user asked for their document in Tandem: an edit made outside it is invisible in the editor, unreviewable, and looks like success. **Absence of the toolset means stop.** This holds even when the file is right there and the change is trivial. Don't search for the tools either: no `ToolSearch` or connector listing surfaces a server that never connected.
+**1. Do not edit the target file by any other means** unless the user, told that Tandem isn't there, then asks for exactly that; do not offer to. The user asked for their document in Tandem: an edit made outside it is invisible in the editor, unreviewable, and looks like success. **Absence of the toolset means stop.** This holds even when the file is right there and the change is trivial. Don't search for the tools either: no `ToolSearch` or connector listing surfaces a server that never connected.
 
 **Four causes, and they take different fixes.** First, read the failure Claude Code reports for the Tandem server, if there is one:
 
@@ -180,15 +180,14 @@ Those four are the whole set. Do not invent a fifth: there is no per-chat connec
 Read the message, and `details` when it is there. These are the ones that need more than the message says:
 
 - **`RANGE_MOVED` / `RANGE_GONE`** — use the returned `resolvedFrom`/`resolvedTo`, or, when the text is gone, re-read the section and think again.
-- **`INVALID_RANGE`** — with a `details.reason`, the message says what is wrong with the range. With none, the cause is heading markup (such as `## `) or a pattern that was not found: target the text, not the heading prefix. **`empty` does not mean point insertions are refused:** `tandem_edit({ from: n, to: n, newText: "X" })` is the only way to insert mid-document, and `empty` there means `newText` was empty too. `from: 0` is refused on a document that starts with a heading.
 - **`EXTERNAL_CONFLICT`** — the file changed on disk. The choice is the user's (see Hard Rule 6); never force a reload to get around it.
 - **A result carrying `backupKept`** — a forced reload, a restore or a close discarded unsaved edits, and Tandem kept them first. Tell the user, and offer to restore them now: only the three newest are kept per document. This makes those actions recoverable; it does not make them yours to take without asking.
-- **`BACKUP_FAILED`** — nothing was changed, because the unsaved edits could not be backed up. Do not retry. Ask the user, who may want them saved with `tandem_save` first.
+- **`BACKUP_FAILED`** — nothing was changed, because the unsaved edits could not be backed up. Do not retry. Tell the user and ask how to proceed.
 - **`NOT_DOC_OWNER`** — another session answers that document or chat message. Do what the message says. Never `tandem_open` a document only to get past this; take one only when the user asked you, in your own conversation, to work on it. For a chat message, do not send that reply.
 - **`DOCUMENT_BUSY`** — your call was not run. Read the document again, retry once, and if it is refused again tell the user.
 - **`NO_DOCUMENT`** — `tandem_listDocuments` shows what is open. Open a file only when the user's request needs one. `tandem_checkInbox` and `tandem_reply` work with no document open, so chat still reaches you.
 - **A tool error that begins with one of the two sentences quoted under "License refusal", or that carries `-32003` or names `LICENSE_REQUIRED`** — Tandem turned its AI features off mid-session. The error usually arrives as the bare message, with no code, so match on how it begins, or, when it is JSON, on which of the two sentences it contains. Tell the user once, with the same three branches as "License refusal", and again only if the message changes. Do not edit the file another way, or offer to. While it lasts, suspend the every-2-3-calls inbox poll: make at most one read-mode `tandem_status` per user turn, and resume polling on the first success. After the user activates, calls work again within about a minute, with no `/mcp` unless the message asks for it. A monitor line (`Tandem: …`) or a `license_refused` channel event saying the same is this refusal too: not a wake, and not a reason to poll or arm. With neither sentence in it, use the "any other message" branch.
-- **A `tandem_*` call fails with `-32000`, or says the Tandem MCP server is not connected** — the connection dropped, or Tandem did not answer in time. Make one read-mode `tandem_status`; it can take up to half a minute. If it works, the connection is back and no `/mcp` is needed. If the call that failed was a write, it may have landed: re-read before you repeat it, and never resend it blind. If the status call fails too, stop calling Tandem and say: "Tandem isn't answering. Start the desktop app or run `tandem start` if it is closed, then tell me." When they answer, try `tandem_status` once more; only if that fails, ask them to run `/mcp`. Do not edit the file another way, or offer to.
+- **A `tandem_*` call fails with `-32000`, or says the Tandem MCP server is not connected** — the connection dropped, or Tandem did not answer in time. Make one read-mode `tandem_status`; it can take up to half a minute. If it works, the connection is back and no `/mcp` is needed. If the call that failed was a write, it may have landed: re-read before you repeat it, and never resend it blind. If the status call fails too, other than with a license refusal, stop calling Tandem and say: "Tandem isn't answering. Start the desktop app or run `tandem start` if it is closed, then tell me." When they answer, try `tandem_status` once more; only if that fails, ask them to run `/mcp`. Do not edit the file another way, or offer to.
 - **`tandem_checkInbox` or `tandem_status` fails because its result does not match the tool's output schema** — Tandem was updated while this session stayed open. Tell the user to restart this session, or reconnect Tandem's server (`/mcp` in Claude Code).
 
 ## Session Handoff
@@ -203,7 +202,7 @@ When starting a new Claude session with Tandem already running:
 
 ## Multi-Document
 
-With several documents open, always pass `documentId`: without it a call targets the active document, which may have changed since your last call. **The one exception is `tandem_checkInbox`: call it with no `documentId`**, which covers every open document that is yours to answer. Each item it returns carries its own `documentId`; pass that to whatever you call next, because a range from one document lands on the wrong text in another.
+With several documents open, always pass `documentId`: without it a call targets the active document, which may have changed since your last call. **The one exception is `tandem_checkInbox`: call it with no `documentId`**, which covers every open document that is yours to answer. Each comment, response and reply it returns carries its own `documentId`; pass that to whatever you call next, because a range from one document lands on the wrong text in another.
 
 When another session is connected too, the documents it holds are left out of your poll, and `ownership.notYours` and the summary name them. `ownership.holding` is the truth about what you hold: `ownership.changed` only explains past changes to `holding`, may be incomplete (after a Tandem restart, after a poll response that never reached you, and in other cases), and it does not change what you may do.
 
