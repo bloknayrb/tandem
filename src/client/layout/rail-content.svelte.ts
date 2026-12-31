@@ -1,4 +1,5 @@
 import type { Editor as TiptapEditor } from "@tiptap/core";
+import { untrack } from "svelte";
 import { toPmPos } from "../../shared/positions/types";
 import { SNAPSHOT_CAP } from "../../shared/snapshot";
 import type { Annotation, CapturedAnchor } from "../../shared/types";
@@ -27,7 +28,7 @@ import type { RailTab } from "./model.svelte";
  *
  * 1. **Effect and listener ownership.** `createLayoutModel` registers zero
  *    effects and zero listeners; it is derivations plus actions. This model owns
- *    three `$effect`s and two capture-phase `window` listeners with a teardown.
+ *    several `$effect`s and two capture-phase `window` listeners with a teardown.
  * 2. **Scope.** `activeAnnotationId` is per-document. Every member of
  *    `createLayoutModel` is app-global.
  *
@@ -189,6 +190,19 @@ export function createRailContentModel(opts: RailContentOptions): RailContentMod
       window.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("keydown", onEscape, true);
     };
+  });
+
+  // The selected comment and the quote for Chat belong to the document they were made
+  // in. Kept over a switch, the review takes the missing comment for a resolved one and
+  // selects the new document's first, and the quote's offsets go out with the wrong
+  // document. `.pre`, so a reveal that switches documents selects its comment after this.
+  let shownDocumentId = untrack(opts.getActiveTabId);
+  $effect.pre(() => {
+    const activeId = opts.getActiveTabId();
+    if (activeId === shownDocumentId) return;
+    shownDocumentId = activeId;
+    activeAnnotationId = null;
+    capturedAnchor = null;
   });
 
   // A reveal belongs to the document it was opened over; switching documents

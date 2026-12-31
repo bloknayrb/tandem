@@ -3,15 +3,17 @@ import { flushSync } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MENU_CLASS } from "../../src/client/context-menu/themed-menu.svelte.js";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions.js";
+import { createCommentReveal } from "../../src/client/layout/comment-reveal.svelte.js";
 import type { RailTab } from "../../src/client/layout/model.svelte.js";
 import {
   createRailContentModel,
   type RailContentModel,
   type RailContentOptions,
 } from "../../src/client/layout/rail-content.svelte.js";
+import type { CommentAnswerItem } from "../../src/client/notifications/comment-attention.js";
 import { ESCAPE_OWNER_ATTR } from "../../src/client/utils/escape-owner.js";
 import { SNAPSHOT_CAP } from "../../src/shared/snapshot.js";
-import type { Annotation } from "../../src/shared/types.js";
+import type { Annotation, CapturedAnchor } from "../../src/shared/types.js";
 import { makeAnnotation } from "../helpers/ydoc-factory.js";
 
 /**
@@ -76,6 +78,10 @@ function railStubs(overrides: Partial<RailContentOptions> = {}) {
       activeTabId = next;
       flushSync();
     },
+    /** Without a flush, as the app does it from a click. */
+    switchTo(next: string) {
+      activeTabId = next;
+    },
     setAnnotations(next: Annotation[]) {
       annotations = next;
       flushSync();
@@ -87,7 +93,7 @@ function railStubs(overrides: Partial<RailContentOptions> = {}) {
   };
 }
 
-/** Build the model inside a real effect root so its three `$effect`s run. */
+/** Build the model inside a real effect root so its `$effect`s run. */
 function mount(overrides: Partial<RailContentOptions> = {}) {
   const stubs = railStubs(overrides);
   let model!: RailContentModel;
@@ -622,4 +628,60 @@ describe("createRailContentModel — review selection", () => {
     expect(seen).toEqual([null, "c1"]);
     stop();
   });
+});
+
+describe("createRailContentModel: what belongs to one document", () => {
+  const anchor = { from: 0, to: 4, textSnapshot: "Some" } as unknown as CapturedAnchor;
+
+  it("lets go of the selected comment and the quote on a switch, not before", () => {
+    const h = mount();
+    h.model.setActiveAnnotationId("c1");
+    h.model.setCapturedAnchor(anchor);
+    h.setAnnotations([makeAnnotation({ id: "c1" })]);
+    h.setActiveTabId("doc-1");
+    expect(h.model.activeAnnotationId).toBe("c1");
+    expect(h.model.capturedAnchor).toEqual(anchor);
+
+    h.setActiveTabId("doc-2");
+    expect(h.model.activeAnnotationId).toBeNull();
+    expect(h.model.capturedAnchor).toBeNull();
+
+    h.model.setActiveAnnotationId("c2");
+    flushSync();
+    expect(h.model.activeAnnotationId).toBe("c2");
+  });
+
+  it.each([
+    ["pending", "c2"],
+    ["accepted", null],
+  ] as const)(
+    "a notification for a %s comment in another document selects %s",
+    (status, selected) => {
+      const stubs = railStubs();
+      const scrolled: string[] = [];
+      let model!: RailContentModel;
+      let reveal!: ReturnType<typeof createCommentReveal>;
+      disposeRoot = $effect.root(() => {
+        model = createRailContentModel(stubs.opts);
+        reveal = createCommentReveal({
+          getActiveDocumentId: stubs.opts.getActiveTabId,
+          getOpenDocumentIds: () => ["doc-1", "doc-2"],
+          switchTo: stubs.switchTo,
+          getAnnotations: stubs.opts.getVisibleAnnotations,
+          showAnnotationsRail: () => {},
+          setActiveAnnotationId: (id) => model.setActiveAnnotationId(id),
+          scrollToAnnotation: (ann) => scrolled.push(ann.id),
+        });
+      });
+      model.setActiveAnnotationId("c1");
+      flushSync();
+
+      // Both documents' comments at once: the switch and the reveal land in one flush.
+      stubs.setAnnotations([makeAnnotation({ id: "c2", status })]);
+      reveal.revealAnswer({ documentId: "doc-2", annotationId: "c2" } as CommentAnswerItem);
+      flushSync();
+      expect(model.activeAnnotationId).toBe(selected);
+      expect(scrolled).toEqual(["c2"]);
+    },
+  );
 });

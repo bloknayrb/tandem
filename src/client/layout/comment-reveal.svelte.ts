@@ -1,4 +1,4 @@
-import { onDestroy, untrack } from "svelte";
+import { untrack } from "svelte";
 import type { Annotation } from "../../shared/types";
 import {
   type CommentAnswerItem,
@@ -45,7 +45,7 @@ export function createCommentReveal(opts: CommentRevealOptions) {
   let pendingReveal = $state<PendingReveal | null>(null);
   let focusRequest = $state.raw<CardFocusRequest | null>(null);
   let dropTimer: ReturnType<typeof setTimeout> | undefined;
-  onDestroy(() => clearTimeout(dropTimer));
+  $effect(() => () => clearTimeout(dropTimer));
 
   /**
    * A notification click: the annotations rail, the answer's document if it is
@@ -81,8 +81,10 @@ export function createCommentReveal(opts: CommentRevealOptions) {
     if (decision !== "reveal") return;
     untrack(() => {
       const ann = annotations.find((a) => a.id === pending.annotationId);
-      opts.setActiveAnnotationId(pending.annotationId);
-      if (ann) opts.scrollToAnnotation(ann);
+      if (!ann) return;
+      // Selecting a resolved comment would make the review move on to another one.
+      if (ann.status === "pending") opts.setActiveAnnotationId(ann.id);
+      opts.scrollToAnnotation(ann);
     });
   });
 
