@@ -12,6 +12,7 @@ import { setOwnSpawnSource } from "../../src/server/ownership/lifecycle.js";
 import {
   assertOwnershipSeamsWired,
   BOOT_SEAMS,
+  OwnershipWiringError,
   setDeliveryRoundOpener,
   setLauncherFactsSource,
   setOldestWaitingProbe,
@@ -88,6 +89,8 @@ afterEach(() => resetOwnershipForTests());
 describe("assertOwnershipSeamsWired", () => {
   it("unwired, it names every boot seam", () => {
     expect(() => assertOwnershipSeamsWired()).toThrow(message(BOOT_SEAMS));
+    // The class is what start-up's failure handler keys on (listen-failure.ts).
+    expect(() => assertOwnershipSeamsWired()).toThrow(OwnershipWiringError);
   });
 
   it("all wired, it passes", () => {
