@@ -650,7 +650,7 @@ describe("shipped Tandem skill instruction contract", () => {
       "skills/tandem/SKILL.md changed. Bump its frontmatter `version:` AND update BOTH " +
         "literals here in the same commit — the installed copy only refreshes when the " +
         "bundled version is newer, so a body edit at an unchanged version never ships.",
-    ).toEqual({ version: "54", bodyHash: "49a453c67a11" });
+    ).toEqual({ version: "54", bodyHash: "dbb3d7e79723" });
   });
 
   // #2782: Claude Code reconnects by itself after a Tandem restart (measured 2026-12-24, 2.1.310
@@ -668,7 +668,9 @@ describe("shipped Tandem skill instruction contract", () => {
     // The absent-tools hard rule is worded for a missing toolset, so this branch carries its own.
     expect(text).toMatch(/Do not edit the file another way, or offer to/);
     // A refusal is an answer: "Tandem isn't answering" would be false.
-    expect(text).toMatch(/If the status call fails too, other than with a license refusal,/);
+    expect(text).toMatch(
+      /If any of these calls returns a license refusal, follow that entry instead\. If the status call fails too,/,
+    );
     const retry = text.indexOf("try `tandem_status` once more");
     expect(retry).toBeGreaterThan(-1);
     expect(text.indexOf("ask them to run `/mcp`")).toBeGreaterThan(retry);
