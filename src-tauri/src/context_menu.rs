@@ -386,7 +386,7 @@ pub(crate) struct TabContextMenuRequest {
     can_save: bool,
     /// Selects the fixed Save As label; no filename/path crosses IPC.
     save_as: bool,
-    /// A Markdown file on disk, which can be copied to Portable Markdown.
+    /// A Markdown document, which can be copied to Portable Markdown.
     /// `default` so a webview that predates the field still opens the menu.
     #[serde(default)]
     can_copy_as_pmd: bool,

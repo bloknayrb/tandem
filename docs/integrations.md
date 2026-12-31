@@ -27,7 +27,7 @@ Client compatibility:
 | **OpenCode** (local CLI) | Connected by the wizard. The desktop app can run it in Claude's place, and a small plugin that setup adds to OpenCode wakes one you open yourself: see [User guide → Using OpenCode instead](user-guide.md#using-opencode-instead). Tested only with a scripted model so far. |
 | **claude.ai web chat** | Not supported. Would require exposing the local server publicly via a tunnel, which is outside scope. |
 | **Other MCP-capable clients** (Cursor, Continue.dev, LM Studio as an MCP host, …) | Best-effort, MCP-contract-compatible, not validated. |
-| **Non-MCP AIs** | **Local models** (Ollama, LM Studio, llama.cpp or another OpenAI-compatible server on this computer or your local network) work from v0.32.0 through Tandem's own loop, not MCP: see [User guide → Local models](user-guide.md#local-models) ([ADR-039](decisions.md#adr-039-non-mcp-model-providers-local-slice-v10-cloud-slice-v11), #1123). Other non-MCP AIs are not supported today; using a cloud provider's API key directly (OpenAI, Gemini, Anthropic) is on hold ([roadmap](roadmap.md#16-cloud-model-keys)). |
+| **Non-MCP AIs** | **Local models** (Ollama, LM Studio, llama.cpp or another OpenAI-compatible server on this computer or your local network) work from v0.32.0 through Tandem's own loop, not MCP: see [User guide → Local models](user-guide.md#local-models) ([ADR-039](decisions.md#adr-039-non-mcp-model-providers-local-slice-v10-cloud-slice-v11), #1123). Other non-MCP AIs are not supported today; using a cloud provider's API key directly (OpenAI, Gemini, Anthropic) is on hold ([roadmap](roadmap.md#on-hold-cloud-model-keys)). |
 
 ## MCP tools at a glance
 

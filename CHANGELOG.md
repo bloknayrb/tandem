@@ -7,15 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-31
+
+### What's New
+
+- Save a Markdown file or a scratchpad as a Portable Markdown (`.pmd`) file
+- After Save As you can go on typing and undo, and the next new document starts empty
+- Margin comments stand right beside the text when the line width is Full
+- Tandem tells you when a `.pmd` holds text hidden in characters that can't be seen
+- The Console theme covers the whole app, and its Slate color set has a frame of its own
+- From this version on, each version turns into open source after two years, not four
+
 ### Added
 
-- **Turn a Markdown file into a Portable Markdown (`.pmd`) file.** Run **Save a copy as Portable Markdown…** from the command palette, or right-click the tab in the desktop app. Pick Letter or A4, and Tandem shows how many pages it makes, which pictures go in, and what a `.pmd` can't hold before anything is saved. The copy lands beside the original with its pictures, fonts, and page layout inside, and opens in a new tab. A scratchpad works too: you choose where its copy goes (in the browser, it downloads). The original isn't changed, and your comments and notes stay with it.
-- **Tandem tells you when a `.pmd` holds characters that can't be seen.** Text can be hidden in a file with characters no page shows, for an AI to read and you to miss. Portable Markdown no longer allows it, so Tandem says so when you open such a file, when another program puts some in a file you have open, and when a save puts some in. It takes nothing out of your text, and leaves such characters out of the comments it writes into the file. Emoji, flags, and the joiners some languages need are not affected.
+- **Turn a Markdown file into a Portable Markdown (`.pmd`) file.** Run **Save a copy as Portable Markdown…** from the command palette, or right-click the tab in the desktop app. Pick Letter or A4, and Tandem shows how many pages it makes, which pictures go in, and what a `.pmd` can't hold before anything is saved. The copy lands beside the original with its pictures, fonts, and page layout inside, and opens in a new tab. A scratchpad works too: you choose where its copy goes (in the browser, it downloads). The original isn't changed, and your comments and notes stay with it. PNG and JPEG pictures from the document's own folder go in; a picture on the web becomes a link. Where Tandem can't save beside the original, you choose the place.
+- **Tandem tells you when a `.pmd` holds characters that can't be seen.** Text can be hidden in a file with characters no page shows, for an AI to read and you to miss. Portable Markdown no longer allows it, so Tandem says so when you open such a file, when another program puts some in a file you have open, and when a save puts some in. It takes nothing out of your text, and leaves such characters out of the comments it writes into the file. Emoji, flags, and the joiners some languages need are not affected, because only three or more such characters in a row count, or hidden tag characters. Until they are gone, Tandem shows no pages for the file and can't export it as a PDF, even if an earlier version could.
 
 ### Changed
 
 - **The `.pmd` page engine follows the latest Portable Markdown rules.** It no longer gets stuck on columns whose blocks have negative margins, and exporting a PDF no longer fails on text of size zero.
-- **Tandem says plainly what the free trial covers.** The editor is always free, and it is the AI features that have a 14-day free trial. The trial banner, **Settings → License**, and `tandem license` used to read as if the whole app were on a trial.
+- **Tandem says plainly what the free trial covers.** The editor is always free for personal use and individual self-hosting, and it is the AI features that have a 14-day free trial. The trial banner, **Settings → License**, and `tandem license` used to read as if the whole app were on a trial.
 - **Each version turns into open source after two years, not four.** From this release on, a version's code converts to the MIT License two years after that version comes out. Versions 0.29.0 to 1.5.1 keep the four years they were released with.
 - **The Console theme covers the whole app.** The connect-your-AI window, the other small windows, the find bar, the link and heading menus, the filter buttons above the comments, and the notices across the top now have the console's frame and keys in both color sets. In a document, lists have oval bullets, quotes and code have a colored bar, and section lines are drawn as console bars.
 - **The Console theme's Slate color set has a frame of its own.** The outline is now a dark panel in which only the current section is lit, with a white strip down its side and outlined keys under it. A line runs round the document, and the thicker part of it shows how far down you are. Classic keeps its look.
@@ -30,23 +41,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **"Allow once" no longer turns on while the chat is behind another tab.** If Codex or OpenCode asked while the chat was behind the **Annotations** tab, a long request counted as read to its end, so **Allow once** was already on when you opened the chat. It also waits a moment when you come back to Tandem from another app, so the click that brings Tandem forward can't allow anything.
 - **While Codex or OpenCode waits for your answer, the link above the card says Cancel.** For up to half a minute it could say **Stop Codex** instead, which turns Codex off rather than ending what it is doing.
 - **`tandem setup` lists all four apps when `--target` is wrong.** The message named three of the four values it accepts. It now lists them all.
-- **A new document starts empty after you save the last one.** After Save As, the next new document opened with the old one's text in it. Tandem now lets go of its recovery copy of the text once the file has it, and keeps the copy if the save fails or if some of the text hasn't been saved.
-- **The cursor stays put when you save a new document or rename a file.** After Save As or a rename the cursor jumped to the start of the document, so what you typed next went in front of the text, and Undo no longer worked. Now you can go on typing and undo as before, and folded sections stay folded. After saving as plain text, Undo starts afresh.
+- **A new document starts empty after you save the last one.** After Save As, the next new document opened with the old one's text in it. Tandem now lets go of its recovery copy of the text once the file has it, and keeps the copy if the save fails or if some of the text hasn't been saved. If you saved a new document this way in an earlier version, the first new one after the update can still open with that text, once.
+- **The cursor stays put when you save a new document or rename a file.** After Save As or a rename the cursor jumped to the start of the document, so what you typed next went in front of the text, and Undo no longer worked. Now you can go on typing and undo as before, and folded sections stay folded. After saving as plain text, Undo starts afresh. **Make editable** on a read-only file did the same and is fixed too, and it now turns the formatting bar on.
 - **Text you type while Save As is writing the file is saved too.** Tandem counted it as saved when it wasn't, so it reached the file only with your next edit.
 - **Small headings look like headings.** Headings of levels four to six looked like ordinary text. They are now bold and spaced like the others, in every theme. A code block has a box around all of its lines, and a horizontal line is easier to see.
-- **The menu you get by typing `/` stays inside the window.** Near the bottom of the window its last rows were cut off. It now opens above the line when there is more room there, and scrolls when the window is short.
+- **The menu you get by typing `/` stays inside the window.** Near the bottom of the window its last rows were cut off. It now opens above the line when there is more room there, and scrolls when the window is short. The arrow keys keep working while the mouse rests on it.
 - **A notice no longer covers the chat box you are typing in.**
 - **In the Console theme, selected text and section titles are easy to see, and Accept, Dismiss, and Remove have different colors.** Section titles in the side panels were cut off at the bottom, and selected text was hard to make out.
 - **In the Console theme, short comment cards in the margin match the others.** When cards are crowded or the window is narrow, Tandem shortens them, and the short ones kept the ordinary rounded look. In every theme, a short suggestion no longer shows a strip of its second line. In High Contrast, Console's cards and their buttons have outlines again.
 - **In the Console theme, no thin dark lines run through the frame.** At some zoom levels, and with Windows display scaling, they showed in the corners and beside the keys, which made the corner pieces look out of line.
 - **In the Console theme, "% read" follows a `.pmd`'s pages, and a document whose last section is folded.** It stood still while you scrolled the pages, and said 100% from the start when the last section was folded.
 - **The setup window greets a new install with the apps it works with.** It opened with "Tandem 1.0: check how Tandem connects to your AI", though nothing was connected yet. If something is already set up, it still asks you to check it, without the version number.
-- **Tandem checks where a link in a file's path leads before it uses the path.** If the link leads to a network location, or can't be checked, Tandem doesn't use the file or folder.
 - **The status bar no longer says Codex or OpenCode starts when you write to it before you have finished the first setup.** It now says it can start once you finish setting up Tandem, and the chat no longer offers a Start button that does nothing yet.
 - **Claude is told more plainly not to change your file behind Tandem's back.** When a document is read-only, Tandem isn't running or your trial is over, Claude could edit the file on disk instead. Tandem's own messages now tell it to stop, say why, and leave the choice to you, and to throw away unsaved edits only when you ask.
 - **A private note's card has room for its text in a narrow window.** Where the margin cards get shorter, "Edit" broke over two lines, "You" and the time were cut off, and **Send to Assistant** stuck out of the card.
 - **In a `.pmd`, the line from a comment on a box's label no longer runs through the words below it.**
 - **Opening another document no longer selects one of its comments by itself.** With a comment selected in one document, switching to another selected that document's first comment. A quote you took for a chat message is now sent as coming from its own document, even if another one opens before you send it.
+
+### Security
+
+- **Tandem checks where a link in a file's path leads before it uses the path.** If the link leads to a network location, or can't be checked, Tandem doesn't use the file or folder.
 
 ## [1.5.1] - 2026-12-30
 
