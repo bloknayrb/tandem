@@ -51,6 +51,7 @@ import { SESSION_DIR } from "../../src/server/platform.js";
 import { refreshRange } from "../../src/server/positions.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import { Y_MAP_ANNOTATION_REPLIES, Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
+import { withInternal } from "../../src/shared/origins.js";
 import { type Annotation, type AnnotationReply, toFlatOffset } from "../../src/shared/types.js";
 import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
 import { clearOpenDocs } from "../helpers/doc-service.js";
@@ -481,7 +482,7 @@ describe("reading the file again", () => {
     const [key, note] = [...map.entries()][0];
     // Its text gone from where it was: the anchor can't be checked.
     const { relRange: _r, ...rest } = note as Annotation & { relRange?: unknown };
-    doc.transact(() =>
+    withInternal(doc, () =>
       map.set(key, {
         ...rest,
         range: { from: toFlatOffset(4), to: toFlatOffset(7) },

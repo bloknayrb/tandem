@@ -81,12 +81,6 @@ export class PmdPagesSession {
   private changes = 0;
   private behindTries = 0;
   private unavailableTries = 0;
-  /**
-   * The edit count a layout ran out of time at. Asked again only after another
-   * edit, not on focus: each ask is a long layout whose timeout ends the
-   * worker and every kept layout with it. An outside save reloads, an edit too.
-   */
-  private tooComplexAt: number | null = null;
   /** The layout key a stale page last reloaded for. */
   private staleReload: string | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -186,8 +180,7 @@ export class PmdPagesSession {
     // have been saved meanwhile); an unchanged document answers the same key,
     // so drawn pages are kept.
     const again = () => {
-      if (document.visibilityState !== "visible" || this.tooComplexAt === this.changes) return;
-      void this.load();
+      if (document.visibilityState === "visible") void this.load();
     };
     fragment.observeDeep(onChange);
     window.addEventListener("focus", again);
@@ -260,7 +253,6 @@ export class PmdPagesSession {
     this.behindTries = 0;
     this.loading = false;
     this.slow = performance.now() - started > SLOW_MS;
-    this.tooComplexAt = !answer.ok && answer.refusal === "too-complex" ? since : null;
     if (!answer.ok) return this.refused(answer.refusal);
     this.unavailableTries = 0;
     this.refusal = null;

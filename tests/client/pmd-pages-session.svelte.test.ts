@@ -351,22 +351,5 @@ describe("PmdPagesSession", () => {
       expect(session.refusal).toBe(want);
       session.detach(viewer);
     });
-
-    it("one too large or complex is not asked again on focus, only after an edit", async () => {
-      refusing(422, JSON.stringify({ error: "CANNOT_LAY_OUT", reason: "time" }));
-      const ydoc = new Y.Doc();
-      const { session, viewer } = attachPmdPages("r-focus", ydoc);
-      session.need(viewer, "fast");
-      await wait(30);
-      expect(pagesCalls).toBe(1);
-      window.dispatchEvent(new Event("focus"));
-      document.dispatchEvent(new Event("visibilitychange"));
-      await wait(30);
-      expect(pagesCalls).toBe(1);
-      ydoc.getXmlFragment("default").insert(0, [new Y.XmlText("x")]);
-      await wait(600);
-      expect(pagesCalls).toBe(2);
-      session.detach(viewer);
-    });
   });
 });

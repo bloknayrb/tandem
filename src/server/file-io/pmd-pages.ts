@@ -34,6 +34,7 @@ import type { EditorBlocks } from "./pmd/block-runs.js";
 import type { FontSource } from "./pmd/font-assets.js";
 import { pagesKey, type WasmModule, wasm } from "./pmd/layout-engine.js";
 import { workerReadsFonts } from "./pmd-fonts-offered.js";
+import { inputId, unlessTimedOut } from "./pmd-pages-timeouts.js";
 import type {
   LaidOut,
   PageHits,
@@ -244,6 +245,16 @@ async function ask(body: Body, limitMs: number): Promise<PagesReply & { ok: true
   return reply;
 }
 
+/** A layout job, refused at once if the same input ran out of time lately. */
+function timeLimited<T>(id: string, job: () => Promise<T>): Promise<T> {
+  return unlessTimedOut(
+    id,
+    job,
+    () => new PmdPagesError("time"),
+    (err) => err instanceof PmdPagesError && err.failure === "time",
+  );
+}
+
 /** The key a file's layout is kept under (`pagesKey`). */
 export async function layoutKey(text: string): Promise<string> {
   const { sha256 } = await engineModule();
@@ -252,7 +263,9 @@ export async function layoutKey(text: string): Promise<string> {
 
 /** Lay `text` out and keep it under `key` for drawing. */
 export async function layOut(key: string, text: string): Promise<LaidOut> {
-  const reply = await ask({ kind: "layout", key, text }, LAYOUT_TIME_LIMIT_MS);
+  const reply = await timeLimited(inputId("layout", key), () =>
+    ask({ kind: "layout", key, text }, LAYOUT_TIME_LIMIT_MS),
+  );
   if (!reply.laidOut) throw new PmdPagesError("crashed");
   return reply.laidOut;
 }
@@ -268,18 +281,21 @@ export async function layOutLive(
   runs?: { token: string; editor: EditorBlocks; drop?: string },
 ): Promise<{ key: string; laidOut: LaidOut }> {
   const { sha256 } = await engineModule();
-  const reply = await ask(
-    {
-      kind: "live",
-      diskText,
-      editedJson,
-      moduleTag: sha256.slice(0, 16),
-      maxComments: MAX_PMD_SAVE_COMMENTS,
-      maxBytes: MAX_FILE_SIZE,
-      hits,
-      ...(runs && hits ? { runs } : {}),
-    },
-    LAYOUT_TIME_LIMIT_MS,
+  const id = inputId("live", sha256, diskText, editedJson, String(hits));
+  const reply = await timeLimited(id, () =>
+    ask(
+      {
+        kind: "live",
+        diskText,
+        editedJson,
+        moduleTag: sha256.slice(0, 16),
+        maxComments: MAX_PMD_SAVE_COMMENTS,
+        maxBytes: MAX_FILE_SIZE,
+        hits,
+        ...(runs && hits ? { runs } : {}),
+      },
+      LAYOUT_TIME_LIMIT_MS,
+    ),
   );
   if (!reply.laidOut || typeof reply.key !== "string") throw new PmdPagesError("crashed");
   return { key: reply.key, laidOut: reply.laidOut };

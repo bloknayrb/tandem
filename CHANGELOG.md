@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **A `.pmd` comment stays on its words after lines are added above it in another program.** The file keeps a comment's place as a line number, so after an outside edit added or removed lines above it, the comment landed on a different paragraph, with no word of warning. Now, when the paragraph at that line doesn't hold the quoted words and exactly one other place does, the comment goes there, and the next save writes its new place into the file. A comment you already have in the margin is never moved by such a guess.
-- **The Pages view says a file is too large or complex when its layout runs out of time**, rather than that it couldn't be laid out, which read as a broken file. It also no longer lays such a file out again every time you come back to the window, which could hold up the pages of your other `.pmd` files. A layout held up only because Tandem's page engine was slow to start is now tried again.
+- **The Pages view says a file is too large or complex when its layout runs out of time**, rather than that it couldn't be laid out, which read as a broken file. It also tries such a file again only once it changes or ten minutes have passed, not every time you come back to it, which held up the pages of your other `.pmd` files each time. A layout held up only because Tandem's page engine was slow to start is now tried again.
 - **Tandem's log names the limit that stopped a `.pmd` from saving**, such as the time it may take to read the file.
 
 ## [1.6.0] - 2026-12-31

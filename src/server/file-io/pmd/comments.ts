@@ -560,7 +560,7 @@ function remapLine(line: string, ctx: LineContext): string | null {
   const at = Number(atRaw);
   // A stale `at` (lines added or taken out above it outside Tandem) follows
   // its quote's one holder, as the read does (`stale-at.ts`).
-  const holder = staleHolderAt(ctx.disk, at, attrValue(block, "quote"));
+  const holder = staleHolderAt(ctx.disk, atRaw, attrValue(block, "quote"));
   if (holder) return moveComment(line, block, at, holder, ctx);
   const outside = outOfRange(line, block, at, ctx);
   if (outside !== undefined) return outside;
@@ -600,8 +600,7 @@ function checkResult(
   if (!before || !after) return output;
   // A stale comment, invalid on disk, is checked too once it followed its quote.
   const healed = () =>
-    staleHolderAt(ctx.disk, Number(attrValue(before, "at")), attrValue(before, "quote")) !==
-    undefined;
+    staleHolderAt(ctx.disk, attrValue(before, "at"), attrValue(before, "quote")) !== undefined;
   if (!validIn(ctx.disk, before) && !healed()) return output;
   const lostQuote =
     isHighlight(input, before) &&

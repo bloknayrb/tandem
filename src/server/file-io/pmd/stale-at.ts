@@ -47,15 +47,27 @@ export function staleHolder(
   return holder === b ? undefined : holder;
 }
 
-/** `staleHolder` for an `at` line number, which may name no line of the body. */
+/**
+ * `staleHolder` for an `at` as written, which may name no line of the body. Only
+ * the `at` the read takes (one to nine digits, `readSection`) is judged, so the
+ * read and the save never disagree on one.
+ */
 export function staleHolderAt(
   ix: BodyIndex,
-  at: number,
+  atRaw: string | undefined,
   quote: string | undefined,
 ): IndexedBlock | undefined {
-  if (!Number.isInteger(at) || at < 1) return undefined;
+  if (atRaw === undefined || !/^\d{1,9}$/.test(atRaw)) return undefined;
+  const at = Number(atRaw);
+  if (at < 1) return undefined;
   const holder = staleHolder(ix, at <= ix.lineCount ? ix.starts.get(at) : undefined, quote);
-  // A line inside the very block holding the quote names no block (SPEC 2.4),
-  // and is never snapped onto the one around it (pmd-file.test.ts, round 25).
-  return holder && ix.owners.get(at) === holder.start ? undefined : holder;
+  // A line inside the very block holding the quote (a raw table's row lines
+  // included) names no block (SPEC 2.4), and is never snapped onto the one
+  // around it (pmd-file.test.ts, round 25).
+  return holder && within(holder, at) ? undefined : holder;
+}
+
+function within(b: IndexedBlock, at: number): boolean {
+  const { lines } = b.block;
+  return lines.length > 0 && at >= lines[0].abs && at <= lines[lines.length - 1].abs;
 }

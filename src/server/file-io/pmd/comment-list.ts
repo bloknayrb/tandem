@@ -251,7 +251,7 @@ type Placed = { place?: TreePlace; guessed?: FileComment["guessed"] };
 /** Where `c` is, and whether that is a guess: its `at` went stale (`stale-at.ts`). */
 function placeOf(c: Read, ix: BodyIndex): Placed {
   if (c.at === undefined) return {};
-  const holder = staleHolderAt(ix, c.at, c.quote);
+  const holder = staleHolderAt(ix, String(c.at), c.quote);
   if (holder) return { place: placeIn(holder, c, ix), guessed: "holder" };
   const e = ix.starts.get(c.at);
   if (!e) return {};
