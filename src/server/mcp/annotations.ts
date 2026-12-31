@@ -38,6 +38,7 @@ import { relaySanitizationEvent } from "../annotations/migration-log.js";
 import { isClaudeFacing, narrowForChannel, replyPrivacyAllows } from "../annotations/projection.js";
 import { visibleThreadEntries } from "../annotations/thread-handled.js";
 import { atomicWrite, derivedFileModeCeiling } from "../file-io/index.js";
+import { unsafePathReason } from "../file-io/screened-real-path.js";
 import { hideFromAI, readModeState } from "../mode.js";
 import { isLocalModelRecord } from "../models/local-period.js";
 import { pushNotification } from "../notifications.js";
@@ -1103,15 +1104,14 @@ export function registerAnnotationTools(server: ToolHost): void {
 
           // Overwrite-on-collision is intentional: the sidecar mirrors the
           // current annotation state, so a stale copy should be replaced.
-          // Cross-platform reject of UNC + `\\?\` extended-length prefixes
-          // (NTLM hardening; bare `\\` reject alone is bypassed by
-          // `\\?\UNC\…` since `path.resolve` doesn't normalise it back to
-          // `\\…`). See `windows-path-safety.ts`.
+          // Refuse UNC + `\\?\` prefixes on every platform (NTLM hardening), and a
+          // link that leads to one. A bare `\\` reject misses `\\?\UNC\…`, which
+          // `path.resolve` leaves as it is. See `windows-path-safety.ts`.
           const raw = outputPath ?? `${filePath}.annotations.${isJson ? "json" : "md"}`;
           const rejectReason = rejectUnsafeWindowsPrefix(raw);
           if (rejectReason) return mcpError("INVALID_PATH", rejectReason);
           let sidecarPath = path.resolve(raw);
-          const resolvedReason = rejectUnsafeWindowsPrefix(sidecarPath);
+          const resolvedReason = await unsafePathReason(sidecarPath);
           if (resolvedReason) return mcpError("INVALID_PATH", resolvedReason);
           // If outputPath points at an existing directory, append the default
           // sidecar filename — otherwise atomicWrite would surface a confusing

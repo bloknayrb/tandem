@@ -50,6 +50,7 @@ import { Y_MAP_ANNOTATION_REPLIES, Y_MAP_ANNOTATIONS } from "../../shared/consta
 import { withInternal } from "../../shared/origins.js";
 import { isUploadPath } from "../../shared/paths.js";
 import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
+import { linkLeadsAwayAsync } from "../file-io/screened-real-path.js";
 import { extractText } from "../mcp/document-model.js";
 import { getAliasLedger } from "./alias-ledger.js";
 import { contentHash, ENVELOPE_FILENAME_RE } from "./doc-hash.js";
@@ -117,6 +118,7 @@ async function isVanishedRenameSource(
   // fully-resolved path; re-check to catch a `..` traversal onto a share.
   const resolvedOldPath = path.resolve(oldPath);
   if (rejectUnsafeWindowsPrefix(resolvedOldPath) !== null) return false;
+  if (await linkLeadsAwayAsync(resolvedOldPath)) return false;
 
   // The rename signal: the old path must no longer exist. If it still
   // exists, this is a copy — do NOT steal its annotations.

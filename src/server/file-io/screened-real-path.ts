@@ -4,9 +4,11 @@
  * `realpath` and `stat` follow every link in every component, so on Windows a
  * junction planted at ANY level of a path (not only the leaf) takes them to a
  * share, and the SMB handshake leaks an NTLM hash before a guard could object
- * (#1417). Used by the system-Node walk and by the pictures a document names.
+ * (#1417). Used by the system-Node walk, by the pictures a document names, and
+ * before any path a caller names is opened, saved to or started in.
  */
 import { lstatSync, readlinkSync } from "node:fs";
+import { lstat, readlink } from "node:fs/promises";
 import { posix as posixPath, win32 as win32Path } from "node:path";
 import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
 
@@ -53,58 +55,154 @@ function split(q: string, P: typeof posixPath): { root: string; rest: string[] }
   return { root, rest };
 }
 
-/** Where a link in the folder `dir` points, as an absolute path; null for a UNC or device target. */
-function targetOf(raw: string, dir: string, platform: NodeJS.Platform): string | null {
+/** A target Windows' own reader hands back unread: `\??\GLOBALROOT\…`, `\??\Volume{…}\`, etc. */
+const NT_NAMESPACE = "\\??\\";
+/** A drive with no letter, on this computer. Nothing here can spell a path on it but the link's own. */
+const VOLUME_RE = /^\\(?:\\\?|\?\?)\\Volume\{/i;
+
+type Target = { path: string } | "network" | "volume";
+
+/** Where a link in the folder `dir` points. */
+function targetOf(raw: string, dir: string, platform: NodeJS.Platform): Target {
   const P = pathFlavour(platform);
-  const target = raw.replace(WIN_EXTENDED_DRIVE_RE, "$1");
-  if (rejectUnsafeWindowsPrefix(target) !== null) return null;
+  const windows = platform === "win32";
+  if (windows && VOLUME_RE.test(raw)) return "volume";
+  if (windows && raw.startsWith(NT_NAMESPACE)) return "network";
+  // Elsewhere `//home/me` is `/home/me`.
+  const target = windows ? raw.replace(WIN_EXTENDED_DRIVE_RE, "$1") : raw.replace(/^\/+/, "/");
+  if (rejectUnsafeWindowsPrefix(target) !== null) return "network";
   // Root-relative: on the drive of the link itself.
-  if (platform === "win32" && /^[\\/]/.test(target)) return P.join(P.parse(dir).root, target);
-  return P.isAbsolute(target) ? target : P.join(dir, target);
+  if (windows && /^[\\/]/.test(target)) return { path: P.join(P.parse(dir).root, target) };
+  return { path: P.isAbsolute(target) ? target : P.join(dir, target) };
+}
+
+/** `refused`: a link leads away, or can't be shown not to. Otherwise the rest of the path can't be spelled out. */
+type Walked = { real: string } | { refused: boolean };
+interface Ask {
+  call: "lstat" | "readlink";
+  at: string;
+}
+type Answer = { value: unknown } | { err: unknown };
+
+const isMissing = (err: unknown): boolean =>
+  ["ENOENT", "ENOTDIR"].includes((err as NodeJS.ErrnoException)?.code ?? "");
+
+/**
+ * Walks component by component with `lstat`, reads each link with `readlink`,
+ * screens its target before using it, and restarts from there. It yields the
+ * calls it needs, so one walk serves callers that may block and those that may
+ * not. `exact` stops where the rest of the path can't be spelled out; without
+ * it the walk goes on by the path the system itself would follow.
+ */
+function* walk(
+  p: string,
+  platform: NodeJS.Platform,
+  exact: boolean,
+): Generator<Ask, Walked, Answer> {
+  const P = pathFlavour(platform);
+  const start = split(p, P);
+  if (!start) return { refused: true };
+  let { root: current, rest: pending } = start;
+  let hops = 0;
+  while (pending.length > 0) {
+    const next = P.join(current, pending.shift() as string);
+    const seen = yield { call: "lstat", at: next };
+    if ("err" in seen && (exact || isMissing(seen.err))) return { refused: false };
+    if ("err" in seen || !(seen.value as LinkStat).isSymbolicLink()) {
+      current = next;
+      continue;
+    }
+    // Past the limit, the system may still follow what this no longer does.
+    if (++hops > MAX_LINK_HOPS) return { refused: true };
+    const link = yield { call: "readlink", at: next };
+    if ("err" in link) return { refused: true };
+    const target = targetOf(link.value as string, current, platform);
+    if (target === "network") return { refused: true };
+    if (target === "volume") {
+      if (exact) return { refused: false };
+      current = next;
+      continue;
+    }
+    const restarted = split(target.path, P);
+    if (!restarted) return { refused: true };
+    current = restarted.root;
+    pending = [...restarted.rest, ...pending];
+  }
+  return { real: current };
+}
+
+function walkSync(p: string, deps: WalkDeps, exact: boolean): Walked {
+  const calls = {
+    lstat: deps.lstat ?? ((q: string) => lstatSync(q)),
+    readlink: deps.readlink ?? ((q: string) => readlinkSync(q)),
+  };
+  const answer = ({ call, at }: Ask): Answer => {
+    try {
+      return { value: calls[call](at) };
+    } catch (err) {
+      return { err };
+    }
+  };
+  const steps = walk(p, deps.platform ?? process.platform, exact);
+  let step = steps.next();
+  while (!step.done) step = steps.next(answer(step.value));
+  return step.value;
 }
 
 /**
  * Resolve `p` to its real path WITHOUT following any link before its target
- * has been screened.
- *
- * Walks component by component with `lstat`, reads each link with `readlink`,
- * screens the target with `rejectUnsafeWindowsPrefix` before using it, and
- * restarts the walk from the target. Returns null on any refusal, any
- * unreadable component, or more than {@link MAX_LINK_HOPS} links.
+ * has been screened. Null on any refusal, any unreadable component, or more
+ * than {@link MAX_LINK_HOPS} links.
  */
 export function screenedRealPath(p: string, deps: WalkDeps = {}): string | null {
-  const platform = deps.platform ?? process.platform;
-  const P = pathFlavour(platform);
-  const lstat = deps.lstat ?? ((q: string) => lstatSync(q));
-  const readlink = deps.readlink ?? ((q: string) => readlinkSync(q));
+  const walked = walkSync(p, deps, true);
+  return "real" in walked ? walked.real : null;
+}
 
-  const start = split(p, P);
-  if (!start) return null;
-  let { root: current, rest: pending } = start;
-  let hops = 0;
-  while (pending.length > 0) {
-    const segment = pending.shift() as string;
-    if (segment === ".") continue;
-    if (segment === "..") {
-      current = P.dirname(current);
-      continue;
-    }
-    const next = P.join(current, segment);
-    let link: string;
-    try {
-      if (!lstat(next).isSymbolicLink()) {
-        current = next;
-        continue;
-      }
-      link = readlink(next);
-    } catch {
-      return null;
-    }
-    const target = ++hops > MAX_LINK_HOPS ? null : targetOf(link, current, platform);
-    const restarted = target === null ? null : split(target, P);
-    if (!restarted) return null;
-    current = restarted.root;
-    pending = [...restarted.rest, ...pending];
-  }
-  return current;
+/** What to tell the user of a path {@link linkLeadsAway} refuses. */
+export const LINK_LEADS_AWAY =
+  "This path goes through a link that leads to a network location, or that can't be checked.";
+
+const refuses = (walked: Walked): boolean => "refused" in walked && walked.refused;
+
+/**
+ * Whether a link in the absolute path `p` leads off this computer, or can't be
+ * shown not to. For a caller that goes on to `realpath`, `stat` or open `p`,
+ * and keeps the string that gives it: ask before the first such call. False for
+ * a path that isn't there.
+ */
+export const linkLeadsAway = (p: string, deps: WalkDeps = {}): boolean =>
+  refuses(walkSync(p, deps, false));
+
+/** {@link linkLeadsAway} for a caller that must not block on a drive that has gone. */
+export async function linkLeadsAwayAsync(p: string): Promise<boolean> {
+  const calls = { lstat: (q: string) => lstat(q), readlink: (q: string) => readlink(q) };
+  const answer = ({ call, at }: Ask): Promise<Answer> =>
+    calls[call](at).then(
+      (value: unknown) => ({ value }),
+      (err: unknown) => ({ err }),
+    );
+  const steps = walk(p, process.platform, false);
+  let step = steps.next();
+  while (!step.done) step = steps.next(await answer(step.value));
+  return refuses(step.value);
+}
+
+const invalidPath = (reason: string): Error =>
+  Object.assign(new Error(reason), { code: "INVALID_PATH" });
+
+/** Throw INVALID_PATH if `p` carries a UNC / extended-length / device prefix. */
+export function assertSafePathPrefix(p: string): void {
+  const reason = rejectUnsafeWindowsPrefix(p);
+  if (reason) throw invalidPath(reason);
+}
+
+/** Throw INVALID_PATH if {@link linkLeadsAway}. */
+export function assertNoLinkLeadsAway(p: string): void {
+  if (linkLeadsAway(p)) throw invalidPath(LINK_LEADS_AWAY);
+}
+
+/** Why the absolute path `p` may not be handed to `realpath`, by its prefix or a link in it; null if it may. */
+export async function unsafePathReason(p: string): Promise<string | null> {
+  return rejectUnsafeWindowsPrefix(p) ?? ((await linkLeadsAwayAsync(p)) ? LINK_LEADS_AWAY : null);
 }
