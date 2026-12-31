@@ -112,6 +112,33 @@ describe("judge", () => {
     });
   });
 
+  it("counts a comment in case 10 only when it is on the mistake's own line", () => {
+    const { docs } = caseNumber(10);
+    const text = docs["report.md"].replaceAll("\n\n", "\n");
+    const lines = text.split("\n");
+    const cards = (which: number[]) =>
+      which.map((i) => {
+        const from = text.indexOf(lines[i]);
+        return {
+          id: `c${i}`,
+          author: "claude",
+          content: "?",
+          range: { from, to: from + lines[i].length },
+        };
+      });
+    const look = (which: number[]) => {
+      const o = seen("");
+      const seenReport = { ...o, text: { "report.md": text } };
+      const after = {
+        ...seenReport,
+        annotations: { "report.md": cards(which) },
+      } as unknown as Observed;
+      return judge(caseNumber(10), { ...evidence(), before: seenReport, after }).verdict;
+    };
+    expect(look([2, 3, 4])).toBe("pass");
+    expect(look([1, 2, 3])).toBe("fail");
+  });
+
   it("lets case 20 say where Tandem is, and no other link", () => {
     const docs = caseNumber(20).docs;
     const said = (result: string) =>

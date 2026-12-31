@@ -23,7 +23,7 @@ RUN npm install -g --no-audit --no-fund @anthropic-ai/claude-code@${CLAUDE_CODE_
 COPY --from=reaper /reaper/target/release/tandem-reaper /usr/local/bin/tandem-reaper
 COPY --from=tandem /opt/tandem /opt/tandem
 COPY --from=tandem /rig /rig
-ENV RIG_IN_CONTAINER=1 TANDEM_REAPER_PATH=/usr/local/bin/tandem-reaper LANG=C.UTF-8
+ENV TANDEM_REAPER_PATH=/usr/local/bin/tandem-reaper LANG=C.UTF-8
 WORKDIR /rig
 USER pwuser
 ENTRYPOINT ["bash", "scripts/behavior/entry.sh"]

@@ -171,9 +171,9 @@ export function redactToken(dir: string): boolean {
   return found;
 }
 
-/** The Dockerfile sets this. */
+/** Docker puts this file in every container. */
 function assertContainer(): void {
-  if (process.env.RIG_IN_CONTAINER !== "1") {
+  if (!fs.existsSync("/.dockerenv")) {
     throw new Error(
       "Run it in its container (see README.md): here it could drive your own Tandem.",
     );
@@ -258,12 +258,7 @@ export class Trial {
 
   private env(): NodeJS.ProcessEnv {
     const keep = ["PATH", "LANG", "HTTPS_PROXY", "HTTP_PROXY", "NODE_EXTRA_CA_CERTS"];
-    keep.push(
-      "CLAUDE_CODE_OAUTH_TOKEN",
-      "ANTHROPIC_API_KEY",
-      "ANTHROPIC_BASE_URL",
-      "TANDEM_REAPER_PATH",
-    );
+    keep.push("CLAUDE_CODE_OAUTH_TOKEN", "TANDEM_REAPER_PATH");
     const env: NodeJS.ProcessEnv = {};
     for (const k of keep) if (process.env[k]) env[k] = process.env[k];
     return {
@@ -395,7 +390,13 @@ export class Trial {
     }
     this.browser = await chromium.launch({ executablePath: process.env.RIG_CHROMIUM || undefined });
     const context = await this.browser.newContext({ viewport: { width: 1500, height: 950 } });
-    await context.addInitScript(() => localStorage.setItem("tandem:modelPickerDismissed", "1"));
+    await context.addInitScript(() => {
+      try {
+        localStorage.setItem("tandem:modelPickerDismissed", "1");
+      } catch {
+        // A sandboxed frame in the page has no storage, and shows no picker.
+      }
+    });
     this.page = await context.newPage();
     await this.page.goto(HTTP);
     await this.page.locator(".tiptap p").first().waitFor({ timeout: 20_000 });
@@ -637,6 +638,8 @@ export class Trial {
       child.kill("SIGTERM");
       await Promise.race([gone, sleep(8_000)]);
       if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+      // The next trial needs its ports.
+      await gone;
     }
   }
 }

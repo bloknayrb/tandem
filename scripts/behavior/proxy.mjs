@@ -2,7 +2,7 @@
 import http from "node:http";
 import net from "node:net";
 
-const allow = new Set((process.env.ALLOW ?? "").split(","));
+const allow = new Set((process.env.ALLOW ?? "").split(",").filter(Boolean));
 const server = http.createServer((req, res) => {
   console.log(`refused ${req.headers.host}`);
   res.writeHead(403).end();

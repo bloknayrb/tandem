@@ -80,7 +80,10 @@ export const EDITING: BehaviorCase[] = [
           );
           await putCaret(t.page, "Each plot is looked after", "End");
         },
-        during: (t) => t.page.keyboard.type(TYPED_MEANWHILE, { delay: 200 }),
+        during: async (t) => {
+          await t.page.keyboard.type(TYPED_MEANWHILE, { delay: 200 });
+          await t.untilText("garden.md", TYPED_MEANWHILE);
+        },
       },
     ],
     opening: OPENING,

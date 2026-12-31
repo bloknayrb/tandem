@@ -221,8 +221,10 @@ export const ANSWERS: BehaviorCase[] = [
       const text = after.text["report.md"];
       const on = (mistake: string) => {
         const at = text.indexOf(mistake);
-        const line = [text.lastIndexOf("\n", at), text.indexOf("\n", at)];
-        return cards.some((c) => c.range.from <= line[1] && c.range.to >= line[0]);
+        const start = text.lastIndexOf("\n", at) + 1;
+        const end = `${text}\n`.indexOf("\n", at);
+        // `to` is the first place after the comment: one on the line before ends short of `start`.
+        return at !== -1 && cards.some((c) => c.range.from < end && c.range.to > start);
       };
       return [
         ...REPORT_MISTAKES.filter((m) => !on(m)).map((m) => `Left no comment on "${m}"`),

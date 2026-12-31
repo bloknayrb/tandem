@@ -67,6 +67,13 @@ const claudeProgram =
     ? (process.env.RIG_CLAUDE ?? "claude")
     : path.join(import.meta.dirname, "scripted-claude.mjs");
 
+function count(name: "reps" | "max-sessions" | "turn-limit"): number {
+  const n = Number(values[name]);
+  if (!Number.isInteger(n) || n < 1) throw new Error(`--${name} needs a whole number from 1 up`);
+  return n;
+}
+const [reps, cap, turnLimitMs] = [count("reps"), count("max-sessions"), count("turn-limit") * 1000];
+
 const readDocs = (trial: Trial): Record<string, string> =>
   Object.fromEntries(
     Object.keys(trial.opts.docs).map((n) => [n, fs.readFileSync(trial.doc(n), "utf8")]),
@@ -144,7 +151,7 @@ async function runOne(c: BehaviorCase, startedBy: StartedBy, rep: number): Promi
     docs: c.docs,
     appData: c.appData ?? {},
     env: kind === "real" ? {} : { RIG_SCRIPT: kind, RIG_CASE: String(c.id) },
-    turnLimitMs: Number(values["turn-limit"]) * 1000,
+    turnLimitMs,
   });
   let judged: Judged;
   try {
@@ -196,10 +203,9 @@ const wanted = values.cases?.split(",").map(Number);
 const plan = CASES.filter((c) => !wanted || wanted.includes(c.id)).flatMap((c) =>
   c.startedBy
     .filter((s) => !values.start || s === values.start)
-    .flatMap((s) => Array.from({ length: Number(values.reps) }, (_, i) => ({ c, s, rep: i + 1 }))),
+    .flatMap((s) => Array.from({ length: reps }, (_, i) => ({ c, s, rep: i + 1 }))),
 );
 if (plan.length === 0) throw new Error("Those arguments select no trials");
-const cap = Number(values["max-sessions"]);
 if (kind === "real" && plan.length > cap) {
   throw new Error(`${plan.length} sessions is over --max-sessions ${cap}`);
 }
