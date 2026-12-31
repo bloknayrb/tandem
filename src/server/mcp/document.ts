@@ -142,7 +142,7 @@ import {
   writeTarget,
 } from "./owned-op.js";
 import { noteClaudeActivity } from "./presence-expiry.js";
-import { readOnlyError } from "./read-only-error.js";
+import { readOnlyError, renameRefusal } from "./read-only-error.js";
 import {
   getErrorMessage,
   lockOrPermissionCode,
@@ -436,7 +436,7 @@ export function registerDocumentTools(server: ToolHost): void {
         .boolean()
         .optional()
         .describe(
-          'Reload from disk even if already open, discarding unsaved in-memory edits and the session. For an on-disk .md/.txt/.pmd file, unsaved edits are first kept as a backup, named in the result as backupKept (restore it with tandem_restoreBackup); if that backup cannot be kept, nothing is reloaded and the call answers BACKUP_FAILED. Other formats keep no backup. Annotations are kept and re-anchored to the reloaded text; any whose text changed may be reported with anchor: "degraded" by tandem_getAnnotations.',
+          'Only when the user asks: reload from disk even if already open, discarding unsaved in-memory edits and the session. For an on-disk .md/.txt/.pmd file, unsaved edits are first kept as a backup, named in the result as backupKept (restore it with tandem_restoreBackup); if that backup cannot be kept, nothing is reloaded and the call answers BACKUP_FAILED. Other formats keep no backup. Annotations are kept and re-anchored to the reloaded text; any whose text changed may be reported with anchor: "degraded" by tandem_getAnnotations.',
         ),
       authoredBy: z
         .literal("claude")
@@ -1526,7 +1526,7 @@ export function registerDocumentTools(server: ToolHost): void {
 
             const result = await renameDocument(id, newName);
             if (result.status === "error") {
-              const reason = result.reason ?? "Rename failed.";
+              const reason = renameRefusal(result);
               // `errorCode` is an open string: `renameDocument`'s catches pass a raw
               // errno (`EXDEV`, `EACCES`, `UNKNOWN`) through it. Narrow against the
               // wire vocabulary rather than casting, and carry an unlisted one in

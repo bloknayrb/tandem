@@ -49,13 +49,16 @@ export const AI_REFUSAL_UNLICENSED_OPENING =
 export const AI_REFUSAL_UNVERIFIABLE_OPENING =
   "Tandem's AI features are off because your license could not be verified";
 
+/** The reader is the user here; Claude reads `aiRefusalForClaude` instead. */
+const DOCUMENT_UNAFFECTED = "Your document is unaffected and stays fully editable.";
+
 /**
  * Refusal copy for a keyless install (trial over, no licence). Carries the
  * purchase URL, because Claude is its first reader and invents a link without one.
  */
 export const AI_REFUSAL_UNLICENSED_MESSAGE =
-  `${AI_REFUSAL_UNLICENSED_OPENING}. Your document is unaffected and ` +
-  `stays fully editable. Activate a license to turn them back on: ${TANDEM_PURCHASE_URL}`;
+  `${AI_REFUSAL_UNLICENSED_OPENING}. ${DOCUMENT_UNAFFECTED} ` +
+  `Activate a license to turn them back on: ${TANDEM_PURCHASE_URL}`;
 
 /**
  * Appended only to a refused `initialize`. Claude Code marks the server failed
@@ -65,8 +68,22 @@ export const AI_REFUSAL_UNLICENSED_MESSAGE =
  * A refusal mid-session needs no hint: the next call heals on its own.
  */
 export const AI_REFUSAL_RECONNECT_HINT =
-  "Once that is done, reconnect Tandem in your AI client (in Claude Code, run /mcp). " +
-  "Until then, don't change a document the user has open in Tandem another way unless they ask.";
+  "Once that is done, reconnect Tandem in your AI client (in Claude Code, run /mcp).";
+
+/** With no skill installed, Claude answered the refusal by editing the file on disk. */
+const AI_REFUSAL_HANDS_OFF = "The user can still edit; don't edit their file another way.";
+
+/**
+ * A refusal as `/mcp` words it. The added sentence sits right after the opening,
+ * and takes the place of the user's own reassurance, because Claude Code cut a
+ * refused handshake's message at 200 characters (ADR-040, 2026-10-13): at the
+ * end it would be lost, and beside the reassurance it would push out the link.
+ */
+export function aiRefusalForClaude(message: string): string {
+  return message.includes(DOCUMENT_UNAFFECTED)
+    ? message.replace(DOCUMENT_UNAFFECTED, AI_REFUSAL_HANDS_OFF)
+    : message.replace(". ", `. ${AI_REFUSAL_HANDS_OFF} `);
+}
 
 /**
  * The local-model loop's stderr line for the unlicensed refusal. Its own copy
@@ -105,8 +122,8 @@ export const AI_REFUSAL_STATE_UNREADABLE_OPENING =
  * paid). The remedy is a restart, then support.
  */
 export const AI_REFUSAL_STATE_UNREADABLE_MESSAGE =
-  `${AI_REFUSAL_STATE_UNREADABLE_OPENING}. Your document is unaffected and ` +
-  `stays fully editable. Restart Tandem; if this keeps happening, email ${TANDEM_SUPPORT_EMAIL}.`;
+  `${AI_REFUSAL_STATE_UNREADABLE_OPENING}. ${DOCUMENT_UNAFFECTED} ` +
+  `Restart Tandem; if this keeps happening, email ${TANDEM_SUPPORT_EMAIL}.`;
 
 /**
  * The activate route's error code and copy when the key WAS saved but

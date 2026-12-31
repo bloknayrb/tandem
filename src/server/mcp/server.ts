@@ -15,14 +15,9 @@ import {
   normalizeSessionId,
   TANDEM_CLIENT_ID_HEADER,
 } from "../../shared/cli-runtime.js";
-import {
-  DEFAULT_BIND_HOST,
-  DEFAULT_WS_PORT,
-  LAN_BIND_ENABLED,
-  TANDEM_PURCHASE_URL,
-} from "../../shared/constants.js";
+import { DEFAULT_BIND_HOST, DEFAULT_WS_PORT, LAN_BIND_ENABLED } from "../../shared/constants.js";
 import type { BoundTransport, BoundTransportKind } from "../../shared/launcher/contract.js";
-import { AI_REFUSAL_RECONNECT_HINT, LICENSE_REQUIRED_RPC_CODE } from "../../shared/license-copy.js";
+import { AI_REFUSAL_RECONNECT_HINT } from "../../shared/license-copy.js";
 import { type LocalModelState, MODELS_DEV_ORIGIN_ENV } from "../../shared/models/contract.js";
 import { OWNER_HANDLE_HEADER } from "../../shared/owner-handle.js";
 import {
@@ -48,7 +43,12 @@ import { readExistingTandemEntries } from "../integrations/existing-config.js";
 import { createKeychain, KEYCHAIN_SERVICE_MODELS } from "../integrations/keychain.js";
 import { createIntegrationsStore } from "../integrations/storage.js";
 import { isWalkthroughPending, markWalkthroughConfirmed } from "../integrations/walkthrough.js";
-import { type AiRefusal, aiRefusal, sendAiRefusal } from "../license/ai-refusal.js";
+import {
+  type AiRefusal,
+  aiRefusal,
+  licenseRefusalRpcError,
+  sendAiRefusal,
+} from "../license/ai-refusal.js";
 import { registerModelsRoutes } from "../models/api-routes.js";
 import { devAllowanceBuild } from "../models/dev-allowance-build.js";
 import {
@@ -290,24 +290,6 @@ function sendJsonRpcError(
   id: unknown = null,
 ): void {
   res.status(status).json({ jsonrpc: "2.0", error: { code, message }, id });
-}
-
-/** The JSON-RPC `error` object for a licence refusal (#1521). */
-export function licenseRefusalRpcError(refusal: AiRefusal): {
-  code: number;
-  message: string;
-  data: { error: string; kind: AiRefusal["kind"]; purchaseUrl?: string };
-} {
-  return {
-    code: LICENSE_REQUIRED_RPC_CODE,
-    message: refusal.message,
-    data: {
-      error: refusal.error,
-      kind: refusal.kind,
-      // Never on `unverifiable`: that reader most likely already paid.
-      ...(refusal.kind === "unlicensed" ? { purchaseUrl: TANDEM_PURCHASE_URL } : {}),
-    },
-  };
 }
 
 /**

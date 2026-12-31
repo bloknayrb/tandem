@@ -142,5 +142,12 @@ describe("the forced reload", () => {
     // The save conflict's error and tandem_open's description, at least.
     expect(offers.length).toBeGreaterThanOrEqual(2);
     for (const line of offers) expect(line).toMatch(/only (?:when|if) the user asks/i);
+    // The parameter's own text, which some clients show without the tool's.
+    const force = (
+      tools.find((t) => t.name === "tandem_open")?.inputSchema as {
+        properties?: { force?: { description?: string } };
+      }
+    ).properties?.force?.description;
+    expect(force).toMatch(/^Only when the user asks/);
   });
 });
