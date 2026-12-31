@@ -51,8 +51,9 @@ afterEach(async () => {
 
 /** Wait, in real time (only timers are faked), until `n` messages were posted. */
 async function postedCount(n: number): Promise<void> {
-  const until = Date.now() + 20_000;
-  while (posted.length < n && Date.now() < until) await new Promise((r) => setImmediate(r));
+  // performance.now(): the second test fakes Date.
+  const until = performance.now() + 20_000;
+  while (posted.length < n && performance.now() < until) await new Promise((r) => setImmediate(r));
   expect(posted).toHaveLength(n);
 }
 
@@ -65,8 +66,8 @@ describe("a pages worker slow to start", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const job = layOut("k", "%PMD-0.1\n%PMD:body\nx\n%PMD:end\n").catch((e: unknown) => e);
     // The engine compiles first, in real time (only timers are faked).
-    const until = Date.now() + 20_000;
-    while (posted.length === 0 && Date.now() < until) {
+    const until = performance.now() + 20_000;
+    while (posted.length === 0 && performance.now() < until) {
       await new Promise((r) => setImmediate(r));
     }
     expect(posted).toHaveLength(1);

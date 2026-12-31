@@ -28,6 +28,28 @@ describe("layouts that ran out of time", () => {
     await expect(run(id, works)).rejects.toThrow("refused");
   });
 
+  it("a clock set back ends the refusal rather than stretching it", async () => {
+    vi.useFakeTimers();
+    const id = inputId("t", "clock back");
+    await expect(run(id, timesOut)).rejects.toThrow("time");
+    await expect(run(id, timesOut)).rejects.toThrow("time");
+    vi.setSystemTime(Date.now() - 24 * 60 * 60_000);
+    await expect(run(id, works)).resolves.toBe("pages");
+  });
+
+  it("an expired record is dropped, so nothing is named on a later success", async () => {
+    vi.useFakeTimers();
+    await expect(run(inputId("t", "old"), timesOut)).rejects.toThrow("time");
+    vi.advanceTimersByTime(10 * 60_000);
+    let named = 0;
+    const counted = () => {
+      named++;
+      return inputId("t", "fresh");
+    };
+    await expect(unlessTimedOut(counted, works, refused, isTimeOut)).resolves.toBe("pages");
+    expect(named).toBe(0);
+  });
+
   it("the refusal lasts ten minutes from the second time-out, not the first", async () => {
     vi.useFakeTimers();
     const id = inputId("t", "window");

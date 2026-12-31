@@ -463,7 +463,7 @@ function anchorMaker(doc: Y.Doc) {
       // Re-made where the file says, as a new note would be.
       if (now.kind === "degraded" || now.kind === "failed") return make(place);
       // A guess from a stale `at` never moves a note that has a place of its
-      // own. The next save writes that place into the file as a real `at`, and
+      // own. The next save that changes the file writes that place in as a real `at`, and
       // the read after it moves the note there (plan I3).
       if (guessed) return undefined;
       const { from, to } = now.annotation.range;

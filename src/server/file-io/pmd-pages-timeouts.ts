@@ -39,9 +39,11 @@ export async function unlessTimedOut<T>(
   // The input is named only when there is a record to look in, or one to make.
   let named: string | undefined;
   const id = () => (named ??= input());
-  if (timedOut.size > 0 && (kept(id())?.count ?? 0) >= REFUSE_AFTER) throw timeOut();
+  sweep();
+  if (timedOut.size > 0 && (timedOut.get(id())?.count ?? 0) >= REFUSE_AFTER) throw timeOut();
   try {
     const done = await job();
+    sweep();
     if (timedOut.size > 0) timedOut.delete(id());
     return done;
   } catch (err) {
@@ -49,7 +51,8 @@ export async function unlessTimedOut<T>(
     // another file's time-out, say) leaves the count as it was.
     if (isTimeOut(err)) {
       // Read again: another ask for the same input may have counted meanwhile.
-      const seen = kept(id());
+      sweep();
+      const seen = timedOut.get(id());
       timedOut.delete(id());
       // The window runs from the latest time-out, so a refusal lasts `KEEP_MS`.
       timedOut.set(id(), { count: (seen?.count ?? 0) + 1, at: Date.now() });
@@ -59,8 +62,13 @@ export async function unlessTimedOut<T>(
   }
 }
 
-/** The input's count, unless its latest time-out is `KEEP_MS` old. */
-function kept(id: string): { count: number; at: number } | undefined {
-  const seen = timedOut.get(id);
-  return seen && Date.now() - seen.at < TIMED_OUT_KEEP_MS ? seen : undefined;
+/**
+ * Drop every record whose latest time-out is `KEEP_MS` old, or in the future
+ * (a clock set back), so an empty map means no input is worth naming.
+ */
+function sweep(): void {
+  const now = Date.now();
+  for (const [k, v] of timedOut) {
+    if (now < v.at || now - v.at >= TIMED_OUT_KEEP_MS) timedOut.delete(k);
+  }
 }
