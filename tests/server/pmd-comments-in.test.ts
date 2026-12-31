@@ -470,9 +470,14 @@ describe("reading the file again", () => {
     );
     sync(doc, stale);
     expect(textAt(doc, notesOf(doc)[0])).toBe("two");
-    // Nor does a block that lacks a quote held nowhere.
-    sync(doc, pmd(`Lead.\n\n${body}`, comment('#a at=1 quote="zz" by="Sam" date=2026-10-06')));
+    // A save writes the guess into the file: the read after it is still the guess.
+    const healed = (quote: string) =>
+      pmd(`Lead.\n\n${body}`, comment(`#a at=3 quote="${quote}" by="Sam" date=2026-10-06`));
+    sync(doc, healed("three"));
     expect(textAt(doc, notesOf(doc)[0])).toBe("two");
+    // A real change of place in the file still moves it.
+    sync(doc, healed("One"));
+    expect(textAt(doc, notesOf(doc)[0])).toBe("One");
   });
 
   it("a lost note is re-made where the file says, as a new one would be", () => {

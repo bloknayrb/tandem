@@ -18,7 +18,7 @@ import { attrsOf, topLevelCommentLines } from "./comments.js";
 import { bodyText, getSection, type PmdContainer } from "./container.js";
 import { trimEnds } from "./pair.js";
 import type { TreePlace } from "./save-error.js";
-import { lacksQuote, staleHolderAt } from "./stale-at.js";
+import { staleHolderAt } from "./stale-at.js";
 
 export const MAX_LISTED_COMMENTS = 1_000;
 export const MAX_COMMENT_CHARS = 10_000;
@@ -37,11 +37,11 @@ export interface FileComment {
   root?: string;
   place?: TreePlace;
   /**
-   * The block `at` names lacks the quote (`stale-at.ts`): `holder`, the place is
-   * the quote's one holder elsewhere; `lacking`, it is that block all the same.
-   * Either way only a guess, which never moves a note that has a place of its own.
+   * The block `at` names lacks the quote, so the place is the quote's one
+   * holder elsewhere (`stale-at.ts`): a guess, which never moves a note that
+   * has a place of its own.
    */
-  guessed?: "holder" | "lacking";
+  guessed?: "holder";
 }
 
 export interface FileComments {
@@ -255,8 +255,7 @@ function placeOf(c: Read, ix: BodyIndex): Placed {
   if (holder) return { place: placeIn(holder, c, ix), guessed: "holder" };
   const e = ix.starts.get(c.at);
   if (!e) return {};
-  const lacking = c.quote !== undefined && lacksQuote(e, c.quote);
-  return { place: placeIn(e, c, ix), ...(lacking ? { guessed: "lacking" as const } : {}) };
+  return { place: placeIn(e, c, ix) };
 }
 
 function placeIn(e: IndexedBlock, c: Read, ix: BodyIndex): TreePlace {

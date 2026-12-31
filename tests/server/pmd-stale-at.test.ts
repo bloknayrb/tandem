@@ -85,6 +85,15 @@ describe("the save follows a stale at to its quote's one holder", () => {
     expect(listed(pmd(body, [line, "Why?", ":::"]))[0].place).toBeUndefined();
   });
 
+  it("nor a row line onto a caption inside the same directive", () => {
+    const body =
+      "One.\n\n::: table\n:: column {name=a}\n| a |\n|---|\n| x |\n\nCaption words here.\n:::";
+    const line = '::: comment {#a at=7 quote="Caption words" by=Sam}';
+    const r = remapComments([line], same(body), body, body);
+    expect(r.lines[0]).not.toMatch(/at=(3|9)\b/);
+    expect(listed(pmd(body, [line, "Why?", ":::"]))[0].place).toBeUndefined();
+  });
+
   it("takes only the at the read takes: one to nine digits", () => {
     const body = "One.\n\nTwo three.";
     for (const at of ['"1.0"', "0x1", "1234567890"]) {
@@ -112,8 +121,9 @@ describe("the read and the save agree", () => {
     expect(after[0].place).toEqual(before[0].place);
   });
 
-  it("marks a block that lacks a quote held nowhere a guess, however short", () => {
+  it("a block that lacks a quote held nowhere is no guess: its place is the file's", () => {
     const [c] = listed(pmd("Ab cd.", ['::: comment {#a at=1 quote="zz" by=Sam}', "Why?", ":::"]));
-    expect(c).toMatchObject({ guessed: "lacking", place: { path: [0] } });
+    expect(c.guessed).toBeUndefined();
+    expect(c.place?.path).toEqual([0]);
   });
 });

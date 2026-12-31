@@ -28,7 +28,7 @@ export function guessable(b: IndexedBlock): boolean {
 }
 
 /** Does the block `at` names fail to hold `quote`, in a way this rule judges? */
-export function lacksQuote(b: IndexedBlock | undefined, quote: string): boolean {
+function lacksQuote(b: IndexedBlock | undefined, quote: string): boolean {
   return b === undefined || (guessable(b) && !(b.text as string).includes(quote));
 }
 
@@ -76,10 +76,16 @@ export function staleHolderAt(
   // A line inside the very block holding the quote (a raw table's row lines
   // included) names no block (SPEC 2.4), and is never snapped onto the one
   // around it (pmd-file.test.ts, round 25).
-  return holder && within(holder, at) ? undefined : holder;
+  return holder && within(ix, holder, at) ? undefined : holder;
 }
 
-function within(b: IndexedBlock, at: number): boolean {
+function within(ix: BodyIndex, b: IndexedBlock, at: number): boolean {
+  // A caption inside a raw table directive: the directive's lines are its too.
+  const outer = b.raw ? ix.starts.get(b.raw.start) : undefined;
+  return spans(b, at) || (outer !== undefined && spans(outer, at));
+}
+
+function spans(b: IndexedBlock, at: number): boolean {
   const { lines } = b.block;
   return lines.length > 0 && at >= lines[0].abs && at <= lines[lines.length - 1].abs;
 }

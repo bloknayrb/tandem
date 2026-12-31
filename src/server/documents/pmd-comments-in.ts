@@ -56,6 +56,13 @@ import { placeFinder } from "./pmd-save-spot.js";
 /** Reads given up to typing before the comments come in without their places. */
 const MAX_TRIES = 3;
 
+/**
+ * Per document, the place each margin note was guessed at and kept from. A
+ * save writes that guess into the file as a real `at`, and the read after it
+ * must not take as the file's word what was only the note's own guess.
+ */
+const keptFrom = new WeakMap<Y.Doc, Map<string, string>>();
+
 /** How many comments each open document's user was told can't be shown. */
 const toldSkipped = new WeakMap<Y.Doc, number>();
 
@@ -462,8 +469,9 @@ function anchorMaker(doc: Y.Doc) {
       const now = read(note);
       // Re-made where the file says, as a new note would be.
       if (now.kind === "degraded" || now.kind === "failed") return make(place);
-      // A guess from a stale `at` never moves a note that has a place of its own.
-      if (guessed) return undefined;
+      // A guess from a stale `at` never moves a note that has a place of its
+      // own, nor does the same place once a save has written it into the file.
+      if (keepsGuess(doc, note.id, place, guessed)) return undefined;
       const { from, to } = now.annotation.range;
       const found = place && find(place);
       if (!found) return undefined;
@@ -475,4 +483,18 @@ function anchorMaker(doc: Y.Doc) {
       return at(found.from, found.to);
     },
   };
+}
+
+/** Does the note stay put: `place` a guess, or the guess a save wrote back? */
+function keepsGuess(doc: Y.Doc, id: string, place?: TreePlace, guessed?: string): boolean {
+  let was = keptFrom.get(doc);
+  if (!was) keptFrom.set(doc, (was = new Map()));
+  const key = place && JSON.stringify(place);
+  if (guessed && key) {
+    was.set(id, key);
+    return true;
+  }
+  if (key !== undefined && was.get(id) === key) return true;
+  was.delete(id);
+  return false;
 }

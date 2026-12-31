@@ -13,7 +13,7 @@ import { createHash } from "node:crypto";
 const TIMED_OUT_KEEP_MS = 10 * 60_000;
 const MAX_KEPT = 32;
 
-/** Each input's time-outs within `KEEP_MS`, and when the first was. */
+/** Each input's time-outs, each within `KEEP_MS` of the one before, and when the latest was. */
 const timedOut = new Map<string, { count: number; at: number }>();
 const REFUSE_AFTER = 2;
 
@@ -27,7 +27,8 @@ export function inputId(...parts: string[]): string {
 /**
  * Run `job` for input `id`, or refuse it with `timeOut()` when that input ran
  * out of time `REFUSE_AFTER` times within `TIMED_OUT_KEEP_MS`. A job failing
- * with `isTimeOut` is counted; any other outcome forgets the input.
+ * with `isTimeOut` is counted, a success forgets the input, and any other
+ * failure leaves its count alone.
  */
 export async function unlessTimedOut<T>(
   id: string,
@@ -35,20 +36,28 @@ export async function unlessTimedOut<T>(
   timeOut: () => Error,
   isTimeOut: (err: unknown) => boolean,
 ): Promise<T> {
-  const now = Date.now();
-  let seen = timedOut.get(id);
-  if (seen && now - seen.at >= TIMED_OUT_KEEP_MS) seen = undefined;
-  if (seen && seen.count >= REFUSE_AFTER) throw timeOut();
+  if ((kept(id)?.count ?? 0) >= REFUSE_AFTER) throw timeOut();
   try {
     const done = await job();
     timedOut.delete(id);
     return done;
   } catch (err) {
+    // Only its own time-out counts. Another failure ("unavailable" behind
+    // another file's time-out, say) leaves the count as it was.
     if (isTimeOut(err)) {
+      // Read again: another ask for the same input may have counted meanwhile.
+      const seen = kept(id);
       timedOut.delete(id);
-      timedOut.set(id, { count: (seen?.count ?? 0) + 1, at: seen?.at ?? now });
+      // The window runs from the latest time-out, so a refusal lasts `KEEP_MS`.
+      timedOut.set(id, { count: (seen?.count ?? 0) + 1, at: Date.now() });
       if (timedOut.size > MAX_KEPT) timedOut.delete(timedOut.keys().next().value as string);
     }
     throw err;
   }
+}
+
+/** The input's count, unless its latest time-out is `KEEP_MS` old. */
+function kept(id: string): { count: number; at: number } | undefined {
+  const seen = timedOut.get(id);
+  return seen && Date.now() - seen.at < TIMED_OUT_KEEP_MS ? seen : undefined;
 }
