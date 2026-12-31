@@ -270,7 +270,10 @@ class Converter {
   }
 
   #link(url: string, title: string | null | undefined, inside: Inline, place: Place): Inline {
-    const children = this.#line(inside, { ...place, inLink: true });
+    // Words that were all characters no page shows leave nothing to see or press.
+    const children = this.#line(inside, { ...place, inLink: true }).filter(
+      (n) => n.type !== "text" || n.value !== "",
+    );
     // A link inside a link is no Markdown; HTML can still ask for one.
     if (place.inLink) return children;
     const address = this.#text(url).trim();

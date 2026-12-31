@@ -265,8 +265,8 @@ describe("a copy of a .md file", () => {
   });
 
   it.each([
-    ["not-implemented", "right-to-left text is not laid out yet", "characters"],
-    ["not-implemented", "columns are not laid out yet", "other"],
+    ["not-implemented", "right-to-left text is not implemented", "characters"],
+    ["not-implemented", "columns are not implemented", "other"],
     ["missing-glyph", "no glyph", "characters"],
     ["raw-html", "raw HTML", "other"],
   ])("says what stops the pages: %s, %s", async (code, message, problem) => {

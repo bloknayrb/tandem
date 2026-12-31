@@ -326,6 +326,11 @@ file. Tandem opens the document's text for editing; everything else stays in the
   or no end marker), and says so when you open it.
 - **Restoring a version.** Restoring a `.pmd` from Version history puts that version's text in the
   editor and leaves the file alone until you press Save.
+- **Characters that can't be seen.** Text can be hidden in a file with characters no page shows, for
+  an AI or another program to read. Portable Markdown doesn't allow it. Tandem tells you when a `.pmd`
+  you open holds some, and when a save puts some in (they can come with pasted text). It leaves your
+  text as it is, and shows no pages for the file until they are gone. Emoji, flags, and the joiners
+  some languages need are fine.
 - **Opening.** Use the file dialog or ask Claude to open it. Double-clicking a `.pmd` doesn't open
   Tandem: Adobe PageMaker uses the same extension, so Tandem doesn't register it.
 

@@ -16,12 +16,18 @@ import {
 import { isEnvelopeUnread } from "../annotations/unread-envelope.js";
 import { readPendingConflict } from "../documents/conflict.js";
 import { markCleanIfUnchanged, snapshotDirtyVersion } from "../documents/dirty.js";
+import {
+  hiddenTextIsNews,
+  hiddenTextIsTold,
+  tellHiddenText,
+} from "../documents/hidden-text-told.js";
 import { mirrorCommentChoice } from "../documents/pmd-comment-choice.js";
 import { syncFileComments } from "../documents/pmd-comments-in.js";
 import { countOutgoing, outgoingComments } from "../documents/pmd-comments-out.js";
-import { PmdSaveRefusal, savePmdToDisk } from "../documents/pmd-save.js";
+import { type PmdSaveOutcome, PmdSaveRefusal, savePmdToDisk } from "../documents/pmd-save.js";
 import { endReadOnlyFileEpisode } from "../documents/read-only-file.js";
 import type { OpenDoc } from "../documents/registry.js";
+import { hiddenTextNotice } from "../file-io/pmd/hidden-text.js";
 import { saveSession } from "../session/manager.js";
 import { EXTERNAL_CONFLICT_SKIP_REASON, type SaveResult } from "./save-result.js";
 
@@ -112,6 +118,20 @@ function commentsTouched(filePath: string, byUser: boolean) {
 }
 
 /**
+ * What a save says of hidden text in the file. Claude's save answers Claude,
+ * and says so each time: Claude never hears what the user is told. The user
+ * sees nothing of that answer, so what is news to them goes to the editor.
+ */
+function hiddenNotice(doc: Y.Doc, filePath: string, r: PmdSaveOutcome, toClaude: boolean) {
+  if (r.kind === "skipped") return [];
+  const news = hiddenTextIsNews(doc, r.hidden);
+  const holds = r.kind === "unchanged" ? "holds" : "now holds";
+  if (news && toClaude) tellHiddenText(doc, holds, filePath);
+  else if (news) hiddenTextIsTold(doc);
+  return (toClaude ? r.hidden : news) ? [hiddenTextNotice(`The file ${holds}`)] : [];
+}
+
+/**
  * The `.pmd` branch of `saveDocumentToDisk`: a result to return now (skipped, or
  * saved with nothing to write), or the notices of a write to finish as usual.
  */
@@ -142,6 +162,7 @@ export async function savePmdBranch(
       : (r.reason ?? "File modified externally");
     return { done: { status: "skipped", reason, skipCode: r.skipCode } };
   }
+  r.notices.push(...hiddenNotice(doc, docState.filePath, r, source === "mcp"));
   // A comment whose place was not known while the text differed from the file's
   // has one again, and the save may have moved others.
   syncFileComments(id, docState.filePath);

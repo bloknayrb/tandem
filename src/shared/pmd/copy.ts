@@ -37,7 +37,7 @@ export type ChangeKind =
   | "merged-cell"
   /** A line break in a table cell or a heading, now a space. */
   | "break"
-  /** Characters no page can show (control, private-use, unassigned). */
+  /** Characters no page can show (control, private-use, unassigned), or that hide text (SPEC 4). */
   | "character";
 
 /** Why a picture is not in the copy. */

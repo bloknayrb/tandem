@@ -25,6 +25,7 @@ import {
   type SavedCopy,
   type SaveRefusal,
 } from "../../shared/pmd/copy.js";
+import { isRightToLeft } from "../../shared/pmd/right-to-left.js";
 import { isInInstallFolder } from "../documents/editable-tier.js";
 import { getOpenDocs, type OpenDoc } from "../documents/registry.js";
 import { type ReadPicture, readDocumentPictures } from "../file-io/document-pictures.js";
@@ -155,11 +156,10 @@ function included(read: readonly ReadPicture[], report: CopyReport): PreparedCop
   return [...files].map(([file, bytes]) => ({ file, bytes }));
 }
 
-/** Told apart as `client/utils/pmd-pages-problem.ts` does: the engine has one code for all it can't do yet. */
 const isCharacterProblem = ({ code, message }: { code: string; message: string }): boolean =>
   code === "missing-glyph" ||
   code === "unsupported-script" ||
-  (code === "not-implemented" && message.startsWith("right-to-left"));
+  (code === "not-implemented" && isRightToLeft(message));
 
 function pagesOf(pages: Extract<CopyOutcome, { ok: true }>["pages"]): CopyPages {
   if ("unknown" in pages) return { problem: "not-checked" };

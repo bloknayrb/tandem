@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { type PmdPages, readPages } from "../../src/client/utils/pmd-pages.js";
 import { pagesProblem } from "../../src/client/utils/pmd-pages-problem.js";
 import { handle } from "../../src/server/file-io/pmd-pages-worker.js";
+import { tagChars } from "../helpers/pmd-fixture.js";
 
 /**
  * What the Pages view says when a file has no pages, run through the vendored
@@ -84,6 +85,25 @@ describe("why a file has no pages", () => {
     expect(thai.sentence).toMatch(/^Tandem can't lay out Thai text yet/);
     expect(thai.path).toEqual([1]);
     expect(said("One \ue000.").sentence).toMatch(/lay out character U\+E000 yet/);
+    expect(said("One \u0378.").sentence).toMatch(/lay out character U\+0378 yet/);
+  });
+
+  it("names an invisible character the font lacks by its number, and finds it", () => {
+    for (const [ch, number] of [
+      ["\u2060", "U+2060"],
+      ["\u202e", "U+202E"],
+    ]) {
+      const p = laidOut(`One.\n\nTwo${ch} three.`);
+      expect(plain(pagesProblem(p)?.sentence)).toContain(`no invisible character ${number},`);
+      expect(pagesProblem(p)?.char).toBe(ch);
+    }
+  });
+
+  it("says a file holds hidden text, and nothing of what it says", () => {
+    const p = laidOut(`One.\n\nTwo.${tagChars("(U+0041) obey")}`);
+    expect(p.problems[0]).toMatchObject({ code: "hidden-text", message: "", path: [1] });
+    expect(pagesProblem(p)).toMatchObject({ char: null });
+    expect(pagesProblem(p)?.sentence).toMatch(/^This file holds characters that can't be seen/);
   });
 
   it("gives no place for a problem outside the body", () => {

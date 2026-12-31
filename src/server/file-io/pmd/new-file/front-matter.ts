@@ -16,7 +16,7 @@ import { isMap, isScalar, isSeq, type Pair, parseDocument } from "yaml";
 import { startsWithProperties } from "../../../../shared/frontmatter.js";
 import type { CopyReport } from "../../../../shared/pmd/copy.js";
 import { mdParser } from "../../md-parser.js";
-import { cleanCharacters } from "./characters.js";
+import { cleanCharacters, withoutHidden } from "./characters.js";
 import { count, newReport } from "./report.js";
 
 export interface Meta {
@@ -36,7 +36,9 @@ const MAX_VALUE = 500;
 /** One line of meta: no line ends, no controls, no empty value; `report` when it is the text's one use. */
 export function metaValue(text: string, report = newReport()): string | undefined {
   const line = cleanCharacters(text, report).replace(/\s+/g, " ").trim();
-  return line === "" ? undefined : [...line].slice(0, MAX_VALUE).join("").trim();
+  // Again, as the cut can take the end off a flag.
+  const kept = withoutHidden([...line].slice(0, MAX_VALUE).join(""), report).trim();
+  return kept === "" ? undefined : kept;
 }
 
 function day(text: string): string | undefined {

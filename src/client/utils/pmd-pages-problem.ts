@@ -1,4 +1,5 @@
 import type { Node as PmNode } from "@tiptap/pm/model";
+import { isRightToLeft } from "../../shared/pmd/right-to-left.js";
 import { blockMap, type PmdPages, type PmdPagesProblem, pathPosition } from "./pmd-pages.js";
 
 /**
@@ -22,11 +23,15 @@ export interface PagesProblem {
   char: string | null;
 }
 
-const CODE_POINT = /\(U\+([0-9A-F]{4,6})\)/;
+/** `(U+0E01)` after a character that can be shown, `U+200B` alone for one that can't. */
+const CODE_POINT = /(?:^|[( ])U\+([0-9A-F]{4,6})(?=[) ]|$)/;
 const MAX_FAMILY = 40;
 /** Characters quoted on each side of the one at fault, or of a block's start. */
 const AROUND = 20;
 const BLOCK_START = 40;
+
+/** The engine's words for a character of no script, which are no name of one. */
+const NO_SCRIPT = /^(?:for private use|no character of Unicode|Unknown)$/;
 
 /** The problem that left `p` with no pages, or null when it has pages or names none. */
 export function pagesProblem(p: PmdPages): PagesProblem | null {
@@ -71,9 +76,16 @@ function explain(x: PmdPagesProblem, carriesFonts: boolean): PagesProblem {
         sentence: `Tandem can't lay out ${script(x.message, char)} yet, so this file has no pages to show.`,
         char,
       };
+    case "hidden-text":
+      // The engine spells out what is hidden: none of it goes in the window.
+      return {
+        sentence:
+          "This file holds characters that can't be seen, which Portable Markdown doesn't allow, so it has no pages to show. Programs that read the file, an AI included, can still read them.",
+        char: null,
+      };
     case "not-implemented":
       return {
-        sentence: x.message.startsWith("right-to-left")
+        sentence: isRightToLeft(x.message)
           ? "Tandem can't lay out right-to-left text yet, so this file has no pages to show."
           : "This file uses something Tandem can't lay out yet, so it has no pages to show.",
         char: null,
@@ -103,7 +115,7 @@ function noFont(message: string, carriesFonts: boolean): string {
 
 function script(message: string, char: string | null): string {
   const name = / is ([A-Za-z][A-Za-z _-]{0,39}), which /.exec(message)?.[1];
-  if (name && name !== "Unknown") return `${name.replace(/_/g, " ")} text`;
+  if (name && !NO_SCRIPT.test(name)) return `${name.replace(/_/g, " ")} text`;
   return char ? named(char) : "one of its characters";
 }
 

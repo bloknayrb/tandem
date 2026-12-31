@@ -89,6 +89,7 @@ async function askForPdf(documentId: string, sv: string): Promise<Blob | string>
     behind?: unknown;
     error?: unknown;
     links?: unknown;
+    reason?: unknown;
   } | null;
   if (res.ok && body?.behind === true) return "behind";
   return failureMessage(res.status, body);
@@ -96,7 +97,7 @@ async function askForPdf(documentId: string, sv: string): Promise<Blob | string>
 
 export function failureMessage(
   status: number,
-  body: { error?: unknown; links?: unknown } | null,
+  body: { error?: unknown; links?: unknown; reason?: unknown } | null,
 ): string {
   const error = typeof body?.error === "string" ? body.error : "";
   if (error === "PDF_LINKS") {
@@ -110,7 +111,11 @@ export function failureMessage(
     return "Your unsaved edits can't be written into this file, so they can't be exported either. The Pages view says why.";
   if (error === "BUSY") return "Another PDF is being made. Try again when it's done.";
   if (status === 413) return "This file is too large to export as a PDF.";
-  if (error === "CANNOT_EXPORT") return "Tandem couldn't lay this file out as a PDF.";
+  if (error === "CANNOT_EXPORT") {
+    // The engine turned the file down, for a problem the Pages view names.
+    const why = body?.reason === "refused" ? " The Pages view says why." : "";
+    return `Tandem couldn't lay this file out as a PDF.${why}`;
+  }
   if (error === "FILE_GONE")
     return "Tandem can't find this file where it was opened from. If it was moved or renamed, open it again from its new place.";
   if (status === 404) return "Only a file saved on this computer can be exported as a PDF.";
