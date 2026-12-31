@@ -49,13 +49,31 @@ export class Spacers {
     if (el) write(el, height);
   }
 
+  /** A spacer no layout kept names any more: its height and element forgotten. */
+  drop(id: string): void {
+    this.heights.delete(id);
+    this.els.delete(id);
+  }
+
   /**
-   * Every height forgotten (a new layout or scale: each is set again before
-   * it is read); the elements are kept, since ProseMirror made this state's
-   * widgets before the pass that sets them.
+   * Every height forgotten (a new scale: each is set again before it is
+   * read; a new layout at the same scale keeps them, and `keepOnly` trims
+   * dead blocks'); the elements are kept, since ProseMirror made this
+   * state's widgets before the pass that sets them.
    */
   clear(): void {
     this.heights.clear();
+  }
+
+  /**
+   * The spacers of blocks `live` does not name (`<prefix>-s<line>`) forgotten:
+   * a layout replaced before its pass adopted elements nothing measures.
+   */
+  keepOnly(live: ReadonlySet<string>): void {
+    for (const id of [...this.els.keys(), ...this.heights.keys()]) {
+      const cut = id.lastIndexOf("-s");
+      if (cut < 0 || !live.has(id.slice(0, cut))) this.drop(id);
+    }
   }
 
   /** Everything forgotten: the mode's end. */

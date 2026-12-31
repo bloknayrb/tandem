@@ -19,6 +19,7 @@
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { type EditorState, Selection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { charEnd, type ModelBlock } from "../../../shared/pmd/page-model.js";
+import { type AppliedLayout, pairedBlocks } from "./layout-decorations.js";
 
 export interface KeyBlock {
   pos: number;
@@ -404,4 +405,15 @@ export function enterAtTail(state: EditorState, blocks: readonly KeyBlock[]): Tr
 function lastWordEnd(model: ModelBlock): number {
   const words = model.lines.at(-1)?.words;
   return words?.length ? words[words.length - 1].to : model.drawn;
+}
+
+/** Whether any block of the layout has a hidden tail (most have none, so the guards skip the walk). */
+export function hasTail(applied: AppliedLayout): boolean {
+  for (const m of applied.models.values()) if (m && m.drawn < m.length) return true;
+  return false;
+}
+
+/** Whether a forward delete from the caret would take a character of a hidden `{#id}`. */
+export function forwardIntoTail(state: EditorState, applied: AppliedLayout): boolean {
+  return hasTail(applied) && deletesTail(state, pairedBlocks(state.doc, applied));
 }

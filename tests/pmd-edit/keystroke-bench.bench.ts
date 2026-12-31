@@ -213,3 +213,75 @@ test("keystroke bench at 75 pages", async ({ page, context }) => {
     await mcp.close();
   }
 });
+
+/**
+ * The longest task after typing pauses, while the view lays the document out
+ * again and the pass measures it (PR 4.7, plan pr47: under 250 ms at 75
+ * pages). Typed into `target`'s block: a heading of its own (asserted), and
+ * a paragraph repeated in every one of the sample's 119 parts, whose copies
+ * all stop pairing on the first key and pair again at the re-layout (the
+ * worst case; reported only).
+ */
+async function relayoutTasks(page: Page, target: string): Promise<number[]> {
+  await page.evaluate(() => {
+    const w = window as unknown as {
+      __benchTasks: [number, number][];
+      __benchSeen?: PerformanceObserver;
+    };
+    w.__benchSeen?.disconnect();
+    w.__benchTasks = [];
+    w.__benchSeen = new PerformanceObserver((l) => {
+      for (const e of l.getEntries()) w.__benchTasks.push([e.startTime, e.duration]);
+    });
+    w.__benchSeen.observe({ type: "longtask" });
+  });
+  await page.locator(target).click();
+  await page.keyboard.press("End");
+  await page.keyboard.type("abc def", { delay: 120 });
+  const typed = await page.evaluate(() => performance.now());
+  // The view asks for a layout 2 s after the last key; its answer and pass follow.
+  await page.waitForTimeout(8000);
+  return page.evaluate(
+    (after) =>
+      (window as unknown as { __benchTasks: [number, number][] }).__benchTasks
+        .filter(([at]) => at > after)
+        .map(([, d]) => Math.round(d)),
+    typed,
+  );
+}
+
+test("re-layout bench at 75 pages", async ({ page, context }) => {
+  test.setTimeout(600_000);
+  test.skip(LEG !== "msedge", "the bench runs on the Edge leg");
+  if (process.env.PMD_EDIT_BROWSER)
+    await context.addInitScript(() => {
+      Object.defineProperty(navigator, "userAgentData", {
+        value: { brands: [{ brand: "Microsoft Edge", version: "159" }] },
+      });
+    });
+  const mcp = newMcp();
+  await mcp.connect();
+  const { file } = copyLongSample();
+  try {
+    await openSample(mcp, file);
+    await page.goto("/");
+    await enterMode(page);
+    await page.waitForTimeout(3000);
+    const unique = await relayoutTasks(page, ".pmd-pe-on > h1:has(.pmd-pe-brk) >> nth=3");
+    const repeated = await relayoutTasks(
+      page,
+      ".pmd-pe-on > p:is(.pmd-pe-flow, :has(.pmd-pe-brk)) >> nth=1",
+    );
+    const longest = (xs: number[]) => Math.max(0, ...xs);
+    console.log(
+      [
+        `BENCH re-layout, own heading: longest task ${longest(unique)} ms (tasks ${unique.join(" ")}), target < 250`,
+        `BENCH re-layout, paragraph in all 119 parts: longest task ${longest(repeated)} ms (tasks ${repeated.join(" ")})`,
+      ].join("\n"),
+    );
+    expect(longest(unique)).toBeLessThan(250);
+  } finally {
+    await closeAll(mcp).catch(() => {});
+    await mcp.close();
+  }
+});

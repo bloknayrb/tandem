@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { prefixOf } from "../../../src/client/editor/pmd-page-edit/block-ids.js";
 import {
   blockSpecs,
   PE_BREAK,
   PE_MARK,
   PE_RUN,
   PE_ZERO,
-  pairingPrefix,
 } from "../../../src/client/editor/pmd-page-edit/decoration-specs.js";
 import {
   baseSheetText,
@@ -16,7 +16,7 @@ import {
   pageSheetText,
 } from "../../../src/client/editor/pmd-page-edit/page-sheet.js";
 import { CSS_ALLOWED, CSS_FORBIDDEN, childRule } from "../../../src/shared/pmd/page-css.js";
-import { blockModel, type WireRun } from "../../../src/shared/pmd/page-model.js";
+import { blockModel, type ModelBlock, type WireRun } from "../../../src/shared/pmd/page-model.js";
 
 const wire = (
   page: number,
@@ -44,8 +44,13 @@ const model = blockModel(text, [
   wire(0, 22_000, [[6, 2, 0]]),
 ])!;
 
+/** A layout of these models, for their prefixes. */
+function lay(models: Map<number, ModelBlock>) {
+  return { models, blocks: [...models.keys()].map((o) => ({ ordinal: o, digest: `d${o}` })) };
+}
+
 describe("blockSpecs", () => {
-  const specs = blockSpecs(model, pairingPrefix(3), 10);
+  const specs = blockSpecs(model, "pmd-pe-x3", 10);
 
   it("sets a run's language as the run decoration's lang, and nothing else does", () => {
     const fr = blockModel(text, [
@@ -58,7 +63,7 @@ describe("blockSpecs", () => {
       },
       wire(0, 22_000, [[6, 2, 0]]),
     ])!;
-    const langs = blockSpecs(fr, pairingPrefix(3), 10).flatMap((s) =>
+    const langs = blockSpecs(fr, "pmd-pe-x3", 10).flatMap((s) =>
       s.type === "inline" && s.lang ? [[s.kind, s.lang]] : [],
     );
     expect(langs).toEqual([["run", "fr-CA"]]);
@@ -75,7 +80,7 @@ describe("blockSpecs", () => {
         type: "inline",
         from: 13,
         to: 14,
-        classes: ["pe3-g0-0"],
+        classes: ["pmd-pe-x3-g0-0"],
         kind: "gap",
       }),
     );
@@ -84,21 +89,26 @@ describe("blockSpecs", () => {
   it("draws the break space with no width and a spacer and mark before the second line", () => {
     expect(specs).toContainEqual(expect.objectContaining({ from: 16, to: 17, classes: [PE_ZERO] }));
     expect(specs).toContainEqual(
-      expect.objectContaining({ type: "widget", at: 17, side: -2, classes: [PE_BREAK, "pe3-s1"] }),
+      expect.objectContaining({
+        type: "widget",
+        at: 17,
+        side: -2,
+        classes: [PE_BREAK, "pmd-pe-x3-s1"],
+      }),
     );
     expect(specs).toContainEqual(
-      expect.objectContaining({ type: "widget", at: 17, side: -1, classes: [PE_MARK, "pe3-m1"] }),
+      expect.objectContaining({
+        type: "widget",
+        at: 17,
+        side: -1,
+        classes: [PE_MARK, "pmd-pe-x3-m1"],
+      }),
     );
   });
 
   it("gives runs an inclusive end and nothing else one", () => {
     for (const s of specs)
       if (s.type === "inline") expect(s.inclusiveEnd).toBe(s.classes.includes(PE_RUN));
-  });
-
-  it("refuses a prefix that is not a slot", () => {
-    expect(() => pairingPrefix(-1)).toThrow();
-    expect(() => pairingPrefix(1.5)).toThrow();
   });
 });
 
@@ -136,12 +146,12 @@ describe("page sheets (rule 9)", () => {
   it("a flowing block keeps the file's colour only while the page after its lines is drawn too", () => {
     // Its lines are on page 0; grown, it may reach page 1.
     const red = blockModel("ab", [{ ...wire(0, 10_000, [[0, 2, 0]]), colour: "ff0000" }])!;
-    const models = new Map([[3, red]]);
+    const models = lay(new Map([[3, red]]));
     const families = new Map([[3, []]]);
     const colour = "color:#ff0000";
     const page0 = (n: number) => n === 0;
     expect(layoutColours(models, families, new Set(), page0, 4)).toContain(colour);
-    const flowing = new Set([pairingPrefix(3)]);
+    const flowing = new Set([prefixOf(models, 3) as string]);
     expect(layoutColours(models, families, flowing, page0, 4)).not.toContain(colour);
     expect(layoutColours(models, families, flowing, (n) => n < 2, 4)).toContain(colour);
     // The last page has no page after it.
@@ -155,25 +165,28 @@ describe("page sheets (rule 9)", () => {
       { ...wire(2, 10_000, [[3, 2, 0]]), colour: "00ff00" },
     ])!;
     const two = blockModel("ef", [{ ...wire(2, 30_000, [[0, 2, 0]]), colour: "0000ff" }])!;
-    const models = new Map([
-      [3, across],
-      [4, two],
-    ]);
+    const models = lay(
+      new Map([
+        [3, across],
+        [4, two],
+      ]),
+    );
+    const p3 = prefixOf(models, 3);
     const families = new Map([
       [3, []],
       [4, []],
     ]);
     const before = layoutColoursByPage(models, families, new Set(), (n) => n === 1, 4);
     expect([...before.keys()]).toEqual([1, 2]);
-    expect(before.get(1)).toContain(".pe3-r0{");
-    expect(before.get(1)).toContain(".pe3-r1{");
-    expect(before.get(2)).not.toContain(".pe3-");
+    expect(before.get(1)).toContain(`.${p3}-r0{`);
+    expect(before.get(1)).toContain(`.${p3}-r1{`);
+    expect(before.get(2)).not.toContain(`.${p3}-`);
     // Page 2 drawn: block 3 (it starts on page 1) and block 4 both take the file's colours.
     const after = layoutColoursByPage(models, families, new Set(), (n) => n === 1 || n === 2, 4);
     expect(after.get(1)).toContain("color:#ff0000");
     expect(after.get(2)).toContain("color:#0000ff");
     // A block that changes nothing about page 2's blocks leaves its text as it was.
-    const flowing = new Set([pairingPrefix(3)]);
+    const flowing = new Set([prefixOf(models, 3) as string]);
     const flowed = layoutColoursByPage(models, families, flowing, (n) => n === 1 || n === 2, 4);
     expect(flowed.get(2)).toBe(after.get(2));
     expect(flowed.get(1)).not.toBe(after.get(1));
