@@ -30,7 +30,13 @@
   --row: color-mix(in srgb, var(--tandem-lcars-panel) 70%, var(--tandem-lcars-trim));
   --tandem-lcars-panel-fg: var(--tandem-lcars-white);
 }
-:root[data-console-colors="slate"][data-theme="console"] .rail-full-left .tandem-scroll-fade-y,
+:root[data-console-colors="slate"][data-theme="console"]
+  .rail-full-left
+  .tandem-scroll-fade-y
+  > div,
+:root[data-console-colors="slate"][data-theme="console"]
+  .rail-full-left
+  .tandem-scroll-fade-y::after,
 :root[data-console-colors="slate"][data-theme="console"] .console-progress {
   background-color: var(--tandem-lcars-panel);
 }

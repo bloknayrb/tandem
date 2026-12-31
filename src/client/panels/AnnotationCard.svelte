@@ -285,6 +285,7 @@ function onCardMouseDown(event: MouseEvent) {
   class:is-density-compact={resolvedDensity === "compact"}
   class:is-density-clamped={resolvedDensity === "clamped"}
   class:is-density-stub={resolvedDensity === "stub"}
+  class:console-card={resolvedDensity !== "stub"}
   in:cardEnter={{ enabled: lifecycleMotion, reduceMotion }}
   out:cardExit={{ enabled: lifecycleMotion, reduceMotion, id: annotation.id, modes: exitModes }}
   onclick={onCardClick}
@@ -636,6 +637,13 @@ function onCardMouseDown(event: MouseEvent) {
   .is-density-clamped :global(.aca-body .tandem-markdown br),
   .is-density-compact :global(.aca-body .tandem-markdown br) {
     display: none;
+  }
+
+  /* The second line's colored background would show in the box's own padding,
+     which the clamp leaves visible. `!important`: the padding is inline. */
+  .is-density-clamped :global([data-testid^="suggestion-diff-"]),
+  .is-density-compact :global([data-testid^="suggestion-diff-"]) {
+    padding-block: 0 !important;
   }
 
   .is-density-clamped :global([data-testid^="annotation-snippet-"]),
