@@ -29,7 +29,8 @@ vi.mock("../../src/server/file-io/regular-file", async (original) => {
 import { docHash } from "../../src/server/annotations/doc-hash.js";
 import { closeStore, getAnnotationsDir } from "../../src/server/annotations/store.js";
 import { openFromDisk } from "../../src/server/documents/open.js";
-import { removeDoc } from "../../src/server/documents/registry-testing.js";
+import { getOpenDocs, type OpenDoc } from "../../src/server/documents/registry.js";
+import { addDoc, removeDoc } from "../../src/server/documents/registry-testing.js";
 import { resolveExternalConflict } from "../../src/server/documents/reload-family.js";
 import { clearFileSyncContext } from "../../src/server/events/queue.js";
 import { loadMarkdown, saveMarkdown } from "../../src/server/file-io/markdown.js";
@@ -348,6 +349,19 @@ describe("a file last read by an older version", () => {
     const held = Object.assign(new Error("held"), { code: "EBUSY" });
     vi.mocked(readRegularFile).mockRejectedValueOnce(held);
     await openFromDisk(at);
+    // As when the rest of the open takes longer than the first wait.
+    const entry = getOpenDocs().get(id()) as OpenDoc;
+    removeDoc(id());
+    await new Promise((r) => setTimeout(r, 1300));
+    addDoc(id(), entry);
+    // As when a window connects while the file is read.
+    const real = vi.mocked(readRegularFile).getMockImplementation() as typeof readRegularFile;
+    vi.mocked(readRegularFile).mockImplementationOnce(async (p) => {
+      const state = Y.encodeStateAsUpdate(doc());
+      removeDocument(id());
+      Y.applyUpdate(doc(), state);
+      return real(p);
+    });
     await isPutBackLater();
   });
 

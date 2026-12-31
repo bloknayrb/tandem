@@ -16,7 +16,14 @@ import { openAt } from "./hidden-text-told.js";
 import { mayHaveCellEdges, pmdScratchDoc } from "./pmd-older-cells.js";
 
 const TRY_AGAIN_MS = 1000;
+/** Errors that pass: a busy parser, or a file that Windows holds for a moment. */
+const PASSING = new Set(["PARSE_BUSY", "EPERM", "EBUSY"]);
+/** Tries that find no open document: one still opening may take a while. */
+const MISSES = 60;
 const asked = new WeakSet<object>();
+
+/** The document to put right. Hocuspocus may put another Y.Doc in its place while a file is read. */
+type Target = () => Y.Doc | undefined;
 
 /** Handed in by the open, whose modules this one would otherwise make a loop with. */
 type Repair = typeof repairClonedAnchors;
@@ -52,6 +59,7 @@ function newText(para: Y.XmlElement): Y.XmlText {
 interface TableCells {
   /** In order, `undefined` for one of another shape. */
   cells: ReturnType<typeof cellText>[];
+  texts: (string | undefined)[];
   /** The rows with their texts. */
   key: string;
 }
@@ -69,12 +77,22 @@ function tablesOf(doc: Y.Doc): TableCells[] {
       const rows = el
         .toArray()
         .map((r) => (r instanceof Y.XmlElement ? r.toArray().map(cellText) : []));
-      const key = JSON.stringify(rows.map((r) => r.map((c) => c && plain(c))));
-      out.push({ cells: rows.flat(), key });
+      const texts = rows.map((r) => r.map((c) => c && plain(c)));
+      out.push({ cells: rows.flat(), texts: texts.flat(), key: JSON.stringify(texts) });
     }
   };
   visit(doc.getXmlFragment("default"));
   return out;
+}
+
+/** The tables of a file, read as now or as an older version did. */
+async function tablesIn(source: string, asBefore8: boolean): Promise<TableCells[]> {
+  const doc = await pmdScratchDoc(source, asBefore8);
+  try {
+    return tablesOf(doc);
+  } finally {
+    doc.destroy();
+  }
 }
 
 /**
@@ -99,16 +117,19 @@ function grouped(tables: TableCells[]): Map<string, number[]> {
   return out;
 }
 
-/** Refill the tables of `doc` that are as an older version read them from `source`. */
+/** Refill the tables of `target()` that are as an older version read them from `source`. */
 async function refillFrom(
-  doc: Y.Doc,
+  target: Target,
   filePath: string,
   source: string,
   repair: Repair,
 ): Promise<void> {
   // The two readings hold the same tables in the same places.
-  const before = grouped(tablesOf(await pmdScratchDoc(source, true)));
-  const now = tablesOf(await pmdScratchDoc(source));
+  const before = grouped(await tablesIn(source, true));
+  const now = await tablesIn(source, false);
+  // Asked for only here: nothing waits from now on.
+  const doc = target();
+  if (!doc) return;
   const held = tablesOf(doc);
   const work: { cell: Y.XmlText | Y.XmlElement; lead: string; tail: string }[] = [];
   for (const [key, mine] of grouped(held)) {
@@ -116,10 +137,10 @@ async function refillFrom(
     const same = before.get(key);
     if (same?.length !== mine.length) continue;
     mine.forEach((m, n) => {
-      const inFile = now[same[n]].cells;
+      const inFile = now[same[n]].texts;
       held[m].cells.forEach((cell, k) => {
         const other = inFile[k];
-        const edges = cell && other && missing(cell, plain(other));
+        const edges = cell && other && missing(cell, other);
         if (edges) work.push({ cell, lead: edges[0], tail: edges[1] });
       });
     });
@@ -127,16 +148,16 @@ async function refillFrom(
   if (work.length === 0) return;
   // Tied to their text before it moves, and their offsets counted again after.
   const placeComments = () =>
-    repair(doc, doc.getMap(Y_MAP_ANNOTATIONS), filePath, { skipTransact: true });
+    repair(doc, doc.getMap(Y_MAP_ANNOTATIONS), filePath, { skipTransact: false });
+  placeComments();
   withInternal(doc, () => {
-    placeComments();
     for (const { cell, lead, tail } of work) {
       const text = cell instanceof Y.XmlText ? cell : newText(cell);
       if (tail) text.insert(text.length, tail, {});
       if (lead) text.insert(0, lead, {});
     }
-    placeComments();
   });
+  placeComments();
 }
 
 /**
@@ -154,31 +175,38 @@ export async function refillCellEdges(
 ): Promise<void> {
   if (session.format !== "pmd" || (session.modelRevision ?? 0) >= 8 || asked.has(session)) return;
   asked.add(session);
-  await compare(doc, filePath, repair);
+  await compare(() => doc, filePath, repair);
 }
 
-async function compare(doc: Y.Doc, filePath: string, repair: Repair): Promise<void> {
-  // While the file is held or the parser is busy (as when many tabs come back at
-  // start-up), again for as long as it is open: the next session write is stamped 8.
-  const later = () =>
-    void setTimeout(() => {
-      const open = openAt(filePath);
-      if (open) void compare(open, filePath, repair);
-    }, TRY_AGAIN_MS).unref();
+async function compare(
+  target: Target,
+  filePath: string,
+  repair: Repair,
+  misses = MISSES,
+): Promise<void> {
+  // While the file is held or the parser is busy, again for as long as it is open:
+  // the next session write is stamped 8.
+  const later = (left = MISSES) =>
+    void setTimeout(
+      () => void compare(() => openAt(filePath), filePath, repair, left),
+      TRY_AGAIN_MS,
+    ).unref();
   // Start-up's tabs share one parse budget, and come back before the server answers.
   if (isStartupRestoreInProgress()) return later();
   try {
+    const doc = target();
+    if (!doc) return misses > 0 ? later(misses - 1) : undefined;
     if (tablesOf(doc).length === 0) return;
     const raw = await readRegularFile(filePath);
     if (raw === "changing") return later();
     if (raw === null) return;
     const source = decodePmd(raw);
     // `&nbsp;` was never lost, so a file without such a character has nothing to put back.
-    if (mayHaveCellEdges(source)) await refillFrom(doc, filePath, source, repair);
+    if (mayHaveCellEdges(source)) await refillFrom(target, filePath, source, repair);
   } catch (err) {
     const code = (err as NodeJS.ErrnoException | null)?.code ?? "unreadable";
     if (code === "ENOENT") return;
-    if (code === "PARSE_BUSY" || code === "EPERM" || code === "EBUSY") return later();
+    if (PASSING.has(code)) return later();
     console.error("[Tandem] A restored session's tables were not compared with the file:", code);
   }
 }
