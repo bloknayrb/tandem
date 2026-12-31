@@ -15,7 +15,7 @@ import type { EditableTier } from "../../shared/editable-tier.js";
 import { pathBelow } from "../file-io/path-below.js";
 import { expandShortNames } from "../file-io/short-names.js";
 import { findRepoFile } from "../mcp/repo-files.js";
-import { isTauriSidecar } from "../platform.js";
+import { isTauriSidecar, resolveAppDataDir } from "../platform.js";
 
 /**
  * The folder Tandem was installed into, or null in a source checkout, where
@@ -52,8 +52,24 @@ function placeInInstall(filePath: string): string | null | undefined {
   return pathBelow(installRoot, filePath);
 }
 
-/** Whether an update or a reinstall can take the file's folder away, `sample/` included; yes when it can't be told. */
-export const isInInstallFolder = (filePath: string): boolean => placeInInstall(filePath) !== null;
+/**
+ * Whether the file is in a folder of Tandem's own, where the user would not
+ * look for a new file: the installed app (yes when that can't be told), which
+ * an update can also take away, or its data, where the desktop app keeps the
+ * welcome.md it opens.
+ */
+export const isInTandemFolder = (filePath: string): boolean =>
+  placeInInstall(filePath) !== null || isAppData(filePath);
+
+function isAppData(filePath: string): boolean {
+  try {
+    const root = expandShortNames(fs.realpathSync(resolveAppDataDir())).path;
+    return pathBelow(root, filePath) !== null;
+  } catch {
+    // Not there, so nothing is in it.
+    return false;
+  }
+}
 
 /**
  * A file inside the installed app opens read-only however it is opened, so

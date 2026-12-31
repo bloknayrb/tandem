@@ -64,7 +64,7 @@ const ALLOWED = new Map<string, string>([
 ]);
 
 /**
- * `src-tauri/src/lib.rs` is NOT in that map, and its absence is a finding
+ * `src-tauri/src/open_candidate.rs` is NOT in that map, and its absence is a finding
  * rather than an oversight.
  *
  * `is_unc_or_network_path` there is a real third definition — stricter than the

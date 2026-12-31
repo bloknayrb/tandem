@@ -31,7 +31,32 @@ use std::path::{Path, PathBuf};
 
 use tauri::Url;
 
-use crate::is_unc_or_network_path;
+/// True when `path` is a UNC / network path, in either separator flavour.
+///
+/// Pure string test with no syscall, for the reason `windows-path-safety.ts`
+/// documents once for the whole codebase: on Windows the syscall IS the threat.
+/// Callers must run this *before* touching the filesystem, never on the result
+/// of resolving it (#1417).
+///
+/// Deliberately stricter than `cowork_workspace_scan::is_unc_path`, which
+/// permits `\\?\C:\…` because containment under %LOCALAPPDATA% confines it.
+/// Here there is no containment to lean on, and `strip_win_prefix()` is
+/// supposed to have removed the extended-length prefix upstream anyway, so the
+/// blunt form is correct: a false reject costs a failed "reveal in Explorer",
+/// a false accept costs a credential hash.
+///
+/// Matches on "two leading separators, either flavour" rather than on the two
+/// homogeneous pairs. Windows treats `/` and `\` as interchangeable, so
+/// `/\host\share` and `\/host/share` are UNC too — enumerating `\\` and `//`
+/// alone was a two-character bypass of this and of both TypeScript predicates
+/// (#1417).
+pub(crate) fn is_unc_or_network_path(path: &str) -> bool {
+    let mut chars = path.chars();
+    matches!(
+        (chars.next(), chars.next()),
+        (Some('\\' | '/'), Some('\\' | '/'))
+    )
+}
 
 /// A filesystem path that has passed EVERY check in [`validate_open_candidate`]
 /// — the NTFS alternate-data-stream scan, UNC rejection, the extension

@@ -354,6 +354,7 @@ const FAN_IN = [
   // whether a tab has the name, and the open of what was written.
   "server/mcp/new-file-tab.ts -> server/documents/open.ts (value) x1",
   "server/mcp/new-file-tab.ts -> server/documents/registry.ts (value) x1",
+  "server/mcp/new-file-tab.ts -> server/documents/stranded-edits.ts (value) x1",
   // The .pmd copy of a .md file: the open original, and whether it is Tandem's own file.
   "server/mcp/pmd-copy.ts -> server/documents/editable-tier.ts (value) x1",
   "server/mcp/pmd-copy.ts -> server/documents/registry.ts (value) x1",

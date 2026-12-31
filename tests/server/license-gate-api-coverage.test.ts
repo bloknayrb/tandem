@@ -85,6 +85,16 @@ const ROUTE_GATES: RouteGate[] = [
     why: "writes that copy as a separate file and opens it, as API_CONVERT does",
   },
   {
+    constant: "API_PMD_COPY_TEXT",
+    gate: "open",
+    why: "hands that copy to Tandem's own window, to save where the user says; writes nothing",
+  },
+  {
+    constant: "API_PMD_COPY_OPEN",
+    gate: "open",
+    why: "opens the file saved there, as API_OPEN does",
+  },
+  {
     constant: "API_RENAME",
     gate: "open",
     why: "filesystem op, not a content write — same call as `tandem_rename` in the MCP table",

@@ -79,7 +79,7 @@ describe("buildTabMenuContext", () => {
       canRename: false,
       canSave: true,
       saveAs: true,
-      canCopyAsPmd: false,
+      canCopyAsPmd: true,
     });
   });
 

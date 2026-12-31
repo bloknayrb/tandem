@@ -306,13 +306,23 @@ notes someone else left.
 
 ### A Markdown file copied to a `.pmd`
 
-**Save a copy as Portable Markdown** (`POST /api/pmd/copy`, then `/api/pmd/copy/save`) reads the
+**Save a copy as Portable Markdown** (`POST /api/pmd/copy`, then `/save` or `/text` and `/open` below it) reads the
 pictures a document names and writes a new file from text anyone may have written. What bounds that:
 
 - **Only Tandem's own window asks for it**, by its exact origin (the test and its limits are #2410's
-  below), and no MCP tool can. Neither route takes a path: the document is named by id, and the copy
-  goes beside it under a name no file has. Something that passes that test without being the window
-  could have a copy made and opened beside a document already open, and read its picture names.
+  below), and no MCP tool can. No route takes a path to write to: the document is named by id, and the
+  copy goes beside it under a name no file has. Something that passes that test without being the
+  window could have a copy made and opened beside a document already open, read its picture names, and
+  read the copy itself, which is the text of a document already open.
+- **A copy with no folder to go to is saved by the user's own click.** For a scratchpad, an upload, or a
+  file in one of Tandem's own folders, or where the original's folder can't be written, the window hands the
+  text to the desktop app (`save_pmd_copy` in `src-tauri/src/comments_export.rs`), which writes only a
+  `.pmd` starting `%PMD-`, at the place picked in the native dialog, never over any file and never at a
+  `\\server\share` path. `/api/pmd/copy/open` then opens it. In a browser it is a download.
+- **`/api/pmd/copy/open` takes a path, and does more with it than `/api/open`:** it clears what Tandem
+  keeps for a deleted file there (below). So it also takes the copy's token, and before it clears
+  anything it reads the file and goes on only when that is, byte for byte, the text last handed out
+  for the token. That works once per copy. For any other path it reads the file and changes nothing.
 - **Pictures come only from the document's own folder** and the folders inside it, by real path, so
   neither `../` nor a link out of the folder reaches another file. A document in a home folder or at
   the top of a drive gets none, and no document does when the home folder can't be found. Nothing is fetched from the web. This matters because the copy is
@@ -324,10 +334,21 @@ pictures a document names and writes a new file from text anyone may have writte
   (`file-io/pmd/picture-bytes.ts`), so a photo's place, time, and camera don't travel. The color profile does,
   because the colors are wrong without it; it can name the device or program that made it.
 - **The window gets counts, front matter field names, the names of the picture files that go in, and
-  the addresses of those left out**, never the document's text or a picture's bytes, and logs hold
-  counts and fixed codes only.
-- **The new file takes on nothing Tandem keeps for another one.** Its name is one Tandem remembers
-  nothing under, and opening it skips the search that hands a renamed file its comments back.
+  the addresses of those left out**, and the copy itself only when the user has
+  to say where it goes. These routes log counts and fixed codes only;
+  the shared code that opens a file, or keeps old edits of one, logs its path when that fails.
+- **A copy saved beside its original takes on nothing Tandem keeps for another file.** Its name is one
+  Tandem remembers nothing under, and opening it skips the search that hands a renamed file its
+  comments back.
+- **A place the user picks can be one where Tandem remembers a deleted file.** Its comments then show in
+  Tandem again, as they do for any file that comes back. Before the copy opens, Tandem forgets the
+  answer to put comments in that file, so none goes into the new one until the user is asked, and
+  keeps any unsaved edits of the old file, from every session file it has, as backups instead of
+  restoring them over the copy. If
+  either fails, the copy isn't opened. **Residual:** both happen only in `/api/pmd/copy/open`. A copy
+  that wasn't opened there, or was downloaded by a browser to such a place, is an ordinary file when
+  the user opens it later: an old answer of "in the file" still holds, and old unsaved edits are
+  offered with the usual question about a file that changed on disk.
 - **On Windows, the copy is marked as from the internet when the original still carries the mark**,
   as a PDF is below. Some programs drop the mark when they save, and then neither has it.
 
@@ -888,7 +909,7 @@ bound in full, and the conditions that void the acceptance.
 
   **Void if** an AI surface, a tool or a route other than Tandem's own window can start an export, the export is made without the user choosing where it is saved, the zone mark stops being copied, or Tandem starts loading a `.pmd`'s fonts into its own window (editing on the page) without rebuilding them, since that would put the same bytes in front of a parser Tandem runs.
 
-- **[#1654](https://github.com/bloknayrb/tandem/issues/1654) — caller-named write destinations are not root-confined. ACCEPTED 2026-08-28 (narrowed, not contained); revisit by 2027-02-28, tracked as [#1671](https://github.com/bloknayrb/tandem/issues/1671) because #1654 itself is closed and a date in a closed issue surfaces in no `gh issue list`. CodeQL alert 16 stays OPEN.** Two sites take a caller-supplied write path: `tandem_exportAnnotations`'s `outputPath` (`src/server/mcp/annotations.ts`) and Save-As's `targetPath`. Neither is root-confined and neither became so. The user's Export comments is not a third: the window can suggest a folder and a name ending in `-comments.md`, but only the user's click in the native save dialog (or the browser's own download) chooses the destination. *(There were four when this was accepted. The Word tools' two, `tandem_convertToMarkdown`'s `outputPath` and `tandem_applyChanges`' `backupPath`, went with `.docx` support on 2026-12-22, [ADR-061](decisions.md#adr-061-word-support-is-dropped), so the acceptance covers less than it did.)*
+- **[#1654](https://github.com/bloknayrb/tandem/issues/1654) — caller-named write destinations are not root-confined. ACCEPTED 2026-08-28 (narrowed, not contained); revisit by 2027-02-28, tracked as [#1671](https://github.com/bloknayrb/tandem/issues/1671) because #1654 itself is closed and a date in a closed issue surfaces in no `gh issue list`. CodeQL alert 16 stays OPEN.** Two sites take a caller-supplied write path: `tandem_exportAnnotations`'s `outputPath` (`src/server/mcp/annotations.ts`) and Save-As's `targetPath`. Neither is root-confined and neither became so. The user's Export comments is not a third: the window can suggest a folder and a name ending in `-comments.md`, but only the user's click in the native save dialog (or the browser's own download) chooses the destination. The same holds for Export as PDF and for a `.pmd` copy with no folder to go to; `/api/pmd/copy/open` takes a path to open, not to write. *(There were four when this was accepted. The Word tools' two, `tandem_convertToMarkdown`'s `outputPath` and `tandem_applyChanges`' `backupPath`, went with `.docx` support on 2026-12-22, [ADR-061](decisions.md#adr-061-word-support-is-dropped), so the acceptance covers less than it did.)*
 
   **Files to watch:** `src/server/documents/open.ts`, `src/server/mcp/`.
 
@@ -996,7 +1017,7 @@ bound in full, and the conditions that void the acceptance.
   - `models.json`, written only by `POST /api/models`: which local model answers chat, and at which Endpoint (this computer, or since #2778 a private LAN IP). A saved model takes effect on the next chat with no restart, so that chat's prompt — which holds the document text — is sent to that listener, and what it returns is written into the chat panel under that model's name. (This route answers while the flag is off, by design; a model saved then is not *used* until the flag is on.)
   - `chat-answerer.json`, written only by `POST /api/models/chat-answerer` (#1123, ADR-039's 2026-11-12 amendment, part A1): **who answers chat, Claude or the local model. Whoever writes it decides whether chat — and the document text a local model's prompt carries — goes to a local listener, or since #2778 one on the LAN, at all**, and, once part A2 lands, whether Claude is handed the chat. The default is Claude, a missing, unreadable, linked, malformed or newer file reads as Claude, and saving or changing a model never changes it. The route answers 404 while the flag is off to a request from Tandem's own window (a POST from any other origin is refused 403 first, by the gate ahead of the parser, which is registered whatever the flag), and the file is never opened in a dark build (it is read only after `primeChatAnswerer` runs inside the flag's block). Its `GET` answers only to Tandem's own window too, because the shared CORS middleware grants any `127.0.0.1` port: an own or allowance `Origin`, or none with `Sec-Fetch-Site: same-origin` (a browser sends no `Origin` on a same-origin GET; the notify stream and the launcher's GET use the same pair; a page cannot set that header, and a DNS-rebound page that would carry it is stopped by the Host check in front). The three POSTs never accept a missing `Origin`. It answers five things: the switch, a boolean (whether a local model would answer now), `localModelState` (one of `usable`, `none`, `no-default-chosen`, `endpoint-rejected`, `no-endpoint`; absent when the check threw; Ruling B-2), a random per-process run id and, while chat is set to the local model, `localSince`, the time that began (#2461) — never a name, endpoint, id, path or count. *(`localSince` added with Bryan's OK on 2026-12-24, picked from options.)* *(Re-accepted with this wording by Bryan on 2026-11-19 (picked from options): the earlier wording named three values, while the read has also returned `localModelState` since #1123 part B.)* **With decision 4 (the chosen answerer answers in Solo), a model planted through any residual below now also receives chat and document text in Solo mode, where before it was held — but only while the switch is at the local model.** This narrows the egress the other two files govern: a saved model alone no longer receives any text; the switch must also be at the local model.
 
-  No MCP tool, CLI path or Tauri command writes any of the three files, and no save, save-as, rename, convert or export can write a file of any of those names into app data (save-as takes `.md` or `.txt` only, rename keeps the extension, convert writes `.md`, annotation export requires an `.annotations.json` suffix, and the desktop's own Export comments command (`src-tauri/src/comments_export.rs`) writes only `.md`, at a path the user picks in the native dialog).
+  No MCP tool, CLI path or Tauri command writes any of the three files, and no save, save-as, rename, convert or export can write a file of any of those names into app data (save-as takes `.md` or `.txt` only, rename keeps the extension, convert writes `.md`, annotation export requires an `.annotations.json` suffix, and the desktop's own save commands (`src-tauri/src/comments_export.rs`: Export comments, Export as PDF, and a `.pmd` copy) write only `.md`, `.pdf` and `.pmd`, at a path the user picks in the native dialog).
 
   **The bound now.** All three routes accept a request only from Tandem's own window: the browser-set `Origin` must be exactly the page this server serves (`http://127.0.0.1:<the bound port>`) or, **on a server running as the desktop app's sidecar only**, the desktop WebView (`http://tauri.localhost`, `https://tauri.localhost`, `tauri://localhost`, no port); and Tandem's served page cannot be framed. So a page on another `127.0.0.1` port, or on `tauri.localhost:<any port>`, is refused, for On and for Off alike, and on an npm install a page presenting `tauri.localhost` is refused too (that server has no desktop window; whether it is the sidecar is read from its own argv, which a web page cannot set and a child process does not inherit). The notification stream's "own window" test follows the same rule. **What can still change these settings without Tandem's window:**
   - **A process running as the user.** It can send any `Origin` header and can write the two files, the record and the marker directly. No header test and no notice bounds it. **Another account on this computer does not need that much:** it can open `http://127.0.0.1:<port>` in its own browser, which is Tandem's own page, so its change is an own-window change. That is the existing loopback posture, not something this entry adds.
@@ -1445,6 +1466,14 @@ not a reflex "it was dismissed before".
   `exists` uses `lstat`, so a link counts as taken, and `reserve` creates with `wx`. The one
   `unlink` removes the file `reserve` made in the same call. **Check before relying on this for a
   new caller:** that `source` is a registry path and that `ext` is a constant.
+- **The alerts `POST /api/pmd/copy/open` raises in the open path, and they stay OPEN** (raised on
+  #2981). The route's `filePath` is a new source for sinks that `/api/open` already reaches:
+  `resolveAndValidatePath`, the session and annotation files named by a path's hash, and the read
+  itself. The path goes through `resolveOpenPath`, so a share is refused before any filesystem call,
+  and only a `.pmd` is accepted. What the route does beyond `/api/open`, clearing what Tandem keeps
+  for that path, waits until the file read there equals the copy the server made for the token.
+  **Check before relying on this for a new caller:** that `openChosenFile` is still given a test of
+  the file's bytes that only the caller's own new file can pass.
 - **`js/tainted-format-string` on `sessionPath` interpolations.** The flagged
   argument genuinely *is* the format string (a template literal), so the rule
   reads the shape correctly. The disposition rests on the value: the
