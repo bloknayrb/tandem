@@ -41,7 +41,7 @@ function mountPositions() {
       getEnabled: () => true,
       getTextVisibility: () => null,
       getReachIds: () => null,
-      getWantsRowEnds: () => true,
+      getRowEndIds: () => new Set(["a"]),
     });
   });
   flushSync();

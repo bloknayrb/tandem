@@ -259,6 +259,22 @@ describe("rowEnd", () => {
     expect(rowEnd(setUp("<p>text</p>", 600, rects).view, 5, ROW, CONTENT_RIGHT)).toBe(590);
   });
 
+  it("leaves out Claude's cursor and a heading's hidden id", () => {
+    const html = `<p>text<span class="tandem-claude-cursor">AI</span><span class="pmd-id-tag">#x</span></p>`;
+    const text = new DOMRect(0, 100, 300, 20);
+    const byElement = {
+      "tandem-claude-cursor": new DOMRect(420, 100, 20, 20),
+      "pmd-id-tag": new DOMRect(310, 100, 60, 20),
+    };
+    const { view } = setUp(html, 600, []);
+    Range.prototype.getClientRects = function (this: Range) {
+      const only = this.startContainer.childNodes[this.startOffset];
+      const rect = only instanceof Element && byElement[only.className as keyof typeof byElement];
+      return (rect ? [rect] : [text, ...Object.values(byElement)]) as unknown as DOMRectList;
+    };
+    expect(rowEnd(view, 5, ROW, CONTENT_RIGHT)).toBe(300);
+  });
+
   it("is null in a table cell with another to its right", () => {
     const { view } = setUp("<p>text</p>", 200, [new DOMRect(0, 100, 90, 20)]);
     expect(rowEnd(view, 5, ROW, CONTENT_RIGHT)).toBeNull();

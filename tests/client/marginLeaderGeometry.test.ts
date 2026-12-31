@@ -116,12 +116,16 @@ describe("bezierLeaderPath", () => {
     expect(bezierLeaderPath({ ...baseRight, fromX: -4, fromY: 97 })).toContain(" 0.0,100.0 L 0.0,");
   });
 
-  it("stops beside the text at rest where the card was pushed far away", () => {
+  it("sets out toward the card and stops, at rest, where the card was pushed far away", () => {
     const near = { ...baseRight, fromX: -300 };
     expect(restingLeaderPath(near)).toBe(bezierLeaderPath(near));
     for (const endY of [baseRight.startY + 700, baseRight.startY - 700]) {
-      expect(restingLeaderPath({ ...near, endY })).toBe("M -300.0,100.0 L 0.0,100.0");
+      expect(restingLeaderPath({ ...near, endY })).toBe("M -300.0,100.0 L 0.0,100.0 L 10.0,100.0");
     }
+    // Where the text reaches its column's edge, as it does on the left: still a line.
+    expect(restingLeaderPath({ ...baseLeft, endY: baseLeft.startY + 700 })).toBe(
+      "M 24.0,100.0 L 14.0,100.0",
+    );
   });
 
   it("rounds float-jittery inputs to 1dp (stable snapshots)", () => {

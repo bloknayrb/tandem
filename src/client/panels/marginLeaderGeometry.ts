@@ -75,13 +75,18 @@ export function bezierLeaderPath(e: LeaderEndpoints): string {
 /** Past this the card and its words are rarely on screen together. */
 const FAR_PX = 600;
 
+/** How far such a line sets out toward its card: past the dot, and short of the cards. */
+const STUB_PX = 10;
+
 /**
  * The same line at rest. Where crowding has pushed the card far from its words, only
- * the part beside the text: a hundred comments' curves would stand on top of each
+ * the part beside the text and a first step toward the card: a hundred comments' curves would stand on top of each
  * other in the gap, as one thick stripe that leads to no card in sight.
  */
 export function restingLeaderPath(e: LeaderEndpoints): string {
-  return Math.abs(e.endY - e.startY) > FAR_PX ? levelPart(e).trimEnd() : bezierLeaderPath(e);
+  if (Math.abs(e.endY - e.startY) <= FAR_PX) return bezierLeaderPath(e);
+  const stubX = e.startX + Math.sign(e.endX - e.startX) * STUB_PX;
+  return `${levelPart(e)}L ${stubX.toFixed(1)},${e.startY.toFixed(1)}`;
 }
 
 /** From where the line begins to where it bends, in the same path. */

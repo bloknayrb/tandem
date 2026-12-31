@@ -50,8 +50,8 @@ export interface CreateMarginPositionsOpts {
   getTextVisibility: () => unknown;
   /** Whose lines run on to their words: every one's, or only the lit one's. */
   getReachIds: () => "all" | string | null;
-  /** Whether a line at rest starts where its row of text stops. */
-  getWantsRowEnds: () => boolean;
+  /** Whose lines, at rest, start where their row of text stops. */
+  getRowEndIds: () => ReadonlySet<string>;
 }
 
 export interface ComputeResult {
@@ -266,7 +266,8 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
     if (!mapsEqual(reachById, next, isSameReach)) reachById = next;
   }
 
-  /** Not when another line is lit: it reads every row, and pointing changes none. */
+  /** Apart from `measureReach`, which runs each time another card is pointed at:
+   *  that moves no row, and this reads the whole block around each one. */
   function measureRowEnds(boxes: ReadonlyMap<PmRange, DrawnBox> = new Map()): void {
     const next = readRowEnds(boxes);
     if (!mapsEqual(rowEndById, next, isNear)) rowEndById = next;
@@ -276,17 +277,20 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
     const wanted = opts.getReachIds();
     if (wanted === null) return new Map();
     const scratch = [document.createRange(), document.createRange()] as const;
-    return readRows(boxes, wanted, ({ view }, column, { from, to }, row) => {
+    const isWanted = (id: string): boolean => wanted === "all" || wanted === id;
+    return readRows(boxes, isWanted, ({ view }, column, { from, to }, row) => {
       const span = firstRowSpan(view, from, to, row, scratch);
       return span && { fromLeft: span.left - column.left, fromRight: column.right - span.right };
     });
   }
 
   function readRowEnds(boxes: ReadonlyMap<PmRange, DrawnBox>): Map<string, number> {
-    if (!opts.getWantsRowEnds()) return new Map();
+    const wanted = opts.getRowEndIds();
+    if (wanted.size === 0) return new Map();
     const pass = rowPass();
     let contentRight: number | undefined;
-    return readRows(boxes, "all", ({ view }, column, { from }, row) => {
+    const isWanted = (id: string): boolean => wanted.has(id);
+    return readRows(boxes, isWanted, ({ view }, column, { from }, row) => {
       // Not the column's edge: a .pmd page has a wide border of its own.
       contentRight ??=
         view.dom.getBoundingClientRect().right -
@@ -296,10 +300,10 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
     });
   }
 
-  /** Runs `read` for the first row of each annotation that has one, and keeps its answers. */
+  /** Runs `read` for the first row of each wanted annotation that has one, and keeps its answers. */
   function readRows<T>(
     boxes: ReadonlyMap<PmRange, DrawnBox>,
-    wanted: string,
+    isWanted: (id: string) => boolean,
     read: (editor: TiptapEditor, column: DOMRect, range: PmRange, row: DrawnBox) => T | null,
   ): Map<string, T> {
     const answers = new Map<string, T>();
@@ -310,7 +314,7 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
     const column = track.getBoundingClientRect();
     const seen = new Map<Element, DrawnBox>();
     for (const [id, range] of found.ranges) {
-      if (wanted !== "all" && wanted !== id) continue;
+      if (!isWanted(id)) continue;
       try {
         const row = boxes.get(range) ?? drawnBox(editor.view, range.from, range.to, seen);
         const answer = isTall(row) ? null : read(editor, column, range, row);
@@ -394,7 +398,7 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
   $effect(() => {
     void opts.getAnnotations();
     void opts.getTextVisibility();
-    void opts.getWantsRowEnds();
+    void opts.getRowEndIds();
     scheduler.schedule();
   });
 

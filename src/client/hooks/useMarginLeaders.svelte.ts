@@ -1,6 +1,7 @@
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import type * as Y from "yjs";
 import type { Annotation } from "../../shared/types.js";
+import { isRightMarginAnnotation } from "../panels/marginSides.js";
 import { textPx } from "../settings/text-size.js";
 import { createLitLeader, type LitLeader } from "./useLitLeader.svelte.js";
 import { createMarginPositions, type MarginPositions } from "./useMarginPositions.svelte.js";
@@ -26,6 +27,13 @@ export function createMarginLeaders(opts: {
 }) {
   const annotations = $derived(opts.getAnnotations());
   const lineReach = $derived(opts.getSettings().marginLineReach);
+  // None where every line runs to its words. On the left a row starts at the column's
+  // edge, so there is nothing to measure.
+  const rowEndIds = $derived(
+    new Set(
+      lineReach === "hover" ? annotations.filter(isRightMarginAnnotation).map((a) => a.id) : [],
+    ),
+  );
   const positions = createMarginPositions({
     ...opts,
     getAnnotations: () => annotations,
@@ -40,8 +48,7 @@ export function createMarginLeaders(opts: {
       ];
     },
     getReachIds: () => (lineReach === "always" ? "all" : lit.id),
-    // Where every line runs to its words, none starts at the end of its row.
-    getWantsRowEnds: () => lineReach === "hover",
+    getRowEndIds: () => rowEndIds,
   });
   const pending = $derived(
     new Set(annotations.flatMap((a) => (a.status === "pending" ? [a.id] : []))),

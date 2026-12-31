@@ -167,9 +167,28 @@ export function firstRowSpan(
   return shown ? overlap({ left, right }, shown.getBoundingClientRect()) : { left, right };
 }
 
+/** Drawn on a row without being part of it: where an AI or another window is at work
+ *  (the caret, and its name over the row above), and a heading's `#id`, which shows
+ *  only on hover. */
+const PASSING = ".tandem-claude-cursor, .collaboration-cursor__caret, .pmd-id-tag";
+
+/** What `range` draws in `block`, less the `PASSING`. Leaves `range` elsewhere. */
+function lastingRects(block: Element, range: Range): DOMRect[] {
+  const rects = drawnRects(range);
+  const passing = block.querySelectorAll(PASSING);
+  if (passing.length === 0) return rects;
+  const place = ({ left, top, width }: DOMRect): string => `${left} ${top} ${width}`;
+  const skipped = new Set<string>();
+  for (const el of passing) {
+    range.selectNode(el);
+    for (const rect of drawnRects(range)) skipped.add(place(rect));
+  }
+  return rects.filter((rect) => !skipped.has(place(rect)));
+}
+
 /**
  * Where a row stops, to the right: its last text, or whatever else is drawn in the
- * line, such as a formula or the border of inline code. `row` is the `drawnBox` of
+ * line, such as a formula or the border of inline code, but nothing `PASSING`. `row` is the `drawnBox` of
  * `from`. Null when there is more to the right that is not in `from`'s own block (in
  * a table, the next cell), or nothing of the block on that row. `contentRight` is
  * where the editor's text area ends.
@@ -198,7 +217,7 @@ export function rowEnd(
     drawn = {
       // Copied: each read of a DOMRect's own fields is a call into the browser, and a
       // hundred comments read every rect of a long block.
-      rects: drawnRects(range).map(({ top, bottom, right, width }) => ({
+      rects: lastingRects(block, range).map(({ top, bottom, right, width }) => ({
         top,
         bottom,
         right,

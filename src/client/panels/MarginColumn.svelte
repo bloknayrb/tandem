@@ -477,7 +477,7 @@ $effect(() => subscribeAnnotationActions());
      line starts at the end of its row of text, unless `leaders.lineReach` is
      "always"; the lit one (`litLine`) is wider and starts at its words. Each line is
      ONE path with one width and color from end to end, so that it does not thin out
-     where it leaves the margin. A line to a card far away stops at the text's edge
+     where it leaves the margin. A line to a card far away stops just past the text's edge
      until it is lit (`restingLeaderPath`). None is transparent: at full strength the author
      colours are only about 3:1 on the page, so any alpha would take a line under
      what WCAG 1.4.11 asks of a graphic.
