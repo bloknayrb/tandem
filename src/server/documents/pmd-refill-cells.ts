@@ -10,33 +10,48 @@ import { LEAF_CHAR } from "../../shared/pmd/block-digest.js";
 import type { SessionData } from "../../shared/types.js";
 import { decodePmd } from "../file-io/pmd-adapter.js";
 import { readRegularFile } from "../file-io/regular-file.js";
+import { isStartupRestoreInProgress } from "../startup-notices.js";
 import type { repairClonedAnchors } from "./annotation-wiring.js";
 import { openAt } from "./hidden-text-told.js";
 import { mayHaveCellEdges, pmdScratchDoc } from "./pmd-older-cells.js";
 
 const TRY_AGAIN_MS = 1000;
+const asked = new WeakSet<object>();
 
 /** Handed in by the open, whose modules this one would otherwise make a loop with. */
 type Repair = typeof repairClonedAnchors;
 
-/** The one text of a cell the loader made, or `undefined` for a cell of any other shape. */
-function cellText(cell: unknown): Y.XmlText | undefined {
+/**
+ * What holds the text of a cell the loader made, or `undefined` for a cell of any other
+ * shape. For an empty cell that is its paragraph, as the editor may drop an empty text.
+ */
+function cellText(cell: unknown): Y.XmlText | Y.XmlElement | undefined {
   if (!(cell instanceof Y.XmlElement) || cell.length !== 1) return undefined;
   const para = cell.get(0);
-  if (!(para instanceof Y.XmlElement) || para.length !== 1) return undefined;
+  if (!(para instanceof Y.XmlElement) || para.length > 1) return undefined;
+  if (para.length === 0) return para;
   const text = para.get(0);
   return text instanceof Y.XmlText ? text : undefined;
 }
 
-const plain = (text: Y.XmlText): string =>
-  text
-    .toDelta()
-    .map(({ insert }: { insert: unknown }) => (typeof insert === "string" ? insert : LEAF_CHAR))
-    .join("");
+const plain = (text: Y.XmlText | Y.XmlElement): string =>
+  text instanceof Y.XmlText
+    ? text
+        .toDelta()
+        .map(({ insert }: { insert: unknown }) => (typeof insert === "string" ? insert : LEAF_CHAR))
+        .join("")
+    : "";
+
+/** The text of an empty paragraph, made. */
+function newText(para: Y.XmlElement): Y.XmlText {
+  const text = new Y.XmlText();
+  para.insert(0, [text]);
+  return text;
+}
 
 interface TableCells {
   /** In order, `undefined` for one of another shape. */
-  cells: (Y.XmlText | undefined)[];
+  cells: ReturnType<typeof cellText>[];
   /** The rows with their texts. */
   key: string;
 }
@@ -66,7 +81,7 @@ function tablesOf(doc: Y.Doc): TableCells[] {
  * The white space `inFile` has before and after the text of `cell`, if any. More than
  * that is a cell whose marks read another way with it there (`<U+FEFF>**(a)**`).
  */
-function missing(cell: Y.XmlText, inFile: string): [string, string] | undefined {
+function missing(cell: Y.XmlText | Y.XmlElement, inFile: string): [string, string] | undefined {
   const old = plain(cell);
   const at = inFile.indexOf(old);
   const [lead, tail] = [inFile.slice(0, at), inFile.slice(at + old.length)];
@@ -95,7 +110,7 @@ async function refillFrom(
   const before = grouped(tablesOf(await pmdScratchDoc(source, true)));
   const now = tablesOf(await pmdScratchDoc(source));
   const held = tablesOf(doc);
-  const work: { cell: Y.XmlText; lead: string; tail: string }[] = [];
+  const work: { cell: Y.XmlText | Y.XmlElement; lead: string; tail: string }[] = [];
   for (const [key, mine] of grouped(held)) {
     // Tables that read alike are paired in order, so not if one came or went.
     const same = before.get(key);
@@ -116,8 +131,9 @@ async function refillFrom(
   withInternal(doc, () => {
     placeComments();
     for (const { cell, lead, tail } of work) {
-      if (tail) cell.insert(cell.length, tail, {});
-      if (lead) cell.insert(0, lead, {});
+      const text = cell instanceof Y.XmlText ? cell : newText(cell);
+      if (tail) text.insert(text.length, tail, {});
+      if (lead) text.insert(0, lead, {});
     }
     placeComments();
   });
@@ -127,7 +143,8 @@ async function refillFrom(
  * Put back what an older version left out at the edges of the table cells of a
  * restored session. Only in a table that is otherwise the one in the file: in one
  * that was edited there is no telling what the user did. Never throws, since the
- * session holds edits that are nowhere else.
+ * session holds edits that are nowhere else. Once for a session: a fallback is asked
+ * about in its own document, and again in the one it is copied into.
  */
 export async function refillCellEdges(
   doc: Y.Doc,
@@ -135,14 +152,21 @@ export async function refillCellEdges(
   session: Pick<SessionData, "format" | "modelRevision">,
   repair: Repair,
 ): Promise<void> {
-  if (session.format !== "pmd" || (session.modelRevision ?? 0) >= 8) return;
+  if (session.format !== "pmd" || (session.modelRevision ?? 0) >= 8 || asked.has(session)) return;
+  asked.add(session);
+  await compare(doc, filePath, repair);
+}
+
+async function compare(doc: Y.Doc, filePath: string, repair: Repair): Promise<void> {
   // While the file is held or the parser is busy (as when many tabs come back at
   // start-up), again for as long as it is open: the next session write is stamped 8.
   const later = () =>
     void setTimeout(() => {
       const open = openAt(filePath);
-      if (open) void refillCellEdges(open, filePath, session, repair);
+      if (open) void compare(open, filePath, repair);
     }, TRY_AGAIN_MS).unref();
+  // Start-up's tabs share one parse budget, and come back before the server answers.
+  if (isStartupRestoreInProgress()) return later();
   try {
     if (tablesOf(doc).length === 0) return;
     const raw = await readRegularFile(filePath);

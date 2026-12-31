@@ -682,6 +682,7 @@ const FAN_OUT = [
   "server/documents/pmd-older-cells.ts -> shared/origins.ts (value) x1",
   "server/documents/pmd-refill-cells.ts -> server/file-io/pmd-adapter.ts (value) x1",
   "server/documents/pmd-refill-cells.ts -> server/file-io/regular-file.ts (value) x1",
+  "server/documents/pmd-refill-cells.ts -> server/startup-notices.ts (value) x1",
   "server/documents/pmd-refill-cells.ts -> shared/constants.ts (value) x1",
   "server/documents/pmd-refill-cells.ts -> shared/origins.ts (value) x1",
   "server/documents/pmd-refill-cells.ts -> shared/pmd/block-digest.ts (value) x1",

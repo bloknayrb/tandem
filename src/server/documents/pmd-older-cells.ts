@@ -22,7 +22,7 @@ import { parsePmd, pmdAdapter } from "../file-io/pmd-adapter.js";
  * line that is no table's.
  */
 export function mayHaveCellEdges(source: string): boolean {
-  return /\|[ \t]*[^\S \t\r\n]|[^\S \t\r\n][ \t]*\|/.test(source);
+  return /\|[ \t]*(?!\r\n)[^\S \t\n]|[^\S \t\n][ \t]*\|/.test(source);
 }
 
 /** A `.pmd`'s body in a document of its own, to compare with. */

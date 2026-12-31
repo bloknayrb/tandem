@@ -42,6 +42,7 @@ import { resetForTesting } from "../../src/server/notifications.js";
 import { SESSION_DIR } from "../../src/server/platform.js";
 import { rangeReader } from "../../src/server/positions.js";
 import { saveSession, sessionKey } from "../../src/server/session/manager.js";
+import { beginStartupRestore, endStartupRestore } from "../../src/server/startup-notices.js";
 import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
 import { Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
 import { withBrowser } from "../../src/shared/origins.js";
@@ -347,9 +348,33 @@ describe("a file last read by an older version", () => {
     const held = Object.assign(new Error("held"), { code: "EBUSY" });
     vi.mocked(readRegularFile).mockRejectedValueOnce(held);
     await openFromDisk(at);
+    await isPutBackLater();
+  });
+
+  it("with unsaved edits is compared once start-up is done", async () => {
+    await openAsBefore(SOURCE);
+    withBrowser(doc(), () => (element(0).get(0) as Y.XmlText).insert(5, " now"));
+    comment("target");
+    await quitBefore8({ dirty: true });
+    beginStartupRestore();
+    await openFromDisk(at);
+    endStartupRestore();
+    await isPutBackLater();
+    expect(commentIsOn()).toBe("target");
+  });
+
+  it("with unsaved edits keeps a table whose empty cell lost its text node", async () => {
+    const saved = await saveUnsavedEdit(() => {
+      (element(0).get(0) as Y.XmlText).insert(5, " now");
+      element(1, 2, 0, 0).delete(0, 1);
+    });
+    expect(saved).toBe(SOURCE.replace("Start.", "Start now."));
+  });
+
+  async function isPutBackLater(): Promise<void> {
     expect(extractText(doc())).not.toContain(`${NBSP}a`);
     await vi.waitFor(() => expect(extractText(doc())).toContain(`${NBSP}a${NBSP}`), 5000);
-  });
+  }
 
   it("with unsaved edits has a comment on its words that holds offsets alone", async () => {
     await openAsBefore(SOURCE);
