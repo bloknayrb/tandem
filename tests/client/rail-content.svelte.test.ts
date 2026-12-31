@@ -633,22 +633,61 @@ describe("createRailContentModel — review selection", () => {
 describe("createRailContentModel: what belongs to one document", () => {
   const anchor = { from: 0, to: 4, textSnapshot: "Some" } as unknown as CapturedAnchor;
 
-  it("lets go of the selected comment and the quote on a switch, not before", () => {
+  it("lets go of the selected comment on a switch, not before", () => {
     const h = mount();
+    // What the template and the review see, not only what a direct read gives.
+    const seen: (string | null)[] = [];
+    const stop = $effect.root(() => {
+      $effect(() => {
+        seen.push(h.model.activeAnnotationId);
+      });
+    });
     h.model.setActiveAnnotationId("c1");
-    h.model.setCapturedAnchor(anchor);
+    flushSync();
     h.setAnnotations([makeAnnotation({ id: "c1" })]);
     h.setActiveTabId("doc-1");
     expect(h.model.activeAnnotationId).toBe("c1");
-    expect(h.model.capturedAnchor).toEqual(anchor);
 
     h.setActiveTabId("doc-2");
-    expect(h.model.activeAnnotationId).toBeNull();
-    expect(h.model.capturedAnchor).toBeNull();
-
     h.model.setActiveAnnotationId("c2");
     flushSync();
-    expect(h.model.activeAnnotationId).toBe("c2");
+    expect(seen).toEqual(["c1", null, "c2"]);
+    stop();
+  });
+
+  it("sends a quote with the document it is from, and no other message", () => {
+    const h = mount();
+    h.model.setCapturedAnchor(anchor);
+    h.setActiveTabId("doc-2");
+    expect(h.model.capturedAnchor).toEqual(anchor);
+    expect(h.model.chatContext()).toEqual({ documentId: "doc-1", anchor });
+
+    h.model.setCapturedAnchor(null);
+    expect(h.model.chatContext()).toEqual({ documentId: "doc-2", anchor: null });
+  });
+
+  it("a notification for a resolved comment here lets go of the selected one", () => {
+    const stubs = railStubs();
+    let model!: RailContentModel;
+    disposeRoot = $effect.root(() => {
+      model = createRailContentModel(stubs.opts);
+      const reveal = createCommentReveal({
+        getActiveDocumentId: stubs.opts.getActiveTabId,
+        getOpenDocumentIds: () => ["doc-1"],
+        switchTo: stubs.switchTo,
+        getAnnotations: stubs.opts.getVisibleAnnotations,
+        showAnnotationsRail: () => {},
+        setActiveAnnotationId: (id) => model.setActiveAnnotationId(id),
+        scrollToAnnotation: () => {},
+      });
+      model.setActiveAnnotationId("c1");
+      reveal.revealAnswer({ documentId: "doc-1", annotationId: "c2" } as CommentAnswerItem);
+    });
+    stubs.setAnnotations([
+      makeAnnotation({ id: "c1" }),
+      makeAnnotation({ id: "c2", status: "accepted" }),
+    ]);
+    expect(model.activeAnnotationId).toBeNull();
   });
 
   it.each([

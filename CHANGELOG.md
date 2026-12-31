@@ -46,7 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Claude is told more plainly not to change your file behind Tandem's back.** When a document is read-only, Tandem isn't running or your trial is over, Claude could edit the file on disk instead. Tandem's own messages now tell it to stop, say why, and leave the choice to you, and to throw away unsaved edits only when you ask.
 - **A private note's card has room for its text in a narrow window.** Where the margin cards get shorter, "Edit" broke over two lines, "You" and the time were cut off, and **Send to Assistant** stuck out of the card.
 - **In a `.pmd`, the line from a comment on a box's label no longer runs through the words below it.**
-- **Opening another document no longer selects one of its comments by itself.** With a comment selected in one document, switching to another selected that document's first comment. A quote taken from the first document for a chat message is let go as well, instead of being sent as if it came from the second.
+- **Opening another document no longer selects one of its comments by itself.** With a comment selected in one document, switching to another selected that document's first comment. A quote you took for a chat message is now sent as coming from its own document, even if another one opens before you send it.
 
 ## [1.5.1] - 2026-12-30
 

@@ -816,7 +816,10 @@ test("tab switch: bubbles rebind to the active doc's annotations", async ({ page
     await rightBubbles.locator(".tandem-annotation-card").click();
     await page.mouse.move(5, 5);
     await expect(lit).toHaveCount(1);
-    await page.getByRole("tab", { name: /sample2\.md/ }).click();
+    const tabB = page.locator("[role='tab']").filter({
+      has: page.locator("[data-testid^='tab-name-']", { hasText: /^sample2\.md$/ }),
+    });
+    await tabB.click();
     await expect
       .poll(() =>
         rightBubbles.evaluateAll((els) => els.map((el) => el.getAttribute("data-testid"))),

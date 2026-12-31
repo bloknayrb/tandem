@@ -1489,7 +1489,8 @@ $effect(() => {
 function sendChatMessage(text: string): boolean {
   // Defence in depth: the composer is disabled while the AI is off (#1521).
   if (licenseStore.ui.aiOff) return false;
-  const sent = chatState.send(text, yjsSync.activeTabId ?? undefined, railContent.capturedAnchor);
+  const { documentId, anchor } = railContent.chatContext();
+  const sent = chatState.send(text, documentId ?? undefined, anchor);
   if (!sent) return false;
   railContent.setCapturedAnchor(null);
   // Before the dispatch below, whose no-agent toast reads it (#2196).

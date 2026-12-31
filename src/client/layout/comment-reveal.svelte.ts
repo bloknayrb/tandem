@@ -26,7 +26,7 @@ export interface CommentRevealOptions {
    * `returnFocusTo` is where Escape puts the keyboard when it closes again.
    */
   showAnnotationsRail: (returnFocusTo?: () => HTMLElement | null) => void;
-  setActiveAnnotationId: (id: string) => void;
+  setActiveAnnotationId: (id: string | null) => void;
   scrollToAnnotation: (ann: Annotation, options?: { focusEditor?: boolean }) => void;
 }
 
@@ -83,7 +83,7 @@ export function createCommentReveal(opts: CommentRevealOptions) {
       const ann = annotations.find((a) => a.id === pending.annotationId);
       if (!ann) return;
       // Selecting a resolved comment would make the review move on to another one.
-      if (ann.status === "pending") opts.setActiveAnnotationId(ann.id);
+      opts.setActiveAnnotationId(ann.status === "pending" ? ann.id : null);
       opts.scrollToAnnotation(ann);
     });
   });
