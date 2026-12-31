@@ -9,6 +9,8 @@
  */
 
 import type { Platform } from "../editor/context-menu/detect";
+import { lastPressWasTouch } from "../input-mode";
+import type { ClickedLine } from "./menu-position";
 
 export type EditCommand = "undo" | "redo" | "cut" | "copy" | "paste" | "selectAll";
 
@@ -30,13 +32,23 @@ export interface ThemedMenuRequest {
   edit?: { enabled: (command: EditCommand) => boolean; run: (command: EditCommand) => void };
   /** Put focus back before a pick runs. Default: whatever had it at the right-click. */
   restoreFocus?: () => void;
+  /**
+   * Editor menu only: the row of text clicked, which the selection popup and the menu
+   * then stand around. Read as the menu opens, since the text can move before that.
+   */
+  line?: () => ClickedLine | null;
+  /** The system draws this menu after all. Called just before it does. */
+  onNative?: () => void;
 }
 
-export interface OpenMenu extends Omit<ThemedMenuRequest, "event" | "load"> {
+export interface OpenMenu extends Omit<ThemedMenuRequest, "event" | "load" | "line" | "onNative"> {
   entries: MenuEntry[];
   x: number;
   y: number;
   target: Node;
+  line: ClickedLine | null;
+  /** A finger opened it, so its rows are finger-sized. */
+  touch: boolean;
   restoreFocus: () => void;
 }
 
@@ -83,6 +95,8 @@ export async function openThemedMenu(request: ThemedMenuRequest): Promise<boolea
     x: event.clientX,
     y: event.clientY,
     target,
+    line: request.line?.() ?? null,
+    touch: lastPressWasTouch(),
     run,
     edit,
     restoreFocus:

@@ -20,6 +20,8 @@ import type {
 } from "../../../shared/types";
 import { generateAnnotationId } from "../../../shared/utils";
 import { isMacPlatform } from "../../actions/keybindings";
+import { menuPopup } from "../../context-menu/menu-popup-pair.svelte";
+import type { ClickedLine } from "../../context-menu/menu-position";
 import { createAgentLabel } from "../../hooks/useAgentLabel.svelte";
 import { licenseStore } from "../../hooks/useLicense.svelte";
 import type { DisplayPrefsUpdate, EditorMeasure } from "../../hooks/useTandemSettings";
@@ -35,6 +37,7 @@ import { AI_OFF_TITLE } from "../../utils/license-ui";
 import { drawnBox } from "../drawn-box";
 import {
   type AnnotationComposerIntent,
+  annotationRangeGoneNotification,
   composerSendHint,
   defaultAnnotationIntent,
   resolveAnnotationSubmission,
@@ -43,6 +46,7 @@ import FormattingToolbar from "./FormattingToolbar.svelte";
 import { focusComposer } from "./focus-composer";
 import { highlightRange } from "./highlight-range";
 import type { RemoveHighlights } from "./highlight-toggle";
+import { createPopupMenuPair } from "./popup-menu-pair.svelte";
 import { createSelectionProximityFade } from "./selection-proximity.svelte";
 import {
   attachSelectionToolbarListener,
@@ -239,7 +243,18 @@ let latchedAnchorY: number | null = null;
 // Keyboard selections never set this, so they still arm on dwell-settle below.
 let pointerSelecting = false;
 
+function showWithMenu(line: ClickedLine, x: number) {
+  if (!editor) return;
+  pair.settleSize(); // it moves in any case, and no key of it is being pressed
+  latchedAnchorX = x;
+  latchedAnchorY = line.bottom;
+  dwellSatisfied = true;
+  updateSelectionAffordance(editor); // with nothing selected, this undoes the three above
+  if (!hasSelection) annotateMode = false;
+}
+
 function beginEntrance() {
+  if (!popupShown) pair.settleSize();
   // Latch the cursor origin (X+Y) for the whole entrance (and until the next
   // selection) so the popup appears where the cursor was when the animation began.
   latchedAnchorX = pointerUpSinceDwellArm ? pointerAnchorX : caretAnchorX;
@@ -266,26 +281,8 @@ function clearDwell() {
   latchedAnchorX = null;
   latchedAnchorY = null;
   pointerUpSinceDwellArm = false;
-  // Drop the measured width with the rest of the per-appearance state, so each
-  // entrance re-seeds from the state it actually mounts in (the `toolbarWidth
-  // === 0` branch in updateToolbarMetrics) instead of inheriting the last
-  // appearance's measurement.
-  //
-  // The component is never unmounted — only the `{#if}` block is — so this value
-  // used to outlive every teardown, which is what made a cross-appearance
-  // mismatch possible at all: the morph stopped being width-neutral when
-  // `.morph-block:not(.is-active)` dropped to `width: 0`, so a width measured in
-  // ANNOTATE state (~278px) describes nothing about a FORMAT-state popup
-  // (~452px) that later reuses it, and `entering` would then hold it for the
-  // whole ENTER_POPUP_MS.
-  //
-  // HONEST STATUS: this is defensive. The mechanism is a code trace, and an E2E
-  // attempt to drive a stale-narrow value all the way to a visible overhang did
-  // not reproduce it — after a blur and a resize the annotate width was still
-  // not what the clamp used. Do not delete it on the strength of that: the
-  // re-seed is the better invariant on its own terms, because a width that
-  // describes the popup in front of you needs no argument about which states
-  // can be confused.
+  // Only the `{#if}` block unmounts, never the component, so a width measured in one
+  // state would otherwise be reused by an appearance that mounts in the other.
   toolbarWidth = 0;
 }
 
@@ -319,9 +316,10 @@ const sendHintKbd = composerSendHint(isMacPlatform());
 // (grows up) so the popup never repositions or grows over the selection as its
 // height animates. Placement is decided with a constant height-reserve (see
 // updateSelectionAffordance) so it can't flip mid-morph.
+const popupPlace = $derived(menuPopup.place ?? selectionPosition);
 const popupPositionStyle = $derived.by(() => {
-  const p = selectionPosition;
-  if (!p) return "";
+  const p = popupPlace;
+  if (!p) return "visibility: hidden;"; // until the menu under it says where
   const vertical =
     p.placement === "above"
       ? `bottom: ${p.bottom}px; top: auto;`
@@ -335,17 +333,33 @@ let viewportWidth = $state(window.innerWidth);
 
 const MINI_HIGHLIGHT_COLORS = Object.keys(HIGHLIGHT_COLORS) as HighlightColor[];
 
-const canAnnotate = $derived(!!editor && !!ydoc && hasSelection);
+const popupAllowed = $derived(!suppressSelectionToolbar && !!editor && !!ydoc);
 const showPopup = $derived(
   (selectionToolbar || forcedComposer) &&
-    !suppressSelectionToolbar &&
-    canAnnotate &&
+    popupAllowed &&
+    hasSelection &&
     selectionPosition !== null &&
     dwellSatisfied,
 );
+const pair = createPopupMenuPair({
+  editor: () => editor,
+  popupEl: () => toolbarEl,
+  popupHasFocus,
+  allowed: () => selectionToolbar && popupAllowed,
+  hasSelection: () => hasSelection,
+  hold: () => {
+    clearTimeout(dwellTimer);
+    pointerSelecting = false;
+  },
+  show: showWithMenu,
+});
+// `showPopup` is the popup of a selection. It also shows above the right-click menu with
+// nothing selected, and then only its format row makes sense.
+const popupShown = $derived(showPopup || pair.onCaret);
+const composing = $derived(annotateMode && hasSelection);
 const fade = createSelectionProximityFade({
-  el: () => (showPopup ? toolbarEl : null),
-  pinned: () => annotateMode,
+  el: () => (popupShown ? toolbarEl : null),
+  pinned: () => composing || pair.paired,
   position: () => popupPositionStyle,
 });
 const annotationTextTrimmed = $derived(annotationText.trim());
@@ -386,7 +400,7 @@ function updateSelectionAffordance(ed: TiptapEditor, tr?: Transaction) {
     // an in-place drag-EXTEND never collapses — so it's preserved. Guard on
     // textarea focus so we never pull the user out of a composer they're typing
     // in (draft text is intentionally left intact for click-away recovery).
-    if (!popupHasFocus()) annotateMode = false;
+    if (!untrack(popupHasFocus)) annotateMode = false;
     return;
   }
 
@@ -440,17 +454,9 @@ function updateSelectionAffordance(ed: TiptapEditor, tr?: Transaction) {
       //   2. `clearDwell()` drops `toolbarWidth` on both teardown paths
       //      (`dismissPopup`, and the `!next` branch of
       //      updateSelectionAffordance), so the next entrance re-seeds from the
-      //      state it mounts in. NOT an absolute invariant: `suppressSelectionToolbar`
-      //      (App.svelte — slash menu, find bar, command palette) unmounts the
-      //      popup without going near clearDwell, so Ctrl+F over an open popup
-      //      does carry the width across. Harmless, because `annotateMode` is
-      //      carried too and it remounts in the same state it was measured in.
+      //      state it mounts in. (Suppression unmounts without it, and remounts in the same state.)
       //
-      // (1) alone leaves a hole in principle: focus can land entirely OUTSIDE
-      // the popup — a click on the side panel, say, since `onOutsideEvent`
-      // watches scroll only and nothing dismisses — after which a resize could
-      // measure the annotate width for real. (2) is what makes the width a
-      // per-appearance value, not a carried one. Keep both.
+      // Keep both: a resize with focus outside the popup would measure the annotate width.
       toolbarHeight: SELECTION_POPUP_HEIGHT_RESERVE,
       toolbarWidth,
       viewportHeight,
@@ -609,13 +615,13 @@ $effect(() => {
     () => toolbarEl,
     ["scroll"],
     (event) => {
-      if (!scrollDismissArmed) return;
+      if (!scrollDismissArmed || pair.paired) return; // a scroll that matters closes the menu
       // A sibling panel scrolling (the chat panel's auto-scroll) does not move
       // the selection, so it must not dismiss — see scrollMovesSelection().
       if (!scrollMovesSelection(event.target, editorDom)) return;
       // Don't dismiss while the user is working in the popup. This is the guard
       // the draft-loss bug ran through — see popupHasFocus().
-      if (popupHasFocus()) return;
+      if (popupHasFocus() || annotationTextTrimmed) return;
       dismissPopup();
     },
   );
@@ -733,11 +739,12 @@ function openRequestedComposer(kind: "comment" | "note"): void {
   // ANNOTATION composer, and a read-only document is exactly the one you
   // annotate rather than edit (decision 2, #1798 — `.html` opens read-only, and
   // before this the Ctrl+Alt+M and right-click routes both dead-ended on it).
-  // The popup's own gate, `canAnnotate`, has never had an `isEditable` term
+  // The popup's own gate, `popupAllowed`, has never had an `isEditable` term
   // either, so this was the layer that diverged from it.
   if (from === to) return;
   captureSelectionRange();
   annotationIntent = kind;
+  pair.makeRoom();
   annotateMode = true;
   forcedComposer = true;
   dwellSatisfied = true;
@@ -832,7 +839,7 @@ $effect(() => {
 });
 
 $effect(() => {
-  if (!showPopup) return;
+  if (!popupShown) return;
 
   // Capture phase + stopPropagation so this preempts the global bubble-phase
   // Escape-to-deselect handler (App.svelte) — same-target window listeners fire
@@ -965,6 +972,7 @@ function dismissPopup() {
   annotateMode = false;
   annotationIntent = null;
   forcedComposer = false;
+  pair.release();
   clearDwell();
   editor?.chain().focus().run();
 }
@@ -973,20 +981,9 @@ function openAnnotateMode(intent: AnnotationComposerIntent = null) {
   // Ordinary toolbar entry uses the product default and must not inherit a
   // prior native-menu Private Note / Comment intent.
   annotationIntent = intent;
+  pair.makeRoom();
   annotateMode = true;
   void focusComposer(() => textareaEl, popupHasFocus);
-}
-
-// Shared copy for the collapsed-range arm of both submit paths (#1777 item 4a).
-// Both halves matter: the draft survives, and the user has to re-select.
-function annotationRangeGoneNotification(): TandemNotification {
-  return {
-    id: `annotation-range-gone-${Date.now()}`,
-    type: "general-error",
-    severity: "warning",
-    message: "The text you annotated was deleted — re-select a passage. Your draft is kept.",
-    timestamp: Date.now(),
-  };
 }
 
 function submitAsComment() {
@@ -1014,7 +1011,7 @@ function submitAsComment() {
     // animation, not the write, and must not suppress the notice.
     //
     // Two of `createAnnotation`'s three undefined returns are unreachable from
-    // here: no-editor/no-ydoc is gated by `canAnnotate` upstream of
+    // here: no-editor/no-ydoc is gated by `popupAllowed` upstream of
     // `showPopup`, and empty content by this function's own early return. The
     // THIRD — a collapsed range — became reachable with #1777 item 4: the
     // captured range now follows remote edits, so a passage deleted by Claude
@@ -1073,7 +1070,7 @@ function handleComposerKeyDown(e: KeyboardEvent) {
 }
 </script>
 
-{#if showPopup && selectionPosition}
+{#if popupShown}
   <!-- Selection popup (A8 two-pill, #798). FORMAT state: the outer shell is
        chrome-less and hosts a column of TWO .tandem-floating-pill capsules — a
        format-controls capsule (FormattingToolbar variant="popup" + the mirrored
@@ -1091,12 +1088,14 @@ function handleComposerKeyDown(e: KeyboardEvent) {
     aria-label="Selection tools"
     data-testid="selection-popup"
     class="tandem-floating-pill selection-popup"
-    class:is-annotate={annotateMode}
-    class:is-below={selectionPosition.placement === "below"}
+    class:is-annotate={composing}
+    class:is-below={popupPlace?.placement === "below"}
+    class:is-paired={pair.paired}
+    class:is-touch={pair.touch}
     class:is-proximity-ghost={fade.ghost}
     style={popupPositionStyle}
     style:--popup-proximity={fade.opacity}
-    in:popupEnter={{ reduceMotion }}
+    in:popupEnter={{ reduceMotion: reduceMotion || pair.still }}
   >
     <!-- A26 morph (#798): BOTH blocks are always mounted; the inactive one is
          collapsed via `grid-template-rows: 0fr` (see scoped styles below) and `inert`
@@ -1104,7 +1103,7 @@ function handleComposerKeyDown(e: KeyboardEvent) {
          clipped textarea can't capture focus and preserve a stale draft — the
          L257 clear-guard stays valid). Clicking Annotate unfurls the annotate
          block while the format block collapses, in place. -->
-    <div class="morph-block morph-format" class:is-active={!annotateMode} inert={annotateMode}>
+    <div class="morph-block morph-format" class:is-active={!composing} inert={composing}>
       <div class="morph-block-inner">
       <!-- Format pill: full mark/block control set (no Undo/Redo — those stay
            on the bar + Ctrl+Z/Y) + the mirrored Decorations control. Every
@@ -1180,13 +1179,8 @@ function handleComposerKeyDown(e: KeyboardEvent) {
               onclick={onKeyActivate(() => onToggleFormattingBar?.())}
               class="popup-swap-btn tandem-toolbar-ctl"
             >
-              <!-- A8: hide is a chevron collapsing onto a baseline; show is the
-                   bar itself. Two distinct glyphs rather than an up/down pair,
-                   so the control reads as "put formatting on a bar" instead of
-                   a generic direction. Inside an aria-hidden svg, so the
-                   accessible name is untouched. The hide glyph is shared with
-                   FormattingBar.svelte's own .fmtbar-hide button — same
-                   affordance from a different place, keep them identical. -->
+              <!-- Two distinct glyphs, not an up/down pair, so it reads as "put
+                   formatting on a bar". Keep the hide glyph as FormattingBar's. -->
               {#if formattingBarVisible}
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M18 15l-6-6-6 6" />
@@ -1201,7 +1195,8 @@ function handleComposerKeyDown(e: KeyboardEvent) {
             </button>
           {/if}
         </div>
-        <!-- Capsule 2: highlight swatches + Annotate. -->
+        <!-- Capsule 2: highlight swatches + Annotate. Both need a selection. -->
+        {#if hasSelection}
         <div class="pill-row is-annotate-row tandem-floating-pill" data-testid="popup-annotate-row">
           <!-- role="group" is load-bearing: an aria-label on a roleless div is
                ignored by AT, so the swatch strip had no accessible name at all.
@@ -1274,10 +1269,11 @@ function handleComposerKeyDown(e: KeyboardEvent) {
             onmousedown={(e) => { e.preventDefault(); openAnnotateMode("note"); }}
             onclick={onKeyActivate(() => openAnnotateMode("note"))}>Note</button>{/if}
         </div>
+        {/if}
       </div>
       </div>
     </div>
-    <div class="morph-block morph-annotate" class:is-active={annotateMode} inert={!annotateMode}>
+    <div class="morph-block morph-annotate" class:is-active={composing} inert={!composing}>
       <div class="morph-block-inner">
       <!-- Annotate popover. Alt+Enter is always private; Ctrl/Cmd+Enter follows
            the requested menu intent (ordinary opens default to outbound). -->

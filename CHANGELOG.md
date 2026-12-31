@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The selection popup stands above the right-click menu, as in Word.** On Windows, right-click text and you get formatting, highlight colors, and comments above the menu, without covering the words. With nothing selected, it shows the formatting buttons. Pressing one closes the menu and keeps the popup. In the browser, on macOS, and on Linux, the popup moves above the words you right-click if they are selected and there is room.
+- **Larger buttons for fingers.** When you open the popup or a right-click menu by holding a finger on the screen, its buttons and rows are larger.
+
+### Fixed
+
+- **Holding a finger on a word no longer puts the menu over the popup and the word.** The popup now goes above the word and the menu below it.
+- **A comment you have started writing stays when you scroll.** The popup used to close with your text in it once you had clicked away from the text box.
+
 ## [1.6.0] - 2026-12-31
 
 ### What's New

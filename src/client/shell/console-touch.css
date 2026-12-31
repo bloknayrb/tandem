@@ -1,0 +1,14 @@
+/* Console sizes for a finger. `.is-touch` is settled as a popup or a menu opens and is
+   held until it closes (input-mode.ts), so a key never grows under the finger. */
+
+:root[data-theme="console"] .ctx-menu.is-touch button:not(.console-bare) {
+  min-height: 40px;
+}
+:root[data-theme="console"] .selection-popup.is-touch .pill-row .tandem-toolbar-ctl {
+  min-width: 34px;
+  min-height: 40px;
+}
+:root[data-theme="console"] .selection-popup.is-touch .popup-swatch {
+  width: 36px;
+  height: 40px;
+}

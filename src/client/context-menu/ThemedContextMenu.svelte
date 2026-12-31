@@ -2,8 +2,10 @@
 import { untrack } from "svelte";
 import { onOutsideEvent } from "../utils/dismiss-outside";
 import { ESCAPE_OWNER_ATTR } from "../utils/escape-owner";
+import { focusablesWithin } from "../utils/focus-trap";
 import { focusMenuEntryPoint, handleMenuArrowKeys, menuItems } from "../utils/menuKeys";
-import { menuPosition, submenuPosition } from "./menu-position";
+import { menuPopup, pairWindow } from "./menu-popup-pair.svelte";
+import { menuPosition, pairPosition, submenuPosition } from "./menu-position";
 import {
   closeThemedMenu,
   dismissThemedMenu,
@@ -57,17 +59,47 @@ $effect(() => {
 
 const windowSize = () => ({ width: window.innerWidth, height: window.innerHeight });
 
+// Its own effect: the popup offers itself after the menu mounts, and can change size.
 $effect(() => {
   const open = menu;
   const el = mainEl;
   if (!open || !el) return;
-  place(el, menuPosition(open, el.getBoundingClientRect(), windowSize()));
+  const popup = menuPopup.el;
+  const room = pairWindow(); // a resize closes the menu
+  const position = () => {
+    el.style.maxHeight = ""; // or a list cut short once would never grow back
+    const own = el.getBoundingClientRect();
+    if (!popup || !open.line) return place(el, menuPosition(open, own, windowSize()));
+    const pair = pairPosition(open.line, open.x, popup.getBoundingClientRect(), own, room);
+    place(el, pair.menu);
+    el.style.maxHeight = `${pair.menu.maxHeight}px`;
+    menuPopup.place = pair.popup;
+  };
+  position();
+  if (!popup) return;
+  const observer = new ResizeObserver(position);
+  observer.observe(popup);
+  return () => observer.disconnect();
+});
+
+$effect(() => {
+  const open = menu;
+  const el = mainEl;
+  if (!open || !el) return;
   // The container, not the first item: like the native menu, nothing is
   // highlighted until an arrow key or the pointer picks one.
   el.focus({ preventScroll: true });
 
-  // Outside: close and leave focus to whatever was pressed.
-  const stopOutside = onOutsideEvent(() => rootEl, ["pointerdown"], closeThemedMenu);
+  // Outside: close and leave focus to whatever was pressed. The popup above the menu
+  // takes no focus on a press, so the text gets it back.
+  const stopOutside = onOutsideEvent(
+    () => rootEl,
+    ["pointerdown"],
+    ({ target }) => {
+      if (target instanceof Node && menuPopup.el?.contains(target)) giveWayToPopup();
+      else closeThemedMenu();
+    },
+  );
   // Only when the text or list under the menu moves away from it. An event
   // alone doesn't say so: one from before the menu can arrive after it.
   const offset = (scroller: Element) => `${scroller.scrollLeft},${scroller.scrollTop}`;
@@ -160,6 +192,19 @@ function jumpToLetter(letter: string, list: HTMLElement) {
     ?.focus();
 }
 
+function giveWayToPopup() {
+  menuPopup.pressed = true;
+  dismissThemedMenu();
+}
+
+/** The popup above the menu is out of the arrow keys' reach. */
+function tabToPopup() {
+  const first = menuPopup.el && focusablesWithin(menuPopup.el)[0];
+  if (!first) return;
+  giveWayToPopup();
+  first.focus({ preventScroll: true });
+}
+
 function onKeyDown(e: KeyboardEvent) {
   const list = (e.target as HTMLElement).closest<HTMLElement>("[role='menu']");
   if (!list) return;
@@ -175,6 +220,8 @@ function onKeyDown(e: KeyboardEvent) {
   if (e.key === "Escape") {
     if (inSubmenu) closeSubmenu();
     else dismissThemedMenu();
+  } else if (e.key === "Tab") {
+    tabToPopup();
   } else if (e.key === "ArrowLeft") {
     if (inSubmenu) closeSubmenu();
   } else if (e.key === "ArrowRight") {
@@ -244,6 +291,7 @@ function onKeyDown(e: KeyboardEvent) {
       <div
         bind:this={mainEl}
         class="ctx-menu console-menu"
+        class:is-touch={menu.touch}
         role="menu"
         aria-label="Context menu"
         tabindex="-1"
@@ -257,6 +305,7 @@ function onKeyDown(e: KeyboardEvent) {
         <div
           bind:this={subEl}
           class="ctx-menu console-menu"
+          class:is-touch={menu.touch}
           role="menu"
           aria-label={submenu.entry.label}
           tabindex="-1"
@@ -306,6 +355,10 @@ function onKeyDown(e: KeyboardEvent) {
     text-align: left;
     white-space: nowrap;
     cursor: default;
+  }
+  /* Fixed as the menu opens (input-mode.ts). */
+  .is-touch .ctx-item {
+    min-height: 40px;
   }
   .ctx-item:focus,
   .ctx-item.open {

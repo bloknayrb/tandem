@@ -56,6 +56,7 @@ export async function showContextMenu<S extends keyof MenuRequests>(
     const load = async () => entries(await loadInvoke(), req);
     if (await openThemedMenu({ ...menu, load })) return;
   }
+  menu.onNative?.();
   try {
     await native(await loadInvoke(), req);
   } catch {

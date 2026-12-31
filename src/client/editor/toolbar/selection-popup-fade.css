@@ -21,8 +21,9 @@
 }
 
 /* Never faded while in use: the comment composer open (which also covers a
-   composer forced open by a comment request)… */
-.selection-popup.is-annotate {
+   composer forced open by a comment request), the right-click menu open under it… */
+.selection-popup.is-annotate,
+.selection-popup.is-paired {
   opacity: 1;
   pointer-events: auto;
 }

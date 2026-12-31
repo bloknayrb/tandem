@@ -1,6 +1,7 @@
 import { mount } from "svelte";
 import { installGlobalContextMenuPolicy } from "./context-menu-policy";
 import { initializeStore } from "./hooks/useModels.svelte";
+import { installInputMode } from "./input-mode";
 import Root from "./Root.svelte";
 import { initCrashReporting } from "./sentry";
 import { installUpdateLock } from "./updates/update-lock.svelte";
@@ -10,11 +11,15 @@ import "./shell/console-document.css";
 import "./shell/console-slate.css";
 import "./shell/console-windows.css";
 import "./shell/console-keys.css";
+import "./shell/console-touch.css";
 
 // Global context-menu allowlist (#994) — installed once, for the app's
 // lifetime, before mount. Suppresses the WebView's default menu everywhere
 // except the allowlisted surfaces; see context-menu-policy.ts.
 installGlobalContextMenuPolicy();
+
+// Whether a finger or a mouse made the last press.
+installInputMode();
 
 // Before mount, so its key listeners come before every component's (#2868).
 installUpdateLock();

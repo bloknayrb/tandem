@@ -1,3 +1,4 @@
+import type { TandemNotification } from "../../../shared/types";
 export type AnnotationComposerIntent = "comment" | "note" | null;
 
 /**
@@ -42,4 +43,18 @@ export function resolveAnnotationSubmission(
  */
 export function composerSendHint(isMac: boolean): string {
   return isMac ? "⌘⏎" : "Ctrl+⏎";
+}
+
+/**
+ * The annotated text was deleted while its comment was being written (#1777 item 4a).
+ * Both halves matter: the draft survives, and the user has to re-select.
+ */
+export function annotationRangeGoneNotification(): TandemNotification {
+  return {
+    id: `annotation-range-gone-${Date.now()}`,
+    type: "general-error",
+    severity: "warning",
+    message: "The text you annotated was deleted — re-select a passage. Your draft is kept.",
+    timestamp: Date.now(),
+  };
 }

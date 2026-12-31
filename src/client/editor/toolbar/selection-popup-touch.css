@@ -1,0 +1,21 @@
+/* The selection popup brought up by a finger. The class is settled as the popup
+ * appears and held until it goes (input-mode.ts). Keys are taller than they are wide
+ * so the row still fits the smallest window. The Console theme sizes its own keys. */
+
+.selection-popup.is-touch .pill-row .tandem-toolbar-ctl {
+  height: 40px;
+  min-width: 36px;
+}
+
+.selection-popup.is-touch .popup-swatch-tray {
+  gap: 6px;
+}
+
+.selection-popup.is-touch .popup-swatch {
+  width: 32px;
+  height: 32px;
+}
+
+.selection-popup.is-touch .composer-actions button {
+  min-height: 40px;
+}
