@@ -1471,6 +1471,8 @@ describe("tandem_save on a conflicted document (#1238)", () => {
     // `saved: true` here would be a lie Claude has no way to check, and no MCP
     // tool can resolve the conflict — it is a human keep-vs-reload choice.
     expect(result).toMatchObject({ error: true, code: "EXTERNAL_CONFLICT" });
+    // Force reload discards the user's edits, so the text that offers it says who decides.
+    expect(result.message).toMatch(/Only if the user asks you to reload, call tandem_open/);
     expect(result.saved).toBeUndefined();
     expect(await fs.readFile(filePath, "utf-8")).toBe("# External rewrite");
 

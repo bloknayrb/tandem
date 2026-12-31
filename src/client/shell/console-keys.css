@@ -54,6 +54,11 @@
 }
 :root[data-theme="console"][data-console-keys]
   .rail-shell-right:is(:not(.collapsed), .rail-floating-chrome)
+  .rail-tabs-row {
+  margin-right: 0;
+}
+:root[data-theme="console"][data-console-keys]
+  .rail-shell-right:is(:not(.collapsed), .rail-floating-chrome)
   .panel-edge-collapse-right::after {
   display: none;
 }
@@ -69,28 +74,25 @@
   left: auto !important;
   width: var(--console-keys);
 }
-/* The corner: an arm from the panel's tabs, turning down into the keys. */
-:root[data-theme="console"][data-console-keys] .tandem-fmtbar-wrap::before {
-  position: absolute;
-  top: 0;
-  right: 0;
-  left: 0;
-  height: var(--corner);
-  background: var(--tandem-lcars-amber);
-  border-top-right-radius: 32px;
-}
+/* The corner: an arm from the panel's tabs, turning down into the keys. Drawn
+   like the frame's left corners: `::before` is the outside, `::after` the inside. */
+:root[data-theme="console"][data-console-keys] .tandem-fmtbar-wrap::before,
 :root[data-theme="console"][data-console-keys] .tandem-fmtbar-wrap::after {
   content: "";
   position: absolute;
   top: 0;
-  /* The pieces overlap by a pixel, or fractional display scaling shows a line. */
-  right: calc(100% - 1px);
-  width: 17px;
-  height: calc(var(--console-band) + 14px);
-  background:
-    linear-gradient(var(--tandem-lcars-amber) 0 0) top / 100% var(--console-band) no-repeat,
-    radial-gradient(circle at bottom left, transparent 13px, var(--tandem-lcars-amber) 14px) bottom
-    right / 15px 15px no-repeat;
+  right: 0;
+  left: -16px;
+  height: var(--corner);
+  box-sizing: border-box;
+  border: solid var(--tandem-lcars-amber);
+  border-width: var(--console-band) var(--console-keys) 0 0;
+  border-top-right-radius: 32px;
+  background: none;
+}
+:root[data-theme="console"][data-console-keys] .tandem-fmtbar-wrap::after {
+  border-top-right-radius: calc(var(--console-keys) + 14px) calc(var(--console-band) + 14px);
+  clip-path: inset(calc(var(--console-band) - 8px) 0 1px);
 }
 /* Collapsed, the panel's strip and the keys share one arch: the strip rounds
    its other corner and the arm only spans the gap. */
@@ -102,9 +104,14 @@
 :root[data-theme="console"][data-console-keys]:has(
     .rail-shell-right.collapsed:not(.rail-floating-chrome)
   )
+  .tandem-fmtbar-wrap::before {
+  left: -10px;
+}
+:root[data-theme="console"][data-console-keys]:has(
+    .rail-shell-right.collapsed:not(.rail-floating-chrome)
+  )
   .tandem-fmtbar-wrap::after {
-  width: 9px;
-  height: var(--console-band);
+  display: none;
 }
 :root[data-theme="console"][data-console-keys] .tandem-fmtbar-wrap > .tandem-floating-pill {
   position: absolute;
@@ -149,7 +156,8 @@
     .fmtbar-source,
     .fmtbar-hide
   ) {
-  --bridge: calc(-1 * var(--cut));
+  /* Two pixels more than the cut, or display scaling shows a line. */
+  --bridge: calc(-1 * var(--cut) - 2px);
   flex: 1000 1 24px;
   min-height: 24px;
   max-height: 34px;
