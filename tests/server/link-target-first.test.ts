@@ -65,8 +65,20 @@ describe("linkLeadsAway", () => {
     ["a link that can't be read", { "C:\\in": failure("EPERM") }],
     ["a second link", { "C:\\in": "D:\\on", "D:\\on": "\\\\h\\s" }],
     ["a loop", { "C:\\in": "C:\\in" }],
+    ["another drive's current folder", { "C:\\in": "D:docs" }],
+    [
+      "a target with a step back in it",
+      { "C:\\in": "D:\\a\\..\\on", "D:\\a": "E:\\b", "D:\\on": "\\\\h\\s" },
+    ],
   ])("is true for %s", (_label, links) => {
     expect(linkLeadsAway("C:\\in\\x.md", windows(links))).toBe(true);
+  });
+
+  // Windows and `realpathSync` drop `a\\..` from the text; it isn't a step up from where `a` leads.
+  it("takes a step back in the path as Windows does", () => {
+    const disk = windows({ "C:\\a": "D:\\x", "C:\\in": "\\\\h\\s" });
+    expect(linkLeadsAway("C:\\a\\..\\in\\x.md", disk)).toBe(true);
+    expect(disk.lstat.mock.calls).toEqual([["C:\\in"]]);
   });
 
   it("is true for a chain longer than it follows", () => {
@@ -214,6 +226,7 @@ describe.skipIf(process.platform === "win32")("a path through a link to a share"
   });
 });
 
+// Only `realpath`: a new `stat` or `open` on a path a caller names is not seen here.
 describe("every file on the server that resolves links", () => {
   /** How often each does, and why none of them needs a screen it lacks. */
   const KNOWN: Record<string, [calls: number, why: string]> = {

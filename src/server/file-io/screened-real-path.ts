@@ -6,6 +6,11 @@
  * share, and the SMB handshake leaks an NTLM hash before a guard could object
  * (#1417). Used by the system-Node walk, by the pictures a document names, and
  * before any path a caller names is opened, saved to or started in.
+ *
+ * A junction whose target isn't on a lettered drive doesn't show as a link:
+ * libuv's `lstat` answers it with a plain `stat`. That is safe because Windows
+ * won't follow a junction to a network place (measured on build 26200: ENOENT,
+ * and no request reached the host).
  */
 import { lstatSync, readlinkSync } from "node:fs";
 import { lstat, readlink } from "node:fs/promises";
@@ -50,8 +55,10 @@ export function pathFlavour(platform: NodeJS.Platform): typeof posixPath {
 /** A path's root and the names below it, or null when it has no root or is a UNC or device path. */
 function split(q: string, P: typeof posixPath): { root: string; rest: string[] } | null {
   if (rejectUnsafeWindowsPrefix(q) !== null || !P.isAbsolute(q)) return null;
-  const { root } = P.parse(q);
-  const rest = q
+  // `a\\..` is dropped from the text on Windows, wherever `a` leads. Elsewhere it is a step up from there.
+  const plain = P === win32Path ? P.normalize(q) : q;
+  const { root } = P.parse(plain);
+  const rest = plain
     .slice(root.length)
     .split(/[/\\]/)
     .filter((s) => s.length > 0);
@@ -60,20 +67,22 @@ function split(q: string, P: typeof posixPath): { root: string; rest: string[] }
 
 /** A target Windows' own reader hands back unread: `\??\GLOBALROOT\…`, `\??\Volume{…}\`, etc. */
 const NT_NAMESPACE = "\\??\\";
+/** `D:docs`: in whatever folder is current on that drive. */
+const DRIVE_RELATIVE_RE = /^[a-z]:(?![\\/])/i;
 /** A drive with no letter, on this computer. Nothing here can spell a path on it but the link's own. */
 const VOLUME_RE = /^\\(?:\\\?|\?\?)\\Volume\{/i;
 
-type Target = { path: string } | "network" | "volume";
+type Target = { path: string } | "refused" | "volume";
 
 /** Where a link in the folder `dir` points. */
 function targetOf(raw: string, dir: string, platform: NodeJS.Platform): Target {
   const P = pathFlavour(platform);
   const windows = platform === "win32";
   if (windows && VOLUME_RE.test(raw)) return "volume";
-  if (windows && raw.startsWith(NT_NAMESPACE)) return "network";
+  if (windows && (raw.startsWith(NT_NAMESPACE) || DRIVE_RELATIVE_RE.test(raw))) return "refused";
   // Elsewhere `//home/me` is `/home/me`.
   const target = windows ? raw.replace(WIN_EXTENDED_DRIVE_RE, "$1") : raw.replace(/^\/+/, "/");
-  if (rejectUnsafeWindowsPrefix(target) !== null) return "network";
+  if (rejectUnsafeWindowsPrefix(target) !== null) return "refused";
   // Root-relative: on the drive of the link itself.
   if (windows && /^[\\/]/.test(target)) return { path: P.join(P.parse(dir).root, target) };
   return { path: P.isAbsolute(target) ? target : P.join(dir, target) };
@@ -120,7 +129,7 @@ function* walk(
     const link = yield { call: "readlink", at: next };
     if ("err" in link) return { refused: true };
     const target = targetOf(link.value as string, current, platform);
-    if (target === "network") return { refused: true };
+    if (target === "refused") return { refused: true };
     if (target === "volume") {
       if (exact) return { refused: false };
       current = next;

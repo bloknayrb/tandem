@@ -28,7 +28,7 @@ export function resolveSafeCwd(candidate: string): string | null {
     // either gate the result further (resolveRouteCwd home-confines) or
     // accept advanced users' explicit integrations.json scope.
     //
-    // CodeQL flags these two lines as js/path-injection and is right that the
+    // CodeQL flags `realpathSync` and `statSync` here as js/path-injection and is right that the
     // taint reaches them — the confinement runs after, in resolveRouteCwd, not
     // before. It is accepted, per alert #82 and the async twin's #162: realpath
     // + stat + isDirectory on a syntactically pre-screened path is an existence
