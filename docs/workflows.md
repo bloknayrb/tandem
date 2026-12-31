@@ -380,7 +380,7 @@ Only pending annotations can be edited — accepted or dismissed annotations are
 
 1. Usually nothing to do — Tandem watches open files and reloads them automatically, preserving annotations
 2. **Unless the document has unsaved edits.** Then the reload is held and the editor shows a keep-vs-reload banner, because reloading would discard the only copy of those edits (the CRDT undo stack does not cover a server-side content replacement). Saves stay blocked until the user answers; `tandem_save` returns `EXTERNAL_CONFLICT` rather than reporting a success that didn't happen. Only the user can resolve it — there is no MCP tool for the choice
-3. Call `tandem_open({ filePath: "...", force: true })` to force a reload regardless
+3. Call `tandem_open({ filePath: "...", force: true })` to force a reload regardless, only when the user asks for it
 4. Force-reload discards unsaved edits and the session; annotations are kept and re-anchored, but one whose text changed may come back `degraded` — don't use it mid-review
 
 **If chat is set to a local model** (Settings → Models & chat → Who answers your chat; see [User Guide → Local models](https://github.com/bloknayrb/tandem/blob/master/docs/user-guide.md#local-models)):

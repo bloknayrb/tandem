@@ -276,7 +276,7 @@ export function sendApiError(res: Response, err: unknown): void {
  */
 export const GENERIC_ERROR_MESSAGE: Record<string, string> = {
   NOT_FOUND: "The requested file was not found.",
-  NO_DOCUMENT: "No document is open.",
+  NO_DOCUMENT: "No document is open, or the one named is not open.",
   INVALID_PATH: "The path is not valid.",
   BAD_REQUEST: "The request was not valid.",
   FORMAT_ERROR: "The file is not valid for its format.",

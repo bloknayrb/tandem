@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import type { WorkingDirectoryIgnored } from "../../shared/launcher/contract.js";
 import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
+import { linkLeadsAway, linkLeadsAwayAsync } from "../file-io/screened-real-path.js";
 
 /** Exported for unit testing. Resolves a cwd candidate to a canonical path,
  * rejecting UNC paths, Windows `\\?\` / `\\.\` device namespaces, relative
@@ -27,7 +28,7 @@ export function resolveSafeCwd(candidate: string): string | null {
     // either gate the result further (resolveRouteCwd home-confines) or
     // accept advanced users' explicit integrations.json scope.
     //
-    // CodeQL flags these two lines as js/path-injection and is right that the
+    // CodeQL flags `realpathSync` and `statSync` here as js/path-injection and is right that the
     // taint reaches them — the confinement runs after, in resolveRouteCwd, not
     // before. It is accepted, per alert #82 and the async twin's #162: realpath
     // + stat + isDirectory on a syntactically pre-screened path is an existence
@@ -36,6 +37,7 @@ export function resolveSafeCwd(candidate: string): string | null {
     // while; that syntax is LGTM's, code scanning does not honour it, and the
     // alerts fired anyway. A comment that looks like a suppression and is not is
     // worse than none, so it is gone — the record lives in the dismissals.
+    if (linkLeadsAway(candidate)) return null;
     const real = fs.realpathSync(candidate);
     const stat = fs.statSync(real);
     if (!stat.isDirectory()) return null;
@@ -65,6 +67,7 @@ export function resolveSafeCwd(candidate: string): string | null {
 export async function resolveSafeCwdAsync(candidate: string): Promise<string | null> {
   if (rejectedSyntactically(candidate)) return null;
   try {
+    if (await linkLeadsAwayAsync(candidate)) return null;
     const real = await realpathJs(candidate);
     const stat = await fsp.stat(real);
     if (!stat.isDirectory()) return null;
