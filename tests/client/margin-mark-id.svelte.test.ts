@@ -35,6 +35,7 @@ async function mount(ydoc: Y.Doc, comments: Annotation[]) {
       getEnabled: () => true,
       getTextVisibility: () => null,
       getReachIds: () => null,
+      getRowEndIds: () => new Set(),
     });
   });
   cleanUp = () => {

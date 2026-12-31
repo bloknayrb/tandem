@@ -172,8 +172,8 @@ const lineReachRg = createRadioGroup<MarginLineReach>(
       class="settings-hint"
       style="margin-top: var(--tandem-space-1);"
     >
-      On mouse over, each line stops at the edge of the text until you point at the card or its
-      words, or select the card.
+      On mouse over, each line starts at the end of its row of text. Point at the card or its
+      words, or select the card, and it runs on to the words.
       {#if !settings.marginView}Turn on "Show annotations in the margins" to change this.{/if}
     </div>
   </div>

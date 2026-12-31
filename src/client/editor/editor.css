@@ -987,6 +987,9 @@ body.tandem-reduce-motion .tandem-editor .tandem-heading-chevron {
 .tandem-editor .pmd-open.pmd-box-other {
   margin-top: var(--tandem-space-4);
   padding-top: var(--tandem-space-2);
+  /* Room for the line from a comment on the label to its card, which runs 5px under
+     it (`leaderRowY`), above the letters of the next row. The same at any density. */
+  padding-bottom: 6px;
   border-top-right-radius: var(--tandem-r-2);
 }
 .tandem-editor:where(:not(.pmd-pe-on)) .pmd-open.pmd-box-note:not(.pmd-reveal) {

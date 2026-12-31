@@ -29,7 +29,7 @@ import {
 import { cardDensity } from "./cardDensity";
 import { cardFlyToMargin } from "./cardMotion";
 import { PIP_HEIGHT_PX, pruneMissing, resolveCollisions, spreadPips } from "./marginCollision";
-import { bezierLeaderPath, leaderColorForAuthor } from "./marginLeaderGeometry";
+import { bezierLeaderPath, leaderColorForAuthor, restingLeaderPath } from "./marginLeaderGeometry";
 import { type CardModel, resolveCrowding } from "./marginPressure";
 
 interface Props {
@@ -123,6 +123,8 @@ const LEADER_BUBBLE_INSET_PX = 21;
 const leaderCardInset = $derived(mode === "stub" ? PIP_HEIGHT_PX / 2 : LEADER_BUBBLE_INSET_PX);
 // Clear of a letter that ends right at the text's edge.
 const LEADER_TEXT_GAP_PX = 4;
+// More room for the dot, which close to a full stop would read as another.
+const LEADER_ROW_END_GAP_PX = 9;
 
 // Component-level $derived values for the leader SVG. `side`, `edgeInset`,
 // `gap`, `width` come from $props() and are themselves reactive, so these
@@ -406,29 +408,46 @@ async function handleAnnotationContextMenu(e: MouseEvent) {
   );
 }
 
+/** Where a line at rest starts: at the end of its row of text, or the column's edge.
+ *  On the left the two are the same place. */
+function restingX(id: string): number {
+  const short = side === "right" ? leaders.rowEndById.get(id) : undefined;
+  return short === undefined ? editorX : Math.min(editorX, LEADER_ROW_END_GAP_PX - short);
+}
+
 const leaderLines = $derived(
   placeable.flatMap((ann) => {
     const top = positions.get(ann.id);
-    const y = rowYs.get(ann.id);
-    if (top === undefined || y === undefined) return [];
+    const rowY = rowYs.get(ann.id);
+    if (top === undefined || rowY === undefined) return [];
     // The leader points AT a card that says "From: <reviewer>", so a promoted
     // import keeps the muted import stroke (#1714), otherwise the line and the
     // card it lands on disagree about whose comment it is.
     const author = getDisplayAuthor(ann);
+    // The same part of a pixel for every line, or some look paler than others.
+    const y = Math.round(rowY) + 0.3;
     const reach = leaders.reachById.get(ann.id);
+    const ends = {
+      startX: editorX,
+      startY: y,
+      endX: columnX,
+      endY: (adjustedPositions.get(ann.id) ?? top) + leaderCardInset,
+    };
+    const restX = restingX(ann.id);
+    const atRest = restX === editorX ? ends : { ...ends, fromX: restX };
+    // Where its words end, nearest this column, once measured.
+    const wordsX = reach && (side === "right" ? -reach.fromRight : gap + reach.fromLeft);
+    const toWords =
+      wordsX === undefined ? undefined : { ...ends, fromX: wordsX, fromY: y - (reach?.drop ?? 0) };
     return {
       id: ann.id,
       author,
       color: leaderColorForAuthor(author, ann.agentIdentity),
       y,
-      /** Where its words end, nearest this column, once measured. */
-      wordsX: reach && (side === "right" ? -reach.fromRight : gap + reach.fromLeft),
-      d: bezierLeaderPath({
-        startX: editorX,
-        startY: y,
-        endX: columnX,
-        endY: (adjustedPositions.get(ann.id) ?? top) + leaderCardInset,
-      }),
+      restX,
+      ends,
+      atRest,
+      toWords,
     };
   }),
 );
@@ -454,64 +473,64 @@ $effect(() => subscribeAnnotationActions());
 
      Stroke + dot fill are PER-AUTHOR (ADR-026), not per-side: matches the C4
      bundle (MarginFrame.svelte:135-137 — claude / user / fg-subtle). At rest a
-     line stops at the edge of the text, unless `leaders.lineReach` is "always"; the lit
-     one (`litLine`) is wider and runs on to its words. None is transparent in the
-     gap: at full strength the author colours are only about 3:1 on the page, so
-     any alpha would take a line under what WCAG 1.4.11 asks of a graphic.
+     line starts at the end of its row of text, unless `leaders.lineReach` is
+     "always"; the lit one (`litLine`) is wider and starts at its words. Each line is
+     ONE path with one width and color from end to end, so that it does not thin out
+     where it leaves the margin. A line to a card far away stops just past the text's edge
+     until it is lit (`restingLeaderPath`). None is transparent: at full strength the author
+     colours are only about 3:1 on the page, so any alpha would take a line under
+     what WCAG 1.4.11 asks of a graphic.
 
      Decorative only, so a line whose card has just been added and not yet
      spread from its neighbors is drawn for one tick to where the card starts. -->
 <svg data-testid="margin-leaders-{side}" aria-hidden="true" fill="none" style={leaderStyle}>
-  {#each leaderLines as { id, author, color, y, wordsX, d } (id)}
-    <path
-      data-annotation-id={id}
-      data-tandem-author={author}
-      {d}
-      stroke={color}
-      stroke-width="1.5"
-      stroke-linecap="round"
-    />
-    {#if leaders.lineReach === "always" && wordsX !== undefined}
-      <!-- Fainter than the part in the gap: it passes under words the
-           annotation is not about. -->
-      <line
+  {#each leaderLines as { id, author, color, y, restX, atRest, toWords } (id)}
+    {#if leaders.lineReach === "always" && toWords}
+      <path
         data-testid="margin-leader-run"
-        x1={wordsX}
-        x2={editorX}
-        y1={y}
-        y2={y}
+        data-annotation-id={id}
+        data-tandem-author={author}
+        d={restingLeaderPath(toWords)}
         stroke={color}
-        stroke-opacity="0.5"
+        stroke-width="1.5"
+        stroke-linecap="round"
       />
     {:else}
+      <path
+        data-annotation-id={id}
+        data-tandem-author={author}
+        d={restingLeaderPath(atRest)}
+        stroke={color}
+        stroke-width="1.5"
+        stroke-linecap="round"
+      />
       <circle
         data-testid="margin-anchor-dot"
         data-annotation-id={id}
         data-tandem-author={author}
-        cx={editorX}
+        cx={restX}
         cy={y}
         r="2.75"
         fill={color}
+        opacity={id === litLine?.id ? 0 : undefined}
       />
     {/if}
   {/each}
   {#if litLine}
-    {@const { color, y, wordsX, d } = litLine}
+    {@const { color, y, restX, ends, atRest, toWords } = litLine}
     <!-- The halo parts it from the lines it crosses. Only in the gap: under the
          text it would cover the underlines. -->
-    <path {d} class="leader-halo" />
+    <path d={bezierLeaderPath(ends)} class="leader-halo" />
     <g
       data-testid="margin-leader-lit"
-      data-reaches={wordsX !== undefined}
+      data-reaches={toWords !== undefined}
       stroke={color}
       stroke-width="2.25"
       stroke-linecap="round"
     >
-      <path {d} />
-      {#if wordsX !== undefined}
-        <line x1={wordsX} x2={editorX} y1={y} y2={y} />
-      {:else}
-        <circle cx={editorX} cy={y} r="2.5" fill={color} />
+      <path d={bezierLeaderPath(toWords ?? atRest)} />
+      {#if !toWords}
+        <circle cx={restX} cy={y} r="2.5" fill={color} />
       {/if}
     </g>
   {/if}
@@ -644,8 +663,6 @@ $effect(() => subscribeAnnotationActions());
   .leader-halo {
     stroke: var(--tandem-bg);
     stroke-width: 6px;
-    /* The round end covers the resting dot under it. */
-    stroke-linecap: round;
   }
   /* Wave F #4: hover affordance for margin bubbles. The inner AnnotationCard
      already shows ✎ Edit for pending cards, but the affordance was too

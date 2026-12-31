@@ -326,6 +326,8 @@ onDestroy(() => {
      expressible in a <style> block. */
   .aca-row {
     display: flex;
+    /* "Send to Assistant" is too wide for the 160px margin band beside another button. */
+    flex-wrap: wrap;
     gap: 4px;
     margin-top: 4px;
   }

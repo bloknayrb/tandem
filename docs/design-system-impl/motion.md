@@ -501,6 +501,8 @@ coupling is exactly what #917's margin-pressure work exists to avoid.
 words themselves, on mouse over or all the time, as the user chooses in Settings
 (`marginLineReach`). That is C4 extended, not the A6b scene: nothing is animated,
 and it lives in the scrolling layer, so scrolling the document moves nothing.
+At rest it starts at the end of its row of text, and it is one path with one
+width and color from there to the card.
 
 **A16b — highlight L→R wash: exempt.** Decorative sweep on applying a highlight
 colour. Its sibling half A16a was already dropped because the colour picker

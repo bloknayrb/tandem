@@ -14,6 +14,7 @@ import {
   _resetTandemSettingsSingletonForTests,
   createTandemSettings,
 } from "../../src/client/hooks/useTandemSettings.svelte.js";
+import { FULL_BESIDE_CARDS } from "../../src/client/layout/editor-stage.svelte.js";
 import {
   namedTextSize,
   TEXT_SIZE_PX,
@@ -127,6 +128,7 @@ describe("the text size on the page", () => {
     createTandemSettings().updateSettings({ textSize: "s" });
     flushSync();
     expect(css("--tandem-text-scale")).toBe("1");
+    expect(FULL_BESIDE_CARDS).toContain("var(--tandem-text-scale, 1)");
     for (const [name, width] of Object.entries(EDITOR_MEASURE_CH)) {
       if (name !== "full") expect(width).toContain("var(--tandem-text-scale, 1)");
     }
