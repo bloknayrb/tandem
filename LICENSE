@@ -52,8 +52,13 @@ Additional Use Grant: You may make production use of any version of the
                       "Individual self-hosting" means one natural person
                       running the Licensed Work on a device that person
                       controls, for that person's use only.
-Change Date:          Four years from the date each version of the
-                      Licensed Work is first made publicly available.
+Change Date:          For each version of the Licensed Work first made
+                      publicly available after version 1.5.1 was, two
+                      years from the date that version is first made
+                      publicly available. Version 1.5.1, and every
+                      version made publicly available before it, keeps
+                      the Change Date, if any, stated in the license
+                      text published with that version.
 Change License:       MIT License (SPDX identifier: MIT)
 
 For information about alternative licensing arrangements for the

@@ -415,7 +415,7 @@ describe("what goes in", () => {
       typeof commentsWritten
     >[0];
     // The worker sets `commentsLeft` on every reply, 0 when all were written.
-    const merged = { text: "", changed: true, notices: [], commentsLeft: 0 };
+    const merged = { text: "", changed: true, hidden: false, notices: [], commentsLeft: 0 };
     expect(commentsWritten(input, merged)).toBe(put);
     expect(commentsWritten(input, { ...merged, commentsLeft: 1, textOnly: true })).toEqual([]);
   });

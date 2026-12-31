@@ -386,6 +386,10 @@ pub(crate) struct TabContextMenuRequest {
     can_save: bool,
     /// Selects the fixed Save As label; no filename/path crosses IPC.
     save_as: bool,
+    /// A Markdown file on disk, which can be copied to Portable Markdown.
+    /// `default` so a webview that predates the field still opens the menu.
+    #[serde(default)]
+    can_copy_as_pmd: bool,
     can_copy_file_name: bool,
     /// The tab maps to a real on-disk file (not a scratchpad / upload) →
     /// Copy Path + Reveal are meaningful.
@@ -462,6 +466,11 @@ fn build_tab_context_menu_spec(req: &TabContextMenuRequest, target_os: &str) -> 
             "ctx:tab:save",
             if req.save_as { "Save As…" } else { "Save" },
             req.can_save,
+        ),
+        CtxItem::Custom(
+            "ctx:tab:pmdCopy",
+            "Save a Copy as Portable Markdown…",
+            req.can_copy_as_pmd,
         ),
         CtxItem::Custom(
             "ctx:tab:toggleSourceView",
@@ -914,6 +923,7 @@ mod tab_context_menu_tests {
             can_rename: true,
             can_save: true,
             save_as: false,
+            can_copy_as_pmd: true,
             can_copy_file_name: true,
             has_path,
             can_toggle_source_view: true,
@@ -1024,6 +1034,7 @@ mod tab_context_menu_tests {
                 "ctx:tab:closeRight",
                 "ctx:tab:rename",
                 "ctx:tab:save",
+                "ctx:tab:pmdCopy",
                 "ctx:tab:toggleSourceView",
                 "ctx:tab:copyFileName",
                 "ctx:tab:copyPath",
@@ -1084,6 +1095,7 @@ mod tab_context_menu_tests {
         assert!(r.can_close_others);
         assert!(!r.can_close_right);
         assert!(r.has_path);
+        assert!(!r.can_copy_as_pmd, "a request without the field still opens the menu");
     }
 }
 
@@ -1418,7 +1430,7 @@ mod context_menu_id_space_tests {
         }
 
         for target_os in ["macos", "windows", "linux"] {
-            for flags in 0u16..8192 {
+            for flags in 0u16..16384 {
                 walk(
                     &build_tab_context_menu_spec(
                         &TabContextMenuRequest {
@@ -1435,6 +1447,7 @@ mod context_menu_id_space_tests {
                             owner_release: flags & 1024 != 0,
                             owner_release_to_tandem: flags & 2048 != 0,
                             owner_assign: flags & 4096 != 0,
+                            can_copy_as_pmd: flags & 8192 != 0,
                             tandem_agent: TandemAgent::default(),
                         },
                         target_os,

@@ -283,9 +283,9 @@ describe("export paths are canonicalized on create-new, not only on overwrite", 
       await expect(convertToMarkdown(id)).rejects.toMatchObject({ code: "CONFLICT" });
     }, 120_000);
 
-    // The ordinary read-but-not-write folder: `findAvailablePath`'s `fs.access`
-    // says ENOENT (so the path reads as free), and the failure lands on
-    // `atomicWrite`. Unclassified it was a 423 over `/api`, whose body
+    // The ordinary read-but-not-write folder: `firstFree`'s probe
+    // says ENOENT (so the path reads as free), and the failure lands on the
+    // file `reserve` makes. Unclassified it was a 423 over `/api`, whose body
     // `sendApiError` overrides with "File is locked by another program."
     //
     // The Windows twin (`icacls /deny (WD,AD)`, errno EPERM) is in

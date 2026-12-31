@@ -162,7 +162,7 @@ let pressedOnBackdrop = false;
       aria-labelledby="comments-export-title"
       tabindex="-1"
       bind:this={dialogEl}
-      class="comments-export"
+      class="comments-export console-window"
       data-testid="comments-export-modal"
       onclick={(e) => e.stopPropagation()}
       onkeydown={(e) => {

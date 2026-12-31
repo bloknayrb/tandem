@@ -5,7 +5,7 @@
  *
  * Why this has to be a Windows spec, and a real-ACL one:
  *
- * `findAvailablePath`'s `fs.access` probe and `atomicWrite`'s write are two
+ * `firstFree`'s probe and the empty file `reserve` makes are two
  * mouths of ONE funnel — no write permission on the output directory — and
  * which of them fails first is a function of the ACL's SHAPE, not of the
  * cause. Measured on Windows 11 (26200), unprivileged:
@@ -19,7 +19,7 @@
  * fails forever.
  *
  * POSIX cannot stand in for it. It reports `EACCES` where Windows
- * reports `EPERM`, so the `EPERM` arm in `convert.ts` is reachable on Windows
+ * reports `EPERM`, so the `EPERM` arm in `new-file-beside.ts` is reachable on Windows
  * ONLY — it is not a defensive extra alongside `EACCES`, it is the whole of the
  * Windows path, and a future reader who deletes it as dead code breaks
  * permission reporting on the one platform ubuntu `check` cannot see.
@@ -34,9 +34,7 @@
  * Unlike its two siblings this spec stays under the global acl-win mock
  * (tests/setup/acl-win-mock.ts, #2390; `realAcl: false` in the runner's list):
  * the proof is the directly spawned `icacls /deny` and the errno mapping.
- * Convert snapshots a path it has just found free, so the doc-backup root
- * repair (acl-win's only route in) normally returns before running, and is
- * irrelevant to that mapping.
+ * Convert takes no backup of the new file, so nothing here reaches acl-win.
  */
 
 import { execFile } from "node:child_process";

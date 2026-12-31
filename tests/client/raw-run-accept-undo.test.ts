@@ -21,10 +21,10 @@
 
 import { render } from "@testing-library/svelte";
 import { Editor } from "@tiptap/core";
-import Collaboration from "@tiptap/extension-collaboration";
 import { afterEach, describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
+import { editorCollaboration } from "../../src/client/editor/extensions/collaboration";
 import type {
   UseAnnotationReviewParams,
   UseAnnotationReviewReturn,
@@ -66,7 +66,7 @@ function setup(md: string, ann: Partial<Annotation>) {
     ...ann,
   } as Annotation);
   const editor = new Editor({
-    extensions: [...buildSchemaExtensions(), Collaboration.configure({ document: ydoc })],
+    extensions: [...buildSchemaExtensions(), editorCollaboration(ydoc)],
   });
   live.push(editor);
   let api: UseAnnotationReviewReturn | undefined;

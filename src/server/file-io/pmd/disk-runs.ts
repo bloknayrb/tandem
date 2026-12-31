@@ -21,6 +21,7 @@ import {
   parseBody,
   treeRefs,
 } from "./blocks.js";
+import { pushAll } from "./push-all.js";
 import { isShortcutRef } from "./write-marks.js";
 
 /** What the disk body read as: its definitions, and what its references read as. */
@@ -222,7 +223,7 @@ function splitOdd(back: HtmlRun[], maps: RefMap[], before: DiskReads): string[] 
   for (const n of back) {
     if (readingOf(n) === undefined || before.spellings.has(n.value)) out.push(n.value);
     else if (!affordable(n.value, before)) return null;
-    else out.push(...(splitInto(n.value, maps, before) ?? [n.value]));
+    else pushAll(out, splitInto(n.value, maps, before) ?? [n.value]);
   }
   return out;
 }

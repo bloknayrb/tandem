@@ -101,3 +101,15 @@ for (const [name, width] of [
       .toBeGreaterThanOrEqual(-1);
   });
 }
+
+test("the share read follows the pages while they cover the text", async ({ page }) => {
+  await openPmd(page, 1200);
+  await page.getByTestId("pmd-view-switch-pages").click();
+  await expect(page.getByTestId("pmd-page").first()).toBeVisible({ timeout: 20_000 });
+  const read = page.locator(".console-progress > span");
+  await expect(read).toHaveText("0% read");
+  await page.getByTestId("pmd-pages-view").evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect(read).toHaveText("100% read");
+});

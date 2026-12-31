@@ -8,7 +8,7 @@ import { MAX_FILE_SIZE } from "../../shared/constants.js";
  */
 
 /** The whole file through the open handle, sized from its stat. */
-async function readAll(
+export async function readAll(
   handle: fs.FileHandle,
   stat: { mtimeMs: number; size: number },
 ): Promise<{ bytes: Buffer; stat: { mtimeMs: number; size: number } }> {

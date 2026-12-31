@@ -25,6 +25,7 @@ import type {
 import { atMapKey, sanitizeAnnotation } from "../../shared/sanitize";
 import type { Annotation, ClaudeAwareness, TandemMode } from "../../shared/types";
 import { trackFirstSync } from "../editor/first-sync";
+import { handFocusToEditor } from "../editor/focus-handover";
 import { liveEditorIsComposing, withCaretHeld } from "../editor/swap-caret";
 import type { ReplyBaseline } from "../notifications/thread-answer-detector";
 import {
@@ -846,11 +847,10 @@ export function createYjsSync(opts?: {
     const target = tabsState.find((t) => t.id === tabId);
     if (!target) return;
     const prevFileName = target.fileName;
+    handFocusToEditor(tabId); // The rename field goes.
 
-    // Optimistically update the visible label by reassigning the array with a
-    // fresh tab object — matching the reassign style handleDocumentList uses.
-    // The server broadcast reconciles fileName + filePath authoritatively (the
-    // metadata-drift path in handleDocumentList); on failure we revert + toast.
+    // Optimistically update the visible label with a fresh tab object.
+    // The server's broadcast reconciles it; on failure we revert + toast.
     const renameLocal = (name: string) =>
       tabsState.map((t) => (t.id === tabId ? { ...t, fileName: name } : t));
     tabsState = renameLocal(newName);

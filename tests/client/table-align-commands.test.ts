@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 
 import { Editor } from "@tiptap/core";
-import Collaboration from "@tiptap/extension-collaboration";
 import { CellSelection, TableMap } from "@tiptap/pm/tables";
 import { afterEach, describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
+import { editorCollaboration } from "../../src/client/editor/extensions/collaboration";
 import {
   normalizeAlignToWidth,
   parseAlignAttribute,
@@ -52,7 +52,7 @@ function boundEditor(markdown: string) {
   const ydoc = new Y.Doc();
   loadMarkdown(ydoc, markdown);
   const editor = new Editor({
-    extensions: [...buildSchemaExtensions(), Collaboration.configure({ document: ydoc })],
+    extensions: [...buildSchemaExtensions(), editorCollaboration(ydoc)],
   });
   live.push(editor);
   return { ydoc, editor };

@@ -544,6 +544,7 @@
         border-radius: var(--tandem-r-5);
         min-width: 256px;
         padding: var(--tandem-space-1);
+        overflow-y: auto;
         z-index: var(--tandem-z-popover);
         /* A20a (#798) — the menu lifts in from the cursor anchor. The container
            is created once and display-gated (none↔block in extension.ts), so a
@@ -803,6 +804,8 @@
         --tandem-lcars-pink: #ff99cc;
         /* Frame pieces and plain keys. Red itself marks errors and removal. */
         --tandem-lcars-trim: #cc6666;
+        /* Rules and quote bars in the document. */
+        --tandem-lcars-rule: #9999ff;
         --tandem-lcars-heading: #f2ac66;
         --tandem-lcars-warning: #ff9900;
         --tandem-font-sans: "Antonio", "SN Pro", "Inter Tight", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -901,8 +904,14 @@
         --tandem-lcars-green: #7fc4a8;
         --tandem-lcars-pink: #ff9fb5;
         --tandem-lcars-trim: #6d748c;
+        --tandem-lcars-rule: #6d748c;
         --tandem-lcars-heading: #80c8ec;
         --tandem-lcars-warning: #eebb55;
+        /* This set only (shell/console-slate.css): the dark panels, and white. */
+        --tandem-lcars-panel: #2f3749;
+        --tandem-lcars-panel-fg: #b4bbd0;
+        --tandem-lcars-white: #f3f4f7;
+        --tandem-lcars-pale: #d2d5df;
         --tandem-fg: #f3f4f7;
         --tandem-surface: #0b0d11;
         --tandem-surface-muted: #111419;

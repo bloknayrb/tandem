@@ -10,6 +10,7 @@
  * rather than only by where the save put it.
  */
 import { ownTable, type PmdBlock, parseBody } from "./blocks.js";
+import { pushAll } from "./push-all.js";
 
 export interface IndexedBlock {
   start: number;
@@ -64,7 +65,7 @@ export function declaredIds(blocks: PmdBlock[]): string[] {
   const out: string[] = [];
   const visit = (own: PmdBlock[]) => {
     for (const b of own) {
-      out.push(...(b.ids ?? []));
+      pushAll(out, b.ids ?? []);
       if (b.kind === "quote") visit(b.children);
       if (b.kind === "list") for (const it of b.items) visit(it.children);
     }

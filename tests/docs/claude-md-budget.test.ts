@@ -40,9 +40,9 @@ interface Budget {
 
 const BUDGETS: Record<string, Budget> = {
   "CLAUDE.md": { ceiling: 2324, measured: 2324 },
-  "src/CLAUDE.md": { ceiling: 2967, measured: 2967 },
+  "src/CLAUDE.md": { ceiling: 2963, measured: 2963 },
   "src/client/CLAUDE.md": { ceiling: 684, measured: 684 },
-  "src/server/CLAUDE.md": { ceiling: 5087, measured: 5087 },
+  "src/server/CLAUDE.md": { ceiling: 5081, measured: 5081 },
   "src-tauri/CLAUDE.md": { ceiling: 657, measured: 657 },
   "infra/CLAUDE.md": { ceiling: 279, measured: 279 },
   ".github/CLAUDE.md": { ceiling: 575, measured: 575 },

@@ -119,6 +119,7 @@ describe("AppDialogs hands each dialog its own values", () => {
       "HelpModal",
       "CompareModal",
       "CommentsExportModal",
+      "PmdCopyModal",
       "VersionHistoryModal",
       "IntegrationWizardModal",
       "FirstRunModelPickerModal",
@@ -156,8 +157,10 @@ describe("AppDialogs hands each dialog its own values", () => {
     expect(mountOf(MARKUP, tag)).toBe(mount);
   });
 
-  it("the only blocks are the wizard's, the model window's and the file-open dialog's", () => {
+  it("the only blocks are the .pmd copy's, the wizard's, the model window's and the file-open dialog's", () => {
     expect(MARKUP.match(/\{[#:/][^}]*\}/g)).toEqual([
+      "{#if docModals.pmdCopyTab}",
+      "{/if}",
       "{#if wizardLifecycle.show}",
       "{/if}",
       "{#if wizardLifecycle.modelPickerOpen}",

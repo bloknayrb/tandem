@@ -65,6 +65,13 @@ const HELPER_NAMES = new Set([
   "withBrowser",
   "transactForTest",
 ]);
+/**
+ * The one transaction that is its own origin, as `<file>:<origin argument>`.
+ * An undo's origin is the undo manager, as in Yjs's own `UndoManager`: that is
+ * how y-tiptap and the manager itself know an undo from an edit, so no helper
+ * can stand in for it.
+ */
+const OWN_ORIGIN_SITES = new Set(["src/client/editor/text-undo-manager.ts:um"]);
 const PARAM_NAMES = new Set(["origin", "transactionOrigin", "txnOrigin"]);
 const ORIGIN_TYPE_TEXTS = [
   "TransactionOrigin",
@@ -156,8 +163,8 @@ function scanFile(file: string): FileScan {
       if (tag === undefined) {
         findings.push({ kind: "untagged", file: rel, line: line + 1 });
       } else if (ts.isIdentifier(tag)) {
-        if (ORIGIN_NAMES.has(tag.text)) {
-          // Tagged with a known origin constant — clean.
+        if (ORIGIN_NAMES.has(tag.text) || OWN_ORIGIN_SITES.has(`${rel}:${tag.text}`)) {
+          // Tagged with a known origin constant, or the undo manager — clean.
         } else if (identifierIsForwardedOriginParam(tag)) {
           // Forwarded through a parameter shaped like an origin — clean.
         } else {

@@ -10,6 +10,8 @@
  * Linear in the file: one split, one pass.
  */
 
+import { pushAll } from "./push-all.js";
+
 export const PMD_SUPPORTED_VERSION = "0.1";
 
 /**
@@ -19,7 +21,7 @@ export const PMD_SUPPORTED_VERSION = "0.1";
  * main branch on weekdays and opens a "PMD spec:" PR that moves it; it never
  * merges one.
  */
-export const PMD_SPEC_COMMIT = "aad68c6774784d691399dc9e8d56916895a8176b";
+export const PMD_SPEC_COMMIT = "f9eb62ba6b1797c403675a2c0bd06a3ba322ded2";
 
 /** Section names in the order the spec requires them. */
 const ORDER = [
@@ -179,7 +181,8 @@ export function parseContainer(input: string): ParseContainerResult {
 export function serializeContainer(c: PmdContainer): string {
   const out: string[] = [c.header];
   for (const s of c.sections) {
-    out.push(s.marker, ...s.lines);
+    out.push(s.marker);
+    pushAll(out, s.lines);
   }
   out.push("%PMD:end");
   return `${out.join("\n")}\n`;
