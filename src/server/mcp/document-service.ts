@@ -2,10 +2,10 @@ import { randomUUID } from "node:crypto";
 import fs from "fs/promises";
 import path from "path";
 import {
-  AUTO_SAVE_FORMATS,
   CTRL_ROOM,
   EXPLICIT_SAVE_FORMATS,
   SAVEABLE_FORMATS,
+  savingOf,
   Y_MAP_ACTIVE_DOCUMENT_EPOCH,
   Y_MAP_ACTIVE_DOCUMENT_ID,
   Y_MAP_CHAT,
@@ -22,20 +22,16 @@ import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
 import { docHash } from "../annotations/doc-hash.js";
 import { dropAliasLedger, forgetKeyMismatchReports } from "../annotations/key-identity.js";
 import { moveCommentChoice } from "../annotations/pmd-comment-store.js";
+import { foldOldEnvelope } from "../annotations/rename-fold.js";
 import { closeStore, createStore } from "../annotations/store.js";
-import {
-  mergeEnvelopeForward,
-  migrateTombstoneLedger,
-  persistSnapshot,
-} from "../annotations/sync.js";
+import { migrateTombstoneLedger, persistSnapshot } from "../annotations/sync.js";
 import { carryThreadFieldsTrustOnRename } from "../annotations/thread-answers-trust.js";
-import { wireAnnotationStore } from "../documents/annotation-wiring.js";
+import { closeAnnotationStore, wireAnnotationStore } from "../documents/annotation-wiring.js";
 import { forgetClosed, rememberOnClose } from "../documents/closed-attribution.js";
 import { changedOnDiskSince, readPendingConflict } from "../documents/conflict.js";
 import {
   clearDirtyState,
   isDirty,
-  markClean,
   markCleanIfUnchanged,
   snapshotDirtyVersion,
 } from "../documents/dirty.js";
@@ -57,6 +53,7 @@ import {
   isWritableOnDisk,
   noteFileWritable,
 } from "../documents/read-only-file.js";
+import { renameBlocked } from "../documents/rename-blocked.js";
 import { leavesEditsBehind, settleFailedRestore } from "../documents/restore-failure.js";
 import { partitionByRestoreWindow, RESTORE_WINDOW_MS } from "../documents/restore-window.js";
 import { restoreScratchpads } from "../documents/scratchpad-session.js";
@@ -76,15 +73,14 @@ import { snapshotBeforeFirstWrite } from "../file-io/doc-backup.js";
 import { validateRenameFilename } from "../file-io/filename-safety.js";
 import { failedSave, savePmdBranch } from "./pmd-save-branch.js";
 import { EXTERNAL_CONFLICT_SKIP_REASON, type SaveResult, type SkipCode } from "./save-result.js";
+import { assertDocumentTargetSafe, expandedSaveTarget } from "./save-target.js";
 
 export type { SaveResult, SkipCode };
 export { EXTERNAL_CONFLICT_SKIP_REASON };
 
 import { atomicWrite, getAdapter } from "../file-io/index.js";
 import { flattenPlaintextBreaks } from "../file-io/plaintext-flatten.js";
-import { expandShortNames } from "../file-io/short-names.js";
 import { rearmWatch, recordSelfWrite, suppressNextChange, unwatchFile } from "../file-watcher.js";
-import { assertPathSafe } from "../integrations/apply.js";
 import { pushNotification } from "../notifications.js";
 import { onDocumentClosed } from "../ownership/lifecycle.js";
 import { captureCarriedOverChat, undoClientChatWrites } from "../ownership/records.js";
@@ -731,7 +727,7 @@ export async function saveDocumentAsToDisk(
   // under its own root) while the realpath/symlink walk still rejects any
   // symlinked component. UNC is rejected separately above.
   try {
-    assertPathSafe(typedResolved, { allowedRoots: [path.parse(typedResolved).root] });
+    assertDocumentTargetSafe(typedResolved);
   } catch (err) {
     // cr-6 (#1816 follow-up): `assertPathSafe`'s thrown message embeds the
     // absolute path it rejected ("Refusing to operate on symlinked path:
@@ -775,6 +771,8 @@ export async function saveDocumentAsToDisk(
   try {
     const doc = getOrCreateDocument(docId);
 
+    // Text typed from here on is not in the file: it keeps the document dirty.
+    let written = snapshotDirtyVersion(docId);
     const output = adapter.save(doc);
 
     // The file shouldn't exist yet (we're saving as new), but if it does,
@@ -831,26 +829,14 @@ export async function saveDocumentAsToDisk(
     // back. Flattening first meant a failed `atomicWrite` (permissions, ENOSPC,
     // vanished path) returned an error having already split the user's scratchpad
     // and re-anchored its annotations, with the document still `.md` and still
-    // unsaved. Found in review. It must still precede `saveSession` below, so the
-    // persisted snapshot matches the bytes on disk.
+    // unsaved. It must still precede the session below, which then matches the file.
     //
-    // `withInternal`, not `withFileSync`. The two have identical skip profiles, so
-    // this is a labelling choice — and per ADR-031 the helper choice IS the
-    // contract, which is why it is worth getting right. `FILE_SYNC_ORIGIN` means
-    // "an echo from the durable-annotation file-writer or the watcher reload path";
-    // this is a server-internal content restructure, which is what
-    // `INTERNAL_ORIGIN` enumerates. Neither generates channel events.
+    // `withInternal`, not `withFileSync`: a server-internal content restructure,
+    // not an echo from a file (ADR-031). Neither generates channel events.
     if (isPlaintextFormat(format)) {
+      const unchanged = snapshotDirtyVersion(docId) === written;
       withInternal(doc, () => flattenPlaintextBreaks(doc));
-    }
-
-    // Persist a session for the promoted path so a restart restores the
-    // newly-saved doc rather than dropping content on the floor.
-    try {
-      await saveSession(resolved, format, doc);
-    } catch (err) {
-      // Session persistence is best-effort; the disk write is the contract.
-      console.error("[SaveAs] saveSession failed for", resolved, err);
+      if (unchanged) written = snapshotDirtyVersion(docId); // The same bytes.
     }
 
     // Capture the pre-promote upload:// path BEFORE `addDoc` overwrites it.
@@ -861,7 +847,7 @@ export async function saveDocumentAsToDisk(
     // Promote in place — keep the Hocuspocus room ID, swap source/filePath/format.
     const fileName = path.basename(resolved);
     // The registry write cannot be deferred to where the broadcast used to sit:
-    // `markClean` below reads this entry's `source` via `isDirtyMirrorEligible`,
+    // `markCleanIfUnchanged` below reads this entry's `source` via `isDirtyMirrorEligible`,
     // and a stale "upload" would silently suppress the dirty mirror for a
     // now-real file. So the write stays here and the PUBLISH moves to the end of
     // the prepare block — otherwise clients would see the promoted identity
@@ -876,48 +862,57 @@ export async function saveDocumentAsToDisk(
     const promoted = updateDocumentWhenReady(
       { id: docId, filePath: resolved, format, readOnly: false, source: "file" },
       async () => {
-        // Refresh meta + dirty-tracking baseline. `withFileSync` is the right
-        // origin per ADR-031 — this is post-save bookkeeping (the file-writer
-        // echo), not user-intent (`withMcp`) and not setup (`withInternal`).
-        const meta = doc.getMap(Y_MAP_DOCUMENT_META);
-        const now = Date.now();
-        withFileSync(doc, () => {
-          meta.set("format", format);
-          meta.set("fileName", fileName);
-          meta.set(Y_MAP_SAVED_AT_VERSION, now);
-        });
+        try {
+          // Refresh meta + dirty-tracking baseline. `withFileSync` is the right
+          // origin per ADR-031 — this is post-save bookkeeping (the file-writer
+          // echo), not user-intent (`withMcp`) and not setup (`withInternal`).
+          const meta = doc.getMap(Y_MAP_DOCUMENT_META);
+          const now = Date.now();
+          withFileSync(doc, () => {
+            meta.set("format", format);
+            meta.set("fileName", fileName);
+            meta.set(Y_MAP_SAVED_AT_VERSION, now);
+          });
 
-        // Re-key the durable annotation store to the promoted path. Scratchpads
-        // open WITHOUT a file-sync context (openScratchpad skips wireAnnotationStore
-        // — ephemeral docs shouldn't orphan JSON on close). Once promoted to a real
-        // file, annotations SHOULD persist under `docHash(resolved)`, so wire the
-        // store now. wireAnnotationStore runs loadAndMerge (no prior on-disk state
-        // for a fresh path) and registers the file-sync context keyed to the new
-        // docHash, so annotations created post-promote serialize under the real
-        // path's key and reload on reopen-by-path. Best-effort: a wiring failure
-        // must not fail the save (the disk write is the contract), and the helper
-        // itself swallows + surfaces its own errors via the notification bus.
-        //
-        // Note (#827 review, flush Low): wireAnnotationStore → setFileSyncContext
-        // disposes any prior file-sync context with phase "close" WITHOUT flushing
-        // its debounced writes. For a SECOND Save-As on the same doc that would
-        // drop unflushed annotations — but the `source === "upload"` gate above
-        // closes that window: the first promote flips `source` to "file", so a
-        // second Save-As is rejected with NOT_PROMOTABLE before reaching here. The
-        // first promote is safe because a scratchpad/upload doc has no prior
-        // file-sync context to dispose (openScratchpad skips wireAnnotationStore).
-        await wireAnnotationStore(docId, doc, resolved);
+          // Re-key the durable annotation store to the promoted path. Scratchpads
+          // open WITHOUT a file-sync context (openScratchpad skips wireAnnotationStore
+          // — ephemeral docs shouldn't orphan JSON on close). Once promoted to a real
+          // file, annotations SHOULD persist under `docHash(resolved)`, so wire the
+          // store now. wireAnnotationStore runs loadAndMerge (no prior on-disk state
+          // for a fresh path) and registers the file-sync context keyed to the new
+          // docHash, so annotations created post-promote serialize under the real
+          // path's key and reload on reopen-by-path. Best-effort: a wiring failure
+          // must not fail the save (the disk write is the contract), and the helper
+          // itself swallows + surfaces its own errors via the notification bus.
+          //
+          // Note (#827 review, flush Low): wireAnnotationStore → setFileSyncContext
+          // disposes any prior file-sync context with phase "close" WITHOUT flushing
+          // its debounced writes. For a SECOND Save-As on the same doc that would
+          // drop unflushed annotations — but the `source === "upload"` gate above
+          // closes that window: the first promote flips `source` to "file", so a
+          // second Save-As is rejected with NOT_PROMOTABLE before reaching here. The
+          // first promote is safe because a scratchpad/upload doc has no prior
+          // file-sync context to dispose (openScratchpad skips wireAnnotationStore).
+          await wireAnnotationStore(docId, doc, resolved);
 
-        // The doc is now a real file — its channel observers were attached as an
-        // upload doc (uploadDoc: true → annotation/reply events suppressed). Re-
-        // attach as a non-upload doc so post-promote annotations reach Claude.
-        attachObservers(docId, doc);
+          // The doc is now a real file — its channel observers were attached as an
+          // upload doc (uploadDoc: true → annotation/reply events suppressed). Re-
+          // attach as a non-upload doc so post-promote annotations reach Claude.
+          attachObservers(docId, doc);
+        } finally {
+          // Clean, so autosave doesn't write the same bytes again (#851), unless
+          // someone typed during the save: then autosave writes that.
+          markCleanIfUnchanged(docId, written);
 
-        // The promoted doc's body was just written to disk, so its dirty baseline
-        // is the current content — clear the flag so the next autosave pass doesn't
-        // immediately re-write it (#851). attachObservers re-registered the body
-        // observer above (preserving the version counter), so mark clean here.
-        markClean(docId);
+          // So a restart restores it. Last (#1750), marked dirty when it holds
+          // text the file lacks: the upload's session, deleted below, is no backup.
+          try {
+            await saveSession(resolved, format, doc, { dirty: isDirty(docId) });
+          } catch (err) {
+            // Session persistence is best-effort; the disk write is the contract.
+            console.error("[SaveAs] saveSession failed for", resolved, err);
+          }
+        }
       },
     );
 
@@ -1017,8 +1012,7 @@ export async function saveDocumentToDiskRetryingLock(
  */
 export async function autoSaveAllToDisk(): Promise<void> {
   for (const [docId, state] of openDocs) {
-    if (state.source === "upload" || state.readOnly) continue;
-    if (!AUTO_SAVE_FORMATS.has(state.format)) continue;
+    if (savingOf(state) !== "by-itself") continue;
     // #851: skip docs with no unsaved body edits. Merely opening a file to view
     // it must not round-trip it through the serializer + rewrite it on disk.
     if (!isDirty(docId)) continue;
@@ -1031,28 +1025,6 @@ export async function autoSaveAllToDisk(): Promise<void> {
       console.error("[AutoSave] Unexpected error saving %s:", state.filePath, err);
     }
   }
-}
-
-/**
- * The save-as target with its existing 8.3 short components expanded, or the
- * typed string when the expansion fails or does not pass the checks the typed
- * string already passed (prefix screen, extension, symlink walk).
- */
-async function expandedSaveTarget(typed: string, expectedExt: string): Promise<string> {
-  const expanded = expandShortNames(typed, { allowMissingTail: true });
-  if (expanded.failed !== undefined) {
-    console.error("[Save As] could not expand the short name in", typed, expanded.failed);
-    return typed;
-  }
-  if (expanded.path === typed) return typed;
-  if (rejectUnsafeWindowsPrefix(expanded.path) !== null) return typed;
-  if (path.extname(expanded.path).toLowerCase() !== expectedExt) return typed;
-  try {
-    assertPathSafe(expanded.path, { allowedRoots: [path.parse(expanded.path).root] });
-  } catch {
-    return typed;
-  }
-  return expanded.path;
 }
 
 export interface RenameResult {
@@ -1141,7 +1113,7 @@ export async function renameDocument(docId: string, newName: string): Promise<Re
   // rename onto a protected file). Widen allowed-roots to the path's own fs
   // root — same as Save-As — since the user renames within their existing dir.
   try {
-    assertPathSafe(newPath, { allowedRoots: [path.parse(newPath).root] });
+    assertDocumentTargetSafe(newPath);
   } catch (err) {
     // #1816: `assertPathSafe`'s thrown message embeds the absolute path it
     // rejected ("Refusing to operate on symlinked path: <abs>"), and
@@ -1177,14 +1149,9 @@ export async function renameDocument(docId: string, newName: string): Promise<Re
   }
 
   // Share the per-doc save lock so auto-save / tandem_save can't race the rename.
-  if (savingDocs.has(docId)) {
-    return {
-      status: "error",
-      reason: "A save is in progress; try again.",
-      errorCode: "RENAME_IN_PROGRESS",
-    };
-  }
   const oldHash = docHash(oldPath);
+  const blocked = renameBlocked(savingDocs.has(docId), oldHash);
+  if (blocked) return blocked;
   const newHash = docHash(newPath);
   const format = docState.format;
 
@@ -1318,34 +1285,11 @@ export async function renameDocument(docId: string, newName: string): Promise<Re
     // envelope written next is tombstone-complete.
     migrateTombstoneLedger(oldHash, newHash);
 
-    // Fold 0 (#1040 × #1041 regression): the RMW snapshot below reads ONLY the
-    // live Y.Doc. A durable annotation that is NEWER in the OLD file envelope than
-    // in the live map (e.g. a note flushed at rev 2 then diverged to rev 1 via a
-    // `withInternal` write the durable-sync observer skipped) would be DROPPED by
-    // that pure-live snapshot, and the subsequent re-wire's `loadAndMerge` — now
-    // reading the clobbered new-hash envelope — finds nothing newer than live, so
-    // the file-newer record is lost on rename. Fold the OLD envelope's alive
-    // records forward into the live doc FIRST (file-wins by rev) so the winning
-    // record lands in the RMW snapshot. The old envelope still exists here (RMW
-    // step 2 removes it last). Best-effort: a read/merge failure must not flip the
-    // committed rename to "error" — at worst we degrade to the prior live-only
-    // snapshot. In the common case (live == file) this is an idempotent no-op.
-    // Safe FS sink (CodeQL js/path-injection): `oldPath` is the registry's
-    // server-managed `docState.filePath`, and the envelope is read/written under
-    // `docHash(oldPath)` — a fixed-length hash with no path component. No
-    // user-controlled string reaches this store's filesystem path; an alert here
-    // is a false positive (dismiss per issue #1042).
-    let oldFileMarked = false;
-    try {
-      const oldFile = await createStore(oldHash, { filePath: oldPath }).load();
-      oldFileMarked = oldFile.meta.threadAnswersTrusted === true;
-      mergeEnvelopeForward(doc, oldFile, newHash);
-    } catch (err) {
-      console.error("[Rename] old-envelope fold-forward failed for %s:", docId, err);
-    }
+    // Fold 0: what only the old file holds, before the snapshot below reads the doc.
+    const old = await foldOldEnvelope(doc, oldPath, newHash);
     // #2360: the thread fields' trust moves BEFORE the RMW snapshot, which carries
     // its marker, and only from a marked, trusted old envelope.
-    carryThreadFieldsTrustOnRename(oldHash, newHash, oldFileMarked);
+    carryThreadFieldsTrustOnRename(oldHash, newHash, old.marked);
     await moveCommentChoice(oldHash, newHash);
 
     // RMW step 1: write the NEW envelope from the live Y.Maps + migrated ledger,
@@ -1418,13 +1362,13 @@ export async function renameDocument(docId: string, newName: string): Promise<Re
     //     reports `wired:false` instead of swallowing silently). In both, the
     //     oldHash observer is still live and `rewired` is false, so the guard
     //     fires and the internal-throw steal vector is closed.
-    // clear() also drops any pending write the old store may still hold, so
+    // remove() also drops any pending write the old store may still hold, so
     // nothing re-creates it afterward.
     if (!rewired) {
       clearFileSyncContext(docId);
     }
     try {
-      await createStore(oldHash, { filePath: oldPath }).clear();
+      await old.remove();
     } catch (err) {
       console.error("[Rename] envelope RMW (remove old) failed for %s:", docId, err);
     }
@@ -1699,7 +1643,7 @@ export async function closeDocumentById(
   // registered the context under, so flushing it first is correct; it is a
   // harmless no-op for ephemeral docs that have no store.
   try {
-    await closeStore(docHash(docState.filePath));
+    await closeAnnotationStore(safeId, closingDoc, docState.filePath, !isDirty(safeId));
   } catch (err) {
     console.error("[Tandem] closeDocumentById: closeStore failed for %s:", safeId, err);
   }

@@ -345,6 +345,32 @@ describe("cleanupOrphanedAnnotationFiles — deterministic tombstones outlive th
     expect(await cleanupOrphanedAnnotationFiles()).toMatchObject({ cleaned: 1 });
   });
 
+  it("a kept .pmd file loses the document's text, once, and nothing else", async () => {
+    const hidden = annRecord({
+      id: IMPORT_ID,
+      author: "import",
+      type: "note",
+      audience: "private",
+      status: "dismissed",
+    });
+    const envelope = {
+      ...envelopeWithTombstones(HASH, FILE, []),
+      meta: { filePath: "/t/Report.pmd", lastUpdated: NOW },
+      annotations: [hidden],
+    };
+    const anchors = { text: "All of the document.", places: [[IMPORT_ID, 7, 10]] };
+    await writeStale(JSON.stringify({ ...envelope, anchors }));
+    expect(await cleanupOrphanedAnnotationFiles()).toMatchObject({ trimmed: 1, kept: 0 });
+    const bytes = await fs.readFile(target(), "utf-8");
+    expect(bytes).not.toContain("All of the document.");
+    expect(JSON.parse(bytes)).toEqual({
+      ...envelope,
+      annotations: [{ ...hidden, range: { from: 7, to: 10 } }],
+    });
+    await writeStale(bytes);
+    expect(await cleanupOrphanedAnnotationFiles()).toMatchObject({ trimmed: 0, kept: 1 });
+  });
+
   it("trims a stale envelope to its deterministic tombstones (#2009)", async () => {
     await writeStale(
       JSON.stringify({

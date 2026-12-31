@@ -128,7 +128,7 @@ function keepFocus() {
 </script>
 
 {#if review && (view.current || outcome)}
-  <section class="de" aria-label="The AI's direct edits" data-testid="direct-edits-bar" bind:this={bar}>
+  <section class="de console-bar" aria-label="The AI's direct edits" data-testid="direct-edits-bar" bind:this={bar}>
     {#if view.current && view.description}
       {@const { label, before, blocked } = view.description}
       <div class="de-row">

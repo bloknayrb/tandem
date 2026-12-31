@@ -689,18 +689,27 @@ describe("#2304 F — every /api POST names one body parser, after its gates", (
   });
 
   describe("a route only Tandem's own window may write", () => {
+    // Known members, so a change in how the refusal is written can't empty the list below.
     const OWN_WINDOW = [
       "/api/models",
       "/api/license/",
       "/api/acp/",
       apiPaths.API_DOCUMENT_MAKE_EDITABLE,
       apiPaths.API_PMD_COMMENTS,
+      apiPaths.API_PMD_COPY,
+      apiPaths.API_PMD_COPY_SAVE,
+      apiPaths.API_PMD_COPY_TEXT,
+      apiPaths.API_PMD_COPY_OPEN,
       codexContract.API_CODEX_WAKE,
     ];
+    // Any route with the refusal in one of its handlers, so a new one that has
+    // it only in front of the parser, or only behind it, fails below.
+    const refusesOthers = (h: unknown) => /refuse\w*NotOwnWindow/.test(String(h));
     const headers = { Origin: "http://127.0.0.1:1" };
     const ownWindowRoutes = () => {
-      const routes = postRoutes(server).filter(({ path }) =>
-        OWN_WINDOW.some((prefix) => path.startsWith(prefix)),
+      const routes = postRoutes(server).filter(
+        ({ path, handlers }) =>
+          OWN_WINDOW.some((prefix) => path.startsWith(prefix)) || handlers.some(refusesOthers),
       );
       for (const prefix of OWN_WINDOW) {
         expect(routes.some(({ path }) => path.startsWith(prefix))).toBe(true);

@@ -70,6 +70,7 @@ describe("buildTabMenuContext", () => {
       canRename: true,
       canSave: true,
       saveAs: false,
+      canCopyAsPmd: true,
       canCopyFileName: true,
       canToggleSourceView: true,
       sourceViewActive: true,
@@ -78,6 +79,7 @@ describe("buildTabMenuContext", () => {
       canRename: false,
       canSave: true,
       saveAs: true,
+      canCopyAsPmd: true,
     });
   });
 

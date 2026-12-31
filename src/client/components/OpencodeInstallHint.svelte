@@ -134,6 +134,10 @@ async function handleRecheck() {
     font-size: var(--tandem-text-sm);
     color: var(--tandem-fg-muted);
   }
+  /* Stated, or the browser's blue and purple show on every theme. */
+  .oih-text a {
+    color: var(--tandem-accent-fg-strong);
+  }
   .oih-cmd-row {
     display: flex;
     align-items: center;

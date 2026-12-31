@@ -24,10 +24,10 @@
 
 import { render } from "@testing-library/svelte";
 import { Editor } from "@tiptap/core";
-import Collaboration from "@tiptap/extension-collaboration";
 import { afterEach, describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
+import { editorCollaboration } from "../../src/client/editor/extensions/collaboration";
 import { useAnnotationReview } from "../../src/client/panels/useAnnotationReview.svelte";
 import { annotationToPmRange } from "../../src/client/positions";
 import UseAnnotationReviewHarness from "../../src/client/svelte-harness/UseAnnotationReviewHarness.svelte";
@@ -449,7 +449,7 @@ describe("#1486 follow-up: a neighboring annotation's relRange survives a struct
     map.set(stableAnn.id, stableAnn);
 
     const editor = new Editor({
-      extensions: [...buildSchemaExtensions(), Collaboration.configure({ document: ydoc })],
+      extensions: [...buildSchemaExtensions(), editorCollaboration(ydoc)],
     });
     live.push(editor);
 

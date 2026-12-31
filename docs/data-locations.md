@@ -57,7 +57,7 @@ Inside either directory:
 | Entry | What it holds |
 | --- | --- |
 | `sessions/` | Open-document session state (one JSON per document + the control room), used to restore your tabs on launch. A session not used for 30 days is deleted, unless it holds unsaved edits you haven't been told about; an empty `.told` file beside a session records when you were. With local models on (from v0.32.0), the control room's file also records which chat messages were sent while a local model answered chat, which were waiting for Claude when that began, and whether it is still going — message ids only, never text. The control room's file (open tabs and chat) is written within a few seconds of a change, and at shutdown. Its `closed/` folder holds one small file per file you closed that still has text in the AI's color or edits you have not finished reviewing: which lines had the color, as hashes and never as text, and, for up to 30 days, the text before and after each waiting edit. The colors go after a year. Old text and colors are removed when Tandem starts. To remove them yourself, use **Clear all…** under Saved sessions in the Open file dialog, or delete the folder while Tandem is closed. |
-| `annotations/` | The durable annotation store (one JSON per document hash) and its `store.lock`. A file nobody has written for 30 days is deleted at start-up, unless it records that you deleted a tutorial annotation or an imported Word comment: then it is cut down to that record and kept (#2009). |
+| `annotations/` | The durable annotation store (one JSON per document hash) and its `store.lock`. A file here also holds the document's text (up to 2,000,000 characters, not for an uploaded file), so its comments can be put back on their words when the document is opened again. That text goes when the document has no comments left, accepted and dismissed ones included. Deleting the document itself does not remove it, and nor does **Clear all…** under Saved sessions, which leaves your comments alone: to remove it at once, quit Tandem and delete this folder, which deletes your comments too. A file nobody has written for 30 days is deleted at start-up, unless it records that you deleted a tutorial annotation or an imported Word comment: then it is cut down to that record and kept (#2009), without the document's text. |
 | `doc-backups/` | Pre-overwrite snapshots of your documents — verbatim byte copies taken before Tandem's first write to a file each run (and before every restore Claude or the Version history makes, and before the next save after the conflict banner's Keep) — plus copies of unsaved edits a Claude reload, restore or close, a Version history restore or the conflict banner's Reload, discarded, or that belong to a document Tandem could not reopen (`-unsaved` in the name), and a `kept-unseen.json` listing the kept edits Claude's actions left that you have not been shown yet; restorable with any file manager (see [troubleshooting → Recovering a previous version](troubleshooting.md#recovering-a-previous-version-of-a-document)) |
 | `integrations.json` | Integration config; secrets are keychain references, not plaintext |
 | `local-model-settings.json` | Whether local models may comment on and suggest changes to your document (Settings → Models & chat). Written from v0.32.0. Missing or unreadable means off, and so does a file whose `version` is not exactly the one this build writes: a file written by a later build reads as off, can still be switched off from this build (its `version` and unknown keys are kept), and is never written as on by it (switching it on from this build lasts until Tandem restarts and is reported as not saved). |
@@ -67,12 +67,12 @@ Inside either directory:
 | `local-model-baseline.json` | A marker written once, the first time Tandem starts with local models switched on: it means "the model found then was taken as your starting point", so nobody is warned about a model saved before local models existed. Written from v0.32.0. Deleting it changes nothing unless `local-model-announced.json` is missing too, in which case the next start takes what it finds as the starting point again. |
 | `model-keys.json` | The API keys you saved for local models (Settings → Models & chat), in plain text, readable only by your user account. Each is stored with the server address it was typed for and is sent only there. Deleting the file removes every saved key; the models stay. If the file can't be read, Tandem changes nothing in it: delete it and enter the keys again. A key is removed when you remove it or its model. |
 | `pmd-comments.json` | For each `.pmd` file you answered for: whether the comments you make in Tandem go into the file, the name you gave them, and the ids Tandem wrote them under (that is how one you delete here later comes out of the file, and none of yours is taken for someone else's; deleting this file loses that). It holds a hash of the file's path, not the path, and no comment text. Missing or unreadable means Tandem asks again and puts nothing in meanwhile. |
-| `managed-agent.json` | Which assistant Tandem runs itself: Claude Code or OpenCode (Settings → AI Assistant → Assistant Tandem runs). Missing or unreadable means Claude. |
+| `managed-agent.json` | Which assistant Tandem runs itself: Claude Code, OpenCode or Codex (Settings → AI Assistant → Assistant Tandem runs). Missing or unreadable means Claude. |
 | `acp-settings.json` | How the OpenCode that Tandem runs starts: automatically, when you click Start, or off, and after how long idle it stops. Missing or unreadable means automatically. |
 | `acp-settings-codex.json` | The same for Codex. |
 | `acp-workdir/` | The empty folder that agent runs in. Tandem puts nothing there. OpenCode keeps its own history in its own data folder, including the text it read from your documents. |
 | `launcher-settings.json` | How Tandem's own Claude starts and how long it runs (Settings → AI Assistant → Tandem's Claude, #2195). Deleting it restores the defaults: start automatically, keep running. |
-| `v1-walkthrough.json` | **From the next release.** Whether you have been through the setup wizard on v1.0 (#2198). Not written before v1.0, unless `TANDEM_FORCE_V1_WALKTHROUGH=1` is set for release-candidate testing. Written once, when you click **Keep this setup** or an Apply succeeds. Until it exists, every launch of a v1.0 release opens the wizard and holds Tandem's Claude until you confirm. Deleting it brings the walkthrough back on the next launch; an unreadable one is treated as done. |
+| `v1-walkthrough.json` | Whether you have been through the setup wizard on v1.0 (#2198). No version before 1.0 writes it, unless `TANDEM_FORCE_V1_WALKTHROUGH=1` is set for release-candidate testing. Written once, when you click **Keep this setup** or an Apply succeeds. Until it exists, every launch of a v1.0 or later release opens the wizard and holds Tandem's Claude until you confirm. Deleting it brings the walkthrough back on the next launch; an unreadable one is treated as done. |
 | `first-run-greeting.json` | Whether Tandem's own Claude still owes you its one-time hello in the chat panel (#2197): written `owed` on a first install and on the first run of v1.0, `done` once the hello arrives. Deleting it does not bring the hello back on its own; it is armed again only on a first install or the first run of v1.0. |
 | `launcher/` | Written since multi-session ownership was switched on (#2358 PR 3a; ADR-054's flip). Two short-lived files per start of Tandem's own Claude: `tandem-run-mcp-<32 hex>.json` (the Tandem entry that Claude starts with, holding a per-start secret, the owner handle) and `tandem-run-settings-<32 hex>.json` (which Tandem plugin entries that Claude starts with switched off). The first is deleted once Claude connects with it, both when that Claude stops, and any left over from a crash (older than an hour) when Tandem next starts. The folder must be yours, not a link: if it is not, Claude starts without them, as before. Deleting the folder is safe while Tandem is stopped. On Windows, a `launcher/` created by Tandem run as administrator stays owned by Administrators, so a later normal run never uses it: delete the folder. |
 | `launcher-session.json` | The conversation Tandem's own Claude resumes, and the folder it was started in. Deleting it makes the next start a fresh conversation. |
@@ -82,7 +82,7 @@ Inside either directory:
 | `license.json` | **Your activated license.** Contains the signed blob, which carries your email address — the only identity information Tandem writes to disk. To remove it, use Settings → License → **Remove license** or `tandem deactivate` (#1943) rather than deleting it by hand: both also clear `license-grace.json`, and nothing is sent anywhere. Either way, getting it back means re-activating from the key you were emailed. |
 | `license-grace.json` | The licence grace period's record (#2231): when each installed license file first failed its check, keyed by a SHA-256 of the file's contents (`0o600` on POSIX). Written only on a build where licensing is enforced, never by a dark build; cleared when a license verifies and by Remove license. Deleting it restarts a grace period, exactly as deleting `trial.json` restarts the trial — it is no stronger than the trial clock. |
 | `trial.json` | The trial clock's start timestamp. Deleting it restarts the trial (the clock is deliberately soft — see [ADR-040](decisions.md#adr-040-audience-and-monetization-individuals-same-canvas-moat-free-beta-to-one-time-license)). This file and `license.json` both live under `TANDEM_APP_DATA_DIR`, so pointing that variable at a new directory presents a fresh trial and an apparently-unlicensed device. |
-| `.backups/` | Backups of `~/.claude.json` and the Claude Desktop config, taken before Tandem rewrote an entry you had customized, named `claude-json-<YYYYMMDD-HHMMSS>-<id>.json`, and of `~/.claude.json` before the startup sweep rewrites it (since #2358 PR 2b: the switch to the bridge and its repairs), named `sweep-claude-json-<YYYYMMDD-HHMMSS>-<id>.json` (written first as `….json.part` and renamed once filled; a leftover `.part` from a killed run is removed by a later start once it is an hour old). The three most recent of each kind are kept, so three later sweep repairs push out the copy taken before the first switch. They hold the config's tokens, so they are user-only |
+| `.backups/` | Backups of `~/.claude.json` and the Claude Desktop config, taken before Tandem rewrote an entry you had customized, named `claude-json-<YYYYMMDD-HHMMSS>-<id>.json`, of OpenCode's `opencode.json` and Codex's `config.toml` before Tandem changes them (`opencode-json-…` and `codex-toml-…`), and of `~/.claude.json` before the startup sweep rewrites it (since #2358 PR 2b: the switch to the bridge and its repairs), named `sweep-claude-json-<YYYYMMDD-HHMMSS>-<id>.json` (written first as `….json.part` and renamed once filled; a leftover `.part` from a killed run is removed by a later start once it is an hour old). The three most recent of each kind are kept, so three later sweep repairs push out the copy taken before the first switch. They hold the config's tokens, so they are user-only |
 | `.broken-backups/` | Quarantined copies of Tandem's own malformed config files (user-only permissions): `integrations.json` (named `integrations-…`) and the bring-your-own-model store (named `models-…`). Claude's config files are never copied here — a malformed Claude config is refused and left untouched |
 | `last-seen-version` | Drives the "what's new" changelog on upgrade |
 | `autostart-seen` | Linux only, and only with start-at-login enabled — marks that a login launch has happened |
@@ -105,7 +105,7 @@ remove that file for you; it is safe to delete.
 ### Who can read these folders
 
 `sessions/`, `annotations/` and `doc-backups/` hold copies of your documents' content (a session
-is the whole open document; its `closed/` folder can hold passages the AI changed; an annotation file quotes the text each comment is anchored to; a
+is the whole open document; its `closed/` folder can hold passages the AI changed; an annotation file holds the document's text too, once it has a comment; a
 backup is a byte copy). They are private to your account (on Windows, within the limits below):
 
 - **macOS and Linux:** the three folders are `0700` (only you can list or open anything inside),
@@ -205,8 +205,8 @@ consequence is that a secret has to be re-entered, not that it leaks.
 
 ## If you buy a license: what the seller keeps
 
-Nothing on this page so far leaves your computer. Buying a license (from v1.0;
-nothing is on sale during the beta) puts your details in four places outside it:
+Nothing on this page so far leaves your computer. Buying a license puts your
+details in four places outside it:
 
 | Where | What | Who holds it |
 | --- | --- | --- |
@@ -248,6 +248,8 @@ These are what go stale if you delete Tandem without cleaning up:
 - OpenCode's settings folder (`~/.config/opencode/`, or under `XDG_CONFIG_HOME`), if you
   connected OpenCode: the `tandem` entry under `mcp` in `opencode.json`, and the plugin
   `plugins/tandem-wake.js` (or `plugins/tandem-wake.off`, if you switched it off). A plugin left behind does nothing until OpenCode uses a Tandem tool.
+- Codex's `config.toml` (in `$CODEX_HOME`, default `~/.codex`), if you connected Codex: the
+  `tandem` entry under `mcp_servers`. It holds no token.
 - Windows only, and only if you enabled Cowork in v0.28.0 or earlier:
   `Tandem Cowork*` firewall rules and Cowork plugin registration entries (see
   [below](#if-you-enabled-cowork-in-an-earlier-version)).
@@ -315,7 +317,7 @@ to retire it.
 entries, `cowork-meta.json` and the start-at-login registration, and it attempts
 the `Tandem Cowork*` firewall rules (deleting those needs an administrator, which
 the uninstaller is not). The MCP entries in `~/.claude.json` and the Claude Desktop config,
-the bundled skill at `~/.claude/skills/tandem/` and what Tandem added to OpenCode are **not** touched — that
+the bundled skill at `~/.claude/skills/tandem/` and what Tandem added to OpenCode and Codex are **not** touched — that
 half lives in the npm CLI, whose bundle the desktop app does not ship. So run
 the command below yourself as well if you want no traces. The automatic scrub is
 also skipped during an *upgrade* (the installer runs the old uninstaller to
@@ -343,9 +345,9 @@ when run as administrator, the firewall rules). It **deliberately
 leaves your data**: the app-data directory (your sessions, annotations, and
 document backups) and the keychain entries stay until you delete them
 yourself — uninstalling must never be the thing that destroys a backup you
-need next week. That includes `.backups/`: its `claude-json-*` and `sweep-claude-json-*` files are
-copies of `~/.claude.json` and the Claude Desktop config, so they can hold tokens and other
-MCP servers' credentials. Delete that folder too if you want those copies gone. The one exception is `%LOCALAPPDATA%\tandem\Data\cowork-meta.json`,
+need next week. That includes `.backups/`: its files are
+copies of `~/.claude.json`, the Claude Desktop config and the OpenCode and Codex settings, so they can
+hold tokens and other MCP servers' credentials. Delete that folder too if you want those copies gone. The one exception is `%LOCALAPPDATA%\tandem\Data\cowork-meta.json`,
 which the Windows desktop uninstaller's own scrub deletes; this command leaves it.
 
 ### Full manual cleanup
@@ -367,7 +369,8 @@ On a Linux AppImage, Claude Code's `tandem` entry runs the bridge copy in `bin/<
    `"tandem-channel"`, if present) keys under `"mcpServers"`. Do the same in
    `claude_desktop_config.json` if you use Claude Desktop.
 4. Delete `~/.claude/skills/tandem/`. If you connected OpenCode, delete
-   `plugins/tandem-wake.js` and the `tandem` entry in its settings folder too.
+   `plugins/tandem-wake.js` and the `tandem` entry in its settings folder too. If you connected
+   Codex, delete the `tandem` entry from its `config.toml`.
 5. Remove the three keychain services (`tandem`, `tandem-integrations`,
    `tandem-models`) with your OS's credential manager. Any of them may simply
    not be there — see the note above.

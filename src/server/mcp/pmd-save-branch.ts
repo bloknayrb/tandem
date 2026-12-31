@@ -7,19 +7,27 @@
 import type * as Y from "yjs";
 import { Y_MAP_DOCUMENT_META, Y_MAP_EXTERNAL_CONFLICT } from "../../shared/constants.js";
 import { withMcp } from "../../shared/origins.js";
+import { docHash } from "../annotations/doc-hash.js";
 import {
   type CommentChoice,
   commentChoice,
   recordCommentIds,
 } from "../annotations/pmd-comment-store.js";
+import { isEnvelopeUnread } from "../annotations/unread-envelope.js";
 import { readPendingConflict } from "../documents/conflict.js";
 import { markCleanIfUnchanged, snapshotDirtyVersion } from "../documents/dirty.js";
+import {
+  hiddenTextIsNews,
+  hiddenTextIsTold,
+  tellHiddenText,
+} from "../documents/hidden-text-told.js";
 import { mirrorCommentChoice } from "../documents/pmd-comment-choice.js";
 import { syncFileComments } from "../documents/pmd-comments-in.js";
 import { countOutgoing, outgoingComments } from "../documents/pmd-comments-out.js";
-import { PmdSaveRefusal, savePmdToDisk } from "../documents/pmd-save.js";
+import { type PmdSaveOutcome, PmdSaveRefusal, savePmdToDisk } from "../documents/pmd-save.js";
 import { endReadOnlyFileEpisode } from "../documents/read-only-file.js";
 import type { OpenDoc } from "../documents/registry.js";
+import { hiddenTextNotice } from "../file-io/pmd/hidden-text.js";
 import { saveSession } from "../session/manager.js";
 import { EXTERNAL_CONFLICT_SKIP_REASON, type SaveResult } from "./save-result.js";
 
@@ -98,6 +106,32 @@ function heldNotice(held: number): string[] {
 }
 
 /**
+ * Only the user's own save touches the file's comments, once they have answered
+ * whether theirs go in (`pmd-comment-store.ts`). Claude's never does. Nor does
+ * one that lacks the saved comments, since it would take them out of the file.
+ */
+function commentsTouched(filePath: string, byUser: boolean) {
+  return {
+    answered: byUser ? commentChoice(filePath) : undefined,
+    mayTouch: byUser && !isEnvelopeUnread(docHash(filePath)),
+  };
+}
+
+/**
+ * What a save says of hidden text in the file. Claude's save answers Claude,
+ * and says so each time: Claude never hears what the user is told. The user
+ * sees nothing of that answer, so what is news to them goes to the editor.
+ */
+function hiddenNotice(doc: Y.Doc, filePath: string, r: PmdSaveOutcome, toClaude: boolean) {
+  if (r.kind === "skipped") return [];
+  const news = hiddenTextIsNews(doc, r.hidden);
+  const holds = r.kind === "unchanged" ? "holds" : "now holds";
+  if (news && toClaude) tellHiddenText(doc, holds, filePath);
+  else if (news) hiddenTextIsTold(doc);
+  return (toClaude ? r.hidden : news) ? [hiddenTextNotice(`The file ${holds}`)] : [];
+}
+
+/**
  * The `.pmd` branch of `saveDocumentToDisk`: a result to return now (skipped, or
  * saved with nothing to write), or the notices of a write to finish as usual.
  */
@@ -115,9 +149,8 @@ export async function savePmdBranch(
     source: "auto-save" | "manual" | "mcp";
   },
 ): Promise<{ done: SaveResult } | { notices?: string[] }> {
-  // Only the user's own save touches the file's comments, once they have said
-  // whether theirs go in (`pmd-comment-store.ts`). Claude's never does.
-  const choice = source === "manual" ? commentChoice(docState.filePath) : undefined;
+  const { answered, mayTouch } = commentsTouched(docState.filePath, source === "manual");
+  const choice = mayTouch ? answered : undefined;
   const ids = await notedFor(doc, docState.filePath, choice);
   // No await from here to `savePmdToDisk`'s own snapshot of the tree.
   const out = placed(doc, choice, ids);
@@ -129,14 +162,15 @@ export async function savePmdBranch(
       : (r.reason ?? "File modified externally");
     return { done: { status: "skipped", reason, skipCode: r.skipCode } };
   }
+  r.notices.push(...hiddenNotice(doc, docState.filePath, r, source === "mcp"));
   // A comment whose place was not known while the text differed from the file's
   // has one again, and the save may have moved others.
   syncFileComments(id, docState.filePath);
-  if (source === "manual") {
+  if (mayTouch) {
     mirrorCommentChoice(doc, docState.filePath, choice ? undefined : waiting(doc));
   }
   if (out) r.notices.push(...heldNotice(out.held));
-  else if (choice) r.notices.push("The comments in the file were left as they are.");
+  else if (answered) r.notices.push("The comments in the file were left as they are.");
   const notices = r.notices.length > 0 ? r.notices : undefined;
   if (r.kind === "unchanged") {
     // Nothing written: the file already holds this text, so the saved-at

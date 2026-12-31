@@ -282,6 +282,8 @@ const FAN_IN = [
   "server/acp/permission-view.ts -> server/documents/open.ts (value) x1",
   "server/bootstrap/hocuspocus-lifecycle.ts -> server/documents/crash-saves.ts (value) x1",
   "server/bootstrap/hocuspocus-lifecycle.ts -> server/documents/dirty.ts (value) x1",
+  // A swapped-in Y.Doc keeps what the user was told of its file.
+  "server/bootstrap/hocuspocus-lifecycle.ts -> server/documents/hidden-text-told.ts (value) x1",
   "server/bootstrap/hocuspocus-lifecycle.ts -> server/documents/registry.ts (value) x1",
   "server/events/observers/ctrl-meta.ts -> server/documents/registry.ts (value) x1",
   "server/events/queue.ts -> server/documents/dirty.ts (value) x1",
@@ -312,7 +314,6 @@ const FAN_IN = [
   "server/mcp/close-keep.ts -> server/documents/dirty.ts (value) x1",
   "server/mcp/close-keep.ts -> server/documents/keep-unsaved.ts (value) x1",
   "server/mcp/close-keep.ts -> server/documents/registry.ts (type) x1",
-  "server/mcp/convert.ts -> server/documents/open.ts (value) x1",
   "server/mcp/document-service.ts -> server/documents/dirty.ts (value) x1",
   // x2: document-service.ts both imports from the registry AND re-exports
   // fifteen of its symbols. That facade is why callers spent two units
@@ -320,6 +321,7 @@ const FAN_IN = [
   // the open path look like it depended on a subsystem it does not touch.
   // The deduped version of this list could not see the second statement.
   "server/mcp/document-service.ts -> server/documents/registry.ts (value) x2",
+  "server/mcp/document-service.ts -> server/documents/rename-blocked.ts (value) x1",
   "server/mcp/document.ts -> server/documents/open.ts (value) x1",
   // The reload family's four consumers, reaching it by its name on the seam.
   //
@@ -348,6 +350,16 @@ const FAN_IN = [
   //
   // Which symbols each may take is a separate, narrower question, kept in
   // `tests/server/documents-open.test.ts`'s SANCTIONED map.
+  // A document's content as a new file (a `.pmd` copy, Save As on a `.pmd`):
+  // whether a tab has the name, and the open of what was written.
+  "server/mcp/new-file-tab.ts -> server/documents/open.ts (value) x1",
+  "server/mcp/new-file-tab.ts -> server/documents/registry.ts (value) x1",
+  "server/mcp/new-file-tab.ts -> server/documents/stranded-edits.ts (value) x1",
+  // The .pmd copy of a .md file: the open original, and whether it is Tandem's own file.
+  "server/mcp/pmd-copy.ts -> server/documents/editable-tier.ts (value) x1",
+  "server/mcp/pmd-copy.ts -> server/documents/registry.ts (value) x1",
+  // Whether the user has yet to hear that the saved file holds hidden text.
+  "server/mcp/pmd-save-branch.ts -> server/documents/hidden-text-told.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/pmd-comment-choice.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/pmd-comments-in.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/pmd-comments-out.ts (value) x1",
@@ -451,6 +463,7 @@ const FAN_OUT = [
   "server/documents/pmd-comments-in.ts -> server/annotations/pmd-comment-store.ts (value) x1",
   "server/documents/pmd-comments-in.ts -> server/annotations/schema.ts (value) x1",
   "server/documents/pmd-comments-in.ts -> server/annotations/sync.ts (value) x1",
+  "server/documents/pmd-comments-in.ts -> server/annotations/unread-envelope.ts (value) x1",
   "server/documents/pmd-comments-in.ts -> server/file-io/md-parse.ts (value) x1",
   "server/documents/pmd-comments-in.ts -> server/file-io/mdast-ydoc.ts (value) x1",
   "server/documents/pmd-comments-in.ts -> server/file-io/pmd-adapter.ts (value) x1",
@@ -480,6 +493,14 @@ const FAN_OUT = [
   "server/documents/pmd-comments-out.ts -> shared/types.ts (type) x1",
   "server/documents/pmd-save.ts -> server/file-io/pmd/comments-out.ts (type) x1",
   "server/documents/pmd-save.ts -> server/file-io/regular-file.ts (value) x1",
+  // What no window was there to hear is read again, and said, when one connects.
+  "server/documents/hidden-text-told.ts -> server/file-io/index.ts (value) x1",
+  "server/documents/hidden-text-told.ts -> server/file-io/pmd/hidden-text.ts (value) x1",
+  "server/documents/hidden-text-told.ts -> server/file-io/regular-file.ts (value) x1",
+  "server/documents/hidden-text-told.ts -> server/notifications.ts (value) x1",
+  "server/documents/hidden-text-told.ts -> server/yjs/provider.ts (value) x1",
+  "server/documents/hidden-text-told.ts -> shared/paths.ts (value) x1",
+  "server/documents/hidden-text-told.ts -> shared/utils.ts (value) x1",
   "server/documents/populate.ts -> server/events/queue.ts (value) x1",
   "server/documents/populate.ts -> server/file-io/index.ts (value) x1",
   "server/documents/populate.ts -> server/notifications.ts (value) x1",
@@ -491,6 +512,11 @@ const FAN_OUT = [
   "server/documents/annotation-wiring.ts -> server/annotations/rename-recovery.ts (value) x1",
   "server/documents/annotation-wiring.ts -> server/annotations/store.ts (value) x1",
   "server/documents/annotation-wiring.ts -> server/annotations/sync.ts (value) x1",
+  "server/documents/annotation-wiring.ts -> server/annotations/unread-envelope.ts (value) x1",
+  "server/documents/annotation-wiring.ts -> server/startup-notices.ts (value) x1",
+  // Why a document can't be renamed for the moment.
+  "server/documents/rename-blocked.ts -> server/annotations/unread-envelope.ts (value) x1",
+  "server/documents/annotation-wiring.ts -> server/events/file-sync-registry.ts (value) x1",
   "server/documents/annotation-wiring.ts -> server/events/queue.ts (value) x1",
   // #1800: the fallback-anchor repair helper. ONE statement covering both
   // symbols (collectAnnotations + refreshAllRanges re-exported from one
@@ -560,6 +586,8 @@ const FAN_OUT = [
   // #2400: the 8.3 short-name expansion `resolveAndValidatePath` runs after its
   // UNC screens. The only filesystem behaviour that change added.
   "server/documents/open.ts -> server/file-io/short-names.ts (value) x1",
+  // Its path screens: the prefix, and where a link in the path leads.
+  "server/documents/open.ts -> server/file-io/screened-real-path.ts (value) x1",
   // Two edges from the seam back into mcp/, both ADR-034 residue: format
   // detection/id derivation, and the welcome-doc tutorial annotations.
   "server/documents/open.ts -> server/mcp/document-model.ts (value) x1",
@@ -586,6 +614,8 @@ const FAN_OUT = [
   "server/documents/block-count.ts -> server/file-io/index.ts (type) x1",
   // #2621 review: an over-limit session's edits are kept as
   // a backup (the adapter serializes them, a notice says where they went).
+  // Whether a file is in the install folder, by name.
+  "server/documents/editable-tier.ts -> server/file-io/path-below.ts (value) x1",
   "server/documents/editable-tier.ts -> server/file-io/short-names.ts (value) x1",
   "server/documents/editable-tier.ts -> server/mcp/repo-files.ts (value) x1",
   "server/documents/editable-tier.ts -> server/platform.ts (value) x1",
@@ -630,7 +660,18 @@ const FAN_OUT = [
   "server/documents/stranded-edits.ts -> shared/utils.ts (value) x1",
   // PR 2816 review: a file closed at the model-6 upgrade has no session, so its
   // old text is read from the file and checked against the envelope's hash.
+  // Places a closed file's comments by the text kept in its annotation file,
+  // so it reads that file's field, the document's flat text and the resolver.
+  "server/documents/closed-file-anchors.ts -> server/annotations/anchor-text.ts (value) x1",
+  "server/documents/closed-file-anchors.ts -> server/annotations/doc-hash.ts (value) x1",
+  "server/documents/closed-file-anchors.ts -> server/annotations/schema.ts (type) x1",
+  "server/documents/closed-file-anchors.ts -> server/mcp/document-model.ts (value) x1",
+  "server/documents/closed-file-anchors.ts -> server/positions.ts (value) x1",
+  "server/documents/closed-file-anchors.ts -> shared/constants.ts (value) x1",
+  "server/documents/closed-file-anchors.ts -> shared/sanitize.ts (value) x1",
+  "server/documents/closed-file-anchors.ts -> shared/types.ts (type) x1",
   "server/documents/stale-session-anchors.ts -> server/annotations/doc-hash.ts (value) x1",
+  "server/documents/stale-session-anchors.ts -> server/annotations/schema.ts (value) x1",
   "server/documents/stale-session-anchors.ts -> server/annotations/store.ts (value) x1",
   "server/documents/stale-session-anchors.ts -> server/file-io/line-endings.ts (value) x1",
   "server/documents/stale-session-anchors.ts -> server/file-io/markdown.ts (value) x1",
@@ -696,6 +737,7 @@ const FAN_OUT = [
   // the annotation hash, the migration log and the position module. It reads
   // `sanitizeAnnotation` from `shared/sanitize.ts` directly, so the watcher's
   // old `-> mcp/annotations.ts` edge is gone rather than moved.
+  "server/documents/reload-remap.ts -> server/annotations/anchor-text.ts (value) x1",
   "server/documents/reload-remap.ts -> server/annotations/doc-hash.ts (value) x1",
   "server/documents/reload-remap.ts -> server/annotations/key-identity.ts (value) x1",
   "server/documents/reload-remap.ts -> server/annotations/legacy-envelope.ts (value) x1",
@@ -719,9 +761,11 @@ const FAN_OUT = [
   "server/documents/reload-remap.ts -> shared/positions/types.ts (value) x1",
   "server/documents/reload-remap.ts -> shared/sanitize.ts (value) x1",
   "server/documents/reload-remap.ts -> shared/snapshot.ts (value) x1",
-  "server/documents/reload-remap.ts -> shared/detached.ts (value) x1",
+  "server/documents/reload-remap.ts -> shared/surrogates.ts (value) x1",
   "server/documents/reload-remap.ts -> shared/types.ts (type) x1",
   // Text a reload took away, found again by the one that brings it back (1.5).
+  "server/documents/touched-hunks.ts -> shared/detached.ts (value) x1",
+  "server/documents/touched-hunks.ts -> shared/surrogates.ts (value) x1",
   "server/documents/touched-hunks.ts -> shared/cuts-word.ts (value) x1",
   "server/documents/touched-hunks.ts -> shared/positions/types.ts (value) x1",
   "server/documents/touched-hunks.ts -> shared/snapshot.ts (value) x1",

@@ -126,12 +126,12 @@ function stepByMarker(job: Job, marker: string): { index: number; step: Step } {
  * tauri-webdriver.yml, which held one; `vitest-windows`, #2397, added a
  * seventh, and deleting the `ownership-flag-on` job after the ownership
  * flip, #2358, took one away; `perf-harness-smoke`, #1825, added one back. Splitting `check`,
- * `coverage` and `vitest-windows` into shards added four, release-trial.yml one,
+ * `coverage` and `vitest-windows` into shards added four, release-trial.yml two,
  * `node-sidecar-macos`, #2742, one, `pmd-fidelity` one, and `pmd-edit-6b` one.)
  */
 describe("#1832 npm ci runs no dependency lifecycle scripts", () => {
   const EXPECTED = "npm ci --ignore-scripts";
-  const EXPECTED_SITES = 15;
+  const EXPECTED_SITES = 16;
 
   function installSteps() {
     return allSteps().filter(({ step }) => step.run?.includes("npm ci"));

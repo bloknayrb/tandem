@@ -198,7 +198,21 @@ jobs:
             args: ""
             node-target: x86_64-pc-windows-msvc
 
-    runs-on: ${{ matrix.platform }}
+    # The Intel Mac app is built on an Intel Mac. `macos-latest` is Apple silicon,
+    # which GitHub often has none of: for v1.5.0 that leg was cancelled six times
+    # after about 15 minutes without a machine. Only `runs-on` is mapped.
+    # `matrix.platform` must stay `macos-latest` on both Mac legs: every Apple
+    # signing and checking step below keys on it, and would skip silently.
+    # Not `macos-26-intel`: it froze in one of three trial builds (2026-12-30), a
+    # known fault (actions/runner-images#15596), while ci.yml's `macos-15-intel`
+    # jobs did not. "Use the macOS 26 SDK" below makes up for its older Xcode.
+    # GitHub removes this image in fall 2027; #2867 is the dated issue for it.
+    # Pinned by tests/scripts/mac-runners-wiring.test.ts.
+    runs-on: ${{ matrix.node-target == 'x86_64-apple-darwin' && 'macos-15-intel' || matrix.platform }}
+    # Legs take 10 to 20 minutes. The rest is room for Apple's notary service,
+    # which the build waits on; a frozen machine would otherwise hold the release
+    # for GitHub's default of six hours.
+    timeout-minutes: 150
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -230,6 +244,17 @@ jobs:
           # native context-menu Cut/Copy/Paste/Select All items link on Linux.
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+
+      # The SDK an app links decides how its window looks on macOS 26, and
+      # `macos-latest` links 26. This image has that Xcode, but not as its default.
+      - name: Use the macOS 26 SDK
+        if: matrix.node-target == 'x86_64-apple-darwin'
+        shell: bash
+        run: |
+          xcode="$(ls -d /Applications/Xcode_26*.app | grep -E '_26[.0-9]*\.app$' | sort -V | tail -1)"
+          export DEVELOPER_DIR="$xcode/Contents/Developer"
+          test "$(xcrun --show-sdk-version | cut -d. -f1)" = 26
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
 
       - name: Setup Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -771,7 +796,7 @@ jobs:
           fi
           if [ "$errors" -ne 0 ]; then exit 1; fi
 
-      # Headless runtime smoke (macOS arm64). The verify step above proves the
+      # Headless runtime smoke (both Mac legs). The verify step above proves the
       # bundle is signed + notarization-stapled — but a notarized app can still
       # be dead-on-arrival: #983 was the hardened-runtime sidecar SIGTRAPing in
       # V8 init on Apple Silicon (notarized, yet it never started). The stapler
@@ -781,11 +806,8 @@ jobs:
       # waits for /health — turning "does it actually run on macOS" into a
       # release gate instead of something only a human with a Mac could catch.
       #
-      # Scoped to the aarch64 leg: macos-latest runners are Apple Silicon, so
-      # the native arm64 binary execs directly — and arm64 is exactly where #983
-      # lived. The x86_64 bundle would need Rosetta to run here; rather than take
-      # a Rosetta-availability flake on a release-blocking gate, the x86_64 leg
-      # keeps the codesign + stapler gate above and skips the runtime boot.
+      # Both legs run on a Mac of their own kind (see `runs-on`), so each binary
+      # execs directly, with no Rosetta. #983 lived on arm64.
       #
       # We exec the sidecar binary directly rather than `open` the .app: the
       # kernel enforces the same hardened-runtime flags on any exec, so the #983
@@ -793,20 +815,21 @@ jobs:
       # WindowServer dependency) — the right trade for a gate that blocks ship.
       # Full GUI launch + interactive flows (VoiceOver, update install, keychain
       # round-trip) remain the manual / cloud-Mac smoke-checklist slice.
-      - name: Smoke-test bundled sidecar (macOS arm64)
-        if: matrix.node-target == 'aarch64-apple-darwin'
+      - name: Smoke-test bundled sidecar (macOS)
+        if: matrix.platform == 'macos-latest'
         shell: bash
+        env:
+          TARGET: ${{ matrix.node-target }}
         run: |
           set -uo pipefail
           shopt -s nullglob
-          # The if: above scopes this to the aarch64 leg, whose build outputs under
-          # target/aarch64-apple-darwin/ (cargo always nests under <triple> when
-          # --target is passed). Glob that exact dir and require exactly one bundle,
+          # Each Mac leg's build outputs under target/<triple>/ (cargo always nests
+          # there when --target is passed). Glob that exact dir and require exactly one bundle,
           # so a stale .app from another target left in the workspace can't be the
           # one we smoke.
-          apps=(src-tauri/target/aarch64-apple-darwin/release/bundle/macos/*.app)
+          apps=("src-tauri/target/$TARGET/release/bundle/macos/"*.app)
           if [ ${#apps[@]} -ne 1 ]; then
-            echo "::error::Smoke: expected exactly 1 arm64 .app bundle, found ${#apps[@]}: ${apps[*]:-<none>}"
+            echo "::error::Smoke: expected exactly 1 $TARGET .app bundle, found ${#apps[@]}: ${apps[*]:-<none>}"
             exit 1
           fi
           app="${apps[0]}"

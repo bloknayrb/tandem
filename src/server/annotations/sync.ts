@@ -70,6 +70,7 @@ import { atMapKey, type RawAnnotation, sanitizeAnnotation } from "../../shared/s
 import { AnnotationTypeSchema } from "../../shared/types.js";
 import { extractText } from "../mcp/document-model.js";
 import { getAliasLedger } from "./alias-ledger.js";
+import { anchorsToStore } from "./anchor-text.js";
 import { contentHash } from "./doc-hash.js";
 import { assignEnvelopeRows } from "./legacy-envelope.js";
 import { forgetDoc, logLegacyMigration, relaySanitizationEvent } from "./migration-log.js";
@@ -227,7 +228,9 @@ function snapshot(ydoc: Y.Doc, docHash: string, meta: SyncMeta): AnnotationDocV1
   // Recompute the content hash on EVERY durable write (#313). This keeps the
   // envelope's content fingerprint in lockstep with the live document so the
   // rename-recovery path can match a renamed-but-unedited file by exact text.
-  const contentHashValue = contentHash(extractText(ydoc));
+  const text = extractText(ydoc);
+  const contentHashValue = contentHash(text);
+  const anchors = anchorsToStore(ydoc, text, annotations, meta.filePath);
 
   return {
     schemaVersion: SCHEMA_VERSION,
@@ -249,6 +252,7 @@ function snapshot(ydoc: Y.Doc, docHash: string, meta: SyncMeta): AnnotationDocV1
     annotations,
     tombstones,
     replies,
+    ...(anchors ? { anchors } : {}),
   };
 }
 
@@ -262,6 +266,11 @@ function snapshot(ydoc: Y.Doc, docHash: string, meta: SyncMeta): AnnotationDocV1
 export function queueSnapshot(ctx: SyncContext): void {
   const { store, ydoc, docHash, meta } = ctx;
   store.queueWrite(() => snapshot(ydoc, docHash, meta));
+}
+
+/** `queueSnapshot` for a document about to close, which gets no file for having no comments. */
+export function queueClosingSnapshot(ctx: SyncContext): void {
+  if (ctx.ydoc.getMap(Y_MAP_ANNOTATIONS).size > 0) queueSnapshot(ctx);
 }
 
 // ---------------------------------------------------------------------------
@@ -481,9 +490,11 @@ function mergeMap<T extends { rev: number; editedAt?: number }>(
  *
  * Algorithm (see the Phase 1 plan §"Merge rules" for background):
  *
- *   1. `store.load()` returns a migrated empty envelope on fresh-install or
- *      read error. `parseAnnotationDoc` has already quarantined corrupt
- *      files and parked future-schema files at `.future` by this point.
+ *   1. `store.load()` returns a migrated empty envelope on fresh-install.
+ *      `parseAnnotationDoc` has already quarantined corrupt files and parked
+ *      future-schema files at `.future` by this point. A file whose rows stay
+ *      behind rejects instead (`unread-envelope.ts`), and so does this, before
+ *      an observer exists that could write over it.
  *
  *   2. Fast path: if the file is empty AND the Y.Map already has annotations
  *      (first-upgrade case — pre-plan session state hitting post-plan code),
@@ -509,9 +520,10 @@ function mergeMap<T extends { rev: number; editedAt?: number }>(
  *   5. Register the observer AFTER merge completes. Returns the observer
  *      cleanup so the caller can unregister on doc close.
  *
- * `opts.afterMerge` runs INSIDE the merge transaction with the ids of every
- * annotation the merge took from the file (inserted, or replacing the map's
- * copy), and only when there is at least one. The content-replacing reloads
+ * `opts.afterMerge` runs INSIDE the merge transaction with the file, and the ids
+ * of every annotation the merge took from it (inserted, or replacing the map's
+ * copy). An open uses it to place the comments of a file that was closed
+ * (`documents/closed-file-anchors.ts`). The content-replacing reloads
  * pass it (#2269): their map was remapped onto the new content before this
  * merge, so a record whose envelope copy wins comes back in pre-reload
  * coordinates and has to be remapped too. Returning `true` (it wrote) queues
@@ -522,7 +534,7 @@ export async function loadAndMerge(
   ctx: SyncContext,
   opts?: {
     migrateTombstonesFrom?: string;
-    afterMerge?: (fileWonIds: ReadonlySet<string>) => boolean;
+    afterMerge?: (fileWonIds: ReadonlySet<string>, file: AnnotationDocV1) => boolean;
   },
 ): Promise<ObserverCleanup> {
   const { ydoc, store, docHash, meta } = ctx;
@@ -544,7 +556,7 @@ export async function loadAndMerge(
 
   const fileEmpty =
     file.annotations.length === 0 && file.replies.length === 0 && file.tombstones.length === 0;
-  const ymapHasState = annMap.size > 0 || repMap.size > 0;
+  const ymapHasAnything = annMap.size > 0 || repMap.size > 0;
 
   // Seed tombstones from the file first so the observer (registered below)
   // picks them up on its first snapshot. Highest rev wins on duplicate ids
@@ -603,7 +615,7 @@ export async function loadAndMerge(
     // Y.Maps currently hold. No merge work needed. A rowless file is
     // rewritten only to drop a marker (flag off): with the Y.Maps empty there
     // is nothing stripped, and a marker alone is not worth creating a file.
-    if (ymapHasState || (rewrite && fileTrusted)) {
+    if (ymapHasAnything || (rewrite && fileTrusted)) {
       store.queueWrite(() => snapshot(ydoc, docHash, meta));
     }
     // Both sides empty (and no migrated-forward tombstone) — nothing to merge.
@@ -656,9 +668,7 @@ export async function loadAndMerge(
       ymapOnlyIgnoreIds: tombstoneIds,
     });
     if (annResult.needsWrite) needsWrite = true;
-    if (opts?.afterMerge && annResult.fileWon.size > 0 && opts.afterMerge(annResult.fileWon)) {
-      needsWrite = true;
-    }
+    if (opts?.afterMerge?.(annResult.fileWon, file)) needsWrite = true;
 
     if (mergeRepliesQuarantined(repMap, file.replies, assignment.quarantineIds)) {
       needsWrite = true;

@@ -7,7 +7,7 @@
  * its time. Not the parse queue either: every open and save goes through it.
  */
 import { MAX_FILE_SIZE } from "../../shared/constants.js";
-import { endWorker, engineModule, PmdPagesError, spawnPagesWorker } from "./pmd-pages.js";
+import { deathOf, endWorker, engineModule, PmdPagesError, spawnPagesWorker } from "./pmd-pages.js";
 import type { PagesReply, PagesRequest } from "./pmd-pages-worker.js";
 
 /** From the save asking to its answer, waiting for another save's turn included. */
@@ -42,13 +42,13 @@ async function run(text: string, until: number): Promise<RecordOutcome> {
   const w = spawnPagesWorker();
   try {
     const reply = await new Promise<PagesReply>((resolve, reject) => {
-      const crashed = () => reject(new PmdPagesError("crashed"));
+      const crashed = (err: unknown) => reject(deathOf(err));
       const timer = setTimeout(() => reject(new PmdPagesError("time")), left);
       w.once("error", crashed);
       w.once("messageerror", crashed);
-      w.once("exit", () => {
+      w.once("exit", (code) => {
         clearTimeout(timer);
-        crashed();
+        crashed(code);
       });
       w.on("message", (r: PagesReply) => {
         clearTimeout(timer);

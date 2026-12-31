@@ -46,6 +46,8 @@ export interface PmdTable {
   badRows: number[];
   /** Normalized names that links and images by reference in the cells use. */
   refsUsed: string[];
+  /** Everything the cells read (`InlineResult.reads`). */
+  reads: string[];
 }
 
 const DELIMITER_CELL = /^\s*:?-+:?\s*$/;
@@ -201,13 +203,14 @@ export function parseTableLines(lines: string[], refs: RefMap = NO_REFS): PmdTab
   const cellTexts = read.flat().map((c) => c.text);
   // Only a read cell uses a definition: a cut one is no reference at all.
   const used = new Set(read.flat().flatMap((c) => c.refsUsed));
+  const reads = read.flat().flatMap((c) => c.reads);
   // Inline directive ids in the cells count whether or not the table renders,
   // a cut cell's too: it is still written in the file.
   const ids = [
     ...rows.map(rowAttrId).filter((id): id is string => id !== undefined),
     ...written.flat().flatMap((c) => inlineDirectiveIds({ children: c.nodes })),
   ];
-  return { rows, delimiterAt, cellTexts, ids, htmlRows, badRows, refsUsed: [...used] };
+  return { rows, delimiterAt, cellTexts, ids, htmlRows, badRows, refsUsed: [...used], reads };
 }
 
 function isClosed(row: Row): boolean {

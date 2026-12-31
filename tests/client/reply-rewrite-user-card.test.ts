@@ -42,6 +42,7 @@ import type {
 import UseAnnotationReviewHarness from "../../src/client/svelte-harness/UseAnnotationReviewHarness.svelte";
 import { Y_MAP_ANNOTATION_REPLIES, Y_MAP_ANNOTATIONS } from "../../src/shared/constants";
 import type { Annotation, AnnotationReply } from "../../src/shared/types";
+import { noLeaders } from "../helpers/margin-leaders";
 
 const PARENT_ID = "ann-user";
 const REPLY_ID = "rpl-claude";
@@ -383,6 +384,8 @@ describe("the panels wire Accept onto a user card", () => {
       annotations: [userComment({ textSnapshot: "world" })],
       isTargetLost: () => false,
       positions: new Map<string, number>([[PARENT_ID, 100]]),
+      rowYs: new Map(),
+      leaders: noLeaders,
       side: "right",
       mode: "full",
       width: 240,

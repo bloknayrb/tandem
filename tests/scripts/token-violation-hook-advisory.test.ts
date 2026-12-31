@@ -17,8 +17,7 @@ import { beforeAll, describe, expect, it } from "vitest";
  * clean." The script exits `2` on a violation (`:40`); `continueOnBlock: true`
  * is what turns that exit-2 into an in-turn self-correction rather than a
  * halted turn. This is the documented EXCEPTION to the blanket
- * "`PostToolUse` hooks exit 0 (warn only)" line in `CLAUDE.md` and
- * `.claude/hooks/README.md`.
+ * "`PostToolUse` hooks exit `0`" line in `.claude/hooks/README.md`.
  *
  * This test pins the flag's PRESENCE — not a contested account of *why* it
  * matters (the repo's own two restoring commits frame that differently, and

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { SERVER_INSTRUCTIONS } from "../../src/server/mcp/server.js";
+import { SERVER_INSTRUCTIONS } from "../../src/server/mcp/server-instructions.js";
 import { WAKE_URL_PRODUCERS } from "../../src/server/mcp/wake-url.js";
 
 /**
@@ -109,6 +109,14 @@ describe("MCP server instructions", () => {
     );
     expect(rearm).toBeGreaterThan(-1);
     expect(carveOut).toBeGreaterThan(rearm);
+  });
+
+  it("forbids changing an open document on disk behind Tandem's back", () => {
+    // Without the skill, Claude did this in three of twenty behaviour tests (2026-12-30).
+    expect(SERVER_INSTRUCTIONS).toMatch(
+      /never by editing its file on disk, even when a tool refuses/i,
+    );
+    expect(SERVER_INSTRUCTIONS).toMatch(/only if they then ask for exactly that/i);
   });
 
   it("states the Solo contract, which gates AI surfacing", () => {

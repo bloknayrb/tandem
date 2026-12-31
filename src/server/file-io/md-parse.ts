@@ -30,11 +30,10 @@
  *    slot for up to `PARSE_TIME_LIMIT_MS` and every large md open waits
  *    behind it — availability only, since its author already writes the
  *    user's files.
- *  - **`resourceLimits` is not enough on its own.** A process-wide
- *    `--max-old-space-size` (NODE_OPTIONS or argv) overrides it — measured:
- *    the worker's heap limit followed the flag. A watchdog polls
- *    `worker.getHeapStatistics()` (Node >= 22.16) and terminates past the
- *    same budget, so the bound holds either way where that API exists.
+ *  - **`resourceLimits` is not enough on its own.** A worker that jumps past it
+ *    can end the whole process, and a process-wide `--max-old-space-size`
+ *    overrides it. `bounded-worker.ts` refuses the file first, from a watchdog,
+ *    and keeps V8's limit well above that point (#2870).
  *  - **The tree comes back as a JSON string, positions stripped.** A worker's
  *    stack is bigger than the main thread's, so a structured clone of a deep
  *    tree it could build failed to deserialize here (`messageerror`), and
@@ -51,9 +50,10 @@
  *    from source (tsx, vitest) the `.ts` file runs under `--import tsx`.
  */
 
-import { Worker } from "node:worker_threads";
+import type { Worker } from "node:worker_threads";
 import { isShuttingDown } from "../shutdown-state.js";
 import { startupRestoreStartedAt } from "../startup-notices.js";
+import { isOutOfMemory, startBoundedWorker } from "./bounded-worker.js";
 import type { MarkdownRoot as Root } from "./markdown.js";
 import type { PmdSaveRefusalKind, WorkerReply, WorkerRequest } from "./md-parse-worker.js";
 import { mdParser } from "./md-parser.js";
@@ -68,7 +68,10 @@ import type { PmdSaveSpot } from "./pmd/save-error.js";
  * took 12 s at 32 Ki characters, 3 s at 16 Ki and 0.2 s at 4 Ki.
  */
 export const INLINE_PARSE_MAX_CHARS = 4 * 1024;
-/** The worker's heap budget: realistic list- and table-heavy files fit up to several MB. */
+/**
+ * The heap a parse's live data may need: realistic list- and table-heavy files
+ * fit up to several MB. The refusal comes a little above it (`bounded-worker.ts`).
+ */
 export const PARSE_HEAP_LIMIT_MB = 2048;
 /** One file's limit. Boot restore's files share `RESTORE_PARSE_BUDGET_MS` on top. */
 export const PARSE_TIME_LIMIT_MS = 25_000;
@@ -93,7 +96,6 @@ export const MAX_TREE_DEPTH = 256;
 export const MAX_REPLY_CHARS = 180 * 1024 * 1024;
 /** Characters waiting for the worker; one parse always queues, whatever its size. */
 export const MAX_QUEUED_CHARS = 64 * 1024 * 1024;
-const WATCHDOG_INTERVAL_MS = 200;
 
 export type ParseLimitReason = "parse-memory" | "parse-time" | "parse-depth" | "block-count";
 
@@ -279,19 +281,13 @@ function runInWorker(
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     const { url, execArgv } = workerSource();
-    const w = new Worker(url, {
-      ...(execArgv ? { execArgv } : {}),
-      resourceLimits: { maxOldGenerationSizeMb: limits.heapLimitMb },
-      stdout: true,
-      stderr: true,
-    });
+    const { worker: w } = startBoundedWorker(url, { heapLimitMb: limits.heapLimitMb, execArgv });
     running.add(w);
     let settled = false;
     const finish = (err: Error | null, json?: string) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      clearInterval(watchdog);
       running.delete(w);
       w.stdout.unpipe(process.stderr);
       w.stderr.unpipe(process.stderr);
@@ -309,8 +305,8 @@ function runInWorker(
       return finish(new PmdWorkerRefusal(reply));
     });
     w.on("messageerror", (err) => finish(err));
-    w.on("error", (err: Error & { code?: string }) => {
-      if (err.code === "ERR_WORKER_OUT_OF_MEMORY") finish(parseLimitError("parse-memory", noun));
+    w.on("error", (err: Error) => {
+      if (isOutOfMemory(err)) finish(parseLimitError("parse-memory", noun));
       else finish(asLimitError(err) as Error);
     });
     w.on("exit", (code) =>
@@ -328,17 +324,6 @@ function runInWorker(
         ? busyError("Tandem is still reopening documents.")
         : parseLimitError("parse-time", noun);
     const timer = setTimeout(() => finish(timeout()), limits.timeLimitMs);
-    const watchdog = setInterval(() => {
-      if (typeof w.getHeapStatistics !== "function") return;
-      w.getHeapStatistics().then(
-        (h) => {
-          if (h.used_heap_size > limits.heapLimitMb * 1024 * 1024) {
-            finish(parseLimitError("parse-memory", noun));
-          }
-        },
-        () => undefined,
-      );
-    }, WATCHDOG_INTERVAL_MS);
     w.postMessage(request);
   });
 }

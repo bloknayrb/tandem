@@ -46,10 +46,8 @@ type Site = "flushed" | { flushedIn: string } | { move: string };
 
 const RENAME_SITES: Record<string, Site[]> = {
   "src/cli/uninstall-scrub.ts": ["flushed"],
-  "src/server/annotations/store.ts": [
-    { move: "quarantines an unreadable envelope" },
-    { move: "archives an older future-version file" },
-    { move: "sets a future-version envelope aside" },
+  "src/server/annotations/write-retry.ts": [
+    { move: "sets an envelope an open can't use aside: damaged, or of a newer version" },
   ],
   "src/server/app-data-owner.ts": ["flushed"],
   "src/server/file-io/index.ts": [{ flushedIn: "writeTemp" }],

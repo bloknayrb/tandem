@@ -243,7 +243,9 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   characters, so the comparison is partial),
   `annotation-import-byline-{*}`, `annotation-select-checkbox-{*}`, `annotation-pick-checkbox-{*}`
 - Margin column: `margin-column-{*}`, `margin-bubble-{*}`, `margin-anchor-dot`
-  (the leader line's anchor dot),
+  (the leader line's dot, beside the row of text it belongs to),
+  `margin-leader-run` (the part of a resting line under the text, with the setting at
+  "All the time"), `margin-leader-lit` (the line of the card pointed at),
   `margin-leaders-{*}`, `margin-pin-btn-{*}` (pin a crowd-minimized card open;
   lives on the bubble wrapper, not in the card header, so it never appears in
   the side rail)
@@ -360,6 +362,10 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   `comments-export-resolved`, `comments-export-preview`, `comments-export-empty`,
   `comments-export-nothing-selected`, `comments-export-copy`, `comments-export-save`,
   `comments-export-status`, `comments-export-live` (Export comments)
+- `pmd-copy-modal`, `pmd-copy-close`, `pmd-copy-conflict`, `pmd-copy-size-{letter,a4}`,
+  `pmd-copy-pictures`, `pmd-copy-making`, `pmd-copy-report`, `pmd-copy-pictures-{in,out}`,
+  `pmd-copy-changes`, `pmd-copy-failure`, `pmd-copy-status`, `pmd-copy-again`, `pmd-copy-cancel`,
+  `pmd-copy-save`, `pmd-copy-place`, `pmd-copy-{unopened,downloaded}`, `pmd-copy-done`, `pmd-copy-live` (Save a copy as Portable Markdown)
 - `diff-view`, `diff-line` (`data-kind` add/remove/same/gap), `diff-none`, `diff-truncated`,
   `diff-too-large`, `diff-more`, `compare-modal`, `compare-close`, `compare-error`, `compare-refresh`, `compare-keep`, `compare-reload`, `compare-reload-anyway`, `compare-choice-message`, `compare-choice-live`, `diff-table`, `diff-row`, `diff-cell`, `compare-live`, `diff-md-note`, `diff-pmd-note`,
   `external-conflict-compare-btn` (ADR-057 PR 4 — the compare view)
@@ -417,6 +423,8 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   Panels & annotations, inside `settings-margin-annotations`),
   `settings-modal-margin-hide-with-panel-{toggle,hint}` (hide both margins while the
   right panel is pinned open; greyed while margin view is off),
+  `margin-line-reach-{hover,always}-btn` (when a card's line runs on to its words;
+  greyed the same way),
   `settings-modal-open-integration-wizard`,
   `settings-modal-working-directory-ignored` (#1822 item 4a — the last launch
   could not use the saved folder, outside home or no longer there, so it ran in

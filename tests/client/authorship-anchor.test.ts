@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 
 import { Editor } from "@tiptap/core";
-import Collaboration from "@tiptap/extension-collaboration";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
@@ -11,6 +10,7 @@ import {
   AuthorshipExtension,
   buildAuthorshipDecorations,
 } from "../../src/client/editor/extensions/authorship";
+import { editorCollaboration } from "../../src/client/editor/extensions/collaboration";
 import { flatOffsetToPmPos, relRangeToPmPositions } from "../../src/client/positions";
 import { loadMarkdown } from "../../src/server/file-io/markdown";
 import { Y_MAP_AUTHORSHIP } from "../../src/shared/constants";
@@ -49,7 +49,7 @@ function boundEditor(markdown: string) {
   const editor = new Editor({
     extensions: [
       ...buildSchemaExtensions(),
-      Collaboration.configure({ document: ydoc }),
+      editorCollaboration(ydoc),
       AuthorshipExtension.configure({ ydoc }),
     ],
   });
@@ -296,5 +296,23 @@ describe("client stamps are CRDT-anchored", () => {
       anchored.map((entry) => anchoredText(ydoc, editor, entry)).sort(),
       "each anchor must name its own replacement",
     ).toEqual(["AAA", "BBB"]);
+  });
+});
+
+describe("an emoji stored with a range that ends inside it", () => {
+  it.each([
+    ["starts", 5, 6],
+    ["ends", 4, 5],
+  ])("is drawn whole when a stored range %s in the middle", (_name, from, to) => {
+    const { ydoc, editor } = boundEditor("one **\u{1f600}** two\n");
+    const relRange = anchorFlatRange(ydoc, off(from), off(to));
+    ydoc.getMap(Y_MAP_AUTHORSHIP).set("half", {
+      id: "half",
+      author: "claude",
+      range: { from, to },
+      ...(relRange && { relRange }),
+      timestamp: 0,
+    });
+    expect(decoratedTextByAuthor(ydoc, editor)).toEqual({ claude: ["\u{1f600}"] });
   });
 });

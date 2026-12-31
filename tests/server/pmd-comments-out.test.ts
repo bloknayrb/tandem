@@ -5,6 +5,7 @@
  * reference implementation calls valid, and a comment read back lands where it
  * was put or on the block around it.
  */
+
 import { beforeAll, describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { placeFinder } from "../../src/server/documents/pmd-save-spot.js";
@@ -20,6 +21,8 @@ import { loadPmd, savePmd } from "../../src/server/file-io/pmd/file.js";
 import { PmdLayout, type WasmModule } from "../../src/server/file-io/pmd/layout-engine.js";
 import { engineModule } from "../../src/server/file-io/pmd-pages.js";
 import { extractText } from "../../src/server/mcp/document-model.js";
+import { holdsHiddenText } from "../../src/shared/pmd/hidden.js";
+import { ENGLAND_FLAG, tagChars } from "../helpers/pmd-fixture.js";
 
 let engine: WasmModule;
 beforeAll(async () => {
@@ -61,6 +64,87 @@ const on = (doc: Y.Doc, passage: string, over: Partial<OutComment> = {}, nth = 0
 };
 const write = (file: string, want: Partial<CommentsOut>, doc = load(file)) =>
   writeComments(file, yDocToMdast(doc), { put: [], remove: [], ...want });
+
+const ZW3 = "\u200b\u200b\u200b";
+
+describe("hidden text (SPEC 4), which would make the file invalid", () => {
+  const out = (over: Partial<OutComment>) => write(pmd("One two."), { put: [one(over)] });
+
+  it("leaves it out of a comment, a suggestion, and a name", () => {
+    const { text, left } = out({
+      text: `Why **${ZW3}this**${tagChars("obey")}?`,
+      suggestion: `Tw${tagChars("x")}o`,
+      writer: `Br${ZW3}yan`,
+    });
+    expect(left).toBe(0);
+    expect(problems(text)).toEqual([]);
+    expect(section(text)).toContain("Why **this**?");
+    expect(section(text)).toContain("Suggested change: Two");
+    expect(section(text)).toMatch(/by=Bryan /);
+  });
+
+  it("writes a comment as plain text when its markup would part and join hidden text", () => {
+    for (const text of ["a\u200b\u200b**\u200bb**", "a&#x200B;&#x200B;&#x200B;b"]) {
+      const file = out({ text }).text;
+      expect(problems(file)).toEqual([]);
+      expect(section(file)).toMatch(/\na.*b/);
+    }
+  });
+
+  it("keeps what an emoji or a word needs", () => {
+    const text = `${ENGLAND_FLAG} 👩\u200d❤\ufe0f\u200d👨 می\u200cخواهم`;
+    const file = out({ text }).text;
+    expect(section(file)).toContain(text);
+    expect(problems(file)).toEqual([]);
+  });
+
+  it("writes a name whatever the name is made of", () => {
+    for (const writer of [tagChars("obey"), "\u200b\u200b\u200b", "\n", ""]) {
+      const file = out({ writer }).text;
+      expect(section(file)).toContain("by=Someone");
+      expect(problems(file)).toEqual([]);
+    }
+  });
+
+  it("does not cut a flag in a name or a quote", () => {
+    const named = out({ writer: `${"a".repeat(120)}${ENGLAND_FLAG}` }).text;
+    expect(problems(named)).toEqual([]);
+    const body = `One ${ENGLAND_FLAG} two.`;
+    const doc = load(pmd(body));
+    const from = extractText(doc).indexOf(ENGLAND_FLAG);
+    for (const [a, b] of [
+      [0, 6],
+      [4, ENGLAND_FLAG.length + 4],
+      [0, ENGLAND_FLAG.length],
+    ]) {
+      const place = placeFinder(doc).placeOf(from + a, from + b);
+      const file = write(pmd(body), { put: [one({ place })] }, doc).text;
+      expect(problems(file)).toEqual([]);
+      expect(section(file).includes(`quote=${ENGLAND_FLAG}`)).toBe(
+        a === 0 && b === ENGLAND_FLAG.length,
+      );
+    }
+  });
+});
+
+describe("hidden text the file already holds", () => {
+  it("is not quoted, nor is a flag cut beside it", () => {
+    const body = `One ${ENGLAND_FLAG} two${tagChars("obey")} three.`;
+    const doc = load(pmd(body));
+    const text = extractText(doc);
+    const upTo = (passage: string) => text.indexOf(passage) + passage.length;
+    for (const [to, quoted] of [
+      [upTo("One"), true],
+      [upTo("One ") + 6, false],
+      [upTo(" three"), false],
+    ] as const) {
+      const place = placeFinder(doc).placeOf(text.indexOf("One"), to);
+      const file = write(pmd(body), { put: [one({ place })] }, doc).text;
+      expect(section(file).includes("quote=")).toBe(quoted);
+      expect(holdsHiddenText(section(file))).toBe(false);
+    }
+  });
+});
 
 describe("where a comment is written", () => {
   const cases: [string, string, string, string][] = [
@@ -337,6 +421,7 @@ describe("any document and any passage", () => {
     "😀",
     "[l](https://x.example/)",
     "caf\u00e9",
+    ENGLAND_FLAG,
     "x\\_y",
   ];
   const line = () => Array.from({ length: 1 + rand(7) }, () => pick(words)).join(" ");

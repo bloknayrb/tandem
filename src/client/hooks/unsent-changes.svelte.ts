@@ -40,12 +40,7 @@ let copiesPending = $state(false);
  * when its provider is made. Replies are not here: they are sent over HTTP,
  * which says so when it fails.
  */
-export function trackUnsentChanges(
-  ydoc: Y.Doc,
-  provider: Connection,
-  /** A scratchpad's text is also kept in this browser, so it need not be saved. */
-  isScratchpad = false,
-): void {
+export function trackUnsentChanges(ydoc: Y.Doc, provider: Connection): void {
   const unsent: Unsent = $state({
     down: false,
     text: false,
@@ -70,15 +65,15 @@ export function trackUnsentChanges(
   ydoc.getMap(Y_MAP_CHAT).observe((event, tr) => {
     if (tr.local && event.keysChanged.size > 0) unsent.other = true;
   });
-  if (!isScratchpad) {
-    const meta = ydoc.getMap(Y_MAP_DOCUMENT_META);
-    const update = () => {
-      unsent.unsaved = meta.get(Y_MAP_DIRTY) === true;
-    };
-    meta.observe(update);
-    // A document loaded before a restart's swap has its content already.
-    update();
-  }
+  // A scratchpad too: the server marks it only once Save As has made a file of
+  // it, and from then on its text is no longer also kept in this browser.
+  const meta = ydoc.getMap(Y_MAP_DOCUMENT_META);
+  const update = () => {
+    unsent.unsaved = meta.get(Y_MAP_DIRTY) === true;
+  };
+  meta.observe(update);
+  // A document loaded before a restart's swap has its content already.
+  update();
   // The body only: the cursor and read marks are written to the same Y.Doc, and
   // moving the cursor is not an edit.
   ydoc.getXmlFragment("default").observeDeep((_events, tr) => {

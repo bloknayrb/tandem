@@ -89,6 +89,7 @@ import {
   makeReplayId,
   preSessionAnswer,
   readHandshakeIdentity,
+  serverDownMessage,
   withoutReconnectHint,
 } from "./mcp-stdio-messages.js";
 import { probeTandemServer } from "./preflight.js";
@@ -1709,11 +1710,7 @@ export async function runMcpStdio(): Promise<void> {
         `server is reachable; if they are still missing after Tandem is running, restart ` +
         `the client (Claude Desktop does not respawn this bridge). Retrying in the background.\n`,
     );
-    const synthMessage =
-      probe.kind === "unreachable"
-        ? "Tandem server not running. Start the desktop app or run `tandem start`."
-        : "Tandem server unhealthy (check host logs).";
-    deferredSynthesize({ message: synthMessage, detail: probe.reason });
+    deferredSynthesize({ message: serverDownMessage(probe.kind), detail: probe.reason });
     await waitForUpstream(baseUrl);
     process.stderr.write(
       `[tandem mcp-stdio] Tandem server reachable at ${baseUrl}; upstream ready.\n`,

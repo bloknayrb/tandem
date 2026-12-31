@@ -16,7 +16,14 @@ import { anchorFlatRange } from "../../../shared/positions/ydoc";
 import { findRetypedSpan } from "../../../shared/retype";
 import { sanitizeAnnotation } from "../../../shared/sanitize";
 import type { Annotation } from "../../../shared/types";
-import { pmDocFlatText, pmPosToFlatOffset, relRangeToPmPositions } from "../../positions";
+import {
+  type PmAnchorLookup,
+  pmAnchorLookup,
+  pmDocFlatText,
+  pmPosToFlatOffset,
+  relRangeToPmPositions,
+} from "../../positions";
+import { changesNodes } from "./block-structure";
 
 /** Yjs exports no name for a transaction's delete set. */
 export type DeleteSet = Y.Transaction["deleteSet"];
@@ -41,8 +48,17 @@ export interface Remembered {
 /** How many past anchors a memo keeps; a longer undo walk loses the oldest. */
 const MAX_RELS = 8;
 
-/** How many records a tab remembers at once. */
-const MAX_MEMOS = 16;
+/**
+ * How many records a tab remembers for its undo: deleting everything can dismiss
+ * every comment in the document, and Ctrl+Z must bring them all back.
+ */
+export const MAX_REMEMBERED = 1000;
+
+/**
+ * How many are looked for as the user types or pastes. That goes by text alone, so
+ * one word put back must not reopen every comment that was on such a word.
+ */
+export const MAX_RETYPED = 16;
 
 /** Every text a memo will recognise, widest first. */
 export function memoTexts(memo: Remembered): string[] {
@@ -51,12 +67,12 @@ export function memoTexts(memo: Remembered): string[] {
     .sort((a, b) => b.length - a.length);
 }
 
-/** Set `key` as the most recent entry, forgetting the oldest past MAX_MEMOS. */
-export function bounded<V>(map: Map<string, V>, key: string, value: V): void {
+/** Set `key` as the most recent entry, forgetting the oldest past `max`. */
+export function bounded<V>(map: Map<string, V>, key: string, value: V, max: number): void {
   map.delete(key);
   map.set(key, value);
   for (const oldest of map.keys()) {
-    if (map.size <= MAX_MEMOS) break;
+    if (map.size <= max) break;
     map.delete(oldest);
   }
 }
@@ -107,7 +123,13 @@ export type AutoDismissStep =
    */
   | { kind: "seen"; id: string; text: string; shrink: boolean }
   /** The edit replaced the text with itself: keep it, anchored to the new copy. */
-  | { kind: "keep"; id: string; range: DocumentRange; text: string };
+  | { kind: "keep"; id: string; range: DocumentRange; text: string }
+  /**
+   * The edit changed the blocks around the text (Enter, a join, a heading or a
+   * list), which is still at `range`. y-prosemirror may have put it there as new
+   * items, which no anchor follows. `was`: the text before. `exact`: only onto that text.
+   */
+  | { kind: "rebuilt"; id: string; range: DocumentRange; was: string; exact: boolean };
 
 function deletesSomething(trs: readonly Transaction[]): boolean {
   for (const tr of trs) {
@@ -230,6 +252,7 @@ class LocalBatch {
   readonly fragment: Y.XmlFragment;
   readonly maps: StepMap[];
   readonly mapping: Mapping;
+  private readonly lookup: PmAnchorLookup;
   private indexOfCache?: Map<unknown, number>;
   private oldFlatCache?: string;
   private newFlatCache?: string;
@@ -241,11 +264,13 @@ class LocalBatch {
     readonly oldDoc: PmNode,
     readonly newDoc: PmNode,
     readonly touched: [number, number],
+    readonly structural: boolean,
   ) {
     // The Y.Doc's top-level children are the old document's blocks, in order.
     this.fragment = ydoc.getXmlFragment("default");
     this.maps = trs.flatMap((tr) => tr.mapping.maps);
     this.mapping = new Mapping(this.maps);
+    this.lookup = pmAnchorLookup(ydoc, oldDoc);
   }
 
   get indexOf(): Map<unknown, number> {
@@ -320,7 +345,7 @@ class LocalBatch {
     const kept =
       findIn(this.newFlat, text, region, near) ?? movedTo(this.newFlat, text, this.inserted);
     if (kept) return { kind: "keep", id: ann.id, range: kept, text };
-    const whole = ann.textSnapshot && !ann.textSnapshotTruncated ? ann.textSnapshot : undefined;
+    const whole = wholeSnapshot(ann);
     return {
       kind: "dismiss",
       id: ann.id,
@@ -331,23 +356,43 @@ class LocalBatch {
     };
   }
 
-  judge(key: string, value: unknown): AutoDismissStep | null {
+  /** Where the text is now, for an edit that may have rebuilt the block it is in. */
+  rebuilt(ann: Annotation, live: { from: number; to: number }): AutoDismissStep | null {
+    if (!this.structural) return null;
+    // The bias of an anchor's ends: text put in at either edge stays outside.
+    const from = this.mapping.map(live.from, 1);
+    const to = this.mapping.map(live.to, -1);
+    if (!hasContent(this.newDoc, from, to)) return null;
+    const range = {
+      from: pmPosToFlatOffset(this.newDoc, toPmPos(from)),
+      to: pmPosToFlatOffset(this.newDoc, toPmPos(to)),
+    };
+    const was = this.flatText(this.oldDoc, this.oldFlat, live);
+    // Accepting Claude's suggestion replaces the whole span, and without a whole
+    // snapshot nothing would refuse it once the user's own new paragraph or heading
+    // is inside. Such a span is not stretched over the change.
+    const exact = ann.author === "claude" && wholeSnapshot(ann) === undefined;
+    if (exact && this.newFlat.slice(range.from, range.to) !== was) return null;
+    return { kind: "rebuilt", id: ann.id, range, was, exact };
+  }
+
+  judge(key: string, value: unknown): (AutoDismissStep | null)[] {
     // Cheap raw pre-filter before the sanitize allocation: this runs on every
     // deleting keystroke.
     const raw = value as Partial<Annotation> | undefined;
     if (!raw || raw.status !== "pending" || !raw.relRange || this.outOfReach(raw.relRange)) {
-      return null;
+      return [];
     }
     const ann = { ...sanitizeAnnotation(raw as Annotation, () => {}), id: key };
     const rel = ann.relRange;
-    if (ann.status !== "pending" || !rel) return null;
-    const live = relRangeToPmPositions(this.ydoc, this.oldDoc, rel);
+    if (ann.status !== "pending" || !rel) return [];
+    const live = relRangeToPmPositions(this.ydoc, this.oldDoc, rel, this.lookup);
     // Unresolvable or already collapsed before this edit: not ours to judge
     // (decision 7, and the reviewer's "earlier remote deletion" case).
-    if (!live || !hasContent(this.oldDoc, live.from, live.to)) return null;
+    if (!live || !hasContent(this.oldDoc, live.from, live.to)) return [];
     return survives(this.maps, this.newDoc, live.from, live.to)
-      ? this.partialChange(key, live)
-      : this.lost(ann, rel, live);
+      ? [this.partialChange(key, live), this.rebuilt(ann, live)]
+      : [this.lost(ann, rel, live)];
   }
 }
 
@@ -362,14 +407,15 @@ export function planLocalDeletion(
   oldDoc: PmNode,
   newDoc: PmNode,
 ): AutoDismissStep[] {
-  if (annotations.size === 0 || !deletesSomething(trs)) return [];
+  if (annotations.size === 0) return [];
+  const structural = trs.some(changesNodes);
+  if (!structural && !deletesSomething(trs)) return [];
   const touched = touchedBlocks(oldDoc, newDoc);
   if (!touched) return [];
-  const batch = new LocalBatch(ydoc, trs, oldDoc, newDoc, touched);
+  const batch = new LocalBatch(ydoc, trs, oldDoc, newDoc, touched, structural);
   const steps: AutoDismissStep[] = [];
   annotations.forEach((value, key) => {
-    const step = batch.judge(key, value);
-    if (step) steps.push(step);
+    for (const step of batch.judge(key, value)) if (step) steps.push(step);
   });
   return steps;
 }
@@ -485,7 +531,8 @@ export function findRetype(
   flat: string,
   memo: Remembered,
   inserted: readonly DocumentRange[],
-  pasteOfCut = false,
+  pasteOfCut: boolean,
+  lookup: PmAnchorLookup,
 ): DocumentRange | null {
   if (inserted.length === 0) return null;
   // Only the widest text: the first character typed back is not "f" restored,
@@ -493,7 +540,7 @@ export function findRetype(
   const known = memoTexts(memo);
   const texts = known.filter((t) => !known.some((k) => k !== t && k.includes(t)));
   for (const rel of memo.rels) {
-    const at = relRangeToPmPositions(ydoc, doc, rel);
+    const at = relRangeToPmPositions(ydoc, doc, rel, lookup);
     if (!at || hasContent(doc, at.from, at.to)) continue;
     const p = pmPosToFlatOffset(doc, at.from);
     for (const text of texts) {
@@ -540,16 +587,16 @@ function findPasted(
 export function findUndone(
   ydoc: Y.Doc,
   doc: PmNode,
+  flat: string,
   memo: Remembered,
-): { range: DocumentRange; text: string } | null {
-  let flat: string | undefined;
+  lookup: PmAnchorLookup,
+): { range: DocumentRange; text: string; held?: RelativeRange } | null {
   const texts = memoTexts(memo);
   for (const rel of memo.rels) {
-    const at = relRangeToPmPositions(ydoc, doc, rel);
+    const at = relRangeToPmPositions(ydoc, doc, rel, lookup);
     if (!at || at.from >= at.to) continue;
     const from = pmPosToFlatOffset(doc, at.from);
     const to = pmPosToFlatOffset(doc, at.to);
-    flat ??= pmDocFlatText(doc);
     const back = flat.slice(from, to);
     if (!texts.includes(back)) continue;
     for (const text of texts) {
@@ -559,7 +606,8 @@ export function findUndone(
         to: toFlatOffset(from + text.length),
       };
       const range = findIn(flat, text, region, from);
-      if (range && range.from <= from && range.to >= to) return { range, text };
+      if (!range || range.from > from || range.to < to) continue;
+      return { range, text, ...(back === text ? { held: rel } : {}) };
     }
   }
   return null;
@@ -581,17 +629,19 @@ export function createdSince(ydoc: Y.Doc, span: DocumentRange, since: number): b
 }
 
 /**
- * Whether the character a record's start anchor points at was deleted by the
+ * Whether the character one end of an anchor points at was deleted by the
  * Yjs transaction whose delete set is `ds`. An undo or redo applies exact Yjs
  * operations (no diff), and y-sync renders it into ProseMirror as one
  * whole-document replace, so the steps say nothing; this does. A record whose
  * text went earlier points at a character deleted then, not in `ds`, so it is
  * not judged again.
  */
-export function startDeletedIn(ds: DeleteSet, rel: RelativeRange): boolean {
+function deletedIn(ds: DeleteSet, end: unknown): boolean {
   try {
-    const item = Y.createRelativePositionFromJSON(rel.fromRel).item;
-    return item !== null && Y.isDeleted(ds, item);
+    // An end at the edge of a block names the block, not a character.
+    const { item, type } = Y.createRelativePositionFromJSON(end);
+    const at = item ?? type;
+    return at !== null && Y.isDeleted(ds, at);
   } catch {
     return false;
   }
@@ -600,8 +650,10 @@ export function startDeletedIn(ds: DeleteSet, rel: RelativeRange): boolean {
 export interface UndoCandidate {
   id: string;
   rel: RelativeRange;
-  /** No text is left inside its anchor. */
+  /** Its start went, and no text is left inside its anchor. */
   collapsed: boolean;
+  /** Only its end went: what it still covers, when its anchor can still say. */
+  left: { from: number; to: number } | null;
   /**
    * Where to look for text an undo rebuilt: its live anchor's collapse point,
    * else its stored flat `range.from` (browser edits never refresh that).
@@ -611,9 +663,16 @@ export interface UndoCandidate {
   snapshot?: string;
 }
 
+/** A record's `textSnapshot`, when it is all of its text. */
+const wholeSnapshot = (ann: Annotation): string | undefined =>
+  ann.textSnapshot && !ann.textSnapshotTruncated ? ann.textSnapshot : undefined;
+
+const isEmptied = (doc: PmNode, live: { from: number; to: number } | null): boolean =>
+  !live || !hasContent(doc, live.from, live.to);
+
 /**
  * For an `undo` batch: the pending records whose text this undo or redo
- * began removing (their start character went), read AFTER the Y.Doc and the
+ * began removing (a character at either end went), read AFTER the Y.Doc and the
  * view caught up (both already hold the post-undo state when
  * `appendTransaction` runs).
  */
@@ -622,6 +681,7 @@ export function planUndoDeletion(
   annotations: Y.Map<unknown>,
   doc: PmNode,
   ds: DeleteSet,
+  lookup: PmAnchorLookup,
 ): UndoCandidate[] {
   const out: UndoCandidate[] = [];
   annotations.forEach((value, key) => {
@@ -629,19 +689,23 @@ export function planUndoDeletion(
     if (!raw || raw.status !== "pending" || !raw.relRange) return;
     const ann = sanitizeAnnotation(raw as Annotation, () => {});
     const rel = ann.relRange;
-    if (ann.status !== "pending" || !rel || !startDeletedIn(ds, rel)) return;
-    const live = relRangeToPmPositions(ydoc, doc, rel);
-    // Its start went in this undo; whether the rest did is the caller's call
-    // (a move's anchor need not collapse cleanly when its copy is removed).
-    const collapsed = !live || !hasContent(doc, live.from, live.to);
+    if (ann.status !== "pending" || !rel) return;
+    const startGone = deletedIn(ds, rel.fromRel);
+    if (!startGone && !deletedIn(ds, rel.toRel)) return;
+    const live = relRangeToPmPositions(ydoc, doc, rel, lookup);
+    // One end went in this undo, or both. When the start did, whether the rest
+    // went too is the caller's call (a move's anchor need not collapse cleanly
+    // when its copy is removed).
+    const collapsed = startGone && isEmptied(doc, live);
     // A browser-made record carries no snapshot: read what the undo took
     // from the deleted Yjs items themselves (the UndoManager keeps them).
-    const whole = ann.textSnapshot && !ann.textSnapshotTruncated ? ann.textSnapshot : undefined;
+    const whole = wholeSnapshot(ann);
     const snapshot = whole ?? (collapsed ? itemText(ydoc, rel) : undefined);
     out.push({
       id: key,
       rel,
       collapsed,
+      left: startGone ? null : live,
       near: live ? pmPosToFlatOffset(doc, live.from) : ann.range.from,
       ...(snapshot ? { snapshot } : {}),
     });

@@ -5,7 +5,7 @@ import type {
   AcpPermissionField,
   AcpPermissionTarget,
 } from "../../shared/acp/contract.js";
-import { Y_MAP_ANNOTATION_REPLIES, Y_MAP_ANNOTATIONS } from "../../shared/constants.js";
+import { savingOf, Y_MAP_ANNOTATION_REPLIES, Y_MAP_ANNOTATIONS } from "../../shared/constants.js";
 import { crossBasename } from "../../shared/cross-basename.js";
 import { toFlatOffset } from "../../shared/positions/index.js";
 import { resolveToTextblock } from "../../shared/positions/ydoc.js";
@@ -105,7 +105,12 @@ function resolveTarget(
   const doc = getOpenDocs().get(named);
   if (!doc) return undefined;
   if (tool === "tandem_removeAnnotation") return commentTarget(named, args.id);
-  return { name: visibleText(crossBasename(doc.filePath)), detail: visibleText(doc.filePath) };
+  const saving = tool === "tandem_save" ? savingOf(doc) : "never";
+  return {
+    name: visibleText(crossBasename(doc.filePath)),
+    detail: visibleText(doc.filePath),
+    ...(saving === "never" ? {} : { saving }),
+  };
 }
 
 const isOffset = (value: unknown): value is number =>

@@ -67,6 +67,7 @@ const ANNOTATION_MAP_FILES: readonly string[] = [
   // Position-only writes (ADR-035's exception). The remap and the re-anchor cover
   // every record type, notes included; the retype pass only Claude's own.
   "src/server/documents/reload-remap.ts",
+  "src/server/documents/closed-file-anchors.ts",
   "src/server/mcp/edit-deleted-annotations.ts",
   "src/server/mcp/edit-reanchor.ts",
 

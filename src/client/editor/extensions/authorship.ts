@@ -1,5 +1,5 @@
 import { Extension } from "@tiptap/core";
-import type { Node as PmNode, Slice as PmSlice } from "@tiptap/pm/model";
+import type { Node as PmNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Mapping } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
@@ -9,8 +9,7 @@ import { AUTHORSHIP_TOGGLE_KEY, Y_MAP_AUTHORSHIP } from "../../../shared/constan
 import { withBrowser } from "../../../shared/origins";
 import { type DocumentRange, type PmPos, toPmPos } from "../../../shared/positions/types";
 import { anchorFlatRange } from "../../../shared/positions/ydoc";
-import type { AuthorshipRange } from "../../../shared/types";
-import { isAuthorshipAuthor } from "../../../shared/types";
+import { type AuthorshipRange, isAuthorshipAuthor } from "../../../shared/types";
 import { generateAuthorshipId, pieceId } from "../../../shared/utils";
 import {
   flatOffsetToPmPos,
@@ -19,8 +18,10 @@ import {
   pmPosToFlatOffset,
   pmSelectionToFlat,
   relRangeToPmPositions,
+  wholeCharacters,
 } from "../../positions";
 import { afterYjsTransaction } from "./after-yjs-transaction";
+import { changesNodes } from "./block-structure";
 
 export const authorshipPluginKey = new PluginKey("tandemAuthorship");
 
@@ -441,34 +442,6 @@ export interface StructuralCapture {
 }
 
 /**
- * Does this transaction change block structure?
- *
- * `structure` is the flag `prosemirror-transform` sets on the steps that move
- * or replace whole nodes — split, join, `setBlockType`, `wrap`, `lift`. It is
- * **not in the typings** (a constructor parameter only), so this reads an
- * undeclared runtime field; if it ever stops being stored, the repair below
- * becomes a silent no-op, which is what the positive half of the perf test
- * exists to catch.
- *
- * The second clause is not redundant. A two-paragraph paste is a plain
- * `ReplaceStep` with `structure: false` and a slice of `{openStart: 1,
- * openEnd: 1, childCount: 2}` — it destroys a covering entry's anchor exactly
- * like a split, and a gate keyed on the flag alone would miss it. It also fires
- * on some purely inline replacements (a DOM diff spanning a mark boundary
- * produces `childCount > 1`), which costs a resolve pass that then declines to
- * act; that is the trade for not missing the paste door.
- */
-function changesBlockStructure(transaction: Transaction): boolean {
-  for (const step of transaction.steps) {
-    if ((step as unknown as { structure?: boolean }).structure === true) return true;
-    const slice = (step as unknown as { slice?: PmSlice }).slice;
-    if (!slice) continue;
-    if (slice.openStart > 0 || slice.openEnd > 0 || slice.content.childCount > 1) return true;
-  }
-  return false;
-}
-
-/**
  * Every anchored entry's position, resolved against the document as it stood
  * BEFORE this transaction — the one frame in which a block-structure change's
  * victims can still be found.
@@ -803,9 +776,9 @@ export function buildAuthorshipDecorations(
   const maxPos = doc.content.size;
 
   // Single pass: build inline spans and collect resolved ranges for the block gutter pass.
-  type ResolvedEntry = { author: AuthorshipRange["author"]; from: number; to: number };
-  const resolvedRanges: ResolvedEntry[] = [];
+  const resolvedRanges: { author: AuthorshipRange["author"]; from: number; to: number }[] = [];
   const lookup = pmAnchorLookup(ydoc, doc);
+  const whole = wholeCharacters(doc);
   authorshipMap.forEach((value) => {
     const entry = value as AuthorshipRange;
     if (!isAuthorshipAuthor(entry.author) || !entry.range) return;
@@ -813,7 +786,7 @@ export function buildAuthorshipDecorations(
     const r = resolveAuthorshipRange(entry, doc, ydoc, lookup);
     if (!r) return;
 
-    const { from, to } = r;
+    const { from, to } = whole(r);
     if (from >= to || from < 0 || to > maxPos) return;
 
     try {
@@ -1021,7 +994,7 @@ export const AuthorshipExtension = Extension.create<AuthorshipOptions, Authorshi
               !tr.getMeta(ySyncPluginKey) &&
               !meta &&
               tr.docChanged &&
-              changesBlockStructure(tr)
+              changesNodes(tr)
             ) {
               // y-sync is excluded because for a remote or MCP change Y is
               // written BEFORE ProseMirror applies, so there is no pre-change

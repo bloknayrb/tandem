@@ -88,7 +88,7 @@ function setActive(id: string | null): void {
  * an unsaved dot that no code path could clear, across every reload. Evaluated
  * live (not latched when the dirty observer registers) so a promoted scratchpad
  * — source flips upload→file on the same docId/room — starts mirroring at its
- * post-promote markClean.
+ * post-promote markCleanIfUnchanged.
  *
  * Registered by `bootstrap/hocuspocus-lifecycle.ts` alongside the Hocuspocus
  * lifecycle (ADR-033). It used to be registered here, at module-import time;
@@ -411,7 +411,7 @@ export function orderDocuments(paths: readonly string[]): void {
  * background file was renamed.
  *
  * **It publishes late, but unconditionally.** The registry write cannot always
- * be deferred (Save-As runs `markClean`, which reads this entry's `source`),
+ * be deferred (Save-As runs `markCleanIfUnchanged`, which reads this entry's `source`),
  * yet the publish should still wait for the work that finishes the change:
  * Save-As re-wires the annotation store and re-attaches channel observers after
  * the entry flips to `source: "file"`, and rename awaits an `fs.stat` before

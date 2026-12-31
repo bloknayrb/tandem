@@ -1,4 +1,8 @@
-import type { AcpPermissionBlock, AcpPermissionRequestView } from "../../shared/acp/contract";
+import type {
+  AcpPermissionBlock,
+  AcpPermissionRequestView,
+  AcpPermissionTarget,
+} from "../../shared/acp/contract";
 import type { TANDEM_CLASSIFIER_GATED_TOOLS } from "../../shared/launcher/claude-flags";
 
 /** What a permission card says in Tandem's own words (ADR-060 D6). */
@@ -43,4 +47,16 @@ export function permissionSummary(card: Pick<AcpPermissionRequestView, "tool" | 
 
 export function blockedText(block: AcpPermissionBlock, agent: string): string {
   return Object.hasOwn(BLOCKED, block) ? BLOCKED[block](agent) : "You can only deny this request.";
+}
+
+/** What a Deny does and doesn't do to the file. Changes the user allowed are in
+ *  the document already, so a Deny alone doesn't keep them out of it. */
+export function savingText(saving: AcpPermissionTarget["saving"], agent: string): string | null {
+  if (saving === "by-itself") {
+    return `Tandem normally saves this file by itself about once a minute, including changes you allowed. Deny only stops ${agent} from saving it now.`;
+  }
+  if (saving === "when-asked") {
+    return "Tandem doesn't save this kind of file by itself. If you deny, the file stays as it is until it is saved.";
+  }
+  return null;
 }

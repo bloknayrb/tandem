@@ -43,7 +43,7 @@ type HeadingLevel = 1 | 2 | 3;
 const HEADING_LEVELS: HeadingLevel[] = [1, 2, 3];
 const HEADING_FONT_WEIGHTS: Record<HeadingLevel, number> = { 1: 700, 2: 600, 3: 500 };
 
-// Force-reactive tick — Tiptap's isActive() is imperative; bump on transaction.
+// Force-reactive tick — Tiptap's isActive() is imperative; bump on transaction or update.
 let tick = $state(0);
 let showHeadingMenu = $state(false);
 let headingMenuEl = $state<HTMLDivElement | null>(null);
@@ -64,8 +64,12 @@ $effect(() => {
     if (!ed.isDestroyed) tick++;
   });
   ed.on("transaction", handler);
+  // `setEditable` sends no transaction, only this ("Make editable").
+  ed.on("update", handler);
   return () => {
-    if (!ed.isDestroyed) ed.off("transaction", handler);
+    if (ed.isDestroyed) return;
+    ed.off("transaction", handler);
+    ed.off("update", handler);
   };
 });
 
@@ -124,7 +128,10 @@ function findActiveHeading(ed: TiptapEditor): HeadingLevel | null {
 }
 
 // Reactive computations depend on editor + tick (transaction counter).
-const isEditable = $derived(editor ? editor.isEditable : false);
+const isEditable = $derived.by(() => {
+  void tick;
+  return editor?.isEditable ?? false;
+});
 const isDisabled = $derived(!isEditable || !!disabled);
 
 const undoState = $derived.by(() => {
@@ -425,6 +432,7 @@ function dismissLinkInput() {
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
         <div
           bind:this={headingMenuEl}
+          class="console-menu"
           role="menu"
           aria-label="Heading level"
           tabindex="-1"

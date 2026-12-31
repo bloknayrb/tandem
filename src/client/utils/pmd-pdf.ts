@@ -1,38 +1,16 @@
-import * as Y from "yjs";
+import type * as Y from "yjs";
 import { API_PMD_PDF } from "../../shared/api-paths.js";
-import { isTauriRuntime } from "../tauri/runtime";
-import { logClientWarning } from "./client-log";
 import { readDefaultSaveDirectory } from "./default-directory";
-import { downloadBlob } from "./download-blob";
 import { API_BASE } from "./fileUpload.js";
-import { stateVectorParam } from "./pmd-pages.js";
+import { type NativeSave, saveWhereChosen } from "./native-save";
+import { STILL_BEHIND, untilCaughtUp } from "./pmd-pages.js";
 
 /**
  * Export an open `.pmd` as a PDF (pmd-render PDF export plan): the server lays
  * out the text a save would write now and checks the PDF; this side saves it.
- * On the desktop the native side opens the Save dialog and writes the file
- * (`save_pdf_export`), so this window never names a path to write to; in a
- * browser the PDF is downloaded.
  */
 
-export type PmdPdfOutcome =
-  | { kind: "saved"; fileName: string }
-  | { kind: "downloaded" }
-  | { kind: "cancelled" }
-  | { kind: "failed"; message: string };
-
-/** How often the export asks again while the server has not caught up with the edits. */
-export const BEHIND_TRIES = 10;
-export const BEHIND_WAIT_MS = 250;
-
-const SAVE_FAILURE: Record<string, string> = {
-  busy: "A save window is already open.",
-  "open-document": "That file is open in Tandem. Choose another name.",
-  exists: "A file with that name already exists. Choose another name.",
-  "not-a-file": "That name belongs to a link or a folder. Choose another name.",
-  "write-failed": "The PDF couldn't be written there. Try another folder.",
-  "not-a-pdf": "The PDF couldn't be saved.",
-};
+export type PmdPdfOutcome = NativeSave;
 
 export interface PmdPdfRequest {
   documentId: string;
@@ -64,44 +42,44 @@ export async function exportPmdPdf(req: PmdPdfRequest): Promise<PmdPdfOutcome> {
   return savePdf(made, req);
 }
 
+const NO_ANSWER = "Tandem's server didn't answer. Try again.";
+
 /** The checked PDF, or what to tell the user. */
 export async function fetchPdf(
   documentId: string,
   ydoc: Y.Doc,
-  wait: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+  wait?: (ms: number) => Promise<void>,
 ): Promise<Blob | string> {
-  for (let i = 0; i < BEHIND_TRIES; i++) {
-    let res: Response;
-    try {
-      const sv = stateVectorParam(Y.encodeStateVector(ydoc));
-      res = await fetch(
-        `${API_BASE}${API_PMD_PDF}?documentId=${encodeURIComponent(documentId)}&sv=${sv}`,
-      );
-    } catch {
-      return "Tandem's server didn't answer. Try again.";
-    }
-    if (res.ok && res.headers.get("Content-Type")?.startsWith("application/pdf")) {
-      const blob = await res.blob().catch(() => null);
-      if (!blob) return "Tandem's server didn't answer. Try again.";
-      return new Blob([blob], { type: "application/pdf" });
-    }
-    const body = (await res.json().catch(() => null)) as {
-      behind?: unknown;
-      error?: unknown;
-      links?: unknown;
-    } | null;
-    if (res.ok && body?.behind === true) {
-      await wait(BEHIND_WAIT_MS);
-      continue;
-    }
-    return failureMessage(res.status, body);
+  const made = await untilCaughtUp(ydoc, (sv) => askForPdf(documentId, sv), wait);
+  return made === "behind" ? STILL_BEHIND : made;
+}
+
+async function askForPdf(documentId: string, sv: string): Promise<Blob | string> {
+  let res: Response;
+  try {
+    res = await fetch(
+      `${API_BASE}${API_PMD_PDF}?documentId=${encodeURIComponent(documentId)}&sv=${sv}`,
+    );
+  } catch {
+    return NO_ANSWER;
   }
-  return "Your latest edits hadn't reached Tandem's server yet. Try again in a moment.";
+  if (res.ok && res.headers.get("Content-Type")?.startsWith("application/pdf")) {
+    const blob = await res.blob().catch(() => null);
+    return blob ? new Blob([blob], { type: "application/pdf" }) : NO_ANSWER;
+  }
+  const body = (await res.json().catch(() => null)) as {
+    behind?: unknown;
+    error?: unknown;
+    links?: unknown;
+    reason?: unknown;
+  } | null;
+  if (res.ok && body?.behind === true) return "behind";
+  return failureMessage(res.status, body);
 }
 
 export function failureMessage(
   status: number,
-  body: { error?: unknown; links?: unknown } | null,
+  body: { error?: unknown; links?: unknown; reason?: unknown } | null,
 ): string {
   const error = typeof body?.error === "string" ? body.error : "";
   if (error === "PDF_LINKS") {
@@ -115,7 +93,11 @@ export function failureMessage(
     return "Your unsaved edits can't be written into this file, so they can't be exported either. The Pages view says why.";
   if (error === "BUSY") return "Another PDF is being made. Try again when it's done.";
   if (status === 413) return "This file is too large to export as a PDF.";
-  if (error === "CANNOT_EXPORT") return "Tandem couldn't lay this file out as a PDF.";
+  if (error === "CANNOT_EXPORT") {
+    // The engine turned the file down, for a problem the Pages view names.
+    const why = body?.reason === "refused" ? " The Pages view says why." : "";
+    return `Tandem couldn't lay this file out as a PDF.${why}`;
+  }
   if (error === "FILE_GONE")
     return "Tandem can't find this file where it was opened from. If it was moved or renamed, open it again from its new place.";
   if (status === 404) return "Only a file saved on this computer can be exported as a PDF.";
@@ -131,27 +113,20 @@ export function folderOf(filePath: string): string | null {
 }
 
 async function savePdf(pdf: Blob, req: PmdPdfRequest): Promise<PmdPdfOutcome> {
-  if (!isTauriRuntime()) {
-    downloadBlob(pdf, `${req.stem}.pdf`, "application/pdf");
-    return { kind: "downloaded" };
-  }
-  try {
-    const { invoke } = await import("@tauri-apps/api/core");
-    const fileName = await invoke<string | null>("save_pdf_export", {
-      stem: req.stem,
-      // The document's own folder, as a PDF usually sits beside its source.
-      startDir: (req.filePath && folderOf(req.filePath)) || readDefaultSaveDirectory(),
-      contentsB64: await base64(pdf),
-      openPaths: req.openPaths,
-      sourcePath: req.filePath,
-    });
-    return fileName === null ? { kind: "cancelled" } : { kind: "saved", fileName };
-  } catch (err) {
-    logClientWarning("pmd-pdf", "save-failed", err);
-    const message =
-      typeof err === "string" && Object.hasOwn(SAVE_FAILURE, err) ? SAVE_FAILURE[err] : undefined;
-    return { kind: "failed", message: message ?? "The PDF couldn't be saved." };
-  }
+  return saveWhereChosen({
+    save: async (invoke) =>
+      invoke<string | null>("save_pdf_export", {
+        stem: req.stem,
+        // The document's own folder, as a PDF usually sits beside its source.
+        startDir: (req.filePath && folderOf(req.filePath)) || readDefaultSaveDirectory(),
+        contentsB64: await base64(pdf),
+        openPaths: req.openPaths,
+        sourcePath: req.filePath,
+      }),
+    download: { content: pdf, fileName: `${req.stem}.pdf`, mime: "application/pdf" },
+    unwritten: "The PDF couldn't be written there. Try another folder.",
+    failed: "The PDF couldn't be saved.",
+  });
 }
 
 async function base64(blob: Blob): Promise<string> {
