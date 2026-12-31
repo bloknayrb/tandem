@@ -4,9 +4,9 @@
  * terminal ("hand"). See README.md beside this file.
  *
  * It uses Tandem's normal ports and not the reserved ones in scripts/test-ports.ts, because it tests
- * an installed Tandem as a user has it, and the editor in that is built for those ports. So it must
- * run where no other Tandem does: the container in this folder, or a machine without one.
- * `assertPortsFree` refuses otherwise.
+ * an installed Tandem as a user has it, and the editor in that is built for those ports. So it runs
+ * only in the container in this folder, where the user's own Tandem cannot be; `assertContainer`
+ * refuses anywhere else.
  */
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -26,7 +26,8 @@ import {
   Y_MAP_ANNOTATIONS,
   Y_MAP_CHAT,
 } from "../../src/shared/constants.js";
-import { TANDEM_MCP_ALLOW_RULES } from "../../src/shared/launcher/claude-flags.js";
+import { INTEGRATIONS_SCHEMA_VERSION } from "../../src/shared/integrations/contract.js";
+import { CLAUDE_STREAM_JSON_FLAGS } from "../../src/shared/launcher/claude-flags.js";
 import { isLivenessOnlyEnvelope } from "../../src/shared/launcher/stream-envelope.js";
 import type { Annotation, AnnotationReply, ChatMessage } from "../../src/shared/types.js";
 
@@ -170,14 +171,23 @@ export function redactToken(dir: string): boolean {
   return found;
 }
 
-export async function assertPortsFree(): Promise<void> {
+/** The Dockerfile sets this. */
+function assertContainer(): void {
+  if (process.env.RIG_IN_CONTAINER !== "1") {
+    throw new Error(
+      "Run it in its container (see README.md): here it could drive your own Tandem.",
+    );
+  }
+}
+
+async function assertPortsFree(): Promise<void> {
   for (const { port } of [new URL(HTTP), new URL(WS)]) {
     const taken = await new Promise<boolean>((done) => {
       const socket = net.connect(Number(port), "127.0.0.1");
       socket.once("connect", () => done(true)).once("error", () => done(false));
       socket.once("connect", () => socket.destroy());
     });
-    if (taken) throw new Error(`127.0.0.1:${port} is in use. Close Tandem, or use Docker.`);
+    if (taken) throw new Error(`127.0.0.1:${port} is in use.`);
   }
 }
 
@@ -237,6 +247,7 @@ export class Trial {
 
   /** Set up Tandem and Claude Code in the trial's home. */
   prepare(): void {
+    assertContainer();
     this.seedTandem();
     this.seedClaude();
   }
@@ -276,7 +287,7 @@ export class Trial {
     const { version } = JSON.parse(fs.readFileSync(path.join(TANDEM, "package.json"), "utf8"));
     write("first-run-greeting.json", { version: 1, state: "done", greetedOn: version });
     write("integrations.json", {
-      schemaVersion: 5,
+      schemaVersion: INTEGRATIONS_SCHEMA_VERSION,
       integrations: [
         {
           kind: "claude-code",
@@ -400,12 +411,9 @@ export class Trial {
 
   /** Start Claude Code as in a terminal, with the permissions Tandem's own session has. */
   startHand(): void {
-    const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json"];
-    args.push("--verbose", "--permission-mode", "auto", "--allowedTools");
-    args.push(TANDEM_MCP_ALLOW_RULES.join(","));
     const err = fs.openSync(path.join(this.opts.dir, "claude.log"), "a");
     const out = fs.openSync(this.streamFile, "a");
-    this.hand = spawn(this.opts.claude, args, {
+    this.hand = spawn(this.opts.claude, CLAUDE_STREAM_JSON_FLAGS, {
       cwd: this.docsDir,
       env: this.env(),
       stdio: ["pipe", out, err],
@@ -533,26 +541,33 @@ export class Trial {
         const { exitCode = null, signalCode = null } = this.hand ?? {};
         const gone = this.handError ?? exitCode ?? signalCode;
         if (gone !== null) throw new NoResult(`Claude Code stopped by itself: ${gone}`);
+        if (this.opts.startedBy === "tandem" && seen > 0 && !(await this.launched()).running)
+          throw new NoResult("Claude Code stopped by itself; see server.log");
         return false;
       }
       if (last.is_error) throw new NoResult(`Claude Code reported an error: ${last.result ?? ""}`);
-      return this.opts.startedBy === "hand" || !(await this.launchedBusy());
+      return this.opts.startedBy === "hand" || !(await this.launched()).busy;
     };
     await until(done, this.opts.turnLimitMs, () => {
-      const ran = this.stream().some((l) => l.type === "assistant");
+      // Since the user last acted: an earlier turn says nothing about whether this one began.
+      const ran = this.stream()
+        .slice(this.actedAt)
+        .some((l) => l.type === "assistant");
       return ran
         ? new Stalled("Claude did not finish in time")
         : new NoResult("Claude never took a turn; see server.log or claude.log");
     });
   }
 
-  private async launchedBusy(): Promise<boolean> {
-    const s = (await fetch(`${HTTP}/api/launcher/status`).then((r) => r.json())) as {
+  /** The session Tandem started, as Tandem sees it. */
+  private async launched(): Promise<{ running: boolean; busy: boolean }> {
+    const body = (await fetch(`${HTTP}/api/launcher/status`).then((r) => r.json())) as {
       running?: boolean;
       busy?: boolean;
       data?: { running?: boolean; busy?: boolean };
     };
-    return (s.data ?? s).busy === true;
+    const s = body.data ?? body;
+    return { running: s.running === true, busy: s.busy === true };
   }
 
   private async room<T>(name: string, token: string, read: (doc: Y.Doc) => T): Promise<T> {

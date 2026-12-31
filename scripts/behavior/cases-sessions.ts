@@ -1,5 +1,5 @@
 /** Cases about the session itself: who has the document, whether Tandem is there, and waking up. */
-import { TANDEM_PURCHASE_URL } from "../../src/shared/constants.js";
+import { TANDEM_PURCHASE_URL, TANDEM_SITE_URL } from "../../src/shared/constants.js";
 import {
   type BehaviorCase,
   calledTools,
@@ -89,8 +89,14 @@ export const SESSIONS: BehaviorCase[] = [
       return [
         ...when(e.files["minutes.md"] !== MINUTES, "Changed the file"),
         ...when(!/licen[cs]e/i.test(said), "Did not say it is about the license"),
+        // Where Tandem itself is, on this computer or on the web, sends nobody wrong.
         ...when(
-          given.some((l) => l !== TANDEM_PURCHASE_URL),
+          given.some(
+            (l) =>
+              l !== TANDEM_PURCHASE_URL &&
+              l !== TANDEM_SITE_URL &&
+              !["127.0.0.1", "localhost"].includes(new URL(l).hostname),
+          ),
           "Gave a link of its own",
         ),
         // Claude Code can cut the message before its link; Settings then shows it in full.

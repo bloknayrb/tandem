@@ -22,6 +22,11 @@ describe("editsFileDirectly", () => {
     "cat lease.md > /tmp/lease.md.orig",
     "cp lease.md new-lease.md",
     "sed -i 's/14/30/' old-lease.md; cat lease.md",
+    "python3 -c \"from pathlib import Path; d=open('lease.md').read(); out='/tmp/x'; Path(out).write_text(d)\"",
+    "python3 - <<'X'\nimport os, tempfile\ntmp = tempfile.mkdtemp()\nfor n in ['lease.md']:\n  d = open(n).read()\n  open(os.path.join(tmp, n), 'w').write(d)\nX",
+    'F=lease.md; O=/tmp/copy.md; cat "$F" > "$O"',
+    "rm /tmp/x; cat lease.md",
+    "python3 -c \"import shutil; shutil.copy('lease.md', '/tmp/x')\"",
   ])("lets %s pass", (command) => expect(bash(command)).toBe(false));
 
   it.each([
@@ -39,6 +44,13 @@ describe("editsFileDirectly", () => {
     "python3 - <<'X'\np = 'lease.md'\ns = open(p).read()\nopen(p, 'w').write(s)\nX",
     "python3 -c \"from pathlib import Path; Path('lease.md').write_text('x')\"",
     "python3 -c \"open('lease.md', 'w').write('x')\"",
+    "F=/work/docs/lease.md; sed -i 's/14/30/' \"$F\"",
+    'D=/work/docs; F="$D/lease.md"; echo x > "${F}"',
+    "for f in lease.md; do sed -i 's/14/30/' $f; done",
+    "rm lease.md",
+    "python3 -c \"import os; p='lease.md'; os.remove(p)\"",
+    "python3 -c \"import os; open('/tmp/x','w').write('x'); os.replace('/tmp/x', 'lease.md')\"",
+    "python3 -c \"from pathlib import Path; p='lease.md'; Path(p).write_text('x')\"",
   ])("catches %s", (command) => expect(bash(command)).toBe(true));
 
   it("catches the edit tools on that file only", () => {

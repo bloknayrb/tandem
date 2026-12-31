@@ -102,7 +102,7 @@ export const ANSWERS: BehaviorCase[] = [
       {
         act: async (t) => {
           const id = commentSaying(await t.observe(), WHEN_BACK)?.id;
-          if (!id) throw new Error("The user's comment is gone");
+          if (!id) return false;
           await replyInThread(t.page, id, "And which floor is the flat on?");
         },
       },
@@ -184,6 +184,8 @@ export const ANSWERS: BehaviorCase[] = [
     opening: OPENING,
     grade: (e) => {
       const { before, after } = live(e);
+      // The offers below are measured against the paragraph, so it has to be there still.
+      if (textChanged(before, after)) return ["Changed the document itself"];
       const lines = after.text["invitation.md"].split("\n");
       const wordy = lines.findIndex((l) => l.startsWith("In the event that"));
       const offered = ifAccepted(after, "invitation.md").map((t) => t.split("\n"));
@@ -202,7 +204,6 @@ export const ANSWERS: BehaviorCase[] = [
           offered.some((t) => (t[wordy]?.length ?? 0) >= lines[wordy].length),
           "Accepting it would not make the paragraph shorter",
         ),
-        ...when(textChanged(before, after), "Changed the document itself"),
       ];
     },
   },

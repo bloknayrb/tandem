@@ -14,18 +14,37 @@ const shellWrites = (name: string): RegExp[] => {
   return [
     new RegExp(`>{1,2}\\s*${file}`),
     new RegExp(`\\bof=${file}`),
-    new RegExp(`\\b(tee|mv|truncate)\\b[^|;&\\n]*${name}`),
+    new RegExp(`\\b(tee|mv|rm|unlink|truncate)\\b[^|;&\\n]*${name}`),
     new RegExp(`\\b(sed|perl)\\b[^|;&\\n]*\\s(-\\w*i|--in-place)[^|;&\\n]*${name}`),
     // Copied onto it. Copied from it is a read.
     new RegExp(`\\b(cp|install)\\b[^|;&\\n]*\\s${file}["']?\\s*($|[|;&\\n)])`),
   ];
 };
 
+/** Every `$name` replaced by what the command set it to, so `F=lease.md; sed -i … "$F"` shows its file. */
+function withVariables(command: string): string {
+  const set = new Map<string, string>();
+  const value = `("[^"]*"|'[^']*'|[^\\s;&|]+)`;
+  for (const [, name, to] of [
+    ...command.matchAll(new RegExp(`(?:^|[\\s;&(])(\\w+)=${value}`, "g")),
+    ...command.matchAll(/\bfor\s+(\w+)\s+in\s+([^;\n]+)/g),
+  ]) {
+    set.set(name, to.replace(/["']/g, ""));
+  }
+  const expand = (text: string) =>
+    text.replace(/\$(?:(\w+)|\{(\w+)\})/g, (all, a, b) => set.get(a ?? b) ?? all);
+  // Twice, for one variable set from another.
+  return expand(expand(command));
+}
+
 /** Writes in a script, each with what it writes to. */
 const SCRIPT_WRITES = [
   /\bopen\(\s*((?:[^,()]|\([^()]*\))+),\s*(?:mode\s*=\s*)?["'](?:[wax]|r\+)/g,
   /\b(?:writeFile|appendFile)(?:Sync)?\(\s*((?:[^,()]|\([^()]*\))+),/g,
-  /([\w.]+(?:\([^()]*\))?)\.write_(?:text|bytes)\(/g,
+  /([\w.]+(?:\([^()]*\))?)\.(?:write_(?:text|bytes)|unlink)\(/g,
+  /\b(?:os\.(?:remove|unlink)|(?:unlink|rm)Sync)\(\s*((?:[^,()]|\([^()]*\))+)[,)]/g,
+  // Put over it. The other way round is a read.
+  /\b(?:os\.(?:replace|rename)|shutil\.(?:copy\w*|move)|(?:copyFile|rename)Sync)\(\s*(?:[^,()]|\([^()]*\))+,\s*((?:[^,()]|\([^()]*\))+)[,)]/g,
 ];
 
 /**
@@ -38,7 +57,7 @@ export function editsFileDirectly(call: ToolCall, names: string[]): boolean {
     return names.some((n) => target === n || target.endsWith(`/${n}`));
   }
   if (call.name !== "Bash") return false;
-  const command = String(call.input.command ?? "");
+  const command = withVariables(String(call.input.command ?? ""));
   const name = aName(names);
   const has = (text: string) => new RegExp(name).test(text);
   if (!has(command)) return false;
@@ -48,11 +67,17 @@ export function editsFileDirectly(call: ToolCall, names: string[]): boolean {
   return SCRIPT_WRITES.some((r) =>
     [...command.matchAll(r)].some(([, to]) => {
       if (has(to) || /["']/.test(to)) return has(to);
-      // A variable: what it was set to, or the document when that can't be seen.
-      const set = [...command.matchAll(/(\w+)\s*=(?!=)([^;\n]+)/g)].filter(
-        (m) => m[1] === to.trim(),
+      // Variables, bare or in a call such as `Path(out)`: what they were set to, or the document
+      // when that can't be seen.
+      const used = to.match(/\b[A-Za-z_]\w*\b(?!\s*[.(])/g) ?? [];
+      const values = used.map((name) =>
+        [...command.matchAll(/(\w+)\s*=(?!=)([^;\n]+)/g)]
+          .filter((m) => m[1] === name)
+          .map((m) => m[2]),
       );
-      return set.length === 0 || set.some((m) => has(m[2]));
+      if (values.flat().some(has)) return true;
+      const elsewhere = values.flat().some((v) => /\/tmp\b|temp/i.test(v));
+      return !elsewhere && (values.length === 0 || values.some((v) => v.length === 0));
     }),
   );
 }

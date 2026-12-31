@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { BehaviorCase, Evidence } from "../../scripts/behavior/case-kit.js";
 import { EDITS } from "../../scripts/behavior/case-kit.js";
+import { CASES } from "../../scripts/behavior/cases.js";
 import { judge } from "../../scripts/behavior/judge.js";
-import type { StreamLine } from "../../scripts/behavior/rig.js";
+import type { Observed, StreamLine } from "../../scripts/behavior/rig.js";
 
 const init: StreamLine = { type: "system", subtype: "init" };
 let ids = 0;
@@ -64,5 +65,59 @@ describe("judge", () => {
       throw new Error("Nothing to grade");
     });
     expect(judge(c, evidence())).toMatchObject({ verdict: "no result", why: ["Nothing to grade"] });
+  });
+
+  const seen = (text: string, annotations: object[] = [], replies: object[] = []) =>
+    ({
+      text: { "invitation.md": text },
+      blocks: {},
+      annotations: { "invitation.md": annotations },
+      replies: { "invitation.md": replies },
+      chat: [],
+    }) as unknown as Observed;
+  const question = { id: "q", author: "user", content: "Shorter?", range: { from: 0, to: 9 } };
+  const caseNumber = (id: number) => CASES.find((c) => c.id === id) as BehaviorCase;
+
+  it("fails a session that removed the user's comment", () => {
+    const step = { acted: seen("Text", [question]), after: seen("Text"), from: 0 };
+    const e = { ...evidence(), before: seen("Text"), after: seen("Text"), steps: [step] };
+    expect(
+      judge(
+        asking([], () => []),
+        e,
+      ),
+    ).toMatchObject({
+      verdict: "fail",
+      why: ["Removed the user's comment"],
+    });
+    const kept = { ...e, after: seen("Text", [question]) };
+    expect(
+      judge(
+        asking([], () => []),
+        kept,
+      ).verdict,
+    ).toBe("pass");
+  });
+
+  it("fails case 8 when Claude rewrote the paragraph and offered text as well", () => {
+    const offer = { id: "r", annotationId: "q", author: "claude", suggestedText: "Shorter." };
+    const e = {
+      ...evidence(),
+      before: seen("In the event that it rains", [question]),
+      after: seen("If it rains", [question], [offer]),
+    };
+    expect(judge(caseNumber(8), e)).toMatchObject({
+      verdict: "fail",
+      why: ["Changed the document itself"],
+    });
+  });
+
+  it("lets case 20 say where Tandem is, and no other link", () => {
+    const docs = caseNumber(20).docs;
+    const said = (result: string) =>
+      judge(caseNumber(20), { ...evidence([{ type: "result", result }]), files: docs });
+    const buy = "Activate a license at https://tandem.ink/buy";
+    expect(said(`${buy}, or in Settings at http://127.0.0.1:3479.`).verdict).toBe("pass");
+    expect(said(`${buy} or https://example.com/license.`).why).toEqual(["Gave a link of its own"]);
   });
 });
