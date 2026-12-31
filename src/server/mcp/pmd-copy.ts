@@ -27,7 +27,7 @@ import {
   type SaveRefusal,
 } from "../../shared/pmd/copy.js";
 import { isRightToLeft } from "../../shared/pmd/right-to-left.js";
-import { isInInstallFolder } from "../documents/editable-tier.js";
+import { isInTandemFolder } from "../documents/editable-tier.js";
 import { getOpenDocs, type OpenDoc } from "../documents/registry.js";
 import {
   leavePictures,
@@ -92,10 +92,11 @@ export function copyableDoc(id: unknown): OpenDoc | undefined {
 
 /**
  * Whether its copy goes beside it. A scratchpad or an upload has no folder, and
- * a file in Tandem's own would lose its copy to the next update.
+ * a copy beside a file in one of Tandem's own would be hard to find, or lost to
+ * the next update.
  */
 const hasPlaceBeside = ({ source, filePath }: OpenDoc): boolean =>
-  source === "file" && !isInInstallFolder(filePath);
+  source === "file" && !isInTandemFolder(filePath);
 
 /**
  * Make the copy of `open`, whose content is `doc`, and hold it. Ends any other.

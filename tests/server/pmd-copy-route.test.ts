@@ -556,6 +556,15 @@ describe("a copy with no place beside its original", () => {
     }
   });
 
+  it("of the welcome page, which the desktop app opens from its data folder", async () => {
+    const welcome = path.join(resolveAppDataDir(), "sample", "welcome.md");
+    await fs.mkdir(path.dirname(welcome), { recursive: true });
+    await fs.writeFile(welcome, "# Welcome");
+    const copy = await prepared((await openFromDisk(welcome)).documentId);
+    expect(copy).toMatchObject({ fileName: "welcome.pmd", beside: false });
+    expect((await ask(save, { token: copy.token })).body).toMatchObject({ reason: "no-folder" });
+  });
+
   it("is refused once the document has changed, or for a token that isn't its own", async () => {
     const { documentId } = await openScratchpad("Text.");
     const copy = await prepared(documentId);

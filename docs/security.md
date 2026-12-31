@@ -315,7 +315,7 @@ pictures a document names and writes a new file from text anyone may have writte
   window could have a copy made and opened beside a document already open, read its picture names, and
   read the copy itself, which is the text of a document already open.
 - **A copy with no folder to go to is saved by the user's own click.** For a scratchpad, an upload, or a
-  file in Tandem's own folder, or where the original's folder can't be written, the window hands the
+  file in one of Tandem's own folders, or where the original's folder can't be written, the window hands the
   text to the desktop app (`save_pmd_copy` in `src-tauri/src/comments_export.rs`), which writes only a
   `.pmd` starting `%PMD-`, at the place picked in the native dialog, never over any file and never at a
   `\\server\share` path. `/api/pmd/copy/open` then opens it. In a browser it is a download.
