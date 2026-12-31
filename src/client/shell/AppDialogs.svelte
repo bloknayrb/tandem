@@ -1,7 +1,7 @@
 <script lang="ts">
 /**
  * The windows and overlays App.svelte mounts after the shell: Settings, the
- * context menu, Help, the three document modals, the setup wizard, the
+ * context menu, Help, the four document modals, the setup wizard, the
  * first-run model window, the file-open dialog, the command palette, toasts
  * and the activity tray. There is no wrapper element, so each one is still a
  * child of App's root in the same place. Source order here is layer order:
@@ -15,6 +15,7 @@
  * where they are used; never destructure one, or its getters are read once.
  */
 import type { Editor as TiptapEditor } from "@tiptap/core";
+import { isScratchpadPath } from "../../shared/paths.js";
 import type { Annotation } from "../../shared/types.js";
 import { generateNotificationId } from "../../shared/utils";
 import { triggerSave } from "../actions/builtin.svelte";
@@ -28,6 +29,7 @@ import FileOpenDialog from "../components/FileOpenDialog.svelte";
 import FirstRunModelPickerModal from "../components/FirstRunModelPickerModal.svelte";
 import HelpModal from "../components/HelpModal.svelte";
 import IntegrationWizardModal from "../components/IntegrationWizardModal.svelte";
+import PmdCopyModal from "../components/PmdCopyModal.svelte";
 import SettingsModal from "../components/SettingsModal.svelte";
 import ToastContainer from "../components/ToastContainer.svelte";
 import VersionHistoryModal from "../components/VersionHistoryModal.svelte";
@@ -99,6 +101,7 @@ let {
     | "compareTab"
     | "versionHistoryDocId"
     | "commentsExport"
+    | "pmdCopyTab"
     | "fileName"
     | "canCompare"
     | "close"
@@ -130,6 +133,23 @@ let {
   /** The context menu closed: the rails re-check whether to stay floated. */
   onContextMenuClosed: () => void;
 } = $props();
+
+const openPaths = () => yjsSync.tabs.map((t) => t.filePath);
+
+/** Said of a scratchpad copied, unless it was closed or saved meanwhile. */
+const stillUnsaved = (original: string) =>
+  isScratchpadPath(original) && openPaths().includes(original)
+    ? " The scratchpad is still open, and it still isn't saved."
+    : "";
+
+const sayCopy = (severity: "info" | "warning", message: string) =>
+  notifications.push({
+    id: generateNotificationId(),
+    type: "general-error",
+    severity,
+    message,
+    timestamp: Date.now(),
+  });
 </script>
 
 <SettingsModal
@@ -173,9 +193,27 @@ let {
 <CommentsExportModal
   snapshot={docModals.commentsExport}
   {aiOff}
-  openPaths={yjsSync.tabs.map((t) => t.filePath)}
+  openPaths={openPaths()}
   onClose={docModals.close}
 />
+
+{#if docModals.pmdCopyTab}
+  {@const tab = docModals.pmdCopyTab}
+  <PmdCopyModal
+    documentId={tab.id}
+    fileName={tab.fileName}
+    filePath={tab.filePath}
+    openPaths={openPaths()}
+    ydoc={tab.ydoc}
+    onClose={docModals.close}
+    onSaved={(fileName, original) =>
+      sayCopy(
+        "info",
+        `Saved a copy as ${fileName}; it is open in a new tab.${stillUnsaved(original)}`,
+      )}
+    onProblem={(message) => sayCopy("warning", message)}
+  />
+{/if}
 
 <!-- The server's own "Restored … from backup" notice (same dedupKey)
      coalesces with this toast in the tray. -->

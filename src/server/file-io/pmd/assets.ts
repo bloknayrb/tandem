@@ -148,7 +148,10 @@ function isSof(m: number): boolean {
  * payload starts and its length (0 for a marker with none), or null when
  * the bytes break off or are not a marker.
  */
-function jpegMarker(b: Uint8Array, i: number): { m: number; at: number; len: number } | null {
+export function jpegMarker(
+  b: Uint8Array,
+  i: number,
+): { m: number; at: number; len: number } | null {
   if (i >= b.length || b[i] !== 0xff) return null;
   while (i < b.length && b[i] === 0xff) i++; // fill bytes
   if (i >= b.length) return null;
@@ -173,7 +176,7 @@ function tiffHeader(b: Uint8Array, at: number, len: number): { t: number; le: bo
  * The EXIF orientation (1–8) in an APP1 payload of `len` bytes at `at`, or 1.
  * Only IFD0's Orientation tag is read, within the segment.
  */
-function exifOrientation(b: Uint8Array, at: number, len: number): number {
+export function exifOrientation(b: Uint8Array, at: number, len: number): number {
   const end = at + len;
   const head = tiffHeader(b, at, len);
   if (!head) return 1;
@@ -273,7 +276,7 @@ export function imageSize(type: PmdImageType, bytes: Uint8Array): Size {
   }
 }
 
-function sizeOk(s: Size): s is { w: number; h: number } {
+export function sizeOk(s: Size): s is { w: number; h: number } {
   return (
     s !== null &&
     s.w >= 1 &&

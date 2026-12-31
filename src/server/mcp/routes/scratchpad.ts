@@ -18,7 +18,7 @@ export async function handleScratchpad(req: Request, res: Response): Promise<voi
   // reachable by the very attack written out below — `/api/save`
   // unconditionally, overwriting the user's open document. Those three are gated
   // now; `open`, `upload`, `close`, `annotation-reply`, `remove-annotation` and
-  // `rotate-token` still call neither, for the reasons in CLAUDE.md.
+  // `rotate-token` still call neither, for the reasons in src/server/CLAUDE.md.
   //
   // Keeping the corrected version rather than deleting it: a fix comment that
   // overstates how isolated its bug was is how the same bug gets rediscovered

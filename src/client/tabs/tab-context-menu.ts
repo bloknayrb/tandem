@@ -7,6 +7,7 @@
 
 import type { ManagedAgentKind } from "../../shared/acp/contract";
 import { isScratchpadPath, isUploadPath } from "../../shared/paths";
+import { canCopyAsPmd } from "../../shared/pmd/copy";
 import { managedAgentKind } from "../status/tandem-agent.svelte";
 
 /**
@@ -21,6 +22,7 @@ export const TAB_CONTEXT_MENU_ACTION_IDS = [
   "ctx:tab:closeRight",
   "ctx:tab:rename",
   "ctx:tab:save",
+  "ctx:tab:pmdCopy",
   "ctx:tab:copyFileName",
   "ctx:tab:copyPath",
   "ctx:tab:reveal",
@@ -53,6 +55,8 @@ export interface TabContextMenuRequest {
   canSave: boolean;
   /** True selects the fixed Save As label for the save leaf. */
   saveAs: boolean;
+  /** The clicked tab is a Markdown document → a `.pmd` copy can be made of it. */
+  canCopyAsPmd: boolean;
   /** A live tab always has a display filename; false only for stale ids. */
   canCopyFileName: boolean;
   /** Tab maps to a real on-disk file (not scratchpad / upload) → Copy Path + Reveal. */
@@ -131,6 +135,7 @@ export function buildTabMenuContext(
     canRename: writable && !uploadBacked,
     canSave: writable,
     saveAs: uploadBacked,
+    canCopyAsPmd: canCopyAsPmd(tab),
     canCopyFileName: !!tab,
     hasPath: !!tab && hasRealPath(tab.filePath),
     canToggleSourceView: writable && tab?.format === "md",

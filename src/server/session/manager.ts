@@ -398,7 +398,7 @@ async function readSessionFile(
     const code = (err as NodeJS.ErrnoException).code;
     if (code === "ENOENT") return { ok: false, reason: "missing" };
     if (err instanceof SyntaxError) return { ok: false, reason: "unparseable" };
-    console.error(`[Tandem] Failed to read session ${sessionPath}:`, err);
+    console.error("[Tandem] Failed to read session %s:", sessionPath, err);
     return { ok: false, reason: "unreadable" };
   }
 }
@@ -1089,12 +1089,9 @@ export async function loadCtrlSession(): Promise<string | null> {
       // the ctrl record is small and rebuilt from defaults on the next save,
       // so a 30-day quarantine would preserve nothing worth diagnosing.
       // (Kept distinct so /simplify does not "align" it with quarantineSession.)
-      console.error(`[Tandem] Corrupted ctrl session ${sessionPath}, removing:`, err.message);
-      await fs.unlink(sessionPath).catch((unlinkErr) => {
-        console.error(
-          `[Tandem] Failed to remove corrupted ctrl session ${sessionPath}:`,
-          unlinkErr,
-        );
+      console.error("[Tandem] Corrupted ctrl session %s, removing:", sessionPath, err.message);
+      await fs.unlink(sessionPath).catch((e) => {
+        console.error("[Tandem] Failed to remove corrupted ctrl session %s:", sessionPath, e);
       });
       return null;
     }

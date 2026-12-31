@@ -19,12 +19,28 @@ vi.mock(import("../../src/server/mcp/convert.js"), async (importOriginal) => ({
   convertToMarkdown,
 }));
 
+// The same for a saved `.pmd` copy, which needs a prepared one.
+const { saveCopy, openSavedCopy } = vi.hoisted(() => ({
+  saveCopy: vi.fn<() => Promise<SavedCopy>>(),
+  openSavedCopy: vi.fn<() => Promise<SavedCopy>>(),
+}));
+vi.mock(import("../../src/server/mcp/pmd-copy.js"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  saveCopy,
+  openSavedCopy,
+}));
+
 import { removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
 import { closeDocumentById, getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { handleConvert } from "../../src/server/mcp/routes/convert.js";
 import { handleOpen } from "../../src/server/mcp/routes/open.js";
+import {
+  makePmdCopyOpenHandler,
+  makePmdCopySaveHandler,
+} from "../../src/server/mcp/routes/pmd-copy.js";
 import { handleScratchpad } from "../../src/server/mcp/routes/scratchpad.js";
 import { handleUpload } from "../../src/server/mcp/routes/upload.js";
+import { createOwnWindowPolicy } from "../../src/server/models/own-window.js";
 import { applyUserOpenDefault, setDocOwner } from "../../src/server/ownership/changes.js";
 import {
   applyUserOpenDefaultToDocuments,
@@ -36,6 +52,7 @@ import { getDocOwner } from "../../src/server/ownership/start-or-wake.js";
 import { resetOwnershipForTests } from "../../src/server/ownership/test-seams.js";
 import { TANDEM_OWNER_ID } from "../../src/server/ownership/types.js";
 import { TAURI_HOSTNAME } from "../../src/shared/constants.js";
+import type { SavedCopy } from "../../src/shared/pmd/copy.js";
 
 /**
  * The default rule's user-side callers and the tab-close point (#2358,
@@ -49,6 +66,7 @@ import { TAURI_HOSTNAME } from "../../src/shared/constants.js";
  */
 
 let tmpDir: string;
+const OWN_WINDOW = { address: "127.0.0.1", port: 3479 };
 
 function req(body: unknown): Request {
   return {
@@ -66,6 +84,7 @@ function res(): { response: Response; body: () => { data?: { documentId?: string
       return response;
     },
     status: () => response,
+    setHeader: () => response,
   } as unknown as Response;
   return { response, body: () => captured as { data?: { documentId?: string } } };
 }
@@ -121,6 +140,41 @@ describe("each user-side open applies the default rule", () => {
     const r = res();
     await handleConvert(req({}), r.response);
     expect(convertToMarkdown).toHaveBeenCalled();
+    expectDefault(r.body().data?.documentId);
+  });
+
+  it("POST /api/pmd/copy/save, once the copy is open", async () => {
+    const save = makePmdCopySaveHandler(
+      createOwnWindowPolicy({ getBound: () => OWN_WINDOW, desktop: false }),
+    );
+    const own = {
+      ...req({ token: "t" }),
+      headers: { origin: `http://${OWN_WINDOW.address}:${OWN_WINDOW.port}` },
+    } as Request;
+    saveCopy.mockResolvedValueOnce({ fileName: "a.pmd", documentId: "copied-doc" });
+    const r = res();
+    await save(own, r.response);
+    expectDefault(r.body().data?.documentId);
+
+    saveCopy.mockResolvedValueOnce({ fileName: "a.pmd", documentId: null });
+    const unopened = res();
+    await save(own, unopened.response);
+    expect(unopened.body().data).toEqual({ fileName: "a.pmd", documentId: null });
+  });
+
+  it("POST /api/pmd/copy/open, for the one saved where the user said", async () => {
+    const open = makePmdCopyOpenHandler(
+      createOwnWindowPolicy({ getBound: () => OWN_WINDOW, desktop: false }),
+    );
+    openSavedCopy.mockResolvedValueOnce({ fileName: "a.pmd", documentId: "chosen-doc" });
+    const r = res();
+    await open(
+      {
+        ...req({ token: "t", filePath: "/a.pmd" }),
+        headers: { origin: `http://${OWN_WINDOW.address}:${OWN_WINDOW.port}` },
+      } as Request,
+      r.response,
+    );
     expectDefault(r.body().data?.documentId);
   });
 

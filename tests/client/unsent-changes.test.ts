@@ -27,15 +27,11 @@ afterEach(() => {
   for (const doc of docs.splice(0)) doc.destroy();
 });
 
-function tracked(isScratchpad = false) {
+function tracked() {
   const ydoc = new Y.Doc();
   docs.push(ydoc);
   const fns = new Map<string, (e: never) => void>();
-  trackUnsentChanges(
-    ydoc,
-    { on: (event: string, fn: (e: never) => void) => fns.set(event, fn) },
-    isScratchpad,
-  );
+  trackUnsentChanges(ydoc, { on: (event: string, fn: (e: never) => void) => fns.set(event, fn) });
   const annotations = ydoc.getMap(Y_MAP_ANNOTATIONS);
   return {
     ydoc,
@@ -59,15 +55,12 @@ function closing(): Event {
 describe("unsent changes", () => {
   it("counts text a lost server had received but not saved", () => {
     const doc = tracked();
-    const scratchpad = tracked(true);
     const dirty = (ydoc: Y.Doc, value: boolean) =>
       withInternal(ydoc, () => ydoc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_DIRTY, value));
     dirty(doc.ydoc, true);
-    dirty(scratchpad.ydoc, true);
     expect(hasUnsentChanges()).toBe(false);
     expect(allChangesReceived()).toBe(true);
     doc.status("disconnected");
-    scratchpad.status("disconnected");
     expect(hasUnsentChanges()).toBe(true);
     expect(allChangesReceived()).toBe(false);
     dirty(doc.ydoc, false);

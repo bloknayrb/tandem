@@ -38,6 +38,7 @@ const EDITING_TESTS = [
   "the caret crosses gaps and follows the engine's lines",
   "at a paired block's start, below its first spacer, the caret and typing stay on the text",
   "typing settles and the block pairs again",
+  "a comment from Claude, then an edit elsewhere: the re-layout places every word",
   "edits from Claude and from another window pair again",
 ];
 

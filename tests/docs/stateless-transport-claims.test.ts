@@ -59,7 +59,7 @@ function filesUnder(dir: string, ext: string): string[] {
  * kept because its stated reason applies here too: the last carrier its own
  * manual sweep turned up was a header comment under `tests/`.
  *
- * `CLAUDE.md` is in deliberately. Its MCP/Server section carries the TRUE
+ * Every `CLAUDE.md` is in deliberately. `src/server/`'s carries the TRUE
  * `Protocol.connect()` sentence, which is the one most likely to be "corrected"
  * into the false claim by someone reconciling the two.
  *

@@ -56,14 +56,25 @@ function textblockFlatLength(node: PmNode): number {
  * matching the server's getElementText() separator convention.
  */
 function pmNodeFlatTextLength(node: PmNode): number {
-  if (node.isTextblock) return textblockFlatLength(node);
+  const known = flatLengths.get(node);
+  if (known !== undefined) return known;
   let len = 0;
-  for (let i = 0; i < node.childCount; i++) {
-    if (i > 0) len += 1; // FLAT_SEPARATOR between block children
-    len += pmNodeFlatTextLength(node.child(i));
+  if (node.isTextblock) len = textblockFlatLength(node);
+  else {
+    for (let i = 0; i < node.childCount; i++) {
+      if (i > 0) len += 1; // FLAT_SEPARATOR between block children
+      len += pmNodeFlatTextLength(node.child(i));
+    }
   }
+  flatLengths.set(node, len);
   return len;
 }
+
+/**
+ * A ProseMirror node never changes, and an edit keeps the nodes it did not touch.
+ * One edit in a long list asks for the length of every item once per comment in it.
+ */
+const flatLengths = new WeakMap<PmNode, number>();
 
 /**
  * The CHARACTERS behind the two length functions above.
@@ -310,41 +321,78 @@ function flatOffsetWithinNode(node: PmNode, pmPos: PmPos, pmStart: number): numb
   return flatAccum;
 }
 
+const headingPrefixOf = (block: PmNode): number =>
+  block.type.name === "heading" ? headingPrefixLength((block.attrs.level as number) || 1) : 0;
+
+/** Where each top-level block starts, in both coordinates, and last where the document ends. */
+interface BlockStarts {
+  pm: number[];
+  flat: number[];
+}
+
+/**
+ * Per document, which never changes: how often it was asked, then its index. A
+ * single question is cheaper to walk for than to build for.
+ */
+const blockStarts = new WeakMap<PmNode, { asked: number; index?: BlockStarts }>();
+
+function buildBlockStarts(doc: PmNode): BlockStarts {
+  const index: BlockStarts = { pm: [0], flat: [0] };
+  let pm = 0;
+  let flat = 0;
+  for (let i = 0; i < doc.childCount; i++) {
+    const child = doc.child(i);
+    pm += child.nodeSize;
+    // Then the \n separator, which the last block has none of.
+    flat += headingPrefixOf(child) + pmNodeFlatTextLength(child) + (i < doc.childCount - 1 ? 1 : 0);
+    index.pm.push(pm);
+    index.flat.push(flat);
+  }
+  return index;
+}
+
+/** The top-level block holding `pmPos` and where it starts, or the document's end. */
+function blockAt(doc: PmNode, pmPos: number): { i: number; pm: number; flat: number } {
+  const known = blockStarts.get(doc) ?? { asked: 0 };
+  known.asked += 1;
+  blockStarts.set(doc, known);
+  if (known.asked > 2) known.index ??= buildBlockStarts(doc);
+  if (known.index) {
+    const { pm, flat } = known.index;
+    // The first block ending after `pmPos`.
+    let i = 0;
+    let end = doc.childCount;
+    while (i < end) {
+      const mid = (i + end) >> 1;
+      if (pmPos < pm[mid + 1]) end = mid;
+      else i = mid + 1;
+    }
+    return { i, pm: pm[i], flat: flat[i] };
+  }
+  let pm = 0;
+  let flat = 0;
+  for (let i = 0; i < doc.childCount; i++) {
+    const child = doc.child(i);
+    if (pmPos < pm + child.nodeSize) return { i, pm, flat };
+    pm += child.nodeSize;
+    flat += headingPrefixOf(child) + pmNodeFlatTextLength(child);
+    if (i < doc.childCount - 1) flat += 1; // \n separator
+  }
+  return { i: doc.childCount, pm, flat };
+}
+
 /**
  * Convert a ProseMirror position to a flat text offset.
  * Inverse of flatOffsetToPmPos.
  */
 export function pmPosToFlatOffset(doc: PmNode, pmPos: PmPos): FlatOffset {
-  let flatOffset = 0;
-  let pmOffset = 0;
-
-  const nodeCount = doc.childCount;
-  for (let i = 0; i < nodeCount; i++) {
-    const child = doc.child(i);
-    const nodeStart = pmOffset + 1; // +1 for block open tag
-
-    const prefixLen =
-      child.type.name === "heading" ? headingPrefixLength((child.attrs.level as number) || 1) : 0;
-
-    const textLen = pmNodeFlatTextLength(child);
-    const nodeEnd = pmOffset + child.nodeSize;
-
-    if (pmPos < nodeEnd) {
-      if (pmPos <= nodeStart) {
-        return toFlatOffset(flatOffset + prefixLen);
-      }
-      return toFlatOffset(flatOffset + prefixLen + flatOffsetWithinNode(child, pmPos, nodeStart));
-    }
-
-    flatOffset += prefixLen + textLen;
-    pmOffset += child.nodeSize;
-
-    if (i < nodeCount - 1) {
-      flatOffset += 1; // \n separator
-    }
-  }
-
-  return toFlatOffset(flatOffset);
+  const { i, pm, flat } = blockAt(doc, pmPos);
+  if (i === doc.childCount) return toFlatOffset(flat);
+  const child = doc.child(i);
+  const nodeStart = pm + 1; // +1 for block open tag
+  const textStart = flat + headingPrefixOf(child);
+  if (pmPos <= nodeStart) return toFlatOffset(textStart);
+  return toFlatOffset(textStart + flatOffsetWithinNode(child, pmPos, nodeStart));
 }
 
 // ---------------------------------------------------------------------------

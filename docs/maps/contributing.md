@@ -18,7 +18,7 @@ tooling. Back to the [docs hub](../README.md).
 - [AGENTS.md](../../AGENTS.md) is the same ground for non-Claude coding agents, with the
   [invariants that fail silently](../../AGENTS.md#invariants-that-fail-silently).
 - [CLAUDE.md](../../CLAUDE.md) is Claude Code's project memory: the
-  [critical rules](../../CLAUDE.md#critical-rules), [gotchas](../../CLAUDE.md#gotchas) and the
+  [critical rules](../../CLAUDE.md#critical-rules), [silent-failure rules](../../CLAUDE.md#rules-you-can-break-without-opening-the-folder) and the
   [development workflow](../../CLAUDE.md#development-workflow). Its rules apply to anyone.
 - [CLI → npm run scripts](../cli.md#npm-run-scripts-source-checkouts-only) lists every script in
   a source checkout.

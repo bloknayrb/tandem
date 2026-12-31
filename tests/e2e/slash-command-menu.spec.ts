@@ -56,6 +56,41 @@ test("slash menu opens and Enter applies the selected command", async ({ page })
   await expect(page.locator(".tiptap h2").first()).toContainText("first paragraph");
 });
 
+test("slash menu stays inside a short window", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 560 });
+  await openSample(page);
+  // The last line, where a menu that only ever opens downwards is off the window.
+  await page.locator(".tiptap > *").last().click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" /");
+  const menu = page.getByTestId("slash-command-menu");
+  await expect(menu).toBeVisible();
+  // A pointer resting on the list chooses a row once, not again as rows scroll
+  // under it.
+  const rows = menu.getByRole("option");
+  await rows.nth(2).hover();
+  const chosen = () =>
+    rows.evaluateAll((all) => all.findIndex((el) => el.getAttribute("aria-selected") === "true"));
+  await expect.poll(chosen).toBe(2);
+  const steps = (await rows.count()) - 3;
+  expect(steps).toBeGreaterThan(5);
+  for (let i = 1; i <= steps; i++) {
+    await page.keyboard.press("ArrowDown");
+    await expect.poll(chosen).toBe(2 + i);
+  }
+  // The menu's opening animation scales it, so wait for its place to settle.
+  await expect
+    .poll(() =>
+      menu.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const row = el.querySelector('[aria-selected="true"]')!.getBoundingClientRect();
+        const bar = document.querySelector(".title-bar")!.getBoundingClientRect();
+        return [box.top >= bar.bottom, box.bottom <= innerHeight, row.bottom <= box.bottom + 1];
+      }),
+    )
+    .toEqual([true, true, true]);
+});
+
 test("slash menu supports arrow-key selection", async ({ page }) => {
   await openSample(page);
 
@@ -96,6 +131,20 @@ test("slash menu supports pointer selection", async ({ page }) => {
 
   await expect(menu).toBeHidden();
   await expect(page.locator(".tiptap blockquote").first()).toContainText("first paragraph");
+});
+
+test("slash menu follows a pointer that reports only where it is", async ({ page }) => {
+  await openSample(page);
+
+  await page.keyboard.type(" /");
+  const rows = page.getByTestId("slash-command-menu").getByRole("option");
+  // `movementX` and `movementY` are 0 on an event made here, as on a webview
+  // that doesn't fill them in.
+  await rows.nth(2).dispatchEvent("mousemove", { clientX: 50, clientY: 50 });
+  await rows.nth(3).dispatchEvent("mousemove", { clientX: 50, clientY: 50 });
+  await expect(rows.nth(0)).toHaveAttribute("aria-selected", "true");
+  await rows.nth(3).dispatchEvent("mousemove", { clientX: 50, clientY: 51 });
+  await expect(rows.nth(3)).toHaveAttribute("aria-selected", "true");
 });
 
 test("slash menu cancels with Escape and deletion", async ({ page }) => {

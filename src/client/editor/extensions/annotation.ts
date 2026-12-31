@@ -117,13 +117,16 @@ export function renderedDecorationType(rawType: unknown): keyof DecorationVisibi
  * Can a mark be drawn at a resolved range? Not at an empty or impossible one, nor
  * where a stored offset has other text on it than the record's own: that is only
  * where its words once were, and the card still shows them. A live anchor follows
- * its text through edits, so its text is not compared.
+ * its text through edits, so its text is not compared. A margin line follows the
+ * same rule, so there is one exactly where there is a mark to lead to.
  */
-function drawableRanges(doc: PmNode): (ann: Annotation, at: PmRangeResult) => boolean {
+export function drawableRanges(doc: PmNode): (ann: Annotation, at: PmRangeResult) => boolean {
   let flat: string | undefined;
   return (ann, { from, to, method }) => {
     if (from >= to || from < 0 || to > doc.content.size) return false;
     if (method === "rel" || ann.textSnapshot === undefined) return true;
+    // `snapshotContradicts` says the same, with a console warning: here one per keystroke.
+    if (typeof ann.textSnapshot !== "string") return false;
     flat ??= pmDocFlatText(doc);
     return !snapshotContradicts(ann, flatTextForPmRange(doc, from, to, flat));
   };

@@ -100,6 +100,10 @@ test("F2 renames the active tab", async ({ page }) => {
 
   await expect(page.locator(`[data-testid='tab-name-${id}']`)).toHaveText("via-f2.md");
   await expect.poll(() => fs.existsSync(path.join(tmpDir, "via-f2.md"))).toBe(true);
+
+  // The rename field is gone, and the editor has the focus back.
+  await page.keyboard.type("Straight on. ");
+  await expect(page.locator(".tandem-editor")).toContainText("Straight on. ");
 });
 
 test("Escape cancels the rename, leaving the label and file unchanged", async ({ page }) => {

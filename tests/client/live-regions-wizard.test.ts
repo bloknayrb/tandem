@@ -13,7 +13,7 @@
  * documented there.
  *
  * Honest limit, also recorded in the component: the real `detecting` is
- * `$state(true)` at construction, so the very first "Looking for Claude…" of a
+ * `$state(true)` at construction, so the very first "Looking for AI apps…" of a
  * freshly-opened wizard is still in the region's opening commit and cannot
  * announce. Every later occurrence can. The stub starts `detecting` false so
  * these tests exercise the transitions that *are* fixable.
@@ -114,7 +114,11 @@ describe("IntegrationWizardModal progress live region", () => {
     wizardProgressCell.set({ detecting: true });
     await tick();
     expect(q(container, LIVE)).toBe(before);
-    expect(before?.textContent).toContain("Looking for Claude on your computer");
+    expect(before?.textContent).toContain("Looking for AI apps on your computer");
+    // The visible copy is a separate, aria-hidden string; the two must agree.
+    expect(container.querySelector(".iw-loading")?.textContent?.trim()).toBe(
+      before?.textContent?.trim(),
+    );
 
     wizardProgressCell.set({ detecting: false, step: "applying" });
     await tick();

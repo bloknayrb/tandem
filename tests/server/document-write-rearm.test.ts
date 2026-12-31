@@ -159,12 +159,12 @@ const CENSUS: Acknowledged[] = [
     reason: "writes <base>.annotations.md|json beside the document, not the document",
   },
   {
-    file: "server/mcp/convert.ts",
-    key: "convertToMarkdown",
+    file: "server/file-io/new-file-beside.ts",
+    key: "writeBeside",
     count: 1,
     rearm: "n/a",
     reason:
-      "always a NEW file via findAvailablePath, never an overwrite; openFromDisk wires its watcher after",
+      "always over the empty NEW file its own `reserve` just made, never another's; openFromDisk wires its watcher after",
   },
   {
     file: "server/session/manager.ts",

@@ -53,6 +53,8 @@ export type Prepared =
       issues: LoadIssue[];
       /** Whether Tandem refuses to save into this file (BOM, CR or a bad end). */
       unsafe: boolean;
+      /** Whether the file holds hidden text (SPEC 4): characters no page shows. */
+      hidden: boolean;
     };
 
 /**

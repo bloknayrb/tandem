@@ -11,6 +11,7 @@ import {
   isBundledSidecarNode,
   isValidNodeBinary,
 } from "../../shared/integrations/node-binary-name.js";
+import { screenedRealPath } from "../file-io/screened-real-path.js";
 import { isTauriSidecar } from "../platform.js";
 import {
   BARE_NODE,
@@ -21,7 +22,6 @@ import {
   isScratchPath,
   meetsSystemNodeFloor,
   resolveNodeBinary,
-  screenedRealPath,
   stableManagerPath,
 } from "./node-binary.js";
 

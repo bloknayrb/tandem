@@ -1,5 +1,9 @@
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  loadCollapsed,
+  saveCollapsed,
+} from "../../src/client/editor/extensions/heading-collapse.js";
 import { withServerMetadata } from "../../src/client/hooks/tab-reconcile.js";
 import ReviewOnly from "../../src/client/status/ReviewOnly.svelte";
 import type { OpenTab } from "../../src/client/types.js";
@@ -7,6 +11,7 @@ import { API_DOCUMENT_MAKE_EDITABLE } from "../../src/shared/api-paths.js";
 
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -67,5 +72,15 @@ describe("withServerMetadata", () => {
     const fresh = withServerMetadata(tab, { ...plain, readOnly: false });
     expect(fresh).toMatchObject({ readOnly: false, ydoc: tab.ydoc });
     expect(fresh.editable).toBeUndefined();
+  });
+
+  it("a renamed file takes its folds along, also in a tab without an editor", () => {
+    saveCollapsed("/a.md", new Set(["2::intro::0"]));
+    const renamed = { ...entry, fileName: "b.md", filePath: "/b.md" };
+    withServerMetadata(tab, renamed);
+    expect(loadCollapsed("/b.md")).toEqual(new Set(["2::intro::0"]));
+    expect(loadCollapsed("/a.md")).toEqual(new Set());
+    withServerMetadata(tab, renamed); // Another window, later.
+    expect(loadCollapsed("/b.md")).toEqual(new Set(["2::intro::0"]));
   });
 });

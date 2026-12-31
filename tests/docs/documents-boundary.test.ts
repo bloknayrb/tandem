@@ -282,6 +282,8 @@ const FAN_IN = [
   "server/acp/permission-view.ts -> server/documents/open.ts (value) x1",
   "server/bootstrap/hocuspocus-lifecycle.ts -> server/documents/crash-saves.ts (value) x1",
   "server/bootstrap/hocuspocus-lifecycle.ts -> server/documents/dirty.ts (value) x1",
+  // A swapped-in Y.Doc keeps what the user was told of its file.
+  "server/bootstrap/hocuspocus-lifecycle.ts -> server/documents/hidden-text-told.ts (value) x1",
   "server/bootstrap/hocuspocus-lifecycle.ts -> server/documents/registry.ts (value) x1",
   "server/events/observers/ctrl-meta.ts -> server/documents/registry.ts (value) x1",
   "server/events/queue.ts -> server/documents/dirty.ts (value) x1",
@@ -312,7 +314,6 @@ const FAN_IN = [
   "server/mcp/close-keep.ts -> server/documents/dirty.ts (value) x1",
   "server/mcp/close-keep.ts -> server/documents/keep-unsaved.ts (value) x1",
   "server/mcp/close-keep.ts -> server/documents/registry.ts (type) x1",
-  "server/mcp/convert.ts -> server/documents/open.ts (value) x1",
   "server/mcp/document-service.ts -> server/documents/dirty.ts (value) x1",
   // x2: document-service.ts both imports from the registry AND re-exports
   // fifteen of its symbols. That facade is why callers spent two units
@@ -349,6 +350,16 @@ const FAN_IN = [
   //
   // Which symbols each may take is a separate, narrower question, kept in
   // `tests/server/documents-open.test.ts`'s SANCTIONED map.
+  // A document's content as a new file (a `.pmd` copy, Save As on a `.pmd`):
+  // whether a tab has the name, and the open of what was written.
+  "server/mcp/new-file-tab.ts -> server/documents/open.ts (value) x1",
+  "server/mcp/new-file-tab.ts -> server/documents/registry.ts (value) x1",
+  "server/mcp/new-file-tab.ts -> server/documents/stranded-edits.ts (value) x1",
+  // The .pmd copy of a .md file: the open original, and whether it is Tandem's own file.
+  "server/mcp/pmd-copy.ts -> server/documents/editable-tier.ts (value) x1",
+  "server/mcp/pmd-copy.ts -> server/documents/registry.ts (value) x1",
+  // Whether the user has yet to hear that the saved file holds hidden text.
+  "server/mcp/pmd-save-branch.ts -> server/documents/hidden-text-told.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/pmd-comment-choice.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/pmd-comments-in.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/pmd-comments-out.ts (value) x1",
@@ -482,6 +493,14 @@ const FAN_OUT = [
   "server/documents/pmd-comments-out.ts -> shared/types.ts (type) x1",
   "server/documents/pmd-save.ts -> server/file-io/pmd/comments-out.ts (type) x1",
   "server/documents/pmd-save.ts -> server/file-io/regular-file.ts (value) x1",
+  // What no window was there to hear is read again, and said, when one connects.
+  "server/documents/hidden-text-told.ts -> server/file-io/index.ts (value) x1",
+  "server/documents/hidden-text-told.ts -> server/file-io/pmd/hidden-text.ts (value) x1",
+  "server/documents/hidden-text-told.ts -> server/file-io/regular-file.ts (value) x1",
+  "server/documents/hidden-text-told.ts -> server/notifications.ts (value) x1",
+  "server/documents/hidden-text-told.ts -> server/yjs/provider.ts (value) x1",
+  "server/documents/hidden-text-told.ts -> shared/paths.ts (value) x1",
+  "server/documents/hidden-text-told.ts -> shared/utils.ts (value) x1",
   "server/documents/populate.ts -> server/events/queue.ts (value) x1",
   "server/documents/populate.ts -> server/file-io/index.ts (value) x1",
   "server/documents/populate.ts -> server/notifications.ts (value) x1",
@@ -567,6 +586,8 @@ const FAN_OUT = [
   // #2400: the 8.3 short-name expansion `resolveAndValidatePath` runs after its
   // UNC screens. The only filesystem behaviour that change added.
   "server/documents/open.ts -> server/file-io/short-names.ts (value) x1",
+  // Its path screens: the prefix, and where a link in the path leads.
+  "server/documents/open.ts -> server/file-io/screened-real-path.ts (value) x1",
   // Two edges from the seam back into mcp/, both ADR-034 residue: format
   // detection/id derivation, and the welcome-doc tutorial annotations.
   "server/documents/open.ts -> server/mcp/document-model.ts (value) x1",
@@ -593,6 +614,8 @@ const FAN_OUT = [
   "server/documents/block-count.ts -> server/file-io/index.ts (type) x1",
   // #2621 review: an over-limit session's edits are kept as
   // a backup (the adapter serializes them, a notice says where they went).
+  // Whether a file is in the install folder, by name.
+  "server/documents/editable-tier.ts -> server/file-io/path-below.ts (value) x1",
   "server/documents/editable-tier.ts -> server/file-io/short-names.ts (value) x1",
   "server/documents/editable-tier.ts -> server/mcp/repo-files.ts (value) x1",
   "server/documents/editable-tier.ts -> server/platform.ts (value) x1",

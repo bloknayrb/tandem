@@ -319,7 +319,7 @@ const NOT_CONNECTED: BaseView = {
   dataState: "not-connected",
   canAnimate: false,
   ...NO_OVERRIDE,
-  title: "No AI is connected. Start Claude Code and run /mcp to connect.",
+  title: "No AI is connected. Start your AI app. In Claude Code, run /mcp to connect.",
   ariaLabel: "No AI is connected",
 };
 

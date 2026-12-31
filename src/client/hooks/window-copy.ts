@@ -240,7 +240,7 @@ export function createWindowCopies(deps: {
 
   return {
     track(doc, ydoc, provider) {
-      trackUnsentChanges(ydoc, provider, isScratchpadPath(doc.filePath));
+      trackUnsentChanges(ydoc, provider);
       onSynced(provider, ({ state }) => {
         if (!state || waiting.length === 0) return;
         synced.set(doc.id, ydoc);

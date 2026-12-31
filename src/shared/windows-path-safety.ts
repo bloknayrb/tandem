@@ -26,9 +26,9 @@
  *
  * **That map is not a proof that no other copy exists**, and neither is this
  * pointer. The detector matches a spelling, so a copy written as a regex walks
- * straight past it — `WIN_EXTENDED_DRIVE_RE` in `server/integrations/node-binary.ts`
+ * straight past it — `WIN_EXTENDED_DRIVE_RE` in `server/file-io/screened-real-path.ts`
  * is exactly that, and is unlisted for that reason rather than by decision. So
- * is `is_unc_or_network_path` in `src-tauri/src/lib.rs`, which *was* listed
+ * is `is_unc_or_network_path` in `src-tauri/src/open_candidate.rs`, which *was* listed
  * until it was rewritten from a `starts_with` into a two-char `matches!` and
  * fell out of the detector's sight without anything failing. What is worth
  * stating here, because no test can:

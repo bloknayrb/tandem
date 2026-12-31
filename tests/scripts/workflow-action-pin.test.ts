@@ -80,7 +80,7 @@ const ALLOWED_ACTIONS = [
 ];
 
 const RUST_TOOLCHAIN = "dtolnay/rust-toolchain";
-const RUST_TOOLCHAIN_SITES = 7;
+const RUST_TOOLCHAIN_SITES = 8;
 
 const SHA_PINNED = /^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/;
 

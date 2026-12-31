@@ -2,6 +2,7 @@ import { writeSync } from "node:fs";
 import { inspect } from "node:util";
 import { noteFatalError } from "./documents/just-opened.js";
 import { redactOwnerHandles } from "./log-redact.js";
+import { OwnershipWiringError } from "./ownership/seams.js";
 import { type PortHolder, portHeldLines } from "./port-reclaim.js";
 import { isShuttingDown } from "./shutdown-state.js";
 
@@ -42,7 +43,8 @@ export function portFailureMessage(
  * app-data directory, and saving would replace that one's chat and sessions.
  *
  * Any other start-up error ends a stdio process too: without the WebSocket no
- * editor window can show what the AI is changing.
+ * editor window can show what the AI is changing. It also counts against the
+ * files start-up reopened, except a wiring error: that one is the build's.
  *
  * A shutdown already under way is left to finish: it may still be writing the
  * user's documents, and it ends the process itself.
@@ -53,8 +55,9 @@ export function exitOnStartupFailure(err: unknown): void {
     return;
   }
   const portMessage = portFailureMessage(err);
-  // Anything but a taken port may be the doing of a file startup reopened.
-  if (portMessage === null) noteFatalError();
+  // Anything but a taken port or a build's own wiring fault may be the doing
+  // of a file startup reopened.
+  if (portMessage === null && !(err instanceof OwnershipWiringError)) noteFatalError();
   printLine(portMessage ?? `[Tandem] Fatal error: ${inspect(err)}`);
   process.exit(1);
 }

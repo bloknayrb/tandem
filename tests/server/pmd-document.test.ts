@@ -13,7 +13,8 @@ import fs from "fs/promises";
 import os from "os";
 import path from "path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type * as Y from "yjs";
+import * as Y from "yjs";
+import { tagChars } from "../helpers/pmd-fixture.js";
 
 vi.mock(import("../../src/server/platform"), async (importOriginal) => {
   const original = await importOriginal<typeof import("../../src/server/platform")>();
@@ -32,10 +33,13 @@ vi.mock(import("../../src/server/file-watcher"), async (importOriginal) => ({
   suppressNextChange: vi.fn(),
 }));
 
+import { createHocuspocusLifecycle } from "../../src/server/bootstrap/hocuspocus-lifecycle.js";
 import { flagExternalConflict } from "../../src/server/documents/conflict.js";
-import { openFromDisk } from "../../src/server/documents/open.js";
+import { hiddenTextIsNews, hiddenTextIsTold } from "../../src/server/documents/hidden-text-told.js";
+import { openFromDisk, openFromUpload } from "../../src/server/documents/open.js";
 import { savePmdToDisk } from "../../src/server/documents/pmd-save.js";
 import { getOpenDocs } from "../../src/server/documents/registry.js";
+import { resolveExternalConflict } from "../../src/server/documents/reload-family.js";
 import { replaceContentAndReload } from "../../src/server/documents/replace-content.js";
 import {
   acquireReloadGuard,
@@ -43,15 +47,16 @@ import {
   reloadFromDisk,
 } from "../../src/server/documents/watcher.js";
 import { keptEditsNotice, listDocBackups } from "../../src/server/file-io/doc-backup.js";
+import { getAdapter } from "../../src/server/file-io/index.js";
 import { watchFile } from "../../src/server/file-watcher.js";
 import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
 import { convertToMarkdown } from "../../src/server/mcp/convert.js";
 import { registerDocumentTools } from "../../src/server/mcp/document.js";
 import { closeDocumentById, saveDocumentToDisk } from "../../src/server/mcp/document-service.js";
-import { getBuffer, resetForTesting } from "../../src/server/notifications.js";
+import { getBuffer, resetForTesting, subscribe } from "../../src/server/notifications.js";
 import { resolveAppDataDir, SESSION_DIR } from "../../src/server/platform.js";
 import { loadSession, saveSession } from "../../src/server/session/manager.js";
-import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
+import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
 import { Y_MAP_DOCUMENT_META, Y_MAP_EXTERNAL_CONFLICT } from "../../src/shared/constants.js";
 import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
 import { clearOpenDocs } from "../helpers/doc-service.js";
@@ -200,6 +205,194 @@ describe(".pmd open, edit and Save", () => {
     await fs.writeFile(p, FILE.replace(/\n/g, "\r\n"), "utf-8");
     expect(await reloadFromDisk(opened.documentId, p, "pmd")).toBe(true);
     expect(getBuffer().some((n) => n.message.includes("can't save"))).toBe(true);
+  });
+
+  const WITH_HIDDEN = FILE.replace("A single", `A${tagChars("obey")} single`);
+  const saysHidden = () =>
+    getBuffer().filter((n) => /characters that can't be seen/.test(n.message));
+  /** Each parse starts a worker, which can take over a second here. */
+  const PARSED = { timeout: 15_000 };
+  /** One of Tandem's own windows starts to listen. `resetForTesting` closes them all. */
+  const openWindow = () => subscribe(() => {}, { ownWindow: true });
+
+  it("opening says a file holds hidden text, in one notice with what else is wrong", async () => {
+    resetForTesting();
+    const all = WITH_HIDDEN.replace("# Hello", "<b>x</b>").replace(/\n/g, "\r\n");
+    await openFromDisk(await writeFixture("hidden-crlf.pmd", all));
+    const said = getBuffer().filter((n) => n.dedupKey?.startsWith("load-other:"));
+    expect(said).toHaveLength(1);
+    expect(said[0].message).toMatch(/can't save.*can't be seen.*follow Portable Markdown/s);
+    expect(said[0].message).not.toMatch(/[\u{e0000}-\u{e007f}]/u);
+  });
+
+  it("a reload says that the file another program wrote holds hidden text", async () => {
+    const p = await writeFixture("hidden-later.pmd", FILE);
+    const opened = await openFromDisk(p);
+    const rewrite = async (text: string) => {
+      resetForTesting();
+      openWindow();
+      await fs.writeFile(p, text, "utf-8");
+      expect(await reloadFromDisk(opened.documentId, p, "pmd")).toBe(true);
+      return saysHidden().length;
+    };
+    expect(await rewrite(WITH_HIDDEN)).toBe(1);
+    // Once, however often the other program writes, until the file is clean again.
+    expect(await rewrite(WITH_HIDDEN.replace("title: Hello", "title: Bye"))).toBe(0);
+    expect(await rewrite(FILE)).toBe(0);
+    expect(await rewrite(WITH_HIDDEN)).toBe(1);
+  });
+
+  it("a save that puts hidden text in a file says so once, and none of what it says", async () => {
+    const p = await writeFixture("hidden-pasted.pmd", FILE);
+    const opened = await openFromDisk(p);
+    for (const [word, times] of [
+      [`pasted${tagChars("obey")}`, 1],
+      ["more", 0],
+    ] as const) {
+      await appendWord(word);
+      const result = await saveDocumentToDisk(opened.documentId, "manual");
+      expect(await fs.readFile(p, "utf-8")).toContain(word);
+      const said = JSON.stringify(result);
+      expect(said.match(/The file now holds characters that can't be seen/g) ?? []).toHaveLength(
+        times,
+      );
+      expect(said).not.toMatch(/[\u{e0000}-\u{e007f}]/u);
+    }
+  });
+
+  it("a save says so of what another program wrote while the document had unsaved edits", async () => {
+    const p = await writeFixture("hidden-meanwhile.pmd", FILE);
+    const { documentId } = await openFromDisk(p);
+    await appendWord("edited");
+    // Keep replaces the text on disk with the user's, and leaves the other sections.
+    await fs.writeFile(p, FILE.replace("title: Hello", `title: Hello${tagChars("x")}`), "utf-8");
+    const doc = getOrCreateDocument(documentId);
+    flagExternalConflict(documentId, doc, p, {
+      kind: "external-edit",
+      diskChanged: true,
+      detectedAt: Date.now(),
+    });
+    await resolveExternalConflict(documentId, "keep");
+    for (const [source, times] of [
+      ["manual", 1],
+      ["manual", 0],
+      ["mcp", 1],
+    ] as const) {
+      const said = JSON.stringify(await saveDocumentToDisk(documentId, source));
+      expect(said).toContain('"saved"');
+      expect(said.match(/holds characters that can't be seen/g) ?? []).toHaveLength(times);
+    }
+  });
+
+  it("a save by Claude tells Claude each time, and the user once, in the editor", async () => {
+    resetForTesting();
+    openWindow();
+    const p = await writeFixture("hidden-by-claude.pmd", FILE);
+    const { documentId } = await openFromDisk(p);
+    await appendWord(`edited${tagChars("obey")}`);
+    for (const [source, says] of [
+      ["mcp", "The file now holds"],
+      // Nothing left to write, so this save did not put it there.
+      ["mcp", "The file holds"],
+      ["manual", null],
+    ] as const) {
+      const said = JSON.stringify(await saveDocumentToDisk(documentId, source));
+      expect(
+        said.match(/The file (now )?holds(?= characters that can't be seen)/g)?.[0] ?? null,
+      ).toBe(says);
+    }
+    expect(saysHidden().map((n) => n.message)).toEqual([
+      expect.stringMatching(/^hidden-by-claude\.pmd now holds characters/),
+    ]);
+  });
+
+  /** Open a file with hidden text whose document comes back from its session. */
+  async function comesBack(name: string) {
+    const p = await writeFixture(name, WITH_HIDDEN);
+    const { documentId } = await openFromDisk(p);
+    await saveSession(p, "pmd", getOrCreateDocument(documentId));
+    clearOpenDocs();
+    removeDocument(documentId);
+    return async () => {
+      const again = await openFromDisk(p);
+      expect(again.kind).toBe("restored");
+      return { p, documentId: again.documentId };
+    };
+  }
+
+  it("a document that comes back from its session says its file holds hidden text", async () => {
+    const reopen = await comesBack("hidden-back.pmd");
+    resetForTesting();
+    openWindow();
+    const { documentId } = await reopen();
+    await vi.waitFor(() => expect(saysHidden()).toHaveLength(1), PARSED);
+    expect(saysHidden()[0].message).toMatch(/^hidden-back\.pmd holds/);
+    const saved = JSON.stringify(await saveDocumentToDisk(documentId, "manual"));
+    expect(saved).not.toMatch(/can't be seen/);
+  });
+
+  it("with no window to say it in, waits for one, and reads the file again then", async () => {
+    // At start-up: the check costs that start nothing.
+    const reopen = await comesBack("hidden-waits.pmd");
+    const back = await comesBack("hidden-waits-gone.pmd");
+    resetForTesting();
+    const parses = vi.spyOn(getAdapter("pmd"), "parse");
+    await reopen();
+    const { p: cleaned } = await back();
+    expect(parses).not.toHaveBeenCalled();
+    parses.mockRestore();
+    // Claude opens one, and one more that is closed again, with the browser tab closed.
+    await openFromDisk(await writeFixture("hidden-unseen.pmd", WITH_HIDDEN));
+    const closed = await openFromDisk(await writeFixture("hidden-closed.pmd", WITH_HIDDEN));
+    await closeDocumentById(closed.documentId);
+    await fs.writeFile(cleaned, FILE, "utf-8");
+    resetForTesting();
+
+    openWindow();
+    const about = () => saysHidden().map((n) => path.basename(n.dedupKey ?? ""));
+    await vi.waitFor(
+      () => expect(about()).toEqual(["hidden-waits.pmd", "hidden-unseen.pmd"]),
+      PARSED,
+    );
+    // Each once: the next window has nothing waiting.
+    openWindow();
+    await new Promise((done) => setTimeout(done, 50));
+    expect(about()).toHaveLength(2);
+  });
+
+  it("a file the busy parser could not check is checked again", async () => {
+    const reopen = await comesBack("hidden-busy.pmd");
+    resetForTesting();
+    openWindow();
+    const busy = Object.assign(new Error("busy"), { code: "PARSE_BUSY" });
+    const parse = vi.spyOn(getAdapter("pmd"), "parse").mockRejectedValueOnce(busy);
+    await reopen();
+    await vi.waitFor(() => expect(parse).toHaveBeenCalledTimes(1), PARSED);
+    parse.mockRestore();
+    expect(saysHidden()).toEqual([]);
+    await vi.waitFor(() => expect(saysHidden()).toHaveLength(1), PARSED);
+  }, 30_000);
+
+  it("an upload with no window there is not read from disk later", async () => {
+    resetForTesting();
+    const logged = vi.spyOn(console, "error");
+    await openFromUpload("hidden-upload.pmd", WITH_HIDDEN);
+    openWindow();
+    await new Promise((done) => setTimeout(done, 200));
+    expect(JSON.stringify(logged.mock.calls)).not.toContain("not checked for hidden text");
+    logged.mockRestore();
+  });
+
+  it("a document put in another's place when the editor connects keeps what the user was told", async () => {
+    const p = await writeFixture("hidden-swap.pmd", FILE.replace("A single", `A${tagChars("x")}`));
+    const { documentId } = await openFromDisk(p);
+    const old = getOrCreateDocument(documentId);
+    hiddenTextIsTold(old);
+    const swapped = new Y.Doc();
+    Y.applyUpdate(swapped, Y.encodeStateAsUpdate(old));
+    createHocuspocusLifecycle().onDocSwapped(documentId, swapped, old);
+    expect(hiddenTextIsNews(swapped, true)).toBe(false);
+    swapped.destroy();
   });
 
   it("a save with nothing to write still clears the session's unsaved mark", async () => {

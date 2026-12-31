@@ -55,6 +55,7 @@ import {
   keptRaw,
 } from "./disk-runs.js";
 import { breakLeadingLabel } from "./leading-label.js";
+import { pushAll } from "./push-all.js";
 import {
   blankLinkSource,
   imageSource,
@@ -606,7 +607,7 @@ function blocks<T extends Nodes>(nodes: T[], report: NormalizeReport, boxed = fa
   for (const n of nodes) {
     if (n.type === "html") {
       const raw = rawBlock(n.value, report);
-      if (Array.isArray(raw)) out.push(...(raw as T[]));
+      if (Array.isArray(raw)) pushAll(out, raw as T[]);
       else if (raw) out.push(raw as T);
       continue;
     }
