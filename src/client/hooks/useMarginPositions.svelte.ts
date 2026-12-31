@@ -2,7 +2,14 @@ import type { Editor as TiptapEditor } from "@tiptap/core";
 import type { Node as PmNode } from "@tiptap/pm/model";
 import type * as Y from "yjs";
 import type { Annotation } from "../../shared/types.js";
-import { type DrawnBox, drawnBox, firstRowSpan, rowEnd, rowPass } from "../editor/drawn-box.js";
+import {
+  type DrawnBox,
+  drawnBox,
+  firstRowSpan,
+  isTightAbove,
+  rowEnd,
+  rowPass,
+} from "../editor/drawn-box.js";
 import { drawableRanges } from "../editor/extensions/annotation.js";
 import { annotationToPmRange, pmAnchorLookup } from "../positions.js";
 
@@ -33,6 +40,8 @@ type PmRange = { from: number; to: number };
 export interface LeaderReach {
   readonly fromLeft: number;
   readonly fromRight: number;
+  /** How far the line beside them is under their underline. */
+  readonly drop: number;
 }
 
 export interface CreateMarginPositionsOpts {
@@ -70,18 +79,21 @@ const CONTENT_TRACK = ".editor-content-track";
  *  reads as one, and hides those of other comments on the row. */
 const ROW_GAP_PX = 5;
 /** From the middle of an underline down to the line beside it. */
-export const UNDERLINE_ABOVE_PX = 3;
+const UNDERLINE_ABOVE_PX = 3;
+/** A row of text; `isTight`: see `isTightAbove`. */
+type LeaderRow = Pick<DrawnBox, "top" | "bottom"> & { readonly isTight?: boolean };
 /** No line of text is this tall: it is a picture, a table or a whole block. */
 const TALL_BOX_PX = 120;
 const TALL_BOX_INSET_PX = 12;
 
 /**
  * The height at which a leader line leaves the text: under the row, so the line
- * runs along the underline. The bottom of something tall can be a
+ * runs along the underline, or level with it where the next row is too close. The bottom of something tall can be a
  * screen away from the card, so there it is near the top instead.
  */
-export function leaderRowY(box: Pick<DrawnBox, "top" | "bottom">): number {
-  return isTall(box) ? box.top + TALL_BOX_INSET_PX : box.bottom + ROW_GAP_PX;
+export function leaderRowY(box: LeaderRow): number {
+  if (isTall(box)) return box.top + TALL_BOX_INSET_PX;
+  return box.bottom + ROW_GAP_PX - (box.isTight ? UNDERLINE_ABOVE_PX : 0);
 }
 
 function isTall({ top, bottom }: Pick<DrawnBox, "top" | "bottom">): boolean {
@@ -115,7 +127,7 @@ function isTall({ top, bottom }: Pick<DrawnBox, "top" | "bottom">): boolean {
 export function _computeNextPositionsForTesting(
   annotations: readonly Annotation[],
   resolveRange: (ann: Annotation) => PmRange | null,
-  boxOf: (range: PmRange) => Pick<DrawnBox, "top" | "bottom">,
+  boxOf: (range: PmRange) => LeaderRow,
   getLayerTop: () => number,
 ): ComputeResult {
   const positions = new Map<string, number>();
@@ -239,7 +251,8 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
       (range) => {
         const box = drawnBox(editor.view, range.from, range.to, seen);
         boxes.set(range, box);
-        return box;
+        const { top, bottom } = box;
+        return { top, bottom, isTight: isTightAbove(editor.view, range.from, box) };
       },
       () => layer.getBoundingClientRect().top,
     );
@@ -280,7 +293,13 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
     const isWanted = (id: string): boolean => wanted === "all" || wanted === id;
     return readRows(boxes, isWanted, ({ view }, column, { from, to }, row) => {
       const span = firstRowSpan(view, from, to, row, scratch);
-      return span && { fromLeft: span.left - column.left, fromRight: column.right - span.right };
+      return (
+        span && {
+          fromLeft: span.left - column.left,
+          fromRight: column.right - span.right,
+          drop: isTightAbove(view, from, row) ? 0 : UNDERLINE_ABOVE_PX,
+        }
+      );
     });
   }
 
@@ -435,7 +454,7 @@ export function _mapsEqualForTesting(
 const isNear = (a: number, b: number): boolean => Math.abs(a - b) <= 0.5;
 
 const isSameReach = (a: LeaderReach, b: LeaderReach): boolean =>
-  isNear(a.fromLeft, b.fromLeft) && isNear(a.fromRight, b.fromRight);
+  isNear(a.fromLeft, b.fromLeft) && isNear(a.fromRight, b.fromRight) && a.drop === b.drop;
 
 function mapsEqual<T>(
   a: ReadonlyMap<string, T>,

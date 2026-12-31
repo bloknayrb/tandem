@@ -8,6 +8,7 @@ let box = { top: 100, bottom: 120, left: 0 };
 vi.mock(import("../../src/client/editor/drawn-box.js"), async (importOriginal) => ({
   ...(await importOriginal()),
   drawnBox: () => box as never,
+  isTightAbove: () => false,
 }));
 vi.mock("../../src/client/positions.js", () => ({
   annotationToPmRange: () => ({ from: 1, to: 5, method: "rel" }),

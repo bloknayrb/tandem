@@ -8,6 +8,7 @@ import {
   type DrawnBox,
   drawnBox,
   firstRowSpan,
+  isTightAbove,
   rowEnd,
   rowPass,
 } from "../../src/client/editor/drawn-box.js";
@@ -288,5 +289,28 @@ describe("rowEnd", () => {
     Object.defineProperty(wrap, "clientWidth", { value: 600 });
     wrap.getBoundingClientRect = () => new DOMRect(0, 90, 600, 60);
     expect(rowEnd(view, 5, ROW, CONTENT_RIGHT)).toBe(600);
+  });
+});
+
+describe("isTightAbove", () => {
+  function above(type: string, lineHeight: string, blockBottom: number) {
+    const block = document.createElement("h1");
+    block.style.lineHeight = lineHeight;
+    document.body.append(block);
+    block.getBoundingClientRect = () => new DOMRect(0, 100, 600, blockBottom - 100);
+    const $from = { parent: { type: { name: type } }, before: () => 0 };
+    const view = {
+      nodeDOM: () => block,
+      state: { doc: { resolve: () => $from } } as unknown as EditorView["state"],
+    };
+    return isTightAbove(view, 1, { top: 100, bottom: 140 });
+  }
+
+  it("is a heading's row with another close under it", () => {
+    expect(above("heading", "37px", 174)).toBe(true);
+    // The last row, rows with room between them, and ordinary text.
+    expect(above("heading", "37px", 138)).toBe(false);
+    expect(above("heading", "52px", 204)).toBe(false);
+    expect(above("paragraph", "37px", 174)).toBe(false);
   });
 });

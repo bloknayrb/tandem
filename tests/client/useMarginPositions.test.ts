@@ -81,6 +81,7 @@ describe("useMarginPositions / mapsEqual", () => {
 describe("leaderRowY", () => {
   it("sits just under a line of text", () => {
     expect(leaderRowY({ top: 100, bottom: 122 })).toBe(127);
+    expect(leaderRowY({ top: 100, bottom: 122, isTight: true })).toBe(124);
   });
 
   it("stays near the top of something tall, such as a picture", () => {

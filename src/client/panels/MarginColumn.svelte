@@ -5,7 +5,6 @@ import { getVisibleReplies } from "../annotations/replies";
 import { isHoverPointer } from "../editor/proximity";
 import { licenseStore } from "../hooks/useLicense.svelte";
 import type { MarginLeaders } from "../hooks/useMarginLeaders.svelte";
-import { UNDERLINE_ABOVE_PX } from "../hooks/useMarginPositions.svelte";
 import type { MarginMode } from "../layout/editor-stage.svelte";
 import { isTauriRuntime } from "../tauri/runtime";
 import { setsEqual } from "../utils/sets";
@@ -439,7 +438,7 @@ const leaderLines = $derived(
     // Where its words end, nearest this column, once measured.
     const wordsX = reach && (side === "right" ? -reach.fromRight : gap + reach.fromLeft);
     const toWords =
-      wordsX === undefined ? undefined : { ...ends, fromX: wordsX, fromY: y - UNDERLINE_ABOVE_PX };
+      wordsX === undefined ? undefined : { ...ends, fromX: wordsX, fromY: y - (reach?.drop ?? 0) };
     return {
       id: ann.id,
       author,

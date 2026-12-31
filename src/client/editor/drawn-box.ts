@@ -236,6 +236,25 @@ export function rowEnd(
   return right === Number.NEGATIVE_INFINITY ? null : Math.min(right, drawn.shownRight);
 }
 
+/**
+ * Whether the row under `row` is so close that anything drawn between the two would be in
+ * its letters: a long title, whose rows overlap by a few pixels of empty height. Only
+ * headings are set that tight.
+ */
+export function isTightAbove(
+  view: Pick<EditorView, "nodeDOM" | "state">,
+  from: number,
+  row: Pick<DrawnBox, "top" | "bottom">,
+): boolean {
+  const $from = view.state.doc.resolve(from);
+  if ($from.parent.type.name !== "heading") return false;
+  const block = view.nodeDOM($from.before());
+  if (!(block instanceof Element)) return false;
+  const height = row.bottom - row.top;
+  const isLast = block.getBoundingClientRect().bottom < row.bottom + height / 2;
+  return !isLast && Number.parseFloat(getComputedStyle(block).lineHeight) < height + 2;
+}
+
 type RowRect = Pick<DOMRect, "top" | "bottom" | "right" | "width">;
 
 /**

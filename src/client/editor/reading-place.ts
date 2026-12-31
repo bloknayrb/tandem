@@ -91,12 +91,22 @@ function caretTop(content: Element): number | null {
   const at = document.getSelection();
   if (!at?.focusNode || !content.contains(document.activeElement)) return null;
   if (!content.contains(at.focusNode)) return null;
+  const { focusNode: node, focusOffset: offset } = at;
   const range = document.createRange();
-  range.setStart(at.focusNode, at.focusOffset);
-  // An empty line has no text to measure.
-  const { parentElement } = at.focusNode;
-  const line = at.focusNode instanceof Element ? at.focusNode : parentElement;
-  return (range.getClientRects()[0] ?? line?.getBoundingClientRect())?.top ?? null;
+  range.setStart(node, offset);
+  const [caret] = range.getClientRects();
+  if (caret) return caret.top;
+  // Beside a formula, a picture or a line break the caret is between two nodes and has
+  // no box of its own; the one after it is on its row, or else the one before. A block
+  // with nothing drawn in it is one empty line.
+  const drawnIn = (child: Node | undefined): DOMRect[] => {
+    if (!child) return [];
+    range.selectNode(child);
+    return Array.from(range.getClientRects()).filter((r) => r.height > 0);
+  };
+  const beside = drawnIn(node.childNodes[offset])[0] ?? drawnIn(node.childNodes[offset - 1]).at(-1);
+  const line = node instanceof Element ? node : node.parentElement;
+  return (beside ?? line?.getBoundingClientRect())?.top ?? null;
 }
 
 /**
