@@ -1,9 +1,10 @@
+import { currentActionDeps } from "../actions/executor";
 import { loadInvoke } from "../tauri/invoke";
 import { hasRealPath, type TabContextMenuActionId, type TabRef } from "./tab-context-menu";
 
 export type TabFileActionId = Extract<
   TabContextMenuActionId,
-  "ctx:tab:copyFileName" | "ctx:tab:copyPath" | "ctx:tab:reveal"
+  "ctx:tab:pmdCopy" | "ctx:tab:copyFileName" | "ctx:tab:copyPath" | "ctx:tab:reveal"
 >;
 
 /**
@@ -13,7 +14,10 @@ export type TabFileActionId = Extract<
  */
 export async function runTabFileAction(id: TabFileActionId, tab: TabRef): Promise<void> {
   try {
-    if (id === "ctx:tab:copyFileName") {
+    if (id === "ctx:tab:pmdCopy") {
+      // The window's opener checks what this document allows.
+      currentActionDeps()?.openPmdCopy(tab.id);
+    } else if (id === "ctx:tab:copyFileName") {
       await navigator.clipboard.writeText(tab.fileName ?? "");
     } else if (!hasRealPath(tab.filePath)) {
       return;

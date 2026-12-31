@@ -10,13 +10,14 @@
  * is the user's own words, so it stays, and the copy has no pages.
  */
 import type { Nodes, Root } from "mdast";
+import type { CopyReport } from "../../../../shared/pmd/copy.js";
 import {
   holdsHiddenText,
   withoutHiddenText,
   withoutInvisibleEnds,
 } from "../../../../shared/pmd/hidden.js";
 import { leavesOf } from "../locate.js";
-import { type CopyReport, count } from "./report.js";
+import { count } from "./report.js";
 
 /** Controls but tab and line feed, and the byte-order mark: nothing to see, so removed. */
 // biome-ignore lint/suspicious/noControlCharactersInRegex: these are the characters

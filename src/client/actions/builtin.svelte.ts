@@ -43,8 +43,9 @@ import { resolveDefaultDirectory } from "../utils/default-directory.js";
 import { downloadBlob } from "../utils/download-blob.js";
 import { API_BASE } from "../utils/fileUpload.js";
 import { AI_OFF_TITLE, aiOffCopy } from "../utils/license-ui.js";
+import { saveAsNote } from "../utils/pmd-copy.js";
 import { addRecentFile, loadRecentFiles, saveRecentFiles } from "../utils/recentFiles.js";
-import { openCommentsExportOfActiveDoc, openVersionHistoryOfActiveDoc } from "./document-modals.js";
+import { DOCUMENT_MODAL_ACTIONS } from "./document-modals.js";
 import { type ActionDeps, notifyUser, runBoundAction } from "./executor.js";
 import {
   deriveCwdFromDocPath,
@@ -286,7 +287,8 @@ export async function triggerSaveAs(opts: SaveAsOptions): Promise<boolean> {
   saveAsInflight = true;
   try {
     if (isTauriRuntime()) {
-      const saved = await runTauriSaveAs(activeDocId, notify, defaultName ?? "Scratchpad.md");
+      const name = defaultName ?? "Scratchpad.md";
+      const saved = await runTauriSaveAs(activeDocId, notify, name, sourceFormat);
       if (!saved) handFocusToEditor(null);
       return saved;
     } else {
@@ -301,6 +303,7 @@ async function runTauriSaveAs(
   activeDocId: string,
   notify: SaveAsOptions["notify"],
   defaultName: string,
+  sourceFormat: string | undefined,
 ): Promise<boolean> {
   let selected: string | null;
   try {
@@ -329,7 +332,7 @@ async function runTauriSaveAs(
   const format: SaveAsFormat = lower.endsWith(".txt") ? "txt" : "md";
   const normalizedPath = normalizeSaveAsExtension(selected, format);
   if (normalizedPath !== selected) {
-    notify("info", `Saving as ${format.toUpperCase()} — only .md and .txt are supported.`);
+    notify("info", saveAsNote(selected, format, sourceFormat));
   }
 
   try {
@@ -1232,26 +1235,7 @@ const BUILTINS: Action[] = [
       runBoundAction("toggle-source-view", (d) => d.toggleSourceView());
     },
   },
-  {
-    // Palette-only: the on-ramp to the document's backups (#1086). Opens the
-    // Version history (ADR-057 PR 2). The id is unchanged; the label names
-    // both what it is and what people search for.
-    id: "restore-backup",
-    label: "Version history: restore a backup…",
-    group: "document",
-    run() {
-      runBoundAction("restore-backup", openVersionHistoryOfActiveDoc);
-    },
-  },
-  {
-    // The way in when the annotations panel is hidden (margin view).
-    id: "export-comments",
-    label: "Export comments…",
-    group: "document",
-    run() {
-      runBoundAction("export-comments", openCommentsExportOfActiveDoc);
-    },
-  },
+  ...DOCUMENT_MODAL_ACTIONS,
   {
     id: "launcher-relaunch-here",
     label: "Relaunch Claude in this folder",

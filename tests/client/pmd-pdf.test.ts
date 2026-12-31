@@ -15,8 +15,8 @@ vi.mock("../../src/client/utils/default-directory", () => ({
   readDefaultSaveDirectory: () => "/home/me",
 }));
 
+import { BEHIND_TRIES } from "../../src/client/utils/pmd-pages.js";
 import {
-  BEHIND_TRIES,
   exportPmdPdf,
   failureMessage,
   fetchPdf,

@@ -779,6 +779,7 @@ const actionExecutor = mountActionExecutor({
   openSettings: openSettingsModalWithAck,
   openVersionHistory: (id) => docModals.openVersionHistory(id),
   openCommentsExport: (id) => docModals.openCommentsExport(id),
+  openPmdCopy: (id) => docModals.openPmdCopy(id),
   toggleSoloMode: () =>
     modeState.setTandemMode(modeState.tandemMode === "solo" ? "tandem" : "solo"),
   openFindBar: () => {
@@ -859,9 +860,7 @@ const actionExecutor = mountActionExecutor({
   toggleSourceView: () => documentWorkspace.requestToggleSourceView(),
   focusChat,
   save: async () => documentWorkspace.saveDocumentTarget(yjsSync.activeTabId, "save"),
-  saveAs: async () => {
-    await documentWorkspace.saveDocumentTarget(yjsSync.activeTabId, "save-as");
-  },
+  saveAs: async () => documentWorkspace.saveDocumentTarget(yjsSync.activeTabId, "save-as"),
 });
 onDestroy(() => actionExecutor.dispose());
 
@@ -981,7 +980,7 @@ createTextSizeControl(() => shortcutOverrides);
 
 let showHelp = $state(false);
 
-// Version history, Compare and Export comments: one document's window each,
+// Version history, Compare, Export comments and the .pmd copy: one document's window each,
 // never two at once. The other exclusive surfaces are read live.
 const docModals = createDocumentModals({
   getTabs: () => yjsSync.tabs,
@@ -992,7 +991,7 @@ const docModals = createDocumentModals({
     wizardLifecycle.show ||
     fileOpenDialogOpen ||
     wizardLifecycle.modelPickerOpen,
-  isInSourceView: () => documentWorkspace.inSourceView,
+  isInSourceView: (id) => documentWorkspace.isTabInSourceView(id),
   captureComments: (fileName) =>
     captureCommentsExport({
       fileName,

@@ -1,4 +1,5 @@
 import type { Node as PmNode } from "@tiptap/pm/model";
+import { isRightToLeft } from "../../shared/pmd/right-to-left.js";
 import { blockMap, type PmdPages, type PmdPagesProblem, pathPosition } from "./pmd-pages.js";
 
 /**
@@ -45,7 +46,22 @@ function stoppers(p: PmdPages): PmdPagesProblem[] {
   return p.pages === 0 ? p.problems.filter((x) => !x.warning) : [];
 }
 
+/** Rules an ordinary edit can break, such as one in a copy made from Markdown. */
+const BROKEN_RULES: Record<string, string> = {
+  "unknown-id":
+    "A link here goes to a heading or a place this file doesn't have, so the pages can't be laid out. Change the link or remove it.",
+  "duplicate-id":
+    "Two places in this file have the same link name, so the pages can't be laid out. Change one of them.",
+  "relative-link":
+    "A link here goes to another file, which a .pmd can't do, so the pages can't be laid out. Change it to a web address or remove it.",
+  "external-image":
+    "A picture here isn't inside the file, so the pages can't be laid out. Remove it.",
+  "raw-html":
+    "There is HTML here, which a .pmd can't hold, so the pages can't be laid out. Remove it.",
+};
+
 function explain(x: PmdPagesProblem, carriesFonts: boolean): PagesProblem {
+  if (Object.hasOwn(BROKEN_RULES, x.code)) return { sentence: BROKEN_RULES[x.code], char: null };
   const char = characterIn(x.message);
   switch (x.code) {
     case "no-font":
@@ -69,7 +85,7 @@ function explain(x: PmdPagesProblem, carriesFonts: boolean): PagesProblem {
       };
     case "not-implemented":
       return {
-        sentence: x.message.includes("right-to-left text is not implemented")
+        sentence: isRightToLeft(x.message)
           ? "Tandem can't lay out right-to-left text yet, so this file has no pages to show."
           : "This file uses something Tandem can't lay out yet, so it has no pages to show.",
         char: null,
@@ -123,7 +139,7 @@ function named(char: string): string {
 const standsAlone = (char: string) => !/[\p{C}\p{Z}\p{M}]/u.test(char);
 
 /** Text from the file, safe inside a sentence: no control or direction marks, isolated, and short. */
-function fromFile(text: string, max: number): string {
+export function fromFile(text: string, max: number): string {
   const chars = [...clean(text)];
   const cut = chars.length > max ? `${chars.slice(0, max).join("").trimEnd()}…` : chars.join("");
   return `\u2068${cut}\u2069`;

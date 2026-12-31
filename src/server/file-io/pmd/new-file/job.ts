@@ -3,8 +3,8 @@
  * (`pmd-new-file.ts`): the draft waits here while the main side, which alone
  * may read files, fetches the pictures it names.
  */
+import type { PageSize } from "../../../../shared/pmd/copy.js";
 import { type Draft, readMarkdown } from "./convert.js";
-import type { PageSize } from "./starter.js";
 import { type CopyPicture, type WrittenCopy, writeCopy } from "./write.js";
 
 let draft: Draft | null = null;

@@ -304,6 +304,33 @@ What bounds that:
 A copy of the file under another name has no ids noted, so there the user's own comments show as
 notes someone else left.
 
+### A Markdown file copied to a `.pmd`
+
+**Save a copy as Portable Markdown** (`POST /api/pmd/copy`, then `/api/pmd/copy/save`) reads the
+pictures a document names and writes a new file from text anyone may have written. What bounds that:
+
+- **Only Tandem's own window asks for it**, by its exact origin (the test and its limits are #2410's
+  below), and no MCP tool can. Neither route takes a path: the document is named by id, and the copy
+  goes beside it under a name no file has. Something that passes that test without being the window
+  could have a copy made and opened beside a document already open, and read its picture names.
+- **Pictures come only from the document's own folder** and the folders inside it, by real path, so
+  neither `../` nor a link out of the folder reaches another file. A document in a home folder or at
+  the top of a drive gets none, and no document does when the home folder can't be found. Nothing is fetched from the web. This matters because the copy is
+  made to be given away: a document from someone else could name a picture the user never meant to
+  share. The window lists every file that goes in by its real path below the folder, not by the
+  address in the text, which can be written to look like another one, before anything is written. On
+  a disk that ignores case, its capitals are the address's.
+- **Pictures are rebuilt, not copied.** Only the parts that draw a PNG or JPEG are kept
+  (`file-io/pmd/picture-bytes.ts`), so a photo's place, time, and camera don't travel. The color profile does,
+  because the colors are wrong without it; it can name the device or program that made it.
+- **The window gets counts, front matter field names, the names of the picture files that go in, and
+  the addresses of those left out**, never the document's text or a picture's bytes, and logs hold
+  counts and fixed codes only.
+- **The new file takes on nothing Tandem keeps for another one.** Its name is one Tandem remembers
+  nothing under, and opening it skips the search that hands a renamed file its comments back.
+- **On Windows, the copy is marked as from the internet when the original still carries the mark**,
+  as a PDF is below. Some programs drop the mark when they save, and then neither has it.
+
 ### A `.pmd` exported as a PDF
 
 **Export as PDF** (`GET /api/pmd/pdf`) hands the user a file another program opens, built from text
@@ -1352,6 +1379,18 @@ not a reflex "it was dismissed before".
     folder since the records were written, they move to that file's key. Master
     attributes them to the same file on a short-spelled open; the move makes it
     permanent.
+- **The `js/path-injection` sinks in `src/server/file-io/new-file-beside.ts`, and their alerts stay
+  OPEN** (code-scanning 360 to 364, raised on #2980): `fs.lstat` in `exists`, `fs.unlink` in
+  `writeBeside`, `fs.writeFile` in `reserve` and `carryInternetMark`, and `fs.open` in `readHead`.
+  They are the write behind Save As on a `.pmd` and the `.pmd` copy of a `.md`, the first of which
+  moved here from `mcp/convert.ts`. `source` is always the `filePath` of a document in the `OpenDoc`
+  registry, so the registry bullet above covers it: the request supplies only the document's id, and
+  the path was screened by `resolveAndValidatePath` when the document was opened. Everything written
+  is `source`'s own folder and base name, a number, and an extension the code fixes (`.md` or
+  `.pmd`), or that name's `Zone.Identifier` stream on Windows. No existing file is replaced:
+  `exists` uses `lstat`, so a link counts as taken, and `reserve` creates with `wx`. The one
+  `unlink` removes the file `reserve` made in the same call. **Check before relying on this for a
+  new caller:** that `source` is a registry path and that `ext` is a constant.
 - **`js/tainted-format-string` on `sessionPath` interpolations.** The flagged
   argument genuinely *is* the format string (a template literal), so the rule
   reads the shape correctly. The disposition rests on the value: the

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Turn a Markdown file into a Portable Markdown (`.pmd`) file.** Run **Save a copy as Portable Markdown…** from the command palette, or right-click the tab in the desktop app. Pick Letter or A4, and Tandem shows how many pages it makes, which pictures go in, and what a `.pmd` can't hold before anything is saved. The copy lands beside the original with its pictures, fonts, and page layout inside, and opens in a new tab. The original isn't changed, and your comments and notes stay with it.
 - **Tandem tells you when a `.pmd` holds characters that can't be seen.** Text can be hidden in a file with characters no page shows, for an AI to read and you to miss. Portable Markdown no longer allows it, so Tandem says so when you open such a file, when another program puts some in a file you have open, and when a save puts some in. It takes nothing out of your text, and leaves such characters out of the comments it writes into the file. Emoji, flags, and the joiners some languages need are not affected.
 
 ### Changed

@@ -14,8 +14,8 @@
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import type { PageSize } from "../../../../shared/pmd/copy.js";
 
-export type PageSize = "letter" | "a4";
 type Pack = "greek-cyrillic" | "emoji";
 
 interface Face {

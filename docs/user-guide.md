@@ -121,7 +121,7 @@ The source is shown on its own when the list can't show it: TOML front matter (`
 
 Select some text and click **Link** on the selection popup or the formatting bar to open a small link editor: type or paste the address in the `https://` field and click **Apply** (or press `Enter`), or **Cancel** to back out. With the caret in an existing link, the same button opens the editor on that link; clear the field and apply to remove the link. In the desktop app, right-clicking a link also offers **Edit Link…** and **Remove Link**.
 
-Clicking a link to a web page opens it in your default browser. A relative link to another Markdown, plain-text or HTML file opens that file in a new Tandem tab, resolved from the current document's folder; a link that points outside that folder is refused, and so is a relative link in a document that hasn't been saved to disk yet.
+Clicking a link to a web page opens it in your default browser. A relative link to another Markdown, plain-text or HTML file opens that file in a new Tandem tab, resolved from the current document's folder. A link that climbs above the top of the drive is refused, and so is a relative link in a document that hasn't been saved to disk yet.
 
 ### Copy and Paste
 
@@ -142,7 +142,7 @@ Hover over a heading and a small chevron appears to its left. Click it to collap
 **Desktop app only.** The menus on tabs and annotation cards, and on Windows the one in the document, wear Tandem's theme; with Windows High Contrast on, and in the document on macOS and Linux, they are the system's own. The first time you use **Paste** in the menu on Windows, it may ask whether Tandem can read the clipboard. If you choose **Block**, **Paste** in the menu stays off, and `Ctrl+V` still works. The browser build shows its browser's own menu in the document and nothing in the app chrome.
 
 - **In the document:** Undo/Redo, Cut/Copy/Paste, **Paste as Raw Text** (`Ctrl+Shift+V`), and Select All. Right-clicking a link gives Open / Copy / Edit / Remove Link; right-clicking inside a table gives row and column submenus plus Merge Cells, Split Cell, and Delete Table. With text selected, four more items appear: **Ask AI about selection…**, **Comment to AI…**, **Private Note…**, and a **Highlight** submenu with the four colors and **Remove Highlight**. (On macOS, plain text keeps the native menu so Look Up and Services still work.)
-- **On a tab:** Close, Close Tabs to the Left / Others / to the Right, Rename, Save or Save As…, View Markdown Source, Copy File Name, Copy Path, and Reveal in Finder / Show in File Explorer / Show in File Manager (macOS / Windows / Linux).
+- **On a tab:** Close, Close Tabs to the Left / Others / to the Right, Rename, Save or Save As…, **Save a Copy as Portable Markdown…** (Markdown files on disk), View Markdown Source, Copy File Name, Copy Path, and Reveal in Finder / Show in File Explorer / Show in File Manager (macOS / Windows / Linux).
 - **On an annotation card** (side panel or margin): Accept, Dismiss, **Resolve** (your own comments), Reply…, Edit…, **Send to Claude**, Copy text, and Remove (or Archive, for notes). Each item appears only where it applies: Accept is left out while a suggestion [can't be applied](#one-at-a-time), and Remove is left out for a comment of yours that has replies, so the card's **Delete thread?** two-step is the only way to delete a conversation (see [Your own comments](#your-own-comments)). The card's own button and this menu item read **Send to Claude**; the annotate popup's outbound choice reads **Claude**. While Tandem runs OpenCode or Codex, all three name that instead. They also follow what you connect yourself: with only Codex connected they say **Codex**, and with an app Tandem doesn't know, **Assistant**. If Claude is connected too, or Tandem's own Claude is on, they say **Claude**.
 
 Right-clicking empty app chrome — rails, panel padding, the status bar — deliberately does nothing.
@@ -354,6 +354,34 @@ its own fonts, page size, margins, headers and page numbers.
 A file that carries no fonts has no pages to show. When the text can't be laid out (a character the file's
 fonts don't have, for example), the view says why, keeps the last good pages dimmed, and **Show me** takes
 you to the place.
+
+#### Make a .pmd from a Markdown file
+
+Open the Markdown file and run **Save a copy as Portable Markdown…** from the command palette
+(`Ctrl+Shift+P`). In the desktop app it is also in the tab's right-click menu. Choose the page size
+and whether pictures go in, read what will change, and press **Save copy**. The `.pmd` is saved
+beside the original, with a number after its name if that name is taken, and opens in a new tab.
+
+- **The original is never changed.** The copy is separate: later changes to one don't reach the
+  other. Your comments, notes, and highlights stay with the original, and a suggestion you haven't
+  accepted isn't in the copy.
+- **Pictures** go in from the document's own folder and the folders inside it, if they are PNG or
+  JPEG. The window lists each file by its real name. Hidden details such as where a photo was taken
+  are taken out; its color profile stays, so the colors look right. A picture on the web becomes a
+  link, because Tandem doesn't download it. A document in your home folder gets no pictures.
+- **What a `.pmd` can't hold is changed to the nearest thing it can**, and the window lists each kind
+  with a count. Footnotes become a numbered list at the end, formulas are shown as you typed them,
+  callouts become quotes, merged table cells become single ones, and links to other files become
+  plain text.
+- **Fonts** for Latin, Greek, and Cyrillic text go into the file, so it looks the same on every
+  computer. Chinese, Japanese, and Korean characters show as boxes on the pages. Tandem can't lay
+  out Arabic, Hebrew, Hindi, Thai, or Burmese text yet, so a copy with any has no pages to show. In
+  both cases the words are in the file.
+- **If you change the original while the window is open**, Tandem makes the copy again before saving,
+  so what you save is what the window described.
+- **A file that came with Tandem**, such as the sample document, has to be saved somewhere of your own
+  first: an update could remove a copy made beside it.
+- **A scratchpad or an uploaded file** has to be saved as a Markdown file first, with Save As.
 
 ### Line breaks in plain text
 

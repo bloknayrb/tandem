@@ -40,6 +40,7 @@ export function makeActionDeps(overrides: Partial<ActionDeps> = {}): ActionDeps 
     openSettings: vi.fn(),
     openVersionHistory: vi.fn(),
     openCommentsExport: vi.fn(),
+    openPmdCopy: vi.fn(),
     toggleSoloMode: vi.fn(),
     openFindBar: vi.fn(),
     openFindBarTabs: vi.fn(),

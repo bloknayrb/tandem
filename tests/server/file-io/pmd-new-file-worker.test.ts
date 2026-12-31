@@ -22,7 +22,7 @@ describe("making a copy", () => {
     const readPictures = vi.fn(source("").readPictures);
     const made = await makeCopy(source("# Hi\n\n[x](y.md) ![cat](cat.png)", { readPictures }));
     if (!made.ok) throw new Error(made.reason);
-    expect(readPictures.mock.calls).toEqual([[["cat.png"]]]);
+    expect(readPictures.mock.calls).toEqual([[["cat.png"], expect.any(AbortSignal)]]);
     expect(loadPmd(made.text).issues).toEqual([]);
     expect(made.report).toMatchObject({
       title: "Hi",

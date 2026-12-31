@@ -1,11 +1,11 @@
-import * as Y from "yjs";
+import type * as Y from "yjs";
 import { API_PMD_PDF } from "../../shared/api-paths.js";
 import { isTauriRuntime } from "../tauri/runtime";
 import { logClientWarning } from "./client-log";
 import { readDefaultSaveDirectory } from "./default-directory";
 import { downloadBlob } from "./download-blob";
 import { API_BASE } from "./fileUpload.js";
-import { stateVectorParam } from "./pmd-pages.js";
+import { STILL_BEHIND, untilCaughtUp } from "./pmd-pages.js";
 
 /**
  * Export an open `.pmd` as a PDF (pmd-render PDF export plan): the server lays
@@ -20,10 +20,6 @@ export type PmdPdfOutcome =
   | { kind: "downloaded" }
   | { kind: "cancelled" }
   | { kind: "failed"; message: string };
-
-/** How often the export asks again while the server has not caught up with the edits. */
-export const BEHIND_TRIES = 10;
-export const BEHIND_WAIT_MS = 250;
 
 const SAVE_FAILURE: Record<string, string> = {
   busy: "A save window is already open.",
@@ -64,40 +60,39 @@ export async function exportPmdPdf(req: PmdPdfRequest): Promise<PmdPdfOutcome> {
   return savePdf(made, req);
 }
 
+const NO_ANSWER = "Tandem's server didn't answer. Try again.";
+
 /** The checked PDF, or what to tell the user. */
 export async function fetchPdf(
   documentId: string,
   ydoc: Y.Doc,
-  wait: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+  wait?: (ms: number) => Promise<void>,
 ): Promise<Blob | string> {
-  for (let i = 0; i < BEHIND_TRIES; i++) {
-    let res: Response;
-    try {
-      const sv = stateVectorParam(Y.encodeStateVector(ydoc));
-      res = await fetch(
-        `${API_BASE}${API_PMD_PDF}?documentId=${encodeURIComponent(documentId)}&sv=${sv}`,
-      );
-    } catch {
-      return "Tandem's server didn't answer. Try again.";
-    }
-    if (res.ok && res.headers.get("Content-Type")?.startsWith("application/pdf")) {
-      const blob = await res.blob().catch(() => null);
-      if (!blob) return "Tandem's server didn't answer. Try again.";
-      return new Blob([blob], { type: "application/pdf" });
-    }
-    const body = (await res.json().catch(() => null)) as {
-      behind?: unknown;
-      error?: unknown;
-      links?: unknown;
-      reason?: unknown;
-    } | null;
-    if (res.ok && body?.behind === true) {
-      await wait(BEHIND_WAIT_MS);
-      continue;
-    }
-    return failureMessage(res.status, body);
+  const made = await untilCaughtUp(ydoc, (sv) => askForPdf(documentId, sv), wait);
+  return made === "behind" ? STILL_BEHIND : made;
+}
+
+async function askForPdf(documentId: string, sv: string): Promise<Blob | string> {
+  let res: Response;
+  try {
+    res = await fetch(
+      `${API_BASE}${API_PMD_PDF}?documentId=${encodeURIComponent(documentId)}&sv=${sv}`,
+    );
+  } catch {
+    return NO_ANSWER;
   }
-  return "Your latest edits hadn't reached Tandem's server yet. Try again in a moment.";
+  if (res.ok && res.headers.get("Content-Type")?.startsWith("application/pdf")) {
+    const blob = await res.blob().catch(() => null);
+    return blob ? new Blob([blob], { type: "application/pdf" }) : NO_ANSWER;
+  }
+  const body = (await res.json().catch(() => null)) as {
+    behind?: unknown;
+    error?: unknown;
+    links?: unknown;
+    reason?: unknown;
+  } | null;
+  if (res.ok && body?.behind === true) return "behind";
+  return failureMessage(res.status, body);
 }
 
 export function failureMessage(

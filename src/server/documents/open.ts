@@ -353,6 +353,31 @@ interface ResolvedPath {
   legacyPath?: string;
 }
 
+interface OpenOptions {
+  /** Only `openFromRestore` may say it. */
+  fromRestore?: boolean;
+  force?: boolean;
+  readOnly?: boolean;
+  /**
+   * Act only if the file's open document — or the id a fresh open would get
+   * — is this one; otherwise throw `OPEN_TARGET_CHANGED` having done nothing.
+   * Passed by `tandem_open`'s wrapper alone, and only with ownership on.
+   */
+  expectTargetId?: string;
+  /**
+   * Keep the document's unsaved edits as a backup before a force-reload
+   * discards them, and report the backup here (ADR-057). Passed by
+   * `tandem_open` alone, so `/api/open` (the browser) is unchanged. A backup
+   * that cannot be kept throws `BACKUP_FAILED` before anything is reloaded.
+   */
+  keepUnsavedEdits?: UnsavedEditsHolder;
+  /**
+   * Tandem wrote this file just now under a name nobody had, so it is no renamed file: it must
+   * not take the comments of a closed one with the same words.
+   */
+  justWritten?: boolean;
+}
+
 /**
  * Open a file by its absolute path on disk.
  * Throws on errors (ENOENT, EACCES, EBUSY, etc.) — caller maps to MCP or HTTP responses.
@@ -362,23 +387,7 @@ interface ResolvedPath {
  */
 export async function openFromDisk(
   filePath: string,
-  options?: {
-    force?: boolean;
-    readOnly?: boolean;
-    /**
-     * Act only if the file's open document — or the id a fresh open would get
-     * — is this one; otherwise throw `OPEN_TARGET_CHANGED` having done nothing.
-     * Passed by `tandem_open`'s wrapper alone, and only with ownership on.
-     */
-    expectTargetId?: string;
-    /**
-     * Keep the document's unsaved edits as a backup before a force-reload
-     * discards them, and report the backup here (ADR-057). Passed by
-     * `tandem_open` alone, so `/api/open` (the browser) is unchanged. A backup
-     * that cannot be kept throws `BACKUP_FAILED` before anything is reloaded.
-     */
-    keepUnsavedEdits?: UnsavedEditsHolder;
-  },
+  options?: Omit<OpenOptions, "fromRestore">,
 ): Promise<OpenSuccess> {
   return openValidated(filePath, options);
 }
@@ -418,31 +427,19 @@ function serialisedPerId<T>(id: string, task: () => Promise<T>): Promise<T> {
 
 /**
  * The one place a file path enters the open pipeline: screened and
- * canonicalised first, then opened under the per-id chain. `fromRestore` is
- * not on `openFromDisk`'s public options because only `openFromRestore` may
- * say it.
+ * canonicalised first, then opened under the per-id chain.
  */
-interface OpenOptions {
-  force?: boolean;
-  readOnly?: boolean;
-  fromRestore?: boolean;
-  /** See `openFromDisk`. */
-  expectTargetId?: string;
-  /** See `openFromDisk`. */
-  keepUnsavedEdits?: UnsavedEditsHolder;
-}
-
 async function openValidated(filePath: string, options?: OpenOptions): Promise<OpenSuccess> {
   const target = await resolveAndValidatePath(filePath, options?.fromRestore);
-  const opened = await serialisedPerId(target.id, () => openResolved(target, options));
+  const opened = await serialisedPerId(target.id, () => openResolved(target, options ?? {}));
   withdrawStrandedNotice(target.resolved);
   return opened;
 }
 
-async function openResolved(target: ResolvedPath, options?: OpenOptions): Promise<OpenSuccess> {
+async function openResolved(target: ResolvedPath, options: OpenOptions): Promise<OpenSuccess> {
   const { resolved, format, readOnly: derivedReadOnly, legacyPath } = target;
   // Caller may override the derived readOnly (e.g. force changelog read-only).
-  let readOnly = options?.readOnly === true ? true : derivedReadOnly;
+  let readOnly = options.readOnly === true ? true : derivedReadOnly;
   const fileName = path.basename(resolved);
   // Looked up HERE, after `resolveAndValidatePath`'s stat and with no await before the branch
   // below, so the answer cannot be stale by the time it is acted on.
@@ -451,7 +448,7 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
   // calling (#2358). If the file's open document is a different one by now (a
   // rename landed, a tab closed during the stat), refuse before the force,
   // already-open or fresh branch touches anything; the caller starts again.
-  if (options?.expectTargetId !== undefined && options.expectTargetId !== existingId) {
+  if (options.expectTargetId !== undefined && options.expectTargetId !== existingId) {
     throw Object.assign(new Error("The file's open document changed while it was being opened."), {
       code: "OPEN_TARGET_CHANGED",
     });
@@ -463,16 +460,16 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
     // spelling's key are left where they are, and a replayed restore entry for that spelling
     // carries another session's flag, so it must not turn the open document read-only.
     const explicitReadOnly =
-      options?.readOnly === true && !(legacyPath !== undefined && options.fromRestore === true);
+      options.readOnly === true && !(legacyPath !== undefined && options.fromRestore === true);
     const staysReadOnly = () => existing.readOnly || explicitReadOnly; // Never cleared here (#1590).
     readOnly = staysReadOnly();
-    const forceReload = options?.force === true;
+    const forceReload = options.force === true;
     if (forceReload) {
       // Force-reload stays inline. The fs.readFile sink sits here, where
       // `resolveAndValidatePath` produced `resolved`: CodeQL traces the
       // sanitizer within a function, not across function boundaries.
       const doc = getDocument(existingId) ?? getOrCreateDocument(existingId);
-      const keepHolder = options?.keepUnsavedEdits;
+      const keepHolder = options.keepUnsavedEdits;
       // ADR-057: read the edits before the disk read's await, keep them before
       // anything irreversible (a failed backup throws, the document untouched),
       // and check the limits BEFORE the keep so a refusal leaves no backup.
@@ -607,7 +604,7 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
     // weaker than the derived value). With no session of its own the entry's flag stands, as it
     // does on any restore: a tab stored read-only must not come back writable because its session
     // could not be moved.
-    if (options?.fromRestore === true && !moved.session) {
+    if (options.fromRestore === true && !moved.session) {
       // A plain read of the flag: the real load, with its quarantine and its
       // gates, is `maybeRestoreSession`'s alone.
       const own = await peekSessionReadOnly(resolved);
@@ -628,7 +625,8 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
   const restoredFromSession = restore.restored;
   await restoreAttribution(doc, restore, resolved);
   const stale = await findStaleText(doc, restore, resolved, format);
-  await finalizeDocOpen(id, doc, resolved, fileName, format, readOnly, stale);
+  const wiring = { ...stale, allowRecovery: options.justWritten !== true };
+  await finalizeDocOpen(id, doc, resolved, fileName, format, readOnly, wiring);
   if (movedEnvelope) await rewriteMovedEnvelope(id, doc, resolved);
 
   // Second half of the fallback-anchor repair (#1800, site b), as an anchor overlay (#1863). The
@@ -1569,15 +1567,15 @@ async function finalizeDocOpen(
   fileName: string,
   format: string,
   readOnly: boolean,
-  stale?: StaleAnchors,
+  wiring: Partial<StaleAnchors> & { allowRecovery: boolean },
 ): Promise<void> {
   await openDocumentWhenReady(
     { id, filePath: resolved, format, readOnly, source: "file" },
     async () => {
       writeDocMeta(doc, id, fileName, format, readOnly);
       await initSavedBaseline(doc, resolved);
-      // Normal first open of a real file — enable rename recovery (#313).
-      await wireAnnotationStore(id, doc, resolved, { allowRecovery: true, ...stale });
+      // Rename recovery (#313) is on for a normal first open of a real file.
+      await wireAnnotationStore(id, doc, resolved, wiring);
 
       // Register the autosave dirty-tracking observer NOW (#851), after content
       // has been loaded into the body — so the open-time baseline is "clean" and
