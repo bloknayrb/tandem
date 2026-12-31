@@ -230,7 +230,7 @@ describe.skipIf(process.platform === "win32")("a path through a link to a share"
 describe("every file on the server that resolves links", () => {
   /** How often each does, and why none of them needs a screen it lacks. */
   const KNOWN: Record<string, [calls: number, why: string]> = {
-    "documents/editable-tier.ts": [1, "Tandem's own install folders"],
+    "documents/editable-tier.ts": [2, "Tandem's own install and data folders"],
     "documents/open.ts": [1, "screened"],
     "file-io/short-names.ts": [1, "a path already resolved, or one its caller screened"],
     "integrations/node-binary.ts": [1, "the install roots Windows names"],
