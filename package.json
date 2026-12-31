@@ -112,12 +112,9 @@
     ]
   },
   "overrides": {
-    "tsup": {
-      "esbuild": "^0.28.1"
-    },
-    "ws": "^8.23.0",
+    "ws": "$ws",
     "@hono/node-server": "^2.1.6",
-    "postcss": "^8.5.23",
+    "postcss": "$postcss",
     "@tiptap/y-tiptap": "3.0.9",
     "prosemirror-model": "^1.25.11",
     "prosemirror-state": "^1.4.4",

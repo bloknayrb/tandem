@@ -354,8 +354,12 @@ test("renaming a file keeps the caret and Undo", async ({ page }) => {
   await editor.click();
   await page.keyboard.press("End");
   await page.keyboard.type(" Typed.");
+  // The answer, not the file: the save holds the lock a rename needs for a
+  // moment after the file is written.
+  const saved = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/save");
   await page.keyboard.press("ControlOrMeta+s");
-  await expect.poll(() => fs.readFileSync(file, "utf8")).toBe("Some text. Typed.\n");
+  await saved;
+  expect(fs.readFileSync(file, "utf8")).toBe("Some text. Typed.\n");
 
   await post(page, "/rename", { documentId, newName: "after.md" });
   await expect(tabNamed(page, "after.md")).toBeVisible({ timeout: 5_000 });
