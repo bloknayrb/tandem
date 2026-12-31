@@ -19,7 +19,7 @@ import type { AlignType } from "mdast";
 import { type AttrBlock, attrId, parseAttrBlock } from "./attrs.js";
 import { inlineDirectiveIds, parseInlines } from "./inlines.js";
 import { NO_REFS, type RefMap } from "./refs.js";
-import { isSpaceOrTab, trimBy } from "./space.js";
+import { trimBlanks } from "./space.js";
 
 export interface Row {
   /** The cells between pipes, the text before the first pipe of a row with no leading one included. */
@@ -54,7 +54,7 @@ const DELIMITER_CELL = /^\s*:?-+:?\s*$/;
 
 function splitRow(text: string): Row {
   // Spaces and tabs only, as GFM trims a row: a no-break space is a cell's text.
-  const line = trimBy(text, isSpaceOrTab);
+  const line = trimBlanks(text);
   const lead = line.startsWith("|");
   const cells: string[] = [];
   let cur = "";
@@ -76,7 +76,7 @@ function splitRow(text: string): Row {
     }
     cur += c;
   }
-  return { cells, trailer: trimBy(cur, isSpaceOrTab), lead, piped };
+  return { cells, trailer: trimBlanks(cur), lead, piped };
 }
 
 /** A delimiter row: a pipe, and every cell as GitHub counts them dashes (`:--`, `-:`). */
@@ -181,7 +181,7 @@ export function parseTableLines(lines: string[], refs: RefMap = NO_REFS): PmdTab
   const width = delimiterAt === -1 ? 0 : cellsOf(rows[delimiterAt]).length;
   const htmlRows: number[] = [];
   const badRows: number[] = [];
-  const parse = (c: string) => parseInlines(c.trim(), refs);
+  const parse = (c: string) => parseInlines(trimBlanks(c), refs);
   const written = rows.map((r, k) => (k === delimiterAt ? [] : cellsOf(r).map(parse)));
   rows.forEach((r, k) => {
     if (k === delimiterAt) return;
@@ -222,7 +222,7 @@ function badRow(row: Row, width: number, cells: number): boolean {
   return !isClosed(row) || (width !== -1 && cells !== width);
 }
 
-/** A delimiter cell's alignment. */
+/** A delimiter cell's alignment. Trimmed of all that `DELIMITER_CELL` allows around the dashes. */
 export function alignOf(cell: string): AlignType {
   const t = cell.trim();
   const left = t.startsWith(":");

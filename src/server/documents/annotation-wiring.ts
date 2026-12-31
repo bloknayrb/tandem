@@ -76,7 +76,8 @@ import type { OlderText } from "./stale-session-anchors.js";
  * gated on the restore result carrying the cloned records, inside the anchor
  * overlay's single `withMcp` transaction (so `skipTransact: true` there too) —
  * by then the durable observer is attached and only a non-`DURABLE_SKIP`
- * origin queues the repaired state to disk (#1863).
+ * origin queues the repaired state to disk (#1863). `pmd-refill-cells.ts` calls it
+ * too, around the characters it puts back.
  */
 export function repairClonedAnchors(
   doc: Y.Doc,

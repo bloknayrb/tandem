@@ -336,11 +336,12 @@ export function loadPmdInWorker(
   text: string,
   maxBlocks: number,
   limits: Partial<ParseLimits> = {},
+  asBefore8 = false,
 ): Promise<string> {
   const merged = { ...DEFAULT_LIMITS, ...limits };
   return enqueue(text.length, merged, (limits, budgetCut) =>
     runInWorker(
-      { kind: "pmd-load", text, maxBlocks, ...wire(limits) },
+      { kind: "pmd-load", text, maxBlocks, asBefore8, ...wire(limits) },
       limits,
       budgetCut,
       "Portable Markdown file",

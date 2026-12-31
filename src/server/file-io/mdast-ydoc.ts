@@ -2,6 +2,7 @@ import type { AlignType, ListItem, PhrasingContent, Root, RootContent, Table } f
 import * as Y from "yjs";
 import { RAW_MARKDOWN_MARK } from "../../shared/constants.js";
 import { sanitizeImageSrc } from "../../shared/image-src-safety.js";
+import { isBlank } from "../../shared/pmd/space.js";
 import { cellBlockText, codeToMdast, codeToYxml } from "./code-block.js";
 import { normalizeHardBreaks } from "./hardbreak-normalize.js";
 import { serializeMdastBlock, serializeMdastInline } from "./markdown.js";
@@ -1221,9 +1222,8 @@ function cellToPhrasingContent(cell: Y.XmlElement): PhrasingContent[] {
   return result;
 }
 
-function isNonEmptyPhrasing(nodes: PhrasingContent[]): boolean {
-  return nodes.some((node) => phrasingPlainText(node).trim().length > 0);
-}
+const isNonEmptyPhrasing = (nodes: PhrasingContent[]): boolean =>
+  nodes.some((node) => !isBlank(phrasingPlainText(node)));
 
 function phrasingPlainText(node: PhrasingContent): string {
   switch (node.type) {
@@ -1245,7 +1245,7 @@ function phrasingPlainText(node: PhrasingContent): string {
 }
 
 function plainTextToPhrasingContent(text: string): PhrasingContent[] {
-  return text.trim().length > 0 ? [{ type: "text", value: text }] : [];
+  return isBlank(text) ? [] : [{ type: "text", value: text }];
 }
 
 function plainTextFromElement(element: Y.XmlElement): string {

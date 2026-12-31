@@ -48,6 +48,7 @@ import { decodePmd } from "../file-io/pmd-adapter.js";
 import { readRegularFile } from "../file-io/regular-file.js";
 import { rearmWatch, recordSelfWrite, suppressNextChange } from "../file-watcher.js";
 import { resolveAppDataDir } from "../platform.js";
+import { cellsStillOwed } from "../session/older-cells-owed.js";
 import { getDocument } from "../yjs/provider.js";
 import { contentGeneration } from "./content-generation.js";
 import { mayStillGo } from "./pmd-comments-out.js";
@@ -89,6 +90,13 @@ const CHANGED_IN_TANDEM = {
   kind: "skipped",
   skipCode: "SAVE_IN_PROGRESS",
   reason: "The document changed while it was saving; save again",
+} as const;
+
+/** Until then the document lacks characters that are in the file (`pmd-refill-cells.ts`). */
+const CELLS_OWED = {
+  kind: "skipped",
+  skipCode: "SAVE_IN_PROGRESS",
+  reason: "Tandem is still comparing the document with its file; save again in a moment",
 } as const;
 
 /** The file is gone: the main save path's code for it. */
@@ -256,6 +264,7 @@ const MODIFIED = { kind: "skipped", skipCode: "FILE_MODIFIED" } as const;
 
 /** The bytes a save merges into, or why there are none to merge into now. */
 async function readFirst(filePath: string): Promise<Buffer | PmdSaveOutcome> {
+  if (cellsStillOwed(filePath)) return CELLS_OWED;
   const bytes = await readDisk(filePath).catch(nullIfMissing);
   if (bytes === null) return SOURCE_GONE;
   return bytes === "changing" ? MODIFIED : bytes;

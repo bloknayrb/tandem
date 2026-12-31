@@ -40,6 +40,7 @@ import {
   isLineSpace,
   isSpaceOrTab,
   replaceBreakRuns,
+  trimBlanks,
   trimBy,
   trimEndBy,
   trimStartBy,
@@ -462,17 +463,17 @@ function escapeClosingRun(text: string): string {
   return `${text.slice(0, at)}\\${text.slice(at)}`;
 }
 
+/** A heading's or a cell's text: a line end in it is a space, and none stand at its edges. */
+function writeOneLine(children: PhrasingContent[], ctx: Ctx): string {
+  return trimBlanks(replaceBreakRuns(writeChildren(children, ctx), isLineSpace, " "));
+}
+
 function writeHeading(node: Heading, ctx: Ctx): string[] {
   // A trailing attribute block (`{#id}`) is a raw run; text typed after it
   // would turn it into heading text (SPEC 3.2), so it is always written last.
   const attrs = node.children.filter((c) => c.type === "html" && c.value.startsWith("{"));
   const prose = node.children.filter((c) => !attrs.includes(c));
-  const text = escapeClosingRun(
-    trimBy(
-      replaceBreakRuns(writeChildren(prose, { ...ctx, inHeading: true }), isLineSpace, " "),
-      isSpaceOrTab,
-    ),
-  );
+  const text = escapeClosingRun(writeOneLine(prose, { ...ctx, inHeading: true }));
   const tail = attrs.map((a) => (a as { value: string }).value).join(" ");
   const parts = [text, tail].filter((p) => p !== "");
   return [`${"#".repeat(node.depth)} ${parts.join(" ")}`];
@@ -692,20 +693,19 @@ function writeList(node: List, ctx: Ctx): string[] {
   return joinBlocks(groups, node.spread === true);
 }
 
-/** A cell of dashes (`-`, `:-:`) would make its row read as the delimiter row. */
+/**
+ * A cell of dashes (`-`, `:-:`) would make its row read as the delimiter row,
+ * also with a no-break space beside them (`DELIMITER_CELL` in `table.ts`).
+ */
 function escapeDelimiterCell(cell: string): string {
-  return /^:?-+:?$/.test(cell) ? `\\${cell}` : cell;
+  return cell.replace(/^(\s*)(:?-+:?\s*)$/, "$1\\$2");
 }
 
 function writeTable(node: Table, ctx: Ctx): string[] {
   const cellCtx = { ...ctx, inTable: true };
   const row = (cells: string[]) => `| ${cells.join(" | ")} |`;
   const cells = (r: Table["children"][number]) =>
-    r.children.map((c) =>
-      escapeDelimiterCell(
-        replaceBreakRuns(writeChildren(c.children, cellCtx), isAnySpace, " ").trim(),
-      ),
-    );
+    r.children.map((c) => escapeDelimiterCell(writeOneLine(c.children, cellCtx)));
   const width = node.children[0]?.children.length ?? 0;
   const align = Array.from({ length: width }, (_, k) => node.align?.[k] ?? null);
   const delim = align.map((a) =>

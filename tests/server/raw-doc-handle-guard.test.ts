@@ -68,6 +68,7 @@ const ANNOTATION_MAP_FILES: readonly string[] = [
   // every record type, notes included; the retype pass only Claude's own.
   "src/server/documents/reload-remap.ts",
   "src/server/documents/closed-file-anchors.ts",
+  "src/server/documents/pmd-refill-cells.ts",
   "src/server/mcp/edit-deleted-annotations.ts",
   "src/server/mcp/edit-reanchor.ts",
 

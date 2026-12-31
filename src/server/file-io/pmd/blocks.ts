@@ -30,7 +30,7 @@ import { dropColumns } from "../../../shared/pmd/columns.js";
 import { unescapeString } from "../../../shared/pmd/entities.js";
 import { inlineDirectiveIds, parseInlines } from "../../../shared/pmd/inlines.js";
 import { parseDefinitions, type RefDef, type RefMap } from "../../../shared/pmd/refs.js";
-import { isSpaceOrTab, trimBy, trimEndBy } from "../../../shared/pmd/space.js";
+import { isSpaceOrTab, trimBlanks, trimEndBy } from "../../../shared/pmd/space.js";
 import { parseTableLines } from "../../../shared/pmd/table.js";
 import {
   definitionLines,
@@ -161,6 +161,12 @@ export interface ParseBodyOptions {
    * checked (`unused-definition`, `duplicate-definition`).
    */
   refs?: RefMap;
+  /**
+   * Read table cells as the versions before model revision 8 did, without a
+   * no-break space or any other Unicode space at their edges. Only to find what
+   * such a version read (`documents/pmd-older-cells.ts`).
+   */
+  asBefore8?: boolean;
 }
 
 function rawNode(lines: SrcLine[]): BlockContent {
@@ -199,6 +205,8 @@ interface Ctx {
   used: Set<string>;
   /** `ParseBodyResult.reads`. */
   reads: string[];
+  /** `ParseBodyOptions.asBefore8`. */
+  asBefore8?: boolean;
 }
 
 /** Parse inline source with the body's definitions, noting the names it uses. */
@@ -265,8 +273,8 @@ function headingLeaf(
 /** An ATX heading's text: the closing run of `#` (after a space or tab) is no part of it. */
 function atxContent(content: string): string {
   // Spaces and tabs only: a no-break space at a heading's edge is its text.
-  const { prose, attrs } = splitAttrs(trimBy(content, isSpaceOrTab));
-  const closed = trimBy(trimEndBy(prose, isSpaceOrTab).replace(/(^|[ \t])#+$/, "$1"), isSpaceOrTab);
+  const { prose, attrs } = splitAttrs(trimBlanks(content));
+  const closed = trimBlanks(trimEndBy(prose, isSpaceOrTab).replace(/(^|[ \t])#+$/, "$1"));
   return attrs === null ? closed : `${closed}${closed === "" ? "" : " "}${attrs}`;
 }
 
@@ -443,7 +451,8 @@ function tableLeaf(ctx: Ctx, leaf: PLeaf): LeafBlock {
   pushAll(ctx.reads, table.reads);
   for (const k of table.htmlRows) ctx.issues.push({ line: leaf.lines[k].abs, code: "raw-html" });
   for (const k of table.badRows) ctx.issues.push({ line: leaf.lines[k].abs, code: "bad-table" });
-  const node = tableToMdast(table, ctx.refs) ?? rawNode(leaf.lines);
+  const trimCell = ctx.asBefore8 ? (c: string) => c.trim() : undefined;
+  const node = tableToMdast(table, ctx.refs, trimCell) ?? rawNode(leaf.lines);
   return { kind: "leaf", node, lines: leaf.lines, gap: 0, cells: table.cellTexts, ids: table.ids };
 }
 
@@ -692,7 +701,13 @@ export function parseBody(body: string, opts: ParseBodyOptions = {}): ParseBodyR
       firstLine.set(f.key, f.line);
     }
   }
-  const ctx: Ctx = { issues: [], refs: opts.refs ?? own, used: new Set(), reads: [] };
+  const ctx: Ctx = {
+    issues: [],
+    refs: opts.refs ?? own,
+    used: new Set(),
+    reads: [],
+    asBefore8: opts.asBefore8,
+  };
   const blocks = toBlocks(ctx, root, 1);
   if (body.includes("\0")) blocks.forEach(replaceNulIn);
   if (opts.refs === undefined) {
