@@ -475,9 +475,11 @@ describe("reading the file again", () => {
     expect(textAt(doc, notesOf(doc)[0])).toBe("two");
   });
 
-  it("a lost note is never re-made on a block shown not to hold its quote", () => {
-    const doc = load(one("Why?"));
-    sync(doc, one("Why?"));
+  it("a lost note is re-made where the file says, as a new one would be", () => {
+    const led = pmd(`Lead.\n\n${body}`, comment('#a at=3 quote="two" by="Sam" date=2026-10-06'));
+    const doc = load(led);
+    sync(doc, led);
+    expect(textAt(doc, notesOf(doc)[0])).toBe("two");
     const map = doc.getMap<Annotation>(Y_MAP_ANNOTATIONS);
     const [key, note] = [...map.entries()][0];
     // Its text gone from where it was: the anchor can't be checked.
@@ -490,7 +492,8 @@ describe("reading the file again", () => {
       }),
     );
     sync(doc, pmd(`Lead.\n\n${body}`, comment('#a at=1 quote="zz" by="Sam" date=2026-10-06')));
-    expect(notesOf(doc)[0].range).toEqual({ from: 0, to: 0 });
+    // Block 1, "Lead.", which the file names: the place a first import gives.
+    expect(textAt(doc, notesOf(doc)[0])).toBe("Lead.");
   });
 
   it("moves with the file's passage, and keeps its own when the file only names the block", () => {

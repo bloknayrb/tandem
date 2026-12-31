@@ -460,10 +460,8 @@ function anchorMaker(doc: Y.Doc) {
       guessed?: FileComment["guessed"],
     ): Anchor | undefined {
       const now = read(note);
-      // A block shown not to hold the quote is no place to re-make one on.
-      if (now.kind === "degraded" || now.kind === "failed") {
-        return guessed === "lacking" ? whole() : make(place);
-      }
+      // Re-made where the file says, as a new note would be.
+      if (now.kind === "degraded" || now.kind === "failed") return make(place);
       // A guess from a stale `at` never moves a note that has a place of its own.
       if (guessed) return undefined;
       const { from, to } = now.annotation.range;

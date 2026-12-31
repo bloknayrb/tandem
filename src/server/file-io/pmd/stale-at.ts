@@ -43,8 +43,20 @@ export function staleHolder(
 ): IndexedBlock | undefined {
   if (quote === undefined || quote.length < MIN_LED_QUOTE || !lacksQuote(b, quote))
     return undefined;
-  const holder = uniqueHolder(ix, quote);
+  const holder = holderOf(ix, quote);
   return holder === b ? undefined : holder;
+}
+
+/** `uniqueHolder`, once per body and quote: a save asks it twice for each comment. */
+const holders = new WeakMap<BodyIndex, Map<string, IndexedBlock | undefined>>();
+function holderOf(ix: BodyIndex, quote: string): IndexedBlock | undefined {
+  let known = holders.get(ix);
+  if (!known) {
+    known = new Map();
+    holders.set(ix, known);
+  }
+  if (!known.has(quote)) known.set(quote, uniqueHolder(ix, quote));
+  return known.get(quote);
 }
 
 /**
