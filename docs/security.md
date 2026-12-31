@@ -579,7 +579,9 @@ Open as of v0.28.0 — reconciled against the tracker 2026-10-05, which moved **
 
   **What the entry understated, and this part is new:** the `realpath` call *is itself* the network touch. Resolving a junction to `\\evil\share` opens a handle through the SMB redirector, so the NTLM authentication attempt happens **inside the check that exists to prevent it**. The screen can stop the write; it cannot stop the handshake. That is the ordering class the module docblock of `windows-path-safety.ts` names for #1417 — a filesystem call running *before* the check, which a string test cannot detect — and it is pre-existing rather than introduced here, since the overwrite branch always did it (at `convert.ts:127`, before #1654), and `convert.ts` now realpaths its output directory on every call.
 
-  **This residual is bounded by #1654's resolution** (see Accepted below), which chose narrowing over containment. It survives as accepted for `tandem_exportAnnotations`, whose directory is still resolved and re-screened. `convert`'s half is gone: it writes only beside the document.
+  **2026-12-31, FIXED in 1.6.0 for links already in place, NARROWED for a swap after the check (#2982).** The paragraph above describes the code before this fix. Before any `realpath` or `stat`, the export now reads each link in the path with `lstat` and `readlink`, which don't follow it, and refuses the path if a link leads to a network or device path, or can't be checked (`unsafePathReason` and `linkLeadsAway` in `src/server/file-io/screened-real-path.ts`). A link to a mapped or `subst` drive letter still passes, because Node can't tell it from a local drive (the residual #1609 records). The server's open, Save As, rename, rename recovery and launcher working folder use the same check. `tests/server/link-target-first.test.ts` pins that no `realpath` runs first; `rename-recovery.test.ts` pins its own `access`. Measured by hand on Windows build 26200, with a symlink to a WebDAV share: the old code sent a request to the host the link named, the new code sent none. On that build Windows did not follow a junction to a network place at all, so the junction example above needs a symlink there.
+
+  **What is left, the swap after the check, is bounded by #1654's resolution** (see Accepted below), which chose narrowing over containment. It survives as accepted for `tandem_exportAnnotations`, whose directory is still resolved and re-screened. `convert`'s half is gone: it writes only beside the document.
 
 - **[#2144](https://github.com/bloknayrb/tandem/issues/2144) — the Cowork scans and writers followed reparse points before their guard: FIXED for planted junctions and symlinks, NARROWED for a swap after the check. Not counted among the open findings**, decided by Bryan 2026-10-06 on the precedent of the export-path entry above. What it was: the desktop's Cowork workspace scan (`src-tauri/src/cowork_workspace_scan.rs`), which the desktop uninstaller runs, called `read_dir` / `is_dir` / `canonicalize` on the `Packages` tree, the sessions roots, each workspace dir and each `cowork_plugins` marker, all of which follow a junction, before `check_path_safe` ran on the vm dir. The pre-#1417 shape the CLI scan had already been fixed out of. One level down, both languages followed a link at the three registry files and their `.tandem-lock` siblings, and an open-or-create of the lockfile created the target of a dangling symlink. **A junction needs no privilege and can sit at a FILE's name**, so the file-level half was not bounded by symlink privilege the way the issue first assumed. **What changed:**
   - **Rust.** Every level below a Known Folder, and the Known Folder itself, is inspected with `symlink_metadata` one component at a time (`walk_below`, `probe`); a reparse point or an uninspectable level is refused and counted in `ScanStats::rejected_by_guard`, so the scrub's log still says so. Only the Known Folders' ancestors are trusted, as the CLI trusts its env dirs' ancestors; a relocated profile is still refused at `check_path_safe`'s full-chain walk. Every read, existence check and write of the registry files goes through `cowork_atomic_json`'s helpers, which refuse a link at the folder, the file or the lockfile, and open the files with `FILE_FLAG_OPEN_REPARSE_POINT`, so a link swapped in after the inspection is opened as itself and refused rather than followed. **Measured, and why the flag rather than exclusive-create:** on Windows `CREATE_NEW` and Node's `O_CREAT|O_EXCL` both create the target of a dangling symlink. (Rust's own `create_new` already adds the flag, so its temp create never followed.)
@@ -1351,14 +1353,15 @@ not a reflex "it was dismissed before".
   `resolveOpenPath`, which `resolveAndValidatePath` calls first; it is exported, and its one other caller
   is `tandem_open`'s wrapper (`src/server/mcp/document.ts`), which uses it — with
   ownership on only — to learn which open document a path targets, and makes no
-  filesystem call other than `resolveOpenPath`'s own: `realpathSync`, and for a
+  filesystem call other than `resolveOpenPath`'s own: the link check's
+  `lstatSync` and `readlinkSync` per folder (since #2982), `realpathSync`, and for a
   path with an 8.3-shaped component on Windows the expansion's
   `realpathSync.native` and `lstatSync`. With
   ownership on that call runs more than once per `tandem_open`: once to predict
   the target, once more inside the document's queue to confirm it, and once in
   `openFromDisk`, and all three again for each of up to three attempts when the
-  target moved — up to nine times, every one behind the same two pre-screens. The order is unchanged: both pre-screens precede
-  `realpathSync`, the third precedes the expansion, and the fourth precedes the extension check and `fs.stat`. **Bound: screened, but NOT confined to any
+  target moved — up to nine times, every one behind the same two pre-screens and link check. Both pre-screens precede
+  the link check, which precedes `realpathSync`; the third precedes the expansion, and the fourth precedes the extension check and `fs.stat`. **Bound: screened, but NOT confined to any
   directory** — opening any allowlisted-extension file by absolute path is the
   product's intended behaviour, so a containment-shaped alert here is a policy
   question — tracked as #1666, DECIDED 2026-09-16 and filed under
@@ -1391,7 +1394,7 @@ not a reflex "it was dismissed before".
     any filesystem call, and it does nothing for a path `path.win32` does not
     call absolute. Its callers have screened
     already: `resolveAndValidatePath` (raw, resolved and `realpath`'d forms)
-    and save-as (`expandedSaveTarget` in `document-service.ts`, after the
+    and save-as (`expandedSaveTarget` in `src/server/mcp/save-target.ts`, after the
     target's own screens). The native result is never used as a path: only its
     last component is read, and a candidate containing a separator or a colon
     is refused. **Which accepted finding it falls under depends on the
