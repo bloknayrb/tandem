@@ -142,20 +142,22 @@ describe("beside bold text", () => {
     },
   );
 
-  it("saves such a paragraph too", () => {
+  const A: PhrasingContent = { type: "strong", children: [{ type: "text", value: "(a)" }] };
+  it.each<[string, PhrasingContent[], string]>([
+    ["", [A], "x&#xFEFF;**(a)**"],
+    [
+      ", with a mark that touches it",
+      [A, { type: "emphasis", children: [{ type: "text", value: "(b)" }] }],
+      "x&#xFEFF;**(a)***(b)*",
+    ],
+  ])("saves such a paragraph too%s", (_name, marks, written) => {
     const text = file("One.");
     const tree = editorTree(text);
     tree.children = [
-      {
-        type: "paragraph",
-        children: [
-          { type: "text", value: `x${BOM}` },
-          { type: "strong", children: [{ type: "text", value: "(a)" }] },
-        ],
-      },
+      { type: "paragraph", children: [{ type: "text", value: `x${BOM}` }, ...marks] },
     ];
     const saved = savePmd(text, tree);
-    expect(bodyOf(saved.text)).toBe("x&#xFEFF;**(a)**");
+    expect(bodyOf(saved.text)).toBe(written);
     expect(saved.notices).toEqual([]);
   });
 });
@@ -384,7 +386,18 @@ describe("a file last read by an older version", () => {
     beginStartupRestore();
     await openFromDisk(at);
     endStartupRestore();
+    // Until then a save would lose them, and so would a restart that did not ask again.
+    await resolveExternalConflict(id(), "keep");
+    expect((await saveDocumentToDisk(id(), "manual")).skipCode).toBe("SAVE_IN_PROGRESS");
+    const stamp = async () => {
+      await saveSession(at, "pmd", doc(), { dirty: true });
+      const p = path.join(SESSION_DIR, `${sessionKey(at)}.json`);
+      return JSON.parse(await fs.readFile(p, "utf-8")).modelRevision;
+    };
+    expect(await stamp()).toBe(7);
     await isPutBackLater();
+    expect(await stamp()).toBe(8);
+    expect((await saveDocumentToDisk(id(), "manual")).status).toBe("saved");
     expect(commentIsOn()).toBe("target");
   });
 

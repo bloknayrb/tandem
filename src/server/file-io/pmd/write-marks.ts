@@ -125,17 +125,18 @@ function spellBeside(
   const first = isOddText(nodes[k + 1], next.slice(0, 1));
   const spelledPrev = last ? prev.slice(0, -1) + byNumber(prev.slice(-1)) : undefined;
   const spelledNext = first ? byNumber(next[0]) + next.slice(1) : undefined;
-  // One of them if that will do.
+  // One of them if that will do. In place first, as `stands` may read the pieces.
   for (const [p, n] of [
     [spelledPrev, undefined],
     [undefined, spelledNext],
     [spelledPrev, spelledNext],
   ]) {
-    const end = p?.slice(-TAIL) ?? tail;
-    if (!stands(end, n?.[0])) continue;
     if (p !== undefined) out[k - 1] = p;
     if (n !== undefined) out[k + 1] = n;
-    return end;
+    const end = p?.slice(-TAIL) ?? tail;
+    if (stands(end, n?.[0])) return end;
+    if (p !== undefined) out[k - 1] = prev;
+    if (n !== undefined) out[k + 1] = next;
   }
   return undefined;
 }

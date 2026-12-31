@@ -10,6 +10,7 @@ import { LEAF_CHAR } from "../../shared/pmd/block-digest.js";
 import type { SessionData } from "../../shared/types.js";
 import { decodePmd } from "../file-io/pmd-adapter.js";
 import { readRegularFile } from "../file-io/regular-file.js";
+import { cellsGivenUp, cellsPutRight, oweCells } from "../session/older-cells-owed.js";
 import { isStartupRestoreInProgress } from "../startup-notices.js";
 import type { repairClonedAnchors } from "./annotation-wiring.js";
 import { openAt } from "./hidden-text-told.js";
@@ -179,6 +180,7 @@ export async function refillCellEdges(
 ): Promise<void> {
   if (session.format !== "pmd" || (session.modelRevision ?? 0) >= 8 || asked.has(session)) return;
   asked.add(session);
+  oweCells(filePath, session.modelRevision);
   await compare(() => (doc.isDestroyed ? undefined : doc), filePath, repair);
 }
 
@@ -196,17 +198,18 @@ async function compare(
   // Start-up's tabs share one parse budget, and come back before the server answers.
   if (isStartupRestoreInProgress()) return later(tries);
   try {
-    if (await compared(target, filePath, repair)) return;
+    if (await compared(target, filePath, repair)) return cellsPutRight(filePath);
   } catch (err) {
     const code = (err as NodeJS.ErrnoException | null)?.code ?? "unreadable";
-    if (code === "ENOENT") return;
-    if (!PASSING.has(code) || tries === 0) {
+    if (code === "ENOENT") return cellsGivenUp(filePath);
+    if (!PASSING.has(code)) {
       console.error("[Tandem] A restored session's tables were not compared with the file:", code);
-      return;
+      return cellsGivenUp(filePath);
     }
   }
-  // Soon, since the next session write is stamped 8.
-  if (tries > 0) later(tries - 1);
+  if (tries > 0) return later(tries - 1);
+  console.error("[Tandem] A restored session's tables were not compared with the file: no answer");
+  cellsGivenUp(filePath);
 }
 
 /** One try. False if another is worth it. */
