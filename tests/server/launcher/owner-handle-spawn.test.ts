@@ -1067,9 +1067,9 @@ describe("teardown on every exit path (R4)", () => {
         judgeBind(second.mcp?.value?.mcpServers.tandem.env.TANDEM_OWNER_HANDLE, second.sessionId),
       ).not.toBeNull();
     },
-    // Three waits of up to 15 s each, and the stub's delayed exit has run
+    // Waits of up to 10, 10 and 15 s, and the stub's delayed exit has run
     // slow under a full run: the default 15 s would cut the last wait short.
-    30_000,
+    45_000,
   );
 });
 

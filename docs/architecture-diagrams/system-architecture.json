@@ -7,7 +7,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/bloknayrb/tandem",
-      "revision": "0c9434477550ff93148214b6f25f07a424f8dc9d"
+      "revision": "55e0187f4c306dd5a79fb699868a0343ac4b3335"
     },
     "views": [
       { "id": "edit-loop", "label": "Live edit loop", "focus": ["desktop", "browser", "hocuspocus", "mcpserver", "claude"], "note": "Editor and Claude both mutate the same Y.Doc; MCP tool calls are the AI's write path." },
