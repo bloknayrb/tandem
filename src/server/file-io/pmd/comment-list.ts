@@ -18,6 +18,7 @@ import { attrsOf, topLevelCommentLines } from "./comments.js";
 import { bodyText, getSection, type PmdContainer } from "./container.js";
 import { trimEnds } from "./pair.js";
 import type { TreePlace } from "./save-error.js";
+import { lacksQuote, staleHolderAt } from "./stale-at.js";
 
 export const MAX_LISTED_COMMENTS = 1_000;
 export const MAX_COMMENT_CHARS = 10_000;
@@ -35,6 +36,12 @@ export interface FileComment {
   /** The comment this one answers, always one with no `re` of its own. */
   root?: string;
   place?: TreePlace;
+  /**
+   * The block `at` names lacks the quote (`stale-at.ts`): `holder`, the place is
+   * the quote's one holder elsewhere; `lacking`, it is that block all the same.
+   * Either way only a guess, which never moves a note that has a place of its own.
+   */
+  guessed?: "holder" | "lacking";
 }
 
 export interface FileComments {
@@ -239,9 +246,20 @@ function sourcePlace(e: IndexedBlock, ix: BodyIndex, quote?: string): TreePlace 
   return { path: e.path, range };
 }
 
-function placeOf(c: Read, ix: BodyIndex): TreePlace | undefined {
-  const e = c.at === undefined ? undefined : ix.starts.get(c.at);
-  if (!e) return undefined;
+type Placed = { place?: TreePlace; guessed?: FileComment["guessed"] };
+
+/** Where `c` is, and whether that is a guess: its `at` went stale (`stale-at.ts`). */
+function placeOf(c: Read, ix: BodyIndex): Placed {
+  if (c.at === undefined) return {};
+  const holder = staleHolderAt(ix, c.at, c.quote);
+  if (holder) return { place: placeIn(holder, c, ix), guessed: "holder" };
+  const e = ix.starts.get(c.at);
+  if (!e) return {};
+  const lacking = c.quote !== undefined && lacksQuote(e, c.quote);
+  return { place: placeIn(e, c, ix), ...(lacking ? { guessed: "lacking" as const } : {}) };
+}
+
+function placeIn(e: IndexedBlock, c: Read, ix: BodyIndex): TreePlace {
   const { block, path } = e;
   if (block.kind !== "leaf") return { path };
   if (e.raw || block.node.type === "html") return sourcePlace(e, ix, c.quote);
@@ -280,18 +298,21 @@ export function listComments(container: PmdContainer, edited: Root): FileComment
     const ix = indexBody(bodyText(container));
     const moved = movedBlocks(ix.blocks.map((b) => b.node) as RootContent[], edited.children);
     for (const c of read) {
-      const place = c.root === undefined ? placeOf(c, ix) : undefined;
+      const { place, guessed } = c.root === undefined ? placeOf(c, ix) : {};
       const top = place && moved(place.path[0]);
-      if (place && top !== undefined) c.place = { ...place, path: [top, ...place.path.slice(1)] };
+      if (!place || top === undefined) continue;
+      c.place = { ...place, path: [top, ...place.path.slice(1)] };
+      if (guessed) c.guessed = guessed;
     }
   }
-  const comments = read.map(({ key, writer, date, text, root, place }) => ({
+  const comments = read.map(({ key, writer, date, text, root, place, guessed }) => ({
     key,
     writer,
     date,
     text,
     root,
     place,
+    ...(guessed ? { guessed } : {}),
   }));
   return { comments, skipped };
 }

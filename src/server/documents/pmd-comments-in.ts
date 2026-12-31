@@ -295,7 +295,7 @@ export function importComments(
       next.status = "pending";
       delete next.dismissReason;
     }
-    const anchor = anchors.update(note, place);
+    const anchor = anchors.update(note, place, place && c.guessed);
     if (anchor) {
       for (const f of ANCHOR) delete next[f];
       Object.assign(next, anchor);
@@ -454,9 +454,18 @@ function anchorMaker(doc: Y.Doc) {
   return {
     make,
     /** The note's new anchor, or undefined to leave the one it has. */
-    update(note: Annotation, place: TreePlace | undefined): Anchor | undefined {
+    update(
+      note: Annotation,
+      place: TreePlace | undefined,
+      guessed?: FileComment["guessed"],
+    ): Anchor | undefined {
       const now = read(note);
-      if (now.kind === "degraded" || now.kind === "failed") return make(place);
+      // A block shown not to hold the quote is no place to re-make one on.
+      if (now.kind === "degraded" || now.kind === "failed") {
+        return guessed === "lacking" ? whole() : make(place);
+      }
+      // A guess from a stale `at` never moves a note that has a place of its own.
+      if (guessed) return undefined;
       const { from, to } = now.annotation.range;
       const found = place && find(place);
       if (!found) return undefined;

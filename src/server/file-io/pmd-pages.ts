@@ -186,8 +186,15 @@ function start(): Promise<Worker> {
     w.on("messageerror", crashed);
     w.on("exit", crashed);
     w.unref();
+    // A start past the limit (a cold disk, a busy computer) is the worker's
+    // trouble, not the file's: "unavailable" is asked again, "time" is not.
     return send(w, { kind: "init", module, fonts: workerReadsFonts() }, LAYOUT_TIME_LIMIT_MS).then(
       () => w,
+      (err: unknown) => {
+        throw err instanceof PmdPagesError && err.failure === "time"
+          ? new PmdPagesError("unavailable")
+          : err;
+      },
     );
   });
   ready.catch(() => {
