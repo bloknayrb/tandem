@@ -58,6 +58,7 @@ let {
   {/if}
 
   <div style="flex: 1; min-width: 0;">
+    <!-- The header stays first: the Console theme lines up what follows it. -->
     <AnnotationCardHeader
       {annotation}
       {isPending}

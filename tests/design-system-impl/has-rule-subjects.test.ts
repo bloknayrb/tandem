@@ -1,6 +1,11 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { bundledCssFiles, cssRulesBySelector, styleBlocks } from "../helpers/css-source";
+import {
+  bundledCssFiles,
+  cssRulesBySelector,
+  neutralizeSvelteGlobal,
+  styleBlocks,
+} from "../helpers/css-source";
 
 /**
  * No rule may style "any element" that follows a `:has()` match.
@@ -25,29 +30,38 @@ function splitTop(selector: string, separators: RegExp): string[] {
   return parts.filter((part) => part !== "");
 }
 
-/** Removes `:not(…)` and `:has(…)`, which name no class the element itself carries. */
-function withoutNegations(compound: string): string {
-  let out = "";
-  let depth = 0;
+const compoundsOf = (selector: string) => splitTop(selector, /[\s>+~]/);
+
+/**
+ * Whether a compound names a class, id, attribute or tag the element itself has.
+ * `:not()` and `:has()` never do; `:is()` and `:where()` do when each choice does.
+ */
+function namesElement(compound: string): boolean {
+  let own = "";
+  let named = false;
   for (let i = 0; i < compound.length; i++) {
-    if (depth > 0) {
+    if (compound[i] !== "(") {
+      own += compound[i];
+      continue;
+    }
+    const start = i + 1;
+    for (let depth = 1; depth > 0; ) {
+      i++;
       if (compound[i] === "(") depth++;
       if (compound[i] === ")") depth--;
-    } else if (/^:(?:not|has)\(/.test(compound.slice(i))) {
-      depth = 1;
-      i += ":not(".length - 1;
-    } else out += compound[i];
+    }
+    if (/:(?:is|where)$/.test(own))
+      named ||= splitTop(compound.slice(start, i), /,/).every((choice) =>
+        namesElement(compoundsOf(choice).at(-1) ?? ""),
+      );
   }
-  return out;
+  return named || /[.#[]|^[a-z]/i.test(own);
 }
 
-const namesNothing = (compound: string) =>
-  !/[.#[]|:(?:is|where)\(|^[a-z]/i.test(withoutNegations(compound));
-
 function anyElementAfterHas(selector: string): boolean {
-  const compounds = splitTop(selector, /[\s>+~]/);
+  const compounds = compoundsOf(selector);
   const first = compounds.findIndex((compound) => compound.includes(":has("));
-  return first !== -1 && compounds.slice(first + 1).some(namesNothing);
+  return first !== -1 && compounds.slice(first + 1).some((compound) => !namesElement(compound));
 }
 
 describe("rules that use :has()", () => {
@@ -57,6 +71,9 @@ describe("rules that use :has()", () => {
       ".card:has(.row) *",
       ".card:has(.row) > :hover",
       ".a:has(:is(.b, .c)) + :not(:has(.d))",
+      ".card:has(.row) > :where(:not(.row))",
+      ".card:has(.row) > :is(.a, *)",
+      neutralizeSvelteGlobal(".a :global(.b:has(> .c) > :not(.c))"),
     ])
       expect(anyElementAfterHas(bad), bad).toBe(true);
     for (const good of [
@@ -64,6 +81,7 @@ describe("rules that use :has()", () => {
       ".card > :has(+ .row)",
       ".card:has(.row) > span:not(.x)",
       ".card:has(> .row) :is(.a, .b)",
+      ".card:has(> .row) > :where(.x > .a):hover",
       ".card > :not(.row)",
     ])
       expect(anyElementAfterHas(good), good).toBe(false);
@@ -72,7 +90,7 @@ describe("rules that use :has()", () => {
   it("name the element they style", () => {
     const root = path.join(__dirname, "../../src/client");
     const selectors = bundledCssFiles(root)
-      .flatMap((file) => cssRulesBySelector(styleBlocks(file)))
+      .flatMap((file) => cssRulesBySelector(neutralizeSvelteGlobal(styleBlocks(file))))
       .flatMap((rule) => rule.fullSelectors)
       .map((selector) => selector.replace(/\s+/g, " "));
     expect(selectors.filter((selector) => selector.includes(":has(")).length).toBeGreaterThan(10);
