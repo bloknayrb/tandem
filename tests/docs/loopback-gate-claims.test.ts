@@ -20,7 +20,7 @@ import { claudeMdFiles } from "./claude-md-files.js";
  *     note is allowed to survive, but only when it is explicitly tensed as
  *     history (mentions #1293).
  *
- *  2. **The ungated-set claim** — the load-bearing half. `CLAUDE.md` and
+ *  2. **The ungated-set claim** — the load-bearing half. `src/server/CLAUDE.md` and
  *     `docs/security.md` enumerate which mutating routes call *no* gate, and
  *     Critical Rule 9 establishes that such enumerations are used in this repo
  *     as review inventories. An enumeration that is short is worse than none,
@@ -210,9 +210,9 @@ describe("loopback-gate documentation claims (#1293 / #1322)", () => {
       "Twelve",
     ];
 
-    for (const rel of ["CLAUDE.md", "docs/security.md"]) {
+    for (const rel of ["src/server/CLAUDE.md", "docs/security.md"]) {
       // Scope to the enumerating passage, not the whole file — several of these
-      // route names also appear in CLAUDE.md's license-gate list, which would
+      // route names also appear in that file's license-gate list, which would
       // make a document-wide search pass on an enumeration that names none of
       // them. The passage runs from its opening phrase to the blank line or
       // list item that ends it.
@@ -255,7 +255,7 @@ describe("loopback-gate documentation claims (#1293 / #1322)", () => {
       return literal?.[1] ?? "";
     });
 
-    for (const rel of ["CLAUDE.md", "docs/security.md"]) {
+    for (const rel of ["src/server/CLAUDE.md", "docs/security.md"]) {
       const doc = readFileSync(join(REPO_ROOT, rel), "utf-8");
       // Family form is what the docs should say — enumerating five sibling
       // channel paths is noise a reader will not re-verify. Accept either the

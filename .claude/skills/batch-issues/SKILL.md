@@ -11,8 +11,8 @@ do on your own … if you need upfront decisions, list the decision points for
 me … find stuff that is related, it's mentally simpler to understand one
 problem space." This skill is that loop with Tandem's gates kept, not skipped.
 
-**If Bryan has a local `/issue-pipeline` skill** (gitignored, at `.claude/skills/issue-pipeline/`; CLAUDE.md's Security
-section names it), ask him which to use before starting; do not run both.
+**If Bryan has a local `/issue-pipeline` skill** (gitignored, at `.claude/skills/issue-pipeline/`; CONTRIBUTING.md's
+Security section names it), ask him which to use before starting; do not run both.
 
 ## 0. Rules that do not bend
 

@@ -38,10 +38,9 @@ describe("MCP tool count stated in docs", () => {
     expect(read("docs/mcp-tools.md")).toContain(`Tandem registers ${TOTAL} tools`);
   });
 
-  it("CLAUDE.md mirrors the same counts", () => {
+  it("CLAUDE.md mirrors the same count", () => {
     const claudeMd = read("CLAUDE.md");
     expect(claudeMd).toContain(`All ${TOTAL} MCP tools`);
-    expect(claudeMd).toContain(`${TOTAL} active MCP tools`);
   });
 });
 

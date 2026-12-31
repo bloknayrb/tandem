@@ -348,9 +348,11 @@ other seven.
   if step 9 already ran, hide the MCP Registry version if step 10 already ran,
   then fix forward with a higher version.
 
-- CLAUDE.md carries no version stamp; edit its **Status** section only if a
-  flag flip, a dark system, a v1.0 blocker or the MCP tool counts changed in
-  this release.
+- CLAUDE.md carries no version stamp; edit it only if a settled switch, a
+  required check or the MCP tool count changed in this release, and then edit
+  the full copy with it: `src/server/CLAUDE.md` (the licence gate and
+  `OWNERSHIP_ENABLED`), `src/CLAUDE.md` (`LAN_BIND_ENABLED`, Word, Cowork) or
+  `.github/CLAUDE.md` (required checks).
 - Never hand-edit either lockfile — always regenerate (surfaces 6–7).
 - Changelog entries follow ADR-038 framing: "your AI" / "the AI" generically;
   "Claude" as the concrete example only for Claude-specific features.

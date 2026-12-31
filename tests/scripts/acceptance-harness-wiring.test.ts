@@ -522,13 +522,13 @@ class Mixed(unittest.TestCase):
 describe("docs match the wiring", () => {
   // #1399 was a doc claiming less coverage than existed. Flipping it to a
   // positive with no pin recreates it in the opposite direction: the first person
-  // to delete the CI step leaves CLAUDE.md -- auto-loaded into every session --
+  // to delete the CI step leaves .github/CLAUDE.md -- loaded for any workflow edit --
   // asserting a gate that is gone. Both directions, same shape as
   // monitor-arming-claims.test.ts's positive-carry half.
-  const claudeMd = readFileSync(path.join(ROOT, "CLAUDE.md"), "utf-8");
+  const githubMd = readFileSync(path.join(ROOT, ".github/CLAUDE.md"), "utf-8");
   const cliDoc = readFileSync(path.join(ROOT, "docs/cli.md"), "utf-8");
 
-  it("CLAUDE.md no longer says the harness is unrun, and names the CI job", () => {
+  it("no CLAUDE.md says the harness is unrun, and .github/CLAUDE.md names the CI job", () => {
     // The negative half scans every CLAUDE.md, so the stale claim cannot return
     // in a colocated file (ADR-058, amended 2026-11-28).
     for (const rel of claudeMdFiles()) {
@@ -536,7 +536,7 @@ describe("docs match the wiring", () => {
         /acceptance harness is not run by CI/i,
       );
     }
-    expect(claudeMd).toMatch(/acceptance harness[^.]*`check-static` job/i);
+    expect(githubMd).toMatch(/acceptance harness[^.]*`check-static` job/i);
   });
 
   it("docs/cli.md no longer calls the npm script the only runner, and names the CI job", () => {
