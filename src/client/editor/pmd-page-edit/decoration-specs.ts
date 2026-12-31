@@ -59,12 +59,6 @@ export type DecorationSpec =
       kind: CssKind;
     };
 
-/** A pairing's class prefix: stable for one (layout pairing) slot, valid as a CSS class. */
-export function pairingPrefix(slot: number): string {
-  if (!Number.isInteger(slot) || slot < 0) throw new RangeError("bad slot");
-  return `pe${slot}`;
-}
-
 export function runClass(prefix: string, run: number): string {
   return `${prefix}-r${run}`;
 }

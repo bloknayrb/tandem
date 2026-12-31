@@ -14,7 +14,7 @@ vi.mock("../../../src/client/editor/pmd-page-edit/page-pass", async (orig) => ({
   ...(await orig<object>()),
   runPass: () => {
     calls.push("pass");
-    return { worstStart: 0, worstBaseline: 0, lengths: new Map() };
+    return { worstStart: 0, worstBaseline: 0, lengths: new Map(), stale: [] };
   },
 }));
 vi.mock("../../../src/client/editor/pmd-page-edit/underlay", async (orig) => ({

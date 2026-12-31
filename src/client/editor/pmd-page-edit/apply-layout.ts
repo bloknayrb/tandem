@@ -23,7 +23,7 @@ import {
 } from "../../utils/pmd-faces.js";
 import { fetchPmdPages, type PmdPages } from "../../utils/pmd-pages.js";
 import { loadRuns, type RunsReply } from "../../utils/pmd-runs.js";
-import { type AppliedLayout, modelsFor, pairedBlocks } from "./layout-decorations.js";
+import { type AppliedLayout, modelsFor, pairedModels } from "./layout-decorations.js";
 import {
   blockPages,
   joinWindows,
@@ -148,7 +148,9 @@ export async function applyPageLayout(
   const blocks = runs.blocks.filter((b) => families.has(b.ordinal));
   const applied = { key: pages.key, blocks, models: modelsFor(editor.state.doc, blocks) };
   // Each page without exactly the blocks paired on it now (plan §1).
-  const before = pairedBlocks(editor.state.doc, applied);
+  // By ordinal only: prefixes are given to the state's own copy of the
+  // layout (`withIds`), and working them out here would be thrown away.
+  const before = pairedModels(editor.state.doc, applied);
   // Nothing to place (runs withheld past the word cap, or no face loaded):
   // applied, it would hide every block and leave nothing editable.
   if (before.length === 0) return refuse("runs");
@@ -363,7 +365,7 @@ function stillGood(
   // loaded. An edit meanwhile that pairs another (still drawn) or unpairs one
   // (drawn by neither layer, and collapsed at dispatch) makes them wrong.
   const asked = [...new Set(before.map((b) => b.ordinal))].sort((a, b) => a - b);
-  const now = [...new Set(pairedBlocks(editor.state.doc, applied).map((b) => b.ordinal))].sort(
+  const now = [...new Set(pairedModels(editor.state.doc, applied).map((b) => b.ordinal))].sort(
     (a, b) => a - b,
   );
   if (asked.length !== now.length || asked.some((o, i) => o !== now[i])) return "stale";

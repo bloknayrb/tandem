@@ -40,12 +40,13 @@ const HTML = [
 /** The block indexes the layout answers for (5 is left out: collapsed). */
 const ANSWERED = [0, 1, 2, 3, 4, 6];
 
-function answers(doc: PmNode): RunBlock[] {
+function answers(doc: PmNode, answered: readonly number[] = ANSWERED): RunBlock[] {
   const top = topBlocks(doc);
-  const texts = top.map((t) => textOfNode(t.node as unknown as PmNodeLike)!);
-  return ANSWERED.map((i) => {
+  const texts = top.map((t) => textOfNode(t.node as unknown as PmNodeLike));
+  return answered.flatMap((i) => {
     const t = texts[i];
-    const same = ANSWERED.filter((j) => texts[j].digest === t.digest);
+    if (!t) return [];
+    const same = answered.filter((j) => texts[j]?.digest === t.digest);
     const words: [number, number, number, number][] = [];
     for (const m of t.text.matchAll(/\S+/g))
       words.push([m.index, m[0].length, words.length * 50_000, 0]);
@@ -70,6 +71,25 @@ function answers(doc: PmNode): RunBlock[] {
       ],
     };
   });
+}
+
+/** A fresh layout of the editor's current document (as the worker's next answer is). */
+function relayout(e: Editor): void {
+  // Every block but the sixth, which stays out (collapsed), as at setup.
+  const n = topBlocks(e.state.doc).length;
+  const blocks = answers(
+    e.state.doc,
+    [...Array(n).keys()].filter((i) => i !== 5),
+  );
+  const meta: PageEditMeta = {
+    apply: {
+      applied: { key: `k${Math.random()}`, blocks, models: modelsFor(e.state.doc, blocks) },
+      families: new Map(blocks.map((b) => [b.ordinal, [`pmd-${"a".repeat(59)}`]])),
+      underlay: null,
+      blockPages: null,
+    },
+  };
+  e.view.dispatch(e.state.tr.setMeta(pmdPageEditKey, meta));
 }
 
 function setup() {
@@ -211,6 +231,48 @@ describe("incremental decorations", () => {
       }
     });
   }
+
+  for (const seed of [11, 12, 13, 14]) {
+    it(`after a new layout, equal a full build, and keep the prefixes of unchanged blocks (seed ${seed})`, () => {
+      const e = setup();
+      const original = e.state.doc;
+      const rand = rng(seed);
+      const log: string[] = [];
+      for (let k = 0; k < 40; k++) {
+        log.push(step(e, rand, original));
+        if (!pmdPageEditKey.getState(e.state)?.layout) break;
+        if (k % 5 !== 4) continue;
+        const was = pmdPageEditKey.getState(e.state)!;
+        relayout(e);
+        log.push("relayout");
+        const st = pmdPageEditKey.getState(e.state)!;
+        if (!st.layout) break;
+        expect(described(st.decos), log.join(" | ")).toEqual(fullBuild(e));
+        expect(st.relaid?.from, log.join(" | ")).toBe(was.layout!.applied);
+      }
+    });
+  }
+
+  it("keeps an untouched block's prefix across a new layout", () => {
+    const e = setup();
+    const prefixes = () =>
+      new Set(
+        pmdPageEditKey
+          .getState(e.state)!
+          .decos.find()
+          .flatMap((d) =>
+            String(
+              (d as unknown as { type: { attrs?: { class?: string } } }).type.attrs?.class ?? "",
+            ).split(" "),
+          )
+          .filter((c) => /^pmd-pe-x\d+$/.test(c.split("-").slice(0, 3).join("-")))
+          .map((c) => c.split("-").slice(0, 3).join("-")),
+      );
+    const before = prefixes();
+    relayout(e);
+    expect(prefixes()).toEqual(before);
+    expect(before.size).toBeGreaterThan(0);
+  });
 
   it("builds only the edited block's decorations for a keystroke", () => {
     const e = setup();
