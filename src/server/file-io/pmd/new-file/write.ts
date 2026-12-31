@@ -15,6 +15,7 @@ import {
 import { savePmd } from "../file.js";
 import { base64Lines } from "../font-assets.js";
 import { PmdSaveError } from "../save-error.js";
+import { clearHiddenLines } from "./characters.js";
 import { type Draft, isEmpty, type PictureAnswer, placePictures } from "./convert.js";
 import { dropBadMarks } from "./marks.js";
 import { type CopyReport, count, type PictureReason } from "./report.js";
@@ -113,6 +114,7 @@ export function writeCopy(
     answers.set(p.url, { id });
   }
   const tree = placePictures(draft, answers);
+  clearHiddenLines(tree, draft.report);
   if (isEmpty(tree)) return null;
   const container = writeBody(draft, tree);
   const { style, fonts, boxes } = starterFor(bodyText(container), pageSize);

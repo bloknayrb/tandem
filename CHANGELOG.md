@@ -7,8 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Tandem tells you when a `.pmd` holds characters that can't be seen.** Text can be hidden in a file with characters no page shows, for an AI to read and you to miss. Portable Markdown no longer allows it, so Tandem says so when you open such a file, when another program puts some in a file you have open, and when a save puts some in. It takes nothing out of your text, and leaves such characters out of the comments it writes into the file. Emoji, flags, and the joiners some languages need are not affected.
+
 ### Changed
 
+- **The `.pmd` page engine follows the latest Portable Markdown rules.** It no longer gets stuck on columns whose blocks have negative margins, and exporting a PDF no longer fails on text of size zero.
 - **Tandem says plainly what the free trial covers.** The editor is always free, and it is the AI features that have a 14-day free trial. The trial banner, **Settings → License**, and `tandem license` used to read as if the whole app were on a trial.
 - **Each version turns into open source after two years, not four.** From this release on, a version's code converts to the MIT License two years after that version comes out. Versions 0.29.0 to 1.5.1 keep the four years they were released with.
 - **The Console theme covers the whole app.** The connect-your-AI window, the other small windows, the find bar, the link and heading menus, the filter buttons above the comments, and the notices across the top now have the console's frame and keys in both color sets. In a document, lists have oval bullets, quotes and code have a colored bar, and section lines are drawn as console bars.

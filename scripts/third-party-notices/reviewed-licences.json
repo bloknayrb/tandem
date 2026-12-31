@@ -41,6 +41,10 @@
       "license": "CDLA-Permissive-2.0",
       "status": "accepted 2026-10-11: permissive; its licence text ships in the notices"
     },
+    "engine:pmd-parser": {
+      "license": "MIT AND Unicode-3.0 AND CC-BY-4.0",
+      "status": "accepted 2026-12-30: CC BY 4.0 asks for credit, a link, and a note of changes, and allows any use; it covers only the parser's list of HTML character names. Accepted by Bryan with the credit in the notices; both credits and both texts are in overrides/pmd-web/pmd-parser.txt"
+    },
     "engine:harfbuzz-subset (harfbuzzjs)": {
       "license": "MIT AND MIT-Modern-Variant AND Unicode-3.0 AND (MIT OR NCSA)",
       "status": "accepted 2026-12-26: HarfBuzz's own licence is the \"Old MIT\" licence (SPDX MIT-Modern-Variant), permissive (use, copy, modify and distribute for any purpose, keeping the copyright notice and its two disclaimer paragraphs); accepted by Bryan in the PR that first ships the font rebuild (ADR-063 rule 5); the module is unmodified and its LICENSE ships every notice"

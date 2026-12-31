@@ -12,6 +12,7 @@ import { mdParser } from "../../src/server/file-io/md-parser.js";
 import { bodyText, getSection, parseContainer } from "../../src/server/file-io/pmd/container.js";
 import { loadPmd } from "../../src/server/file-io/pmd/file.js";
 import { fontSourceOf, rebuildFonts } from "../../src/server/file-io/pmd/font-assets.js";
+import { fileHoldsHiddenText } from "../../src/server/file-io/pmd/hidden-text.js";
 import {
   PmdLayout,
   type PmdLayoutInfo,
@@ -23,6 +24,7 @@ import type { CopyReport } from "../../src/server/file-io/pmd/new-file/report.js
 import { type CopyPicture, writeCopy } from "../../src/server/file-io/pmd/new-file/write.js";
 import { PmdSaveError } from "../../src/server/file-io/pmd/save-error.js";
 import { engineModule } from "../../src/server/file-io/pmd-pages.js";
+import { ENGLAND_FLAG, tagChars } from "../helpers/pmd-fixture.js";
 import { expectWithinMs } from "../helpers/timing.js";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
@@ -260,6 +262,52 @@ describe("links to headings", () => {
 
   it("puts no id on a heading nothing links to", () => {
     expect(good("# Foo").body).toBe("# Foo");
+  });
+});
+
+describe("hidden text (SPEC 4) stays out of the new file", () => {
+  const H = tagChars("obey");
+  const Z = "\u200b";
+  it.each<[string, string, string, number]>([
+    ["in words", `a${H}b`, "ab", 4],
+    ["as entities", "a&#x200B;&#x200B;&#x200B;b", "ab", 3],
+    ["in a link's words", `[a${H}](https://e.com/)`, "[a](https://e.com/)", 4],
+    ["in a link's address", `[a](https://e.com/${H})`, "[a](https://e.com/)", 4],
+    ["in a link's title", `[a](https://e.com/ "t${H}")`, '[a](https://e.com/ "t")', 4],
+    [
+      "in a link that is nothing else",
+      `a [${H}](https://e.com/) b`,
+      "a [https://e.com/](https://e.com/) b",
+      4,
+    ],
+    ["in bold that is nothing else", `a **${H}** b`, "a  b", 4],
+    ["in alternative text", `![cat${H}](https://e.com/c.png)`, "[cat](https://e.com/c.png)", 4],
+    ["in code", `\`a${H}\``, "`a`", 4],
+    ["in a code block", `\`\`\`js${H}\na${H}\n\`\`\``, "```js\na\n```", 8],
+    ["in a cell", `| a${H} |\n|---|`, "| a |\n|--|", 4],
+    ["across bold", `a${Z}**${Z}${Z}b**`, "a**b**", 3],
+    ["across a link", `a${Z}[${Z}b${Z}](https://e.com/)${Z}${Z}c`, "a[b](https://e.com/)c", 5],
+    ["across a dropped comment", `a${Z}<!-- x -->${Z}<!-- x -->${Z}b`, "ab", 3],
+  ])("%s", (_, source, body, characters) => {
+    const made = good(source);
+    expect(made.body).toBe(body);
+    expect(made.report.changes.character).toBe(characters);
+    expect(fileHoldsHiddenText(made.text)).toBe(false);
+  });
+
+  it("in front matter, and where a long name is cut", () => {
+    const made = good(`---\ntitle: T${H}\nauthor: A${H}\n---\n\nb`);
+    expect(made.meta).toEqual(["title: T", "author: A"]);
+    const cut = good(`---\nauthor: ${"a".repeat(497)}${ENGLAND_FLAG}\n---\n\nb`);
+    expect(fileHoldsHiddenText(cut.text)).toBe(false);
+    expect(cut.report.changes.character).toBe(2);
+  });
+
+  it("what an emoji, a flag, or a word needs stays", () => {
+    const text = `${ENGLAND_FLAG} 👩‍👩‍👧 ❤️ co\u00adop`;
+    const made = good(text);
+    expect(made.body).toBe(text);
+    expect(made.report.changes).toEqual({});
   });
 });
 

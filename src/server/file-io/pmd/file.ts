@@ -92,6 +92,8 @@ export interface LoadedPmd {
   tree: Root;
   issues: PmdIssue[];
   conditions: PmdConditions;
+  /** What the body reads as, for `fileHoldsHiddenText`. */
+  reads: string[];
 }
 
 export function loadPmd(text: string): LoadedPmd {
@@ -102,6 +104,7 @@ export function loadPmd(text: string): LoadedPmd {
     tree: { type: "root", children: body.blocks.map((b) => b.node) } as Root,
     issues: body.issues,
     conditions: parsed.conditions,
+    reads: body.reads,
   };
 }
 

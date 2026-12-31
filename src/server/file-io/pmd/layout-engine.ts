@@ -380,11 +380,13 @@ export function readInfo(json: string): PmdLayoutInfo {
 function readProblem(p: unknown): PmdLayoutProblem[] {
   const x = p as Partial<PmdLayoutProblem> | null;
   if (typeof x !== "object" || x === null || typeof x.code !== "string") return [];
+  const message = typeof x.message === "string" ? x.message.slice(0, 500) : "";
   return [
     {
       line: Number.isInteger(x.line) && (x.line as number) >= 0 ? (x.line as number) : 0,
       code: x.code.slice(0, 64),
-      message: typeof x.message === "string" ? x.message.slice(0, 500) : "",
+      // The engine spells out hidden text (SPEC 4) in its message: it stops here.
+      message: x.code === "hidden-text" ? "" : message,
       warning: x.warning === true,
     },
   ];
