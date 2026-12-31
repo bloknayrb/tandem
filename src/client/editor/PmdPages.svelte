@@ -483,7 +483,7 @@ async function onKeydown(e: KeyboardEvent): Promise<void> {
 </script>
 
 <div class="pmd-pages-host" bind:this={host}>
-  <div class="pmd-view-switch" class:beside role="group" aria-label="View" data-edit-why={editWhy ?? ""}>
+  <div class="pmd-view-switch" class:beside role="group" aria-label="View" data-edit-why={import.meta.env.DEV ? (editWhy ?? "") : undefined}>
     <button
       type="button"
       data-testid="pmd-view-switch-text"

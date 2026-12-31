@@ -16,24 +16,24 @@ describe("applyPageLayout's runs requests", () => {
   });
 });
 
-describe("editOffered", () => {
-  const base: PmdPages = {
-    key: "k",
-    pages: 2,
-    width: 612,
-    height: 792,
-    labels: ["1", "2"],
-    problems: [],
-    carriesFonts: true,
-    replacedImages: 0,
-    live: true,
-    unmerged: false,
-    hits: true,
-    kinds: [],
-    editOnPages: ["msedge"],
-    layoutMs: 40,
-  };
+const base: PmdPages = {
+  key: "k",
+  pages: 2,
+  width: 612,
+  height: 792,
+  labels: ["1", "2"],
+  problems: [],
+  carriesFonts: true,
+  replacedImages: 0,
+  live: true,
+  unmerged: false,
+  hits: true,
+  kinds: [],
+  editOnPages: ["msedge"],
+  layoutMs: 40,
+};
 
+describe("editOffered", () => {
   it("offers the mode for a live, merged layout with hits, at a checked scale", () => {
     expect(editOffered(base, "msedge", 1)).toBe(true);
     // Not in a browser that cannot read the collapsed paragraph's selector.
@@ -64,23 +64,6 @@ describe("editOffered", () => {
 });
 
 describe("editWhyNot", () => {
-  const base: PmdPages = {
-    key: "k",
-    pages: 2,
-    width: 612,
-    height: 792,
-    labels: ["1", "2"],
-    problems: [],
-    carriesFonts: true,
-    replacedImages: 0,
-    live: true,
-    unmerged: false,
-    hits: true,
-    kinds: [],
-    editOnPages: ["msedge"],
-    layoutMs: 40,
-  };
-
   it("names the first condition that holds the button back, as editOffered judges them", () => {
     const cases: [PmdPages | null, string | null, string | null][] = [
       [base, "msedge", null],

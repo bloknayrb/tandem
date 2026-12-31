@@ -73,7 +73,8 @@ function readsHas(): boolean {
 
 /**
  * Why the mode may not be offered, or `null` when it may: the first condition
- * that fails, in the order `editOffered` judges them. The Pages view puts it
+ * that fails, in the order below (`editOffered` is `editWhyNot(...) === null`).
+ * In development builds (the E2E harness's) the Pages view puts it
  * on its switch (`data-edit-why`), so a test that finds no Edit button can say
  * which one held it back.
  */

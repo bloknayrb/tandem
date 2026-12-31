@@ -72,7 +72,8 @@ export async function enterMode(page: Page): Promise<void> {
     try {
       await run();
     } catch (err) {
-      throw new Error(`${name}: ${await whyNoMode(page)}`, { cause: err });
+      const first = err instanceof Error ? err.message.split("\n")[0] : String(err);
+      throw new Error(`${name}: ${first} | ${await whyNoMode(page)}`, { cause: err });
     }
   };
   await step("no editor text", () =>
@@ -108,7 +109,7 @@ async function whyNoMode(page: Page): Promise<string> {
         sw ? `switch why ${JSON.stringify(sw.getAttribute("data-edit-why"))}` : "no switch",
         `note ${JSON.stringify(text('[data-testid="pmd-edit-note"]'))}`,
         `edit button ${document.querySelector('[data-testid="pmd-view-switch-edit"]') ? "shown" : "absent"}`,
-        `page images ${document.querySelectorAll('[data-testid="pmd-page"] img').length}`,
+        `page images ${document.querySelectorAll('img[data-testid="pmd-page"]').length}`,
       ].join(", ");
     })
     .catch((e: unknown) => `? (${String(e).slice(0, 80)})`);
