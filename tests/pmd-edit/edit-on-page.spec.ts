@@ -196,7 +196,9 @@ if (LEG === "chromium") {
       await enterMode(page);
       for (const s of ZOOM_STEPS) {
         await zoomLive(page, s);
-        await settle(page);
+        await settle(page).catch((err: unknown) => {
+          throw new Error(`zoom ${s}: ${err instanceof Error ? err.message : err}`, { cause: err });
+        });
         const p = await placement(page, documentId);
         if (!p.on || p.issues.length || p.words !== GOLDEN_WORDS)
           misses.push(`${s}: on ${p.on}, words ${p.words}, ${p.issues.join("; ")}`);
@@ -220,6 +222,8 @@ if (LEG === "chromium") {
               `${s}: start ${p.worstStart} pt (${p.startMisses} over, worst ${p.worstStartAt}), baseline ${p.worstBaseline} pt`,
             );
           note(s, p);
+        } catch (err) {
+          throw new Error(`zoom ${s}: ${err instanceof Error ? err.message : err}`, { cause: err });
         } finally {
           await ctx.close();
         }

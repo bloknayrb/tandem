@@ -67,23 +67,55 @@ export async function engineOf(page: Page): Promise<string | null> {
 
 /** The Text view loaded; then Pages, then "Edit on page", until the mode is on. */
 export async function enterMode(page: Page): Promise<void> {
-  await page.locator(".tiptap p").first().waitFor({ timeout: 20_000 });
-  await page.getByTestId("pmd-view-switch-pages").click();
   const edit = page.getByTestId("pmd-view-switch-edit");
-  await edit.waitFor({ timeout: 30_000 });
-  await expect(edit).toBeEnabled({ timeout: 30_000 });
-  await edit.click();
-  try {
-    await page.locator(".pmd-pe-on").waitFor({ timeout: 30_000 });
-  } catch (err) {
-    // Say why the mode did not come on: the view's note names the refusal.
-    const note = await page
-      .getByTestId("pmd-edit-note")
-      .textContent({ timeout: 1000 })
-      .catch(() => null);
-    throw new Error(`the mode did not come on${note ? `: ${note.trim()}` : ""}`, { cause: err });
-  }
+  const step = async (name: string, run: () => Promise<unknown>): Promise<void> => {
+    try {
+      await run();
+    } catch (err) {
+      throw new Error(`${name}: ${await whyNoMode(page)}`, { cause: err });
+    }
+  };
+  await step("no editor text", () =>
+    page.locator(".tiptap p").first().waitFor({ timeout: 20_000 }),
+  );
+  await step("no Pages switch", () =>
+    page.getByTestId("pmd-view-switch-pages").click({ timeout: 30_000 }),
+  );
+  await step("no Edit button", () => edit.waitFor({ timeout: 30_000 }));
+  await step("Edit button disabled", () => expect(edit).toBeEnabled({ timeout: 30_000 }));
+  await step("Edit click", () => edit.click({ timeout: 30_000 }));
+  await step("the mode did not come on", () =>
+    page.locator(".pmd-pe-on").waitFor({ timeout: 30_000 }),
+  );
   await settle(page);
+}
+
+/**
+ * What the window shows when the mode does not come on: the tab, the view's
+ * reason for offering no Edit button (`data-edit-why`), its note, and whether
+ * pages are drawn. Each read is short and falls back to "?", so a stalled page
+ * still gets a message.
+ */
+async function whyNoMode(page: Page): Promise<string> {
+  const read = page
+    .evaluate(() => {
+      const sw = document.querySelector(".pmd-view-switch");
+      const text = (s: string) =>
+        document.querySelector(s)?.textContent?.trim().slice(0, 60) ?? "-";
+      return [
+        `title ${JSON.stringify(document.title)}`,
+        `text ${JSON.stringify(text(".tiptap"))}`,
+        sw ? `switch why ${JSON.stringify(sw.getAttribute("data-edit-why"))}` : "no switch",
+        `note ${JSON.stringify(text('[data-testid="pmd-edit-note"]'))}`,
+        `edit button ${document.querySelector('[data-testid="pmd-view-switch-edit"]') ? "shown" : "absent"}`,
+        `page images ${document.querySelectorAll('[data-testid="pmd-page"] img').length}`,
+      ].join(", ");
+    })
+    .catch((e: unknown) => `? (${String(e).slice(0, 80)})`);
+  const late = new Promise<string>((r) =>
+    setTimeout(() => r("? (page did not answer in 2 s)"), 2000),
+  );
+  return Promise.race([read, late]);
 }
 
 /** Longer than the view's slow re-layout pause (2 s) plus a layout. */

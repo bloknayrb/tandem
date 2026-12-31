@@ -71,8 +71,13 @@ function readsHas(): boolean {
     : false;
 }
 
-/** Whether the mode may be offered: the server offers this engine, at a checked scale. */
-export function editOffered(
+/**
+ * Why the mode may not be offered, or `null` when it may: the first condition
+ * that fails, in the order `editOffered` judges them. The Pages view puts it
+ * on its switch (`data-edit-why`), so a test that finds no Edit button can say
+ * which one held it back.
+ */
+export function editWhyNot(
   pages: PmdPages | null,
   engine: PmdPagesEngine | null,
   scale: number,
@@ -81,21 +86,30 @@ export function editOffered(
    * slower re-layout does not end it (rule 7 judges the file, not one edit).
    */
   judgeTime = true,
+): string | null {
+  if (!pages) return "no-layout";
+  if (engine === null) return "no-engine";
+  if (!offeredTo(pages, engine)) return "not-offered";
+  // What applyPageLayout refuses for good ("not-live", "not-offered"): no
+  // button for a layout the mode would end on at once.
+  if (!pages.live) return "not-live";
+  if (pages.unmerged) return "unmerged";
+  if (!pages.hits) return "no-hits";
+  if (!pageCountOffered(pages)) return `pages ${pages.pages}`;
+  if (judgeTime && !layoutTimeOffered(pages)) return `slow ${pages.layoutMs ?? "unknown"} ms`;
+  if (!editScaleChecked(engine, scale)) return `scale ${scale}`;
+  if (!readsHas()) return "no :has";
+  return null;
+}
+
+/** Whether the mode may be offered: the server offers this engine, at a checked scale. */
+export function editOffered(
+  pages: PmdPages | null,
+  engine: PmdPagesEngine | null,
+  scale: number,
+  judgeTime = true,
 ): boolean {
-  return (
-    !!pages &&
-    engine !== null &&
-    offeredTo(pages, engine) &&
-    // What applyPageLayout refuses for good ("not-live", "not-offered"): no
-    // button for a layout the mode would end on at once.
-    pages.live &&
-    !pages.unmerged &&
-    !!pages.hits &&
-    pageCountOffered(pages) &&
-    (!judgeTime || layoutTimeOffered(pages)) &&
-    editScaleChecked(engine, scale) &&
-    readsHas()
-  );
+  return editWhyNot(pages, engine, scale, judgeTime) === null;
 }
 
 export type EditEnd =

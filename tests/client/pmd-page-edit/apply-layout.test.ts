@@ -4,7 +4,7 @@ import {
   MAX_EDIT_PAGES,
   RUN_PAGES_PER_ASK,
 } from "../../../src/client/editor/pmd-page-edit/apply-layout";
-import { editOffered } from "../../../src/client/editor/pmd-page-edit/mode";
+import { editOffered, editWhyNot } from "../../../src/client/editor/pmd-page-edit/mode";
 import type { PmdPages } from "../../../src/client/utils/pmd-pages";
 
 describe("applyPageLayout's runs requests", () => {
@@ -60,5 +60,54 @@ describe("editOffered", () => {
     expect(editOffered({ ...base, layoutMs: 5000 }, "msedge", 1, false)).toBe(true);
     expect(editOffered({ ...base, pages: MAX_EDIT_PAGES }, "msedge", 1, false)).toBe(true);
     expect(editOffered({ ...base, pages: MAX_EDIT_PAGES + 1 }, "msedge", 1, false)).toBe(false);
+  });
+});
+
+describe("editWhyNot", () => {
+  const base: PmdPages = {
+    key: "k",
+    pages: 2,
+    width: 612,
+    height: 792,
+    labels: ["1", "2"],
+    problems: [],
+    carriesFonts: true,
+    replacedImages: 0,
+    live: true,
+    unmerged: false,
+    hits: true,
+    kinds: [],
+    editOnPages: ["msedge"],
+    layoutMs: 40,
+  };
+
+  it("names the first condition that holds the button back, as editOffered judges them", () => {
+    const cases: [PmdPages | null, string | null, string | null][] = [
+      [base, "msedge", null],
+      [null, "msedge", "no-layout"],
+      [base, null, "no-engine"],
+      [{ ...base, editOnPages: [] }, "msedge", "not-offered"],
+      [{ ...base, live: false }, "msedge", "not-live"],
+      [{ ...base, unmerged: true }, "msedge", "unmerged"],
+      [{ ...base, hits: false }, "msedge", "no-hits"],
+      [{ ...base, pages: 0 }, "msedge", "pages 0"],
+      [{ ...base, pages: MAX_EDIT_PAGES + 1 }, "msedge", `pages ${MAX_EDIT_PAGES + 1}`],
+      [{ ...base, layoutMs: 1200 }, "msedge", "slow 1200 ms"],
+      [{ ...base, layoutMs: null }, "msedge", "slow unknown ms"],
+    ];
+    for (const [pages, engine, why] of cases) {
+      const e = engine as "msedge" | null;
+      expect(editWhyNot(pages, e, 1)).toBe(why);
+      expect(editOffered(pages, e, 1)).toBe(why === null);
+    }
+    // Once the mode runs, the layout time does not count.
+    expect(editWhyNot({ ...base, layoutMs: 1200 }, "msedge", 1, false)).toBeNull();
+    expect(editWhyNot(base, "msedge", 1.23)).toBe("scale 1.23");
+    vi.stubGlobal("CSS", { supports: () => false });
+    try {
+      expect(editWhyNot(base, "msedge", 1)).toBe("no :has");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
