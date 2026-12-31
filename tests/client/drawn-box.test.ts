@@ -4,7 +4,14 @@
  */
 import type { EditorView } from "@tiptap/pm/view";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type DrawnBox, drawnBox, firstRowSpan } from "../../src/client/editor/drawn-box.js";
+import {
+  type DrawnBox,
+  drawnBox,
+  firstRowSpan,
+  isTightAbove,
+  rowEnd,
+  rowPass,
+} from "../../src/client/editor/drawn-box.js";
 
 const ZERO = { top: 0, bottom: 0, left: 0, right: 0 };
 
@@ -213,5 +220,97 @@ describe("firstRowSpan", () => {
       );
     expect(table(60)).toEqual({ left: 60, right: 240 });
     expect(table(500)).toBeNull();
+  });
+});
+
+describe("rowEnd", () => {
+  /** `html`'s `p` is the comment's block, and the browser draws `rects` in it. */
+  function setUp(html: string, blockRight: number, rects: DOMRect[]) {
+    const dom = document.createElement("div");
+    dom.innerHTML = html;
+    document.body.append(dom);
+    const block = dom.querySelector("p") as HTMLElement;
+    block.getBoundingClientRect = () => new DOMRect(0, 100, blockRight, 200);
+    const reads = vi.fn(() => rects as unknown as DOMRectList);
+    Range.prototype.getClientRects = reads;
+    const $from = { parent: { isTextblock: true }, before: () => 0, start: () => 1 };
+    const view = {
+      dom,
+      nodeDOM: () => block,
+      domAtPos: () => ({ node: block.firstChild as Node, offset: 0 }),
+      state: { doc: { resolve: () => $from } } as unknown as EditorView["state"],
+    };
+    return { dom, view, reads };
+  }
+  const ROW = { top: 100, bottom: 120 };
+  const CONTENT_RIGHT = 600;
+
+  it("is the end of that row alone, and a long block is read once for all its comments", () => {
+    const rects = [new DOMRect(0, 100, 580, 20), new DOMRect(0, 130, 240, 20)];
+    const { view, reads } = setUp("<p>text</p>", 600, rects);
+    const pass = rowPass();
+    expect(rowEnd(view, 5, ROW, CONTENT_RIGHT, pass)).toBe(580);
+    expect(rowEnd(view, 60, { top: 130, bottom: 150 }, CONTENT_RIGHT, pass)).toBe(240);
+    expect(reads).toHaveBeenCalledTimes(1);
+  });
+
+  it("is the row's right end for right-to-left text, not the comment's own", () => {
+    // First word first, at the right. The comment is on the second.
+    const rects = [new DOMRect(500, 100, 90, 20), new DOMRect(400, 100, 90, 20)];
+    expect(rowEnd(setUp("<p>text</p>", 600, rects).view, 5, ROW, CONTENT_RIGHT)).toBe(590);
+  });
+
+  it("leaves out Claude's cursor and a heading's hidden id", () => {
+    const html = `<p>text<span class="tandem-claude-cursor">AI</span><span class="pmd-id-tag">#x</span></p>`;
+    const text = new DOMRect(0, 100, 300, 20);
+    const byElement = {
+      "tandem-claude-cursor": new DOMRect(420, 100, 20, 20),
+      "pmd-id-tag": new DOMRect(310, 100, 60, 20),
+    };
+    const { view } = setUp(html, 600, []);
+    Range.prototype.getClientRects = function (this: Range) {
+      const only = this.startContainer.childNodes[this.startOffset];
+      const rect = only instanceof Element && byElement[only.className as keyof typeof byElement];
+      return (rect ? [rect] : [text, ...Object.values(byElement)]) as unknown as DOMRectList;
+    };
+    expect(rowEnd(view, 5, ROW, CONTENT_RIGHT)).toBe(300);
+  });
+
+  it("is null in a table cell with another to its right", () => {
+    const { view } = setUp("<p>text</p>", 200, [new DOMRect(0, 100, 90, 20)]);
+    expect(rowEnd(view, 5, ROW, CONTENT_RIGHT)).toBeNull();
+  });
+
+  it("stops at the edge of a block that scrolls sideways", () => {
+    const html = `<div id="wrap" style="overflow-x: auto"><p>text</p></div>`;
+    const { dom, view } = setUp(html, 2000, [new DOMRect(0, 100, 1900, 20)]);
+    const wrap = dom.querySelector("#wrap") as HTMLElement;
+    Object.defineProperty(wrap, "scrollWidth", { value: 2000 });
+    Object.defineProperty(wrap, "clientWidth", { value: 600 });
+    wrap.getBoundingClientRect = () => new DOMRect(0, 90, 600, 60);
+    expect(rowEnd(view, 5, ROW, CONTENT_RIGHT)).toBe(600);
+  });
+});
+
+describe("isTightAbove", () => {
+  function above(type: string, lineHeight: string, blockBottom: number) {
+    const block = document.createElement("h1");
+    block.style.lineHeight = lineHeight;
+    document.body.append(block);
+    block.getBoundingClientRect = () => new DOMRect(0, 100, 600, blockBottom - 100);
+    const $from = { parent: { type: { name: type } }, before: () => 0 };
+    const view = {
+      nodeDOM: () => block,
+      state: { doc: { resolve: () => $from } } as unknown as EditorView["state"],
+    };
+    return isTightAbove(view, 1, { top: 100, bottom: 140 });
+  }
+
+  it("is a heading's row with another close under it", () => {
+    expect(above("heading", "37px", 174)).toBe(true);
+    // The last row, rows with room between them, and ordinary text.
+    expect(above("heading", "37px", 138)).toBe(false);
+    expect(above("heading", "52px", 204)).toBe(false);
+    expect(above("paragraph", "37px", 174)).toBe(false);
   });
 });

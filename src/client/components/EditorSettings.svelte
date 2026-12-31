@@ -108,7 +108,11 @@ const PRESETS: { value: EditorMeasure; label: string; hint: string }[] = [
   { value: "narrow", label: EDITOR_MEASURE_LABEL.narrow, hint: "58 characters" },
   { value: "comfortable", label: EDITOR_MEASURE_LABEL.comfortable, hint: "68 characters" },
   { value: "wide", label: EDITOR_MEASURE_LABEL.wide, hint: "82 characters" },
-  { value: "full", label: EDITOR_MEASURE_LABEL.full, hint: "Fills the editor" },
+  {
+    value: "full",
+    label: EDITOR_MEASURE_LABEL.full,
+    hint: "Fills the editor, or about 100 characters beside margin cards",
+  },
 ];
 
 const measureRg = createRadioGroup<EditorMeasure>(

@@ -14,7 +14,7 @@
  * margins rendered; the grid gives those cases their full content width.
  *
  * Stage B drives `--editor-measure` from the `editorMeasure` reading-measure
- * preset (ch widths, or `100%` for "full"). Stage C-1 adds the
+ * preset (ch widths, or `100%` for "full", `FULL_BESIDE_CARDS` beside cards). Stage C-1 adds the
  * full → narrow → stub → off width continuum (`widthMode`, a single global
  * `$state`) plus a per-side presence-collapse (a side with no pending
  * annotation hides while the other stays on); animated tracks land in Stage D.
@@ -27,8 +27,16 @@
  */
 
 import { untrack } from "svelte";
+import { holdPlaceAcross } from "../editor/hold-place.svelte.js";
 import { EDITOR_MEASURE_CH, type EditorMeasure } from "../hooks/useTandemSettings";
 import { keyColumnReserve } from "../shell/key-column.js";
+
+/**
+ * "Full" while annotation cards show: the text stops at about 100 characters, and
+ * the cards stand beside it instead of across a blank from its short lines. Never
+ * below 848px, which a `.pmd` page needs and a narrow app font (Console's) would miss.
+ */
+export const FULL_BESIDE_CARDS = "min(100%, max(calc(100ch * var(--tandem-text-scale, 1)), 848px))";
 
 /**
  * The four margin-track density modes along the width continuum. The shrink
@@ -238,9 +246,12 @@ export interface StageLayerStyleInput {
   leftReserveMaxPx: number;
   /** Right track's elastic ceiling (px). */
   rightReserveMaxPx: number;
-  /** Content reading measure as a CSS length: a ch width (`58ch`/`68ch`/`82ch`)
-   *  or `"100%"` for the "full" preset, mapped via `EDITOR_MEASURE_CH`. */
+  /** Content reading measure as a CSS length: `EDITOR_MEASURE_CH`, or
+   *  `FULL_BESIDE_CARDS`. */
   measure: string;
+  /** A side that shows alone may grow into the whole surplus, not half of it.
+   *  Only for "full", so the cards of a chosen reading width stay as they are. */
+  growsAlone?: boolean;
 }
 
 /**
@@ -261,6 +272,8 @@ export interface StageLayerStyleInput {
  * Pure (no runes) so it can be unit-tested across the geometry matrix.
  */
 export function stageLayerStyle(input: StageLayerStyleInput): string {
+  const isAlone = input.leftReservePx === 0 || input.rightReservePx === 0;
+  const sharers = input.growsAlone && isAlone ? 1 : 2;
   return (
     `--editor-measure: ${input.measure}; ` +
     `--margin-left-track: ${input.leftReservePx}px; ` +
@@ -269,9 +282,9 @@ export function stageLayerStyle(input: StageLayerStyleInput): string {
     `--margin-right-track-max: ${input.rightReserveMaxPx}px; ` +
     "display: grid; align-items: stretch; " +
     "grid-template-columns: minmax(0, 1fr) " +
-    `${elasticTrack("left")} ` +
+    `${elasticTrack("left", sharers)} ` +
     "minmax(0, var(--editor-measure)) " +
-    `${elasticTrack("right")} ` +
+    `${elasticTrack("right", sharers)} ` +
     "minmax(0, 1fr);"
   );
 }
@@ -298,14 +311,13 @@ export function stageLayerStyle(input: StageLayerStyleInput): string {
  * is exactly the surplus, so the content track never moves. **Never express this
  * ceiling as anything other than the surplus.**
  *
- * `--editor-measure` may be `100%` (the "full" reading-measure preset), which
- * makes the surplus `0` and the track permanently fixed — that preset gets no
- * elasticity by definition, since it leaves no gutter to claim.
+ * `sharers`: how many tracks may claim the surplus. One only when the other
+ * track is 0, so together they never claim more than there is.
  */
-function elasticTrack(side: "left" | "right"): string {
+function elasticTrack(side: "left" | "right", sharers: 1 | 2): string {
   const base = `var(--margin-${side}-track)`;
   const max = `var(--margin-${side}-track-max)`;
-  return `minmax(${base}, clamp(${base}, (100% - var(--editor-measure)) / 2, ${max}))`;
+  return `minmax(${base}, clamp(${base}, (100% - var(--editor-measure)) / ${sharers}, ${max}))`;
 }
 
 export interface CreateEditorStageModelOpts {
@@ -418,8 +430,10 @@ export function createEditorStageModel(opts: CreateEditorStageModelOpts): Editor
   // The lookup runs inside a `$derived` that re-evaluates on viewport / rail
   // / settings changes; a hot-path warn loop would drown other signals.
   const warnedMeasures = new Set<string>();
+  const isFullBesideCards = $derived(effectivelyOn && opts.getEditorMeasure() === "full");
   const layerStyle = $derived(
     stageLayerStyle({
+      growsAlone: isFullBesideCards,
       leftReservePx: marginReservePx(leftGeometry),
       rightReservePx: marginReservePx(rightGeometry),
       leftReserveMaxPx: marginReserveMaxPx(leftGeometry),
@@ -433,6 +447,7 @@ export function createEditorStageModel(opts: CreateEditorStageModelOpts): Editor
       // means an `as EditorMeasure` cast bypassed both validators, which is a
       // real bug worth flagging, not silently patching over.
       measure: (() => {
+        if (isFullBesideCards) return FULL_BESIDE_CARDS;
         const m = opts.getEditorMeasure();
         const ch = EDITOR_MEASURE_CH[m];
         if (ch === undefined && !warnedMeasures.has(m as string)) {
@@ -445,6 +460,8 @@ export function createEditorStageModel(opts: CreateEditorStageModelOpts): Editor
       })(),
     }),
   );
+  // Claude's first comment can rewrap the whole document while the user types.
+  holdPlaceAcross(() => layerStyle);
 
   return {
     get effectivelyOn() {

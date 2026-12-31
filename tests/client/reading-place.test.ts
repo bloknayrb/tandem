@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { holdReadingPlace } from "../../src/client/editor/reading-place.js";
+import { holdReadingPlace, takeTypingPlace } from "../../src/client/editor/reading-place.js";
 
 /** A scroller at y=100 over blocks whose heights `grow` multiplies. */
 function page(html: string, height: number, scrollTop: number) {
@@ -74,5 +74,77 @@ describe("holdReadingPlace", () => {
     source.scrollTop = 50;
     holdReadingPlace(source, change);
     expect(change).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("takeTypingPlace", () => {
+  const ten = '<p tabindex="0">x</p>'.repeat(10);
+
+  /** Puts the caret in paragraph `i`, drawn as tall as the paragraph. */
+  function type(scroller: HTMLElement, i: number) {
+    const p = scroller.querySelectorAll("p")[i];
+    p.focus();
+    document.getSelection()?.collapse(p.firstChild, 0);
+    vi.spyOn(Range.prototype, "getClientRects").mockImplementation(
+      () => [p.getBoundingClientRect()] as unknown as DOMRectList,
+    );
+  }
+
+  /** happy-dom lays nothing out. */
+  function sized({ scroller, grow }: ReturnType<typeof page>) {
+    Object.defineProperty(scroller, "clientHeight", { value: 400 });
+    return { scroller, grow };
+  }
+
+  it("holds the line being typed, at the very top of the document too", () => {
+    const { scroller, grow } = sized(page(ten, 100, 0));
+    type(scroller, 3);
+    const putBack = takeTypingPlace(scroller);
+    grow(2);
+    putBack?.();
+    expect(scroller.scrollTop).toBe(300);
+  });
+
+  it("holds the top line when the caret is off the screen, or the user is elsewhere", () => {
+    const { scroller, grow } = sized(page(ten, 100, 400));
+    type(scroller, 0);
+    let putBack = takeTypingPlace(scroller);
+    grow(2);
+    putBack?.();
+    expect(scroller.scrollTop).toBe(800);
+    grow(1);
+    scroller.scrollTop = 400;
+    type(scroller, 6);
+    (document.activeElement as HTMLElement).blur();
+    putBack = takeTypingPlace(scroller);
+    grow(2);
+    putBack?.();
+    expect(scroller.scrollTop).toBe(800);
+  });
+
+  it("knows the caret's row beside a picture or a formula, where the caret has no box", () => {
+    const { scroller, grow } = sized(page('<p tabindex="0">long text <img></p>', 100, 0));
+    const p = scroller.querySelector("p") as HTMLElement;
+    p.focus();
+    document.getSelection()?.collapse(p, 2);
+    let row = 250;
+    vi.spyOn(Range.prototype, "getClientRects").mockImplementation(function (this: Range) {
+      const rects = this.collapsed ? [] : [{ top: row, height: 20 }];
+      return rects as unknown as DOMRectList;
+    });
+    const putBack = takeTypingPlace(scroller);
+    grow(2);
+    row = 310;
+    putBack?.();
+    expect(scroller.scrollTop).toBe(60);
+  });
+
+  it("scrolls nowhere when the text it held has left the page", () => {
+    const { scroller, grow } = sized(page(ten, 100, 400));
+    const putBack = takeTypingPlace(scroller);
+    grow(2);
+    scroller.querySelector(".ProseMirror")?.remove();
+    putBack?.();
+    expect(scroller.scrollTop).toBe(400);
   });
 });

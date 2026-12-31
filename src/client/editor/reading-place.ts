@@ -57,12 +57,16 @@ const TEXT_BLOCKS = "p, h1, h2, h3, h4, h5, h6, pre";
  * its height changes too.
  */
 export function holdReadingPlace(scroller: Element | null, change: () => void): void {
+  const putBack = takeReadingPlace(scroller);
+  change();
+  putBack?.();
+}
+
+/** The first half of `holdReadingPlace`: answers the second, or null with nothing to hold. */
+function takeReadingPlace(scroller: Element | null): (() => void) | null {
   const content = scroller?.querySelector(".ProseMirror");
   const outer = scroller?.scrollTop && content ? anchorOf(content, scroller) : null;
-  if (!scroller || !outer) {
-    change();
-    return;
-  }
+  if (!scroller || !outer) return null;
   const edge = topEdge(scroller);
   const inner = [...outer.block.querySelectorAll(TEXT_BLOCKS)].find((el) => {
     const r = el.getBoundingClientRect();
@@ -73,9 +77,53 @@ export function holdReadingPlace(scroller: Element | null, change: () => void): 
   const share = before.height ? Math.max(0, edge - before.top) / before.height : 0;
   const gap = Math.max(0, before.top - edge);
 
-  change();
+  return () => {
+    // Gone, its box is all zeros.
+    if (!block.isConnected) return;
+    const after = block.getBoundingClientRect();
+    const moved = after.top + share * after.height - (edge + gap);
+    if (moved) scroller.scrollTop += moved;
+  };
+}
 
-  const after = block.getBoundingClientRect();
-  const moved = after.top + share * after.height - (edge + gap);
-  if (moved) scroller.scrollTop += moved;
+/** Where the caret is, while the user is in the text. */
+function caretTop(content: Element): number | null {
+  const at = document.getSelection();
+  if (!at?.focusNode || !content.contains(document.activeElement)) return null;
+  if (!content.contains(at.focusNode)) return null;
+  const { focusNode: node, focusOffset: offset } = at;
+  const range = document.createRange();
+  range.setStart(node, offset);
+  const [caret] = range.getClientRects();
+  if (caret) return caret.top;
+  // Beside a formula, a picture or a line break the caret is between two nodes and has
+  // no box of its own; the one after it is on its row, or else the one before. A block
+  // with nothing drawn in it is one empty line.
+  const drawnIn = (child: Node | undefined): DOMRect[] => {
+    if (!child) return [];
+    range.selectNode(child);
+    return Array.from(range.getClientRects()).filter((r) => r.height > 0);
+  };
+  const beside = drawnIn(node.childNodes[offset])[0] ?? drawnIn(node.childNodes[offset - 1]).at(-1);
+  const line = node instanceof Element ? node : node.parentElement;
+  return (beside ?? line?.getBoundingClientRect())?.top ?? null;
+}
+
+/**
+ * For a rewrap that can come while the user types: the line they are typing in stays
+ * where it is, if it is on screen. Otherwise as `holdReadingPlace`.
+ */
+export function takeTypingPlace(scroller: Element | null): (() => void) | null {
+  const content = scroller?.querySelector(".ProseMirror");
+  if (!scroller || !content) return null;
+  const before = caretTop(content);
+  const edge = topEdge(scroller);
+  if (before === null || before < edge || before >= edge + scroller.clientHeight) {
+    return takeReadingPlace(scroller);
+  }
+  return () => {
+    // Asked again, not kept: a new annotation splits the text node the caret is in.
+    const after = caretTop(content);
+    if (after !== null && after !== before) scroller.scrollTop += after - before;
+  };
 }

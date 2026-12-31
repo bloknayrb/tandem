@@ -167,7 +167,117 @@ export function firstRowSpan(
   return shown ? overlap({ left, right }, shown.getBoundingClientRect()) : { left, right };
 }
 
-function isOnRow(rect: DOMRect, row: Pick<DrawnBox, "top" | "bottom">): boolean {
+/** Drawn on a row without being part of it: where an AI or another window is at work
+ *  (the caret, and its name over the row above), and a heading's `#id`, which shows
+ *  only on hover. */
+const PASSING = ".tandem-claude-cursor, .collaboration-cursor__caret, .pmd-id-tag";
+
+/** What `range` draws in `block`, less the `PASSING`. Leaves `range` elsewhere. */
+function lastingRects(block: Element, range: Range): DOMRect[] {
+  const rects = drawnRects(range);
+  const passing = block.querySelectorAll(PASSING);
+  if (passing.length === 0) return rects;
+  const place = ({ left, top, width }: DOMRect): string => `${left} ${top} ${width}`;
+  const skipped = new Set<string>();
+  for (const el of passing) {
+    range.selectNode(el);
+    for (const rect of drawnRects(range)) skipped.add(place(rect));
+  }
+  return rects.filter((rect) => !skipped.has(place(rect)));
+}
+
+/**
+ * Where a row stops, to the right: its last text, or whatever else is drawn in the
+ * line, such as a formula or the border of inline code, but nothing `PASSING`. `row` is the `drawnBox` of
+ * `from`. Null when there is more to the right that is not in `from`'s own block (in
+ * a table, the next cell), or nothing of the block on that row. `contentRight` is
+ * where the editor's text area ends.
+ *
+ * A block is read from its start, because right-to-left words after `from` are to
+ * its left.
+ */
+export function rowEnd(
+  view: Pick<EditorView, "domAtPos" | "nodeDOM" | "dom" | "state">,
+  from: number,
+  row: Pick<DrawnBox, "top" | "bottom">,
+  contentRight: number,
+  { range, seen }: RowPass = rowPass(),
+): number | null {
+  const $from = view.state.doc.resolve(from);
+  if (!$from.parent.isTextblock) return null;
+  const block = view.nodeDOM($from.before());
+  if (!(block instanceof Element)) return null;
+  let drawn = seen.get(block);
+  if (!drawn) {
+    // To the end of the element: what is drawn after the last letter counts too.
+    range.selectNodeContents(block);
+    const start = view.domAtPos($from.start());
+    range.setStart(start.node, start.offset);
+    const shown = sidewaysScroller(block, view.dom);
+    drawn = {
+      // Copied: each read of a DOMRect's own fields is a call into the browser, and a
+      // hundred comments read every rect of a long block.
+      rects: lastingRects(block, range).map(({ top, bottom, right, width }) => ({
+        top,
+        bottom,
+        right,
+        width,
+      })),
+      right: block.getBoundingClientRect().right,
+      shownRight: shown ? shown.getBoundingClientRect().right : Number.POSITIVE_INFINITY,
+    };
+    seen.set(block, drawn);
+  }
+  if (drawn.right < contentRight - ROW_END_SLACK_PX) return null;
+  let right = Number.NEGATIVE_INFINITY;
+  for (const rect of drawn.rects) {
+    if (isBeside(rect, row)) right = Math.max(right, rect.right);
+  }
+  return right === Number.NEGATIVE_INFINITY ? null : Math.min(right, drawn.shownRight);
+}
+
+/**
+ * Whether the row under `row` is so close that anything drawn between the two would be in
+ * its letters: a long title, whose rows overlap by a few pixels of empty height. Only
+ * headings are set that tight.
+ */
+export function isTightAbove(
+  view: Pick<EditorView, "nodeDOM" | "state">,
+  from: number,
+  row: Pick<DrawnBox, "top" | "bottom">,
+): boolean {
+  const $from = view.state.doc.resolve(from);
+  if ($from.parent.type.name !== "heading") return false;
+  const block = view.nodeDOM($from.before());
+  if (!(block instanceof Element)) return false;
+  const height = row.bottom - row.top;
+  const isLast = block.getBoundingClientRect().bottom < row.bottom + height / 2;
+  return !isLast && Number.parseFloat(getComputedStyle(block).lineHeight) < height + 2;
+}
+
+type RowRect = Pick<DOMRect, "top" | "bottom" | "right" | "width">;
+
+/**
+ * To share between the calls of one pass: what each block draws, so that a hundred
+ * comments in one long block read it once, and a range (see `firstRowSpan`).
+ */
+interface RowPass {
+  readonly range: Range;
+  readonly seen: Map<Element, { rects: RowRect[]; right: number; shownRight: number }>;
+}
+
+export const rowPass = (): RowPass => ({ range: document.createRange(), seen: new Map() });
+
+/** More than the padding of a note box or a last table cell. */
+const ROW_END_SLACK_PX = 32;
+
+/** A tall formula counts from its row's middle, a small raised mark from its own. */
+function isBeside(rect: RowRect, row: Pick<DrawnBox, "top" | "bottom">): boolean {
+  const middle = (row.top + row.bottom) / 2;
+  return isOnRow(rect, row) || (rect.width > 0 && middle >= rect.top && middle <= rect.bottom);
+}
+
+function isOnRow(rect: RowRect, row: Pick<DrawnBox, "top" | "bottom">): boolean {
   const middle = (rect.top + rect.bottom) / 2;
   return rect.width > 0 && middle >= row.top && middle <= row.bottom;
 }
@@ -181,7 +291,11 @@ function overlap(a: Span, b: Span): Span | null {
 }
 
 function sidewaysScroller(node: Node, root: Element): Element | null {
-  for (let el = node.parentElement; el && el !== root; el = el.parentElement) {
+  for (
+    let el = node instanceof Element ? node : node.parentElement;
+    el && el !== root;
+    el = el.parentElement
+  ) {
     if (el.scrollWidth > el.clientWidth && getComputedStyle(el).overflowX !== "visible") return el;
   }
   return null;

@@ -2,7 +2,14 @@ import type { Editor as TiptapEditor } from "@tiptap/core";
 import type { Node as PmNode } from "@tiptap/pm/model";
 import type * as Y from "yjs";
 import type { Annotation } from "../../shared/types.js";
-import { type DrawnBox, drawnBox, firstRowSpan } from "../editor/drawn-box.js";
+import {
+  type DrawnBox,
+  drawnBox,
+  firstRowSpan,
+  isTightAbove,
+  rowEnd,
+  rowPass,
+} from "../editor/drawn-box.js";
 import { drawableRanges } from "../editor/extensions/annotation.js";
 import { annotationToPmRange, pmAnchorLookup } from "../positions.js";
 
@@ -18,6 +25,9 @@ export interface MarginPositions {
   readonly rowYById: ReadonlyMap<string, number>;
   /** Where the words are, for each line that runs on to them. */
   readonly reachById: ReadonlyMap<string, LeaderReach>;
+  /** How far short of the column's right edge each one's row of text stops. Missing
+   *  where something else stands to the right of it. */
+  readonly rowEndById: ReadonlyMap<string, number>;
   /** The pending annotation that a mark in the text belongs to: the shortest,
    *  where several overlap. A click ranks by type instead (`handleEditorClick`),
    *  because it can also land on a highlight, which has no card here. */
@@ -30,6 +40,8 @@ type PmRange = { from: number; to: number };
 export interface LeaderReach {
   readonly fromLeft: number;
   readonly fromRight: number;
+  /** How far the line beside them is under their underline. */
+  readonly drop: number;
 }
 
 export interface CreateMarginPositionsOpts {
@@ -47,6 +59,8 @@ export interface CreateMarginPositionsOpts {
   getTextVisibility: () => unknown;
   /** Whose lines run on to their words: every one's, or only the lit one's. */
   getReachIds: () => "all" | string | null;
+  /** Whose lines, at rest, start where their row of text stops. */
+  getRowEndIds: () => ReadonlySet<string>;
 }
 
 export interface ComputeResult {
@@ -61,19 +75,25 @@ export interface ComputeResult {
 
 /** App's text column: its edges are where the leader lines stop at rest. */
 const CONTENT_TRACK = ".editor-content-track";
-/** Clear of the last pixel of the glyphs, level with the underline a comment draws. */
-const ROW_GAP_PX = 2;
+/** Clear of the underlines comments draw, which end 3px down: a line on top of them
+ *  reads as one, and hides those of other comments on the row. */
+const ROW_GAP_PX = 5;
+/** From the middle of an underline down to the line beside it. */
+const UNDERLINE_ABOVE_PX = 3;
+/** A row of text; `isTight`: see `isTightAbove`. */
+type LeaderRow = Pick<DrawnBox, "top" | "bottom"> & { readonly isTight?: boolean };
 /** No line of text is this tall: it is a picture, a table or a whole block. */
 const TALL_BOX_PX = 120;
 const TALL_BOX_INSET_PX = 12;
 
 /**
  * The height at which a leader line leaves the text: under the row, so the line
- * reads as a continuation of the underline. The bottom of something tall can be a
+ * runs along the underline, or level with it where the next row is too close. The bottom of something tall can be a
  * screen away from the card, so there it is near the top instead.
  */
-export function leaderRowY(box: Pick<DrawnBox, "top" | "bottom">): number {
-  return isTall(box) ? box.top + TALL_BOX_INSET_PX : box.bottom + ROW_GAP_PX;
+export function leaderRowY(box: LeaderRow): number {
+  if (isTall(box)) return box.top + TALL_BOX_INSET_PX;
+  return box.bottom + ROW_GAP_PX - (box.isTight ? UNDERLINE_ABOVE_PX : 0);
 }
 
 function isTall({ top, bottom }: Pick<DrawnBox, "top" | "bottom">): boolean {
@@ -107,7 +127,7 @@ function isTall({ top, bottom }: Pick<DrawnBox, "top" | "bottom">): boolean {
 export function _computeNextPositionsForTesting(
   annotations: readonly Annotation[],
   resolveRange: (ann: Annotation) => PmRange | null,
-  boxOf: (range: PmRange) => Pick<DrawnBox, "top" | "bottom">,
+  boxOf: (range: PmRange) => LeaderRow,
   getLayerTop: () => number,
 ): ComputeResult {
   const positions = new Map<string, number>();
@@ -183,6 +203,7 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
   let byId = $state<Map<string, number>>(new Map());
   let rowYById = $state<Map<string, number>>(new Map());
   let reachById = $state<Map<string, LeaderReach>>(new Map());
+  let rowEndById = $state<Map<string, number>>(new Map());
   /** Where the last pass found each pending annotation, good for as long as the
    *  document is the same object. */
   let found: { doc: PmNode; ranges: Map<string, PmRange> } | null = null;
@@ -190,6 +211,7 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
   function clear(): void {
     found = null;
     if (reachById.size > 0) reachById = new Map();
+    if (rowEndById.size > 0) rowEndById = new Map();
     if (byId.size > 0) byId = new Map();
     if (rowYById.size > 0) rowYById = new Map();
   }
@@ -229,7 +251,8 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
       (range) => {
         const box = drawnBox(editor.view, range.from, range.to, seen);
         boxes.set(range, box);
-        return box;
+        const { top, bottom } = box;
+        return { top, bottom, isTight: isTightAbove(editor.view, range.from, box) };
       },
       () => layer.getBoundingClientRect().top,
     );
@@ -247,6 +270,7 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
     if (!mapsEqual(byId, positions, isNear)) byId = positions;
     if (!mapsEqual(rowYById, rowYs, isNear)) rowYById = rowYs;
     measureReach(boxes);
+    measureRowEnds(boxes);
   }
 
   /** `boxes`: what a pass that has just run measured, in the same layout. */
@@ -255,32 +279,70 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
     if (!mapsEqual(reachById, next, isSameReach)) reachById = next;
   }
 
+  /** Apart from `measureReach`, which runs each time another card is pointed at:
+   *  that moves no row, and this reads the whole block around each one. */
+  function measureRowEnds(boxes: ReadonlyMap<PmRange, DrawnBox> = new Map()): void {
+    const next = readRowEnds(boxes);
+    if (!mapsEqual(rowEndById, next, isNear)) rowEndById = next;
+  }
+
   function readReach(boxes: ReadonlyMap<PmRange, DrawnBox>): Map<string, LeaderReach> {
-    const reaches = new Map<string, LeaderReach>();
     const wanted = opts.getReachIds();
+    if (wanted === null) return new Map();
+    const scratch = [document.createRange(), document.createRange()] as const;
+    const isWanted = (id: string): boolean => wanted === "all" || wanted === id;
+    return readRows(boxes, isWanted, ({ view }, column, { from, to }, row) => {
+      const span = firstRowSpan(view, from, to, row, scratch);
+      return (
+        span && {
+          fromLeft: span.left - column.left,
+          fromRight: column.right - span.right,
+          drop: isTightAbove(view, from, row) ? 0 : UNDERLINE_ABOVE_PX,
+        }
+      );
+    });
+  }
+
+  function readRowEnds(boxes: ReadonlyMap<PmRange, DrawnBox>): Map<string, number> {
+    const wanted = opts.getRowEndIds();
+    if (wanted.size === 0) return new Map();
+    const pass = rowPass();
+    let contentRight: number | undefined;
+    const isWanted = (id: string): boolean => wanted.has(id);
+    return readRows(boxes, isWanted, ({ view }, column, { from }, row) => {
+      // Not the column's edge: a .pmd page has a wide border of its own.
+      contentRight ??=
+        view.dom.getBoundingClientRect().right -
+        Number.parseFloat(getComputedStyle(view.dom).paddingRight || "0");
+      const end = rowEnd(view, from, row, contentRight, pass);
+      return end === null ? null : column.right - end;
+    });
+  }
+
+  /** Runs `read` for the first row of each wanted annotation that has one, and keeps its answers. */
+  function readRows<T>(
+    boxes: ReadonlyMap<PmRange, DrawnBox>,
+    isWanted: (id: string) => boolean,
+    read: (editor: TiptapEditor, column: DOMRect, range: PmRange, row: DrawnBox) => T | null,
+  ): Map<string, T> {
+    const answers = new Map<string, T>();
     const editor = opts.getEditor();
     const track = opts.getLayerEl()?.querySelector(CONTENT_TRACK);
     // A newer document has a full pass on its way, which ends here.
-    if (wanted === null || !editor || !track || found?.doc !== editor.state.doc) return reaches;
+    if (!editor || !track || found?.doc !== editor.state.doc) return answers;
     const column = track.getBoundingClientRect();
     const seen = new Map<Element, DrawnBox>();
-    const scratch = [document.createRange(), document.createRange()] as const;
     for (const [id, range] of found.ranges) {
-      if (wanted !== "all" && wanted !== id) continue;
-      const { from, to } = range;
+      if (!isWanted(id)) continue;
       try {
-        const row = boxes.get(range) ?? drawnBox(editor.view, from, to, seen);
-        const span = isTall(row) ? null : firstRowSpan(editor.view, from, to, row, scratch);
-        if (!span) continue;
-        reaches.set(id, {
-          fromLeft: span.left - column.left,
-          fromRight: column.right - span.right,
-        });
+        const row = boxes.get(range) ?? drawnBox(editor.view, range.from, range.to, seen);
+        const answer = isTall(row) ? null : read(editor, column, range, row);
+        if (answer !== null) answers.set(id, answer);
       } catch {
         // Stale position, as in the pass above. The line stops at the edge.
       }
     }
-    return reaches;
+    return answers;
   }
 
   function idAt(mark: Element): string | null {
@@ -301,6 +363,10 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
 
   const scheduler = createScheduler(recompute);
   const reachScheduler = createScheduler(() => measureReach());
+  const scrollScheduler = createScheduler(() => {
+    measureReach();
+    measureRowEnds();
+  });
 
   // Wire/teardown listeners when editor or layer becomes available (or disabled flips).
   $effect(() => {
@@ -320,8 +386,11 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
     // Captured: a wide table or formula scrolls sideways inside the page. A card
     // can scroll too, and that moves no text.
     const onScroll = (e: Event): void => {
-      if (track?.contains(e.target as Node)) reachScheduler.schedule();
+      if (track?.contains(e.target as Node)) scrollScheduler.schedule();
     };
+    // A font that arrives late changes the rows, and maybe nothing's size.
+    const onFonts = (): void => scheduler.schedule();
+    document.fonts?.addEventListener("loadingdone", onFonts);
     layer.addEventListener("scroll", onScroll, { capture: true, passive: true });
 
     scheduler.schedule();
@@ -330,9 +399,11 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
       editor.off("transaction", onTx);
       ro.disconnect();
       layer.removeEventListener("scroll", onScroll, { capture: true });
+      document.fonts?.removeEventListener("loadingdone", onFonts);
       found = null;
       scheduler.cancel();
       reachScheduler.cancel();
+      scrollScheduler.cancel();
     };
   });
 
@@ -346,6 +417,7 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
   $effect(() => {
     void opts.getAnnotations();
     void opts.getTextVisibility();
+    void opts.getRowEndIds();
     scheduler.schedule();
   });
 
@@ -358,6 +430,9 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
     },
     get reachById() {
       return reachById;
+    },
+    get rowEndById() {
+      return rowEndById;
     },
     idAt,
   };
@@ -379,7 +454,7 @@ export function _mapsEqualForTesting(
 const isNear = (a: number, b: number): boolean => Math.abs(a - b) <= 0.5;
 
 const isSameReach = (a: LeaderReach, b: LeaderReach): boolean =>
-  isNear(a.fromLeft, b.fromLeft) && isNear(a.fromRight, b.fromRight);
+  isNear(a.fromLeft, b.fromLeft) && isNear(a.fromRight, b.fromRight) && a.drop === b.drop;
 
 function mapsEqual<T>(
   a: ReadonlyMap<string, T>,

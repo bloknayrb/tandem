@@ -1,6 +1,7 @@
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import type * as Y from "yjs";
 import type { Annotation } from "../../shared/types.js";
+import { isRightMarginAnnotation } from "../panels/marginSides.js";
 import { textPx } from "../settings/text-size.js";
 import { createLitLeader, type LitLeader } from "./useLitLeader.svelte.js";
 import { createMarginPositions, type MarginPositions } from "./useMarginPositions.svelte.js";
@@ -9,7 +10,7 @@ import type { MarginLineReach, TandemSettings } from "./useTandemSettings.js";
 /** What a margin column needs to draw its lines and to say which card is pointed at. */
 export interface MarginLeaders
   extends Pick<LitLeader, "id" | "hoverCard" | "focusCard">,
-    Pick<MarginPositions, "reachById"> {
+    Pick<MarginPositions, "reachById" | "rowEndById"> {
   /** Whether every line runs on to its words, or only the lit one. */
   readonly lineReach: MarginLineReach;
 }
@@ -26,6 +27,13 @@ export function createMarginLeaders(opts: {
 }) {
   const annotations = $derived(opts.getAnnotations());
   const lineReach = $derived(opts.getSettings().marginLineReach);
+  // None where every line runs to its words. On the left a row starts at the column's
+  // edge, so there is nothing to measure.
+  const rowEndIds = $derived(
+    new Set(
+      lineReach === "hover" ? annotations.filter(isRightMarginAnnotation).map((a) => a.id) : [],
+    ),
+  );
   const positions = createMarginPositions({
     ...opts,
     getAnnotations: () => annotations,
@@ -40,6 +48,7 @@ export function createMarginLeaders(opts: {
       ];
     },
     getReachIds: () => (lineReach === "always" ? "all" : lit.id),
+    getRowEndIds: () => rowEndIds,
   });
   const pending = $derived(
     new Set(annotations.flatMap((a) => (a.status === "pending" ? [a.id] : []))),
@@ -58,6 +67,9 @@ export function createMarginLeaders(opts: {
     focusCard: lit.focusCard,
     get reachById() {
       return positions.reachById;
+    },
+    get rowEndById() {
+      return positions.rowEndById;
     },
     get lineReach() {
       return lineReach;

@@ -80,7 +80,8 @@ describe("useMarginPositions / mapsEqual", () => {
 
 describe("leaderRowY", () => {
   it("sits just under a line of text", () => {
-    expect(leaderRowY({ top: 100, bottom: 122 })).toBe(124);
+    expect(leaderRowY({ top: 100, bottom: 122 })).toBe(127);
+    expect(leaderRowY({ top: 100, bottom: 122, isTight: true })).toBe(124);
   });
 
   it("stays near the top of something tall, such as a picture", () => {
@@ -97,7 +98,7 @@ describe("useMarginPositions / computeNextPositions", () => {
       () => 50,
     );
     expect(r.positions.get("a")).toBe(100);
-    expect(r.rowYs.get("a")).toBe(132);
+    expect(r.rowYs.get("a")).toBe(135);
   });
 
   it("returns empty result for empty annotation list", () => {

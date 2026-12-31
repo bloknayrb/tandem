@@ -7,9 +7,10 @@
  * "settle" lay-in that stays smooth even at large vertical deltas
  * (collision-pushed bubbles).
  *
- * The leader runs from just outside the text's edge, under the anchored row, to
- * the margin column's near edge. The anchor dot sits at the bezier's text-side
- * endpoint.
+ * The curve runs from just outside the text's edge to the margin column's near
+ * edge. Before it a level part may run under the anchored row (`fromX`), in the
+ * same path, so that a line has one thickness from end to end. The anchor dot sits
+ * where the line begins.
  *
  * Sibling pattern matches `marginCollision.ts` — pure module, importable from
  * both `.svelte` template and vitest.
@@ -23,6 +24,11 @@ export interface LeaderEndpoints {
   readonly startX: number;
   /** SVG-local Y at the text-edge endpoint (= dot center Y): just under the anchored row. */
   readonly startY: number;
+  /** Where a level part under the text begins, before the curve: the words, or the
+   *  end of their row. */
+  readonly fromX?: number;
+  /** SVG-local Y at `fromX`, when the line comes off an underline above it. */
+  readonly fromY?: number;
   /** SVG-local X at the bubble-edge endpoint. */
   readonly endX: number;
   /** SVG-local Y at the bubble-edge endpoint (= just under the card's title row). */
@@ -31,6 +37,9 @@ export interface LeaderEndpoints {
 
 /** Horizontal-tangent tension for the "settle" leader (bundle MarginFrame.svelte:30). */
 const SETTLE_K = 0.62;
+
+/** How far a line takes to come down from the underline it starts at: a space's width or so. */
+const DROP_PX = 7;
 
 /**
  * Build the SVG path `d` attribute for one bezier "settle" leader. Mirrors the
@@ -56,11 +65,41 @@ export function bezierLeaderPath(e: LeaderEndpoints): string {
   const cx1 = e.startX + dx * SETTLE_K;
   const cx2 = e.endX - dx * SETTLE_K;
   return (
-    `M ${e.startX.toFixed(1)},${e.startY.toFixed(1)} ` +
+    levelPart(e) +
     `C ${cx1.toFixed(1)},${e.startY.toFixed(1)} ` +
     `${cx2.toFixed(1)},${e.endY.toFixed(1)} ` +
     `${e.endX.toFixed(1)},${e.endY.toFixed(1)}`
   );
+}
+
+/** Past this the card and its words are rarely on screen together. */
+const FAR_PX = 600;
+
+/** How far such a line sets out toward its card: past the dot, and short of the cards. */
+const STUB_PX = 10;
+
+/**
+ * The same line at rest. Where crowding has pushed the card far from its words, only
+ * the part beside the text and a first step toward the card: a hundred comments' curves would stand on top of each
+ * other in the gap, as one thick stripe that leads to no card in sight.
+ */
+export function restingLeaderPath(e: LeaderEndpoints): string {
+  if (Math.abs(e.endY - e.startY) <= FAR_PX) return bezierLeaderPath(e);
+  const stubX = e.startX + Math.sign(e.endX - e.startX) * STUB_PX;
+  return `${levelPart(e)}L ${stubX.toFixed(1)},${e.startY.toFixed(1)}`;
+}
+
+/** From where the line begins to where it bends, in the same path. */
+function levelPart({ startX, startY, fromX = startX, fromY = startY }: LeaderEndpoints): string {
+  const at = (x: number, y: number) => `${x.toFixed(1)},${y.toFixed(1)}`;
+  const begin = `M ${at(fromX, fromY)} `;
+  if (fromX === startX) return begin;
+  const room = startX - fromX;
+  const drop = Math.sign(room) * Math.min(DROP_PX, Math.abs(room));
+  const half = fromX + drop / 2;
+  const down =
+    fromY === startY ? "" : `C ${at(half, fromY)} ${at(half, startY)} ${at(fromX + drop, startY)} `;
+  return `${begin}${down}L ${at(startX, startY)} `;
 }
 
 function assertNever(value: never): never {

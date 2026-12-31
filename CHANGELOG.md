@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Each version turns into open source after two years, not four.** From this release on, a version's code converts to the MIT License two years after that version comes out. Versions 0.29.0 to 1.5.1 keep the four years they were released with.
 - **The Console theme covers the whole app.** The connect-your-AI window, the other small windows, the find bar, the link and heading menus, the filter buttons above the comments, and the notices across the top now have the console's frame and keys in both color sets. In a document, lists have oval bullets, quotes and code have a colored bar, and section lines are drawn as console bars.
 - **The Console theme's Slate color set has a frame of its own.** The outline is now a dark panel in which only the current section is lit, with a white strip down its side and outlined keys under it. A line runs round the document, and the thicker part of it shows how far down you are. Classic keeps its look.
+- **Margin comments sit next to the text when the line width is Full.** In a wide window the text ran almost to the cards at the window's edge, and a short line had a wide blank between it and its comment. While comments show, the text now stops at about 100 characters a line, and the cards stand right beside it and use the freed space to show more of each comment. With no comments showing, Full still fills the editor. If the text rewraps because Claude's first comment arrives while you type, the line you are typing stays where it is.
+- **The line from a comment starts at the end of its row of text**, not at the edge of the column, and it has one thickness from the card to the words. It used to get thinner where it left the margin. With very many comments close together, a line whose card is far away stops beside the text until you point at either, so the lines no longer pile up into one thick stripe. It also runs just below the underlines, so it no longer covers those of other comments on the same row.
 
 ### Fixed
 
@@ -42,6 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Tandem checks where a link in a file's path leads before it uses the path.** If the link leads to a network location, or can't be checked, Tandem doesn't use the file or folder.
 - **The status bar no longer says Codex or OpenCode starts when you write to it before you have finished the first setup.** It now says it can start once you finish setting up Tandem, and the chat no longer offers a Start button that does nothing yet.
 - **Claude is told more plainly not to change your file behind Tandem's back.** When a document is read-only, Tandem isn't running or your trial is over, Claude could edit the file on disk instead. Tandem's own messages now tell it to stop, say why, and leave the choice to you, and to throw away unsaved edits only when you ask.
+- **A private note's card has room for its text in a narrow window.** Where the margin cards get shorter, "Edit" broke over two lines, "You" and the time were cut off, and **Send to Assistant** stuck out of the card.
+- **In a `.pmd`, the line from a comment on a box's label no longer runs through the words below it.**
 
 ## [1.5.1] - 2026-12-30
 
