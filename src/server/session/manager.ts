@@ -46,6 +46,7 @@ import {
 } from "../models/local-period.js";
 import { pushNotification } from "../notifications.js";
 import { SESSION_DIR } from "../platform.js";
+import { revisionToStamp } from "./older-cells-owed.js";
 import {
   noteSessionRewritten,
   type SessionFields,
@@ -226,11 +227,10 @@ export async function saveSession(
     filePath,
     format,
     sourceFileMtime,
-    modelRevision: DOCUMENT_MODEL_REVISION,
+    modelRevision: revisionToStamp(filePath),
     ...(opts?.dirty ? { dirty: true } : {}),
     ...(opts?.conflict ? { conflict: opts.conflict } : {}),
-    // Conditional spread, not `readOnly`, so a writable document's record stays
-    // byte-identical to the shape it had before this field existed.
+    // Conditional, so a writable document's record stays as it was before this field existed.
     ...(doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_READ_ONLY) === true ? { readOnly: true } : {}),
     // #2360 (ownership on): only a lit build marks the file; see `restoreYDoc`.
     ...(clientWritesUndoneGrant() ? { threadFieldsTrusted: true as const } : {}),

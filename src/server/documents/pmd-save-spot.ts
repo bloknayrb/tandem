@@ -7,6 +7,7 @@
  * offsets, which the editor scrolls to and `tandem_save` hands on.
  */
 import * as Y from "yjs";
+import { isBlank } from "../../shared/pmd/space.js";
 import { yDocToMdast, yxmlToMdast } from "../file-io/mdast-ydoc.js";
 import type { MarkType, PmdSaveSpot, TreePlace } from "../file-io/pmd/save-error.js";
 import { collectBlocks, extractText } from "../mcp/document-model.js";
@@ -58,7 +59,7 @@ export function spotRange(
  */
 export function placeFinder(doc: Y.Doc, text = extractText(doc)) {
   // A cell's text is its non-blank blocks, so a blank one beside the text doesn't count.
-  const all = collectBlocks(doc).filter((b) => text.slice(b.from, b.to).trim() !== "");
+  const all = collectBlocks(doc).filter((b) => !isBlank(text.slice(b.from, b.to)));
   const byTop = new Map<number, typeof all>();
   for (const b of all) {
     const own = byTop.get(b.path[0]);
@@ -119,7 +120,7 @@ export function placeFinder(doc: Y.Doc, text = extractText(doc)) {
       if (all[mid].to > from) end = mid;
       else k = mid + 1;
     }
-    while (k < all.length && text.slice(Math.max(all[k].from, from), all[k].to).trim() === "") k++;
+    while (k < all.length && isBlank(text.slice(Math.max(all[k].from, from), all[k].to))) k++;
     const b = all[k];
     // A point at the very start of a block is in that block.
     if (!b || b.from > to || (b.from === to && from !== to)) return undefined;
