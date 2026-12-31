@@ -112,9 +112,6 @@
     ]
   },
   "overrides": {
-    "tsup": {
-      "esbuild": "^0.28.1"
-    },
     "ws": "$ws",
     "@hono/node-server": "^2.1.6",
     "postcss": "$postcss",
