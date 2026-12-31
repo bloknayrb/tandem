@@ -143,7 +143,7 @@ import {
   loadSessionWithinStateCap,
 } from "./open-state-cap.js";
 import { pathsEqual } from "./paths-equal.js";
-import { refillCellEdges } from "./pmd-older-cells.js";
+import { refillCellEdges } from "./pmd-refill-cells.js";
 import { clearAndReload, populateDocFromContent } from "./populate.js";
 import {
   activateDocument,
@@ -1433,6 +1433,7 @@ async function maybeRestoreSession(
           );
         }
         try {
+          await refillCellEdges(scratch, resolved, fallback.session, repairClonedAnchors);
           fallbackAnnotations = cloneFallbackIntoDoc(doc, scratch, resolved);
           reconcileAnnotationKeys(doc);
         } catch (cloneErr) {
@@ -1459,9 +1460,8 @@ async function maybeRestoreSession(
       }
       const fragment = doc.getXmlFragment("default");
       if (fragment.length > 0) {
-        await refillCellEdges(doc, resolved, active);
+        await refillCellEdges(doc, resolved, active, repairClonedAnchors);
         // Two independent reasons to prompt:
-        //
         // (a) A conflict was already pending when the session was written.
         //     Carry it across verbatim — it CANNOT be re-derived from
         //     `changed`, because saveSession stats the file at save time, so

@@ -21,6 +21,10 @@ vi.mock("../../src/server/file-watcher", async (original) => ({
   watchFile: vi.fn(),
   unwatchFile: vi.fn(),
 }));
+vi.mock("../../src/server/file-io/regular-file", async (original) => {
+  const real = await original<typeof import("../../src/server/file-io/regular-file")>();
+  return { ...real, readRegularFile: vi.fn(real.readRegularFile) };
+});
 
 import { docHash } from "../../src/server/annotations/doc-hash.js";
 import { closeStore, getAnnotationsDir } from "../../src/server/annotations/store.js";
@@ -31,6 +35,7 @@ import { clearFileSyncContext } from "../../src/server/events/queue.js";
 import { loadMarkdown, saveMarkdown } from "../../src/server/file-io/markdown.js";
 import { mdastToYDoc, yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js";
 import { loadPmd, savePmd } from "../../src/server/file-io/pmd/file.js";
+import { readRegularFile } from "../../src/server/file-io/regular-file.js";
 import { docIdFromPath, extractText } from "../../src/server/mcp/document-model.js";
 import { closeDocumentById, saveDocumentToDisk } from "../../src/server/mcp/document-service.js";
 import { resetForTesting } from "../../src/server/notifications.js";
@@ -324,6 +329,40 @@ describe("a file last read by an older version", () => {
       (element(1, 1, 0, 0).get(0) as Y.XmlText).insert(1, "23"),
     );
     expect(saved).toContain(`| 123 | ${NBSP}2 |`);
+  });
+
+  it("with unsaved edits keeps the other cells beside one whose bold read another way", async () => {
+    const table = (first: string) => `| ${first} | ${BOM}b |\n|--|--|\n| 1 | 2 |`;
+    const saved = await saveUnsavedEdit(
+      () => (element(1).get(0) as Y.XmlText).insert(3, " now"),
+      file(`${table(`${BOM}**(a)**`)}\n\nEnd.`),
+    );
+    expect(bodyOf(saved)).toBe(`${table("**(a)**")}\n\nEnd now.`);
+  });
+
+  it("with unsaved edits is compared again when the file was held", async () => {
+    await openAsBefore(SOURCE);
+    withBrowser(doc(), () => (element(0).get(0) as Y.XmlText).insert(5, " now"));
+    await quitBefore8({ dirty: true });
+    const held = Object.assign(new Error("held"), { code: "EBUSY" });
+    vi.mocked(readRegularFile).mockRejectedValueOnce(held);
+    await openFromDisk(at);
+    expect(extractText(doc())).not.toContain(`${NBSP}a`);
+    await vi.waitFor(() => expect(extractText(doc())).toContain(`${NBSP}a${NBSP}`), 5000);
+  });
+
+  it("with unsaved edits has a comment on its words that holds offsets alone", async () => {
+    await openAsBefore(SOURCE);
+    comment("target");
+    withBrowser(doc(), () => {
+      const map = doc().getMap<Annotation>(Y_MAP_ANNOTATIONS);
+      const { relRange: _, ...record } = map.get("c") as Annotation;
+      map.set("c", record as Annotation);
+    });
+    await quitBefore8({ dirty: true });
+    await openFromDisk(at);
+    expect(extractText(doc())).toContain(`${NBSP}a${NBSP}`);
+    expect(commentIsOn()).toBe("target");
   });
 
   it("with one of two tables that read alike deleted, leaves the other as it was", async () => {

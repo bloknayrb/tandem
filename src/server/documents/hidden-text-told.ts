@@ -96,7 +96,8 @@ function checkLater(filePath: string): void {
   }, CHECK_AGAIN_MS).unref();
 }
 
-function openAt(filePath: string): Y.Doc | undefined {
+/** The open document of a file. */
+export function openAt(filePath: string): Y.Doc | undefined {
   for (const [id, open] of getOpenDocs()) {
     if (open.filePath === filePath) return getDocument(id);
   }

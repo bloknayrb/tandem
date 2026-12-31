@@ -678,11 +678,14 @@ const FAN_OUT = [
   "server/documents/stale-session-anchors.ts -> server/file-io/md-parse.ts (value) x1",
   // What a `.pmd` table's cells lost before model revision 8: the file read as it
   // was then, and put back in a restored session.
-  "server/documents/pmd-older-cells.ts -> server/annotations/write-retry.ts (value) x1",
   "server/documents/pmd-older-cells.ts -> server/file-io/pmd-adapter.ts (value) x1",
   "server/documents/pmd-older-cells.ts -> shared/origins.ts (value) x1",
-  "server/documents/pmd-older-cells.ts -> shared/pmd/block-digest.ts (value) x1",
-  "server/documents/pmd-older-cells.ts -> shared/types.ts (type) x1",
+  "server/documents/pmd-refill-cells.ts -> server/file-io/pmd-adapter.ts (value) x1",
+  "server/documents/pmd-refill-cells.ts -> server/file-io/regular-file.ts (value) x1",
+  "server/documents/pmd-refill-cells.ts -> shared/constants.ts (value) x1",
+  "server/documents/pmd-refill-cells.ts -> shared/origins.ts (value) x1",
+  "server/documents/pmd-refill-cells.ts -> shared/pmd/block-digest.ts (value) x1",
+  "server/documents/pmd-refill-cells.ts -> shared/types.ts (type) x1",
   "server/documents/stale-session-anchors.ts -> server/mcp/document-model.ts (value) x1",
   "server/documents/stale-session-anchors.ts -> server/session/manager.ts (value) x1",
   "server/documents/stale-session-anchors.ts -> shared/math/scan.ts (value) x1",

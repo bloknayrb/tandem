@@ -81,16 +81,16 @@ export function unflankedMarks(
       tail = (tail + w).slice(-TAIL);
       return;
     }
-    let fit = markFit(w, ch, tail, after[k]);
-    const before = fit.opens ? tail : spellBefore(out, nodes, k, tail);
-    const next = fit.closes ? after[k] : spellAfter(out, nodes, k, after[k]);
-    if (before !== tail || next !== after[k]) fit = markFit(w, ch, before, next);
-    tail = before;
-    if (!fit.opens || !fit.closes || (fit.joins && !rejoins(k))) {
+    const stands = (before: string, next = after[k]) => {
+      const fit = markFit(w, ch, before, next);
+      return fit.opens && fit.closes && (!fit.joins || rejoins(k));
+    };
+    const spelled = stands(tail) ? tail : spellBeside(out, nodes, k, tail, stands);
+    if (spelled === undefined) {
       out[k] = escapeJoins(inner as string, nodes, k);
       escapeBangBefore(out, k);
       report.droppedMarks = true;
-    }
+    } else tail = spelled;
     // Enough characters to judge the last one and the escapes before it.
     if (out[k] !== "") tail = (tail + out[k]).slice(-TAIL);
   });
@@ -106,25 +106,38 @@ export function unflankedMarks(
 const isOddSpace = (c: string) => isAnySpace(c) && !WS.test(c);
 const byNumber = (c: string) => `&#x${c.charCodeAt(0).toString(16).toUpperCase()};`;
 
-/** Write such a character straight before mark `k` by its number. The text before the mark then. */
-function spellBefore(out: string[], nodes: PhrasingContent[], k: number, tail: string): string {
-  const last = out[k - 1]?.slice(-1) ?? "";
-  if (nodes[k - 1]?.type !== "text" || !isOddSpace(last)) return tail;
-  out[k - 1] = out[k - 1].slice(0, -1) + byNumber(last);
-  return out[k - 1].slice(-TAIL);
-}
+const isOddText = (node: PhrasingContent | undefined, c: string) =>
+  node?.type === "text" && isOddSpace(c);
 
-/** The same for one straight after it. The first character after the mark then. */
-function spellAfter(
+/**
+ * Write such a character straight before or after mark `k` by its number, if the mark
+ * `stands` there then. The end of the text before the mark, or `undefined` if it does not.
+ */
+function spellBeside(
   out: string[],
   nodes: PhrasingContent[],
   k: number,
-  next: string | undefined,
+  tail: string,
+  stands: (before: string, next?: string) => boolean,
 ): string | undefined {
-  const first = out[k + 1]?.[0] ?? "";
-  if (nodes[k + 1]?.type !== "text" || !isOddSpace(first)) return next;
-  out[k + 1] = byNumber(first) + out[k + 1].slice(1);
-  return "&";
+  const [prev, next] = [out[k - 1] ?? "", out[k + 1] ?? ""];
+  const last = isOddText(nodes[k - 1], prev.slice(-1));
+  const first = isOddText(nodes[k + 1], next.slice(0, 1));
+  const spelledPrev = last ? prev.slice(0, -1) + byNumber(prev.slice(-1)) : undefined;
+  const spelledNext = first ? byNumber(next[0]) + next.slice(1) : undefined;
+  // One of them if that will do.
+  for (const [p, n] of [
+    [spelledPrev, undefined],
+    [undefined, spelledNext],
+    [spelledPrev, spelledNext],
+  ]) {
+    const end = p?.slice(-TAIL) ?? tail;
+    if (!stands(end, n?.[0])) continue;
+    if (p !== undefined) out[k - 1] = p;
+    if (n !== undefined) out[k + 1] = n;
+    return end;
+  }
+  return undefined;
 }
 
 /** Characters of the text before a piece that flanking looks at. */
