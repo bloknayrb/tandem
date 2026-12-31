@@ -110,7 +110,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/documents/open.ts": {
-      "lines": 1729,
+      "lines": 1726,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/documents/reload-remap.ts": {
@@ -166,7 +166,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/mcp/document-service.ts": {
-      "lines": 1963,
+      "lines": 1940,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/mcp/document.ts": {
@@ -186,7 +186,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/session/manager.ts": {
-      "lines": 1616,
+      "lines": 1613,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/shared/sse-consumer.ts": {

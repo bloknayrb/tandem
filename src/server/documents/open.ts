@@ -101,6 +101,7 @@ import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
 import { reconcileAnnotationKeys } from "../annotations/key-identity.js";
 import { trustScratchpadThreadFields } from "../annotations/thread-answers-trust.js";
 import { getAdapter, type Prepared, readsBytes } from "../file-io/index.js";
+import { assertNoLinkLeadsAway, assertSafePathPrefix } from "../file-io/screened-real-path.js";
 import { expandShortNames } from "../file-io/short-names.js";
 import { detectFormat, docIdFromPath, extractText } from "../mcp/document-model.js";
 import { injectTutorialSeedsIfWelcome } from "../mcp/tutorial-annotations.js";
@@ -835,12 +836,6 @@ export async function openScratchpadAs(
   return { ...buildResult(doc, base), kind: "fresh" };
 }
 
-/** Throw INVALID_PATH if `p` carries a UNC / extended-length / device prefix. */
-function assertSafePathPrefix(p: string): void {
-  const reason = rejectUnsafeWindowsPrefix(p);
-  if (reason) throw Object.assign(new Error(reason), { code: "INVALID_PATH" });
-}
-
 /**
  * The synchronous front of opening a file: the caller's path to its canonical
  * form, with every unsafe-prefix screen applied. Throws `INVALID_PATH`.
@@ -879,6 +874,8 @@ function resolveOpenTarget(filePath: string): { resolved: string; legacyPath?: s
 
   let resolved = path.resolve(filePath);
   assertSafePathPrefix(resolved);
+  // `realpathSync` follows a link before it reads where the link points.
+  assertNoLinkLeadsAway(resolved);
 
   let canonical = true;
   try {
