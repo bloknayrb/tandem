@@ -5,14 +5,36 @@
 }
 :root[data-theme="console"] {
   --console-band: 32px;
-  --console-inset: clamp(6px, 1.1vw, 16px);
+  --console-edge: clamp(6px, 1.1vw, 16px);
+  --console-inset: var(--console-edge);
   --tandem-status-clearance: 70px;
-  --tandem-status-clearance-total: calc(var(--tandem-status-clearance) + var(--tandem-space-3));
+  /* In a narrow window the bar can take more rows: console-bar-height.ts. */
+  --tandem-status-clearance-total: calc(
+    max(var(--tandem-status-clearance), var(--console-bar-height, 0px)) +
+    var(--tandem-space-3)
+  );
 }
 :root[data-theme="console"] [data-tandem-mode] {
-  --console-col: min(var(--console-width, 200px), calc(42vw - 40px), max(200px, 100vw - 670px));
+  --console-width-free: min(
+    var(--console-width, 200px),
+    calc(42vw - 40px),
+    max(200px, 100vw - 670px - var(--console-keys-space, 0px))
+  );
+  --console-col: var(--console-width-free);
   padding-inline: var(--console-inset);
   box-sizing: border-box;
+}
+/* The left column starts and ends on whole screen pixels. A browser rounds a box
+   to the nearest one but a border down, and the corners below are borders: with a
+   part of a pixel left over, a corner and the block under it end one apart.
+   `--console-screen-px` is from useTheme.svelte.ts. */
+@supports (width: round(down, 1px, 1px)) {
+  :root[data-theme="console"] {
+    --console-inset: round(var(--console-edge), var(--console-screen-px, 1px));
+  }
+  :root[data-theme="console"] [data-tandem-mode] {
+    --console-col: round(down, var(--console-width-free), var(--console-screen-px, 1px));
+  }
 }
 :where(:root[data-theme="console"]) :is(button, input, select, textarea) {
   font-family: var(--tandem-font-sans);
@@ -43,7 +65,9 @@
    The clip also takes the open end's last pixel, where a border that isn't there
    still leaves a faint line. */
 :root[data-theme="console"] :is(.title-bar-spacer-fixed, .console-elbow) {
-  --leg: min(var(--console-col), calc(42vw - 40px));
+  /* A border is rounded down, so a whole number of screen pixels that comes out a
+     hair short would lose one. Less than half a pixel more prevents that. */
+  --leg: calc(var(--console-col) + var(--console-screen-px, 1px) * 0.4);
   --outer: 60px;
 }
 :root[data-theme="console"] .title-bar-spacer-fixed {
@@ -495,12 +519,7 @@
   box-shadow: inset 6px 0 var(--tandem-lcars-ink);
 }
 :root[data-theme="console"]
-  :is(
-    .dm-item,
-    .menu-wrap .mi,
-    .settings-modal-nav-btn,
-    [data-testid="status-word-count"]
-  ):focus-visible {
+  :is(.dm-item, .menu-wrap .mi, .settings-modal-nav-btn, button.console-cell):focus-visible {
   outline: 2px solid var(--tandem-lcars-ink);
   outline-offset: -4px;
 }
@@ -668,18 +687,6 @@
   border-radius: 0 !important;
   /* A lit lamp needs a dark cell: on the bright key no state's colour shows. */
   box-shadow: 0 0 0 3px var(--tandem-lcars-ink);
-}
-:root[data-theme="console"] .status-dock [data-testid="status-word-count"] {
-  padding: 0 10px !important;
-  background: var(--tandem-lcars-blue) !important;
-  color: var(--tandem-lcars-ink) !important;
-  height: var(--console-band);
-  font-weight: 700 !important;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-:root[data-theme="console"] .status-dock .tandem-status-pill {
-  text-transform: uppercase;
 }
 @media (forced-colors: none) {
   :is(.console-readout i, .rail-tab.on, .console-footer button):where([data-theme="console"] *) {
@@ -892,6 +899,9 @@
 :root[data-theme="console"] .brand-theme-sw[data-theme-swatch="warm"] {
   --band: var(--tandem-lcars-tan);
 }
+:root[data-theme="console"] .brand-theme-sw[data-console-swatch="slate"] {
+  --band: var(--tandem-lcars-blue);
+}
 :root[data-theme="console"] .brand-theme-sw.on {
   --band: var(--tandem-lcars-orange);
 }
@@ -902,6 +912,23 @@
   border: 0 solid var(--band);
   border-width: 11px 5px;
   border-radius: 0;
+}
+:root[data-theme="console"] .brand-theme-sw[data-console-swatch] .brand-theme-dot {
+  background: var(--band);
+}
+/* The first heading turns the menu's corner. This one sits on the straight. */
+:root[data-theme="console"] .brand-theme-grid ~ .brand-menu-heading {
+  font-size: 16px;
+}
+:root[data-theme="console"] .brand-theme-grid ~ .brand-menu-heading::before {
+  flex: none;
+  width: var(--spine);
+  height: 24px;
+  border-radius: 0;
+  background: currentColor;
+}
+:root[data-theme="console"] .brand-theme-grid ~ .brand-menu-heading::after {
+  display: none;
 }
 :root[data-theme="console"] .brand-theme-label,
 :root[data-theme="console"] .brand-menu-item > span,
@@ -1080,6 +1107,8 @@
   margin-block-start: 0;
 }
 :root[data-theme="console"] .status-dock {
+  /* No pill in the bar, whatever state it is in. */
+  --tandem-r-pill: 0px;
   position: fixed;
   bottom: var(--tandem-space-3);
   left: var(--console-inset);
@@ -1161,7 +1190,9 @@
   height: var(--console-band);
   padding: 0;
   border: 0;
-  background: var(--tandem-lcars-bluegrey);
+  /* Two blocks with a cut between them. The thumb, which wants no gap, is unused. */
+  gap: 4px;
+  background: transparent;
   border-radius: 0;
 }
 :root[data-theme="console"] .mode-toggle .thumb {
@@ -1169,14 +1200,11 @@
 }
 :root[data-theme="console"] .mode-toggle button.on {
   background: var(--tandem-lcars-orange);
-  border-radius: 0;
-}
-:root[data-theme="console"] .mode-toggle button + button {
-  border-left: 4px solid var(--tandem-lcars-ink);
 }
 :root[data-theme="console"] .mode-toggle button {
+  background: var(--tandem-lcars-bluegrey);
   color: var(--tandem-lcars-ink);
-  font-size: 14px;
+  font: 700 14px / 1.25 var(--tandem-font-sans);
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
@@ -1203,33 +1231,97 @@
   gap: 4px !important;
   flex-wrap: wrap;
 }
-:root[data-theme="console"] .status-dock .status-dot + .status-label-fade {
-  color: var(--tandem-lcars-ink) !important;
-}
-:root[data-theme="console"] .status-dock .status-sync,
-:root[data-theme="console"] .status-dock .status-ai-indicator {
+/* Every item in the bar is a flat block of the bar's height: `console-cell` in
+   the markup, and `--cell` for its color. An item without the class keeps the
+   other themes' pill or bare text; `tests/client/console-status-cells.svelte.test.ts`
+   fails on one. Inside it everything is ink: some of the items bring an inline
+   color made for a dark ground, hence `!important`. */
+:root[data-theme="console"] .status-dock .console-cell {
+  --cell: var(--tandem-lcars-tan);
   box-sizing: border-box;
-  min-height: var(--console-band);
-  max-width: 100%;
-  padding: 0 8px;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  border: none;
+  min-width: 0;
+  min-height: var(--console-band);
+  max-width: 100%;
+  margin: 0;
+  padding: 0 10px !important;
+  border: 0;
   border-radius: 0;
-  background: var(--tandem-lcars-tan);
-  color: var(--tandem-lcars-ink);
+  background: var(--cell) !important;
+  font: 700 14px / 1.25 var(--tandem-font-sans) !important;
+  text-transform: uppercase;
+  text-decoration: none;
+  white-space: nowrap;
+}
+:root[data-theme="console"] .status-dock .console-cell,
+:root[data-theme="console"] .status-dock .console-cell * {
+  color: var(--tandem-lcars-ink) !important;
+}
+:root[data-theme="console"] .status-dock .console-cell--words {
+  --cell: var(--tandem-lcars-blue);
+}
+:root[data-theme="console"] .status-dock .console-cell--key {
+  --cell: var(--tandem-lcars-bluegrey);
+}
+:root[data-theme="console"] .status-dock .console-cell--ai {
+  --cell: var(--tandem-lcars-lilac);
+}
+:root[data-theme="console"] .status-dock .console-cell--working {
+  --cell: var(--tandem-author-claude);
+}
+:root[data-theme="console"] .status-dock .console-cell--warning {
+  --cell: var(--tandem-warning);
+}
+:root[data-theme="console"] .status-dock .console-cell--error {
+  --cell: var(--tandem-lcars-red);
+}
+/* The two that can be long. */
+:root[data-theme="console"] .status-dock :is(.status-sync, .status-ai-indicator) {
   white-space: normal;
 }
-/* A button when there is something to do, which brings its own margin and case. */
-:root[data-theme="console"] .status-dock .status-ai-indicator,
-:root[data-theme="console"] .status-dock .status-ai-indicator:is(button):hover {
-  margin: 0;
-  background: var(--tandem-lcars-lilac);
-  text-transform: uppercase;
+/* A folder's name, or words your AI wrote: never in capitals. */
+:root[data-theme="console"] .status-dock .console-as-written {
+  text-transform: none;
 }
-:root[data-theme="console"] .status-dock .status-ai-indicator .status-label-fade {
-  color: var(--tandem-lcars-ink) !important;
+:root[data-theme="console"] .status-dock .drift-pill .console-as-written {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:root[data-theme="console"] .status-dock .drift-wrap {
+  min-width: 0;
+  max-width: 100%;
+}
+:root[data-theme="console"] .status-dock .drift-ic {
+  flex: none;
+}
+:root[data-theme="console"] .status-dock .claude-working-dot {
+  background: var(--tandem-lcars-ink);
+}
+/* The console's own typeface draws a multiplication sign the size of a dot. */
+:root[data-theme="console"] .status-dock .status-launcher-down-dismiss {
+  flex: none;
+  width: var(--console-band);
+  justify-content: center;
+  padding: 0 !important;
+  font:
+    400 24px / 1 system-ui,
+    sans-serif !important;
+}
+/* Why an edit button didn't work: a sentence, so it stays as written. */
+:root[data-theme="console"] .status-dock .failure:not(:empty) {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  min-height: var(--console-band);
+  padding: 0 8px;
+  border-left: 8px solid var(--tandem-lcars-red);
+  overflow-wrap: anywhere;
+}
+/* In the page for screen readers, but not an item with a gap of its own. */
+:root[data-theme="console"] .status-dock .failure:empty {
+  position: absolute;
 }
 :root[data-theme="console"] .status-dock [data-testid="status-ai-session-count"] {
   white-space: nowrap;
@@ -1248,7 +1340,7 @@
   color: var(--tandem-lcars-ink);
   height: var(--console-band);
   text-transform: uppercase;
-  font-size: 14px;
+  font: 700 14px / 1.25 var(--tandem-font-sans);
 }
 :root[data-theme="console"] .activity-anchor .pill-row .chev {
   color: var(--tandem-lcars-ink);
@@ -1901,11 +1993,12 @@
   }
 }
 @media (max-width: 900px) {
-  :root[data-theme="console"] .status-dock {
-    right: var(--console-inset);
+  /* Room for one more item before the bar starts a second row. */
+  :root[data-theme="console"] .status-dock .console-cell {
+    padding-inline: 6px !important;
   }
-  :root[data-theme="console"] .activity-anchor {
-    bottom: calc(var(--tandem-space-3) + var(--console-band) + 5px);
+  :root[data-theme="console"] .mode-toggle button {
+    padding-inline: 8px;
   }
   :root[data-theme="console"] .tandem-fmtbar-wrap {
     --key-size: 27px;
@@ -2389,7 +2482,8 @@
     :where(.art-root button:not(.art-toggle)),
     .rail-tab,
     .tandem-toolbar-ctl,
-    .chat-send-btn
+    .chat-send-btn,
+    button.console-cell
   ):hover:not(:disabled, [aria-disabled="true"]) {
   filter: brightness(1.15);
 }
@@ -2411,7 +2505,8 @@
     .mode-toggle button,
     .settings-modal-nav-btn,
     .dm-item,
-    .menu-wrap .mi
+    .menu-wrap .mi,
+    button.console-cell
   ):active:not(:disabled, [aria-disabled="true"]) {
   filter: brightness(1.3);
 }
@@ -2488,6 +2583,9 @@
   :root[data-theme="console"] .outline-item {
     border-left-width: 0 !important;
   }
+  :root[data-theme="console"] .status-dock .console-cell {
+    border: 1px solid CanvasText !important;
+  }
   :root[data-theme="console"] :is(button, [role="tab"]):focus-visible {
     outline: 2px solid Highlight !important;
   }
@@ -2523,11 +2621,6 @@
 }
 :root[data-theme="console"] .selection-popup .popup-swatch-tray {
   order: 1;
-}
-:root[data-theme="console"] .status-dock .status-warning-pill {
-  background: var(--tandem-lcars-tan);
-  color: var(--tandem-lcars-ink);
-  border-radius: 0;
 }
 :root[data-theme="console"] .status-dock .status-faint {
   opacity: 1;
@@ -2567,7 +2660,6 @@
   }
   :root[data-theme="console"] .status-dock {
     padding-left: 0;
-    right: var(--console-inset);
     bottom: 4px;
   }
   :root[data-theme="console"] .console-elbow::before,
@@ -2575,7 +2667,7 @@
     display: none;
   }
   :root[data-theme="console"] .activity-anchor {
-    bottom: 44px;
+    bottom: 4px;
   }
   :root[data-theme="console"] .status-dock .model-chip {
     max-width: 70px;

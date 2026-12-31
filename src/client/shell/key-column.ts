@@ -66,7 +66,9 @@ export function keyColumn(_node: HTMLElement) {
           width: window.innerWidth,
           height: window.innerHeight,
           bannerBottom: px("--tandem-banner-stack-bottom"),
-          footer: px("--tandem-status-clearance") + px("--tandem-space-3"),
+          footer:
+            Math.max(px("--tandem-status-clearance"), px("--console-bar-height")) +
+            px("--tandem-space-3"),
         },
         showing,
       );
@@ -77,7 +79,7 @@ export function keyColumn(_node: HTMLElement) {
   }
 
   update();
-  // The banner height, theme and density are all published as attributes here.
+  // The banner and bar heights, theme and density are all published as attributes here.
   const observer = new MutationObserver(update);
   observer.observe(root, { attributeFilter: ["style", "data-theme", "data-density"] });
   window.addEventListener("resize", update);
