@@ -1490,8 +1490,7 @@ function sendChatMessage(text: string): boolean {
   // Defence in depth: the composer is disabled while the AI is off (#1521).
   if (licenseStore.ui.aiOff) return false;
   const { documentId, anchor } = railContent.chatContext();
-  const sent = chatState.send(text, documentId ?? undefined, anchor);
-  if (!sent) return false;
+  if (!chatState.send(text, documentId ?? undefined, anchor)) return false;
   railContent.setCapturedAnchor(null);
   // Before the dispatch below, whose no-agent toast reads it (#2196).
   claudeControls.resume.noteSent();
