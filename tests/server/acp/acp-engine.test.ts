@@ -336,6 +336,17 @@ describe.skipIf(!realReaperBuilt()).each<Agent>(["opencode", "codex"])(
         await eventually(() => expect(prompts()).toHaveLength(1));
       });
 
+      it("says that it waits for the setup window, and for nothing else that way", async () => {
+        gates.walkthroughPending = true;
+        create({});
+        expect(sup.status()).toMatchObject({ state: "stopped", waitsForSetup: true });
+        delete gates.walkthroughPending;
+        gates.storeReadOnly = true;
+        expect(sup.status()).not.toHaveProperty("waitsForSetup");
+        delete gates.storeReadOnly;
+        expect(sup.status()).not.toHaveProperty("waitsForSetup");
+      });
+
       it("a run whose connection is gone is stopped, and the next message starts another", async () => {
         create({});
         sup.gateOpened();

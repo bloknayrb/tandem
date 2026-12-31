@@ -875,7 +875,14 @@ describe("ACP pure view helpers & App wiring pins", () => {
     expect(acpStatusView(makeStatus({ state: "starting" }), 0, true)?.tone).toBe("busy");
     expect(acpStatusView(makeStatus({ state: "unlicensed" }), 0, true)?.tone).toBe("muted");
     expect(acpStatusView(makeStatus({ state: "error" }), 0, true)?.tone).toBe("error");
-    expect(acpStatusView(makeStatus({ state: "stopped" }), 0, true)?.tone).toBe("muted");
+    const stopped = (over: Partial<AcpStatusResponse> = {}) =>
+      acpStatusView(makeStatus({ state: "stopped", ...over }), 0, true);
+    expect(stopped()).toMatchObject({ tone: "muted", detail: "It starts when you write to it." });
+    // Writing to it starts nothing before the first setup is finished.
+    expect(stopped({ waitsForSetup: true })?.detail).toBe(
+      "It can start once you finish setting up Tandem.",
+    );
+    expect(stopped({ waitsForSetup: true, startMode: "off" })?.detail).toContain("in Settings");
     expect(acpStatusView(makeStatus({ state: "busy" }), 2, true)).toMatchObject({
       label: "OpenCode · 2 permissions",
       tone: "attention",

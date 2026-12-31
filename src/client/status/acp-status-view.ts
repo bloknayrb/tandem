@@ -36,7 +36,13 @@ type StateView = Pick<AcpStatusBadgeView, "label" | "detail" | "tone">;
 const stopped = (status: AcpStatusResponse, name: string): StateView =>
   status.startMode === "off"
     ? { label: `${name} off`, detail: `Turn ${name} on in Settings.`, tone: "muted" }
-    : { label: `${name} stopped`, detail: "It starts when you write to it.", tone: "muted" };
+    : {
+        label: `${name} stopped`,
+        detail: status.waitsForSetup
+          ? "It can start once you finish setting up Tandem."
+          : "It starts when you write to it.",
+        tone: "muted",
+      };
 
 const STATE_VIEWS: Record<
   AcpSupervisorState,
