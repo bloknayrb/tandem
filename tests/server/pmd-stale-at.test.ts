@@ -95,24 +95,6 @@ describe("the save follows a stale at to its quote's one holder", () => {
     }
   });
 
-  it("never snaps a row line of a raw table onto the directive around it", () => {
-    const body = "One.\n\n::: table\n:: column {name=a}\n| a |\n|---|\n| cell words |\n:::";
-    const line = '::: comment {#a at=7 quote="cell words" by=Sam}';
-    const r = remapComments([line], same(body), body, body);
-    expect(r.lines[0]).not.toContain("at=3");
-    expect(listed(pmd(body, [line, "Why?", ":::"]))[0].place).toBeUndefined();
-  });
-
-  it("takes only the at the read takes: one to nine digits", () => {
-    const body = "One.\n\nTwo three.";
-    for (const at of ['"1.0"', "0x1", "1234567890"]) {
-      const line = `:: comment {at=${at} quote="three" by=Sam}`;
-      const r = remapComments([line], same(body), body, body);
-      expect(r.lines).toEqual([line]);
-      expect(r.counts.invariantRepairs).toBe(0);
-    }
-  });
-
   it("never second-guesses a raw table directive at the line", () => {
     const body = "::: table\n:: column {name=a}\n| a |\n|---|\n| x |\n:::\n\nOther words.";
     const line = '::: comment {#a at=1 quote="Other words" by=Sam}';

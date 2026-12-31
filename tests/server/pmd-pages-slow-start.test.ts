@@ -76,29 +76,29 @@ describe("a pages worker slow to start", () => {
     expect((err as PmdPagesError).failure).toBe("unavailable");
   });
 
-  it("a layout that ran out of time is refused at once for the same input, for a while", {
+  it("a layout that ran out of time twice is refused at once for the same input, for a while", {
     timeout: 30_000,
   }, async () => {
     answerInit = true;
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     const text = "%PMD-0.1\n%PMD:body\nbig\n%PMD:end\n";
-    const first = layOut("big", text);
-    await postedCount(2); // init, then the layout
-    await vi.advanceTimersByTimeAsync(LAYOUT_TIME_LIMIT_MS + 1);
-    expect(await failureOf(first)).toBe("time");
-    // The same input: refused with nothing sent to a worker.
+    /** One real try: a worker started (init) and given the layout, which runs out. */
+    const tries = async (key: string, sent: number) => {
+      const job = layOut(key, text);
+      await postedCount(sent);
+      await vi.advanceTimersByTimeAsync(LAYOUT_TIME_LIMIT_MS + 1);
+      expect(await failureOf(job)).toBe("time");
+    };
+    await tries("big", 2);
+    // Once is not enough (a laptop asleep mid-layout): it is tried again.
+    await tries("big", 4);
+    // Twice: the same input is refused with nothing sent to a worker.
     expect(await failureOf(layOut("big", text))).toBe("time");
-    expect(posted).toHaveLength(2);
+    expect(posted).toHaveLength(4);
     // Other input is tried.
-    const other = layOut("other", text);
-    await postedCount(4);
-    await vi.advanceTimersByTimeAsync(LAYOUT_TIME_LIMIT_MS + 1);
-    expect(await failureOf(other)).toBe("time");
+    await tries("other", 6);
     // And the same input again, ten minutes on.
     vi.setSystemTime(Date.now() + 10 * 60_000 + 1);
-    const again = layOut("big", text);
-    await postedCount(6);
-    await vi.advanceTimersByTimeAsync(LAYOUT_TIME_LIMIT_MS + 1);
-    expect(await failureOf(again)).toBe("time");
+    await tries("big", 8);
   });
 });
