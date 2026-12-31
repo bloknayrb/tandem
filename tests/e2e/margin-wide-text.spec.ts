@@ -118,8 +118,9 @@ for (const width of [1440, 1920]) {
     const beside = await text();
     expect(beside).toBeGreaterThan(847);
     expect(beside).toBeLessThan(1100);
-    // The cards take what the text gave up, not the smallest width they can have.
-    expect(await widthOf(page, "[data-testid='margin-column-right']")).toBeGreaterThan(330);
+    // The cards take what the text gave up, not the 240px they have at least. How much
+    // that is depends on the width of a digit, which differs by machine (328 on GitHub at 1440).
+    expect(await widthOf(page, "[data-testid='margin-column-right']")).toBeGreaterThan(300);
 
     await mcp.callTool("tandem_resolveAnnotation", { id, action: "dismiss" });
     await expect.poll(text).toBe(stage);
