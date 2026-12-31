@@ -22,6 +22,7 @@ import {
 } from "./block-starts.js";
 import { htmlBlockStart } from "./html.js";
 import { OBJECT_CHAR, parseInlines } from "./inlines.js";
+import { isBlank, isSpaceOrTab, trimBlanks, trimStartBy } from "./space.js";
 import {
   alignOf,
   isDelimiterLine,
@@ -101,7 +102,7 @@ function tooBig(lines: string[]): boolean {
 
 /** The caption's text, or null when it holds HTML (invalid, SPEC 4, as in a cell). */
 function captionText(lines: string[]): string | null {
-  const read = parseInlines(lines.join(" ").trim());
+  const read = parseInlines(trimBlanks(lines.join(" ")));
   return read.html.length > 0 ? null : read.text;
 }
 
@@ -188,8 +189,8 @@ function frameOf(text: string): Frame | null {
   let offset = 0;
   for (const line of raw) {
     // Every line de-indented by the first line's indentation, or it isn't one table.
-    const blank = line.trim() === "";
-    if (!blank && line.slice(0, indent).trim() !== "") return null;
+    const blank = isBlank(line);
+    if (!blank && !isBlank(line.slice(0, indent))) return null;
     lines.push({ text: blank ? "" : line.slice(indent), at: offset + (blank ? 0 : indent) });
     offset += line.length + 1;
   }
@@ -293,7 +294,7 @@ function frameLine(frame: Frame, w: Walk, text: string, at: number): boolean {
   if (!w.inCaption && ++w.paragraphs > 1) return false;
   w.inCaption = true;
   if (w.stage === "columns") w.stage = "before";
-  frame.caption.push(text.trim());
+  frame.caption.push(trimBlanks(text));
   return true;
 }
 
@@ -344,8 +345,8 @@ interface RawCell {
 function cellsOf(row: Row, line: string, lineAt: number, texts: string[]): RawCell[] {
   const starts = cellStarts(line);
   return row.cells.map((c, i) => {
-    const lead = c.length - c.trimStart().length;
-    const raw = c.trim();
+    const lead = c.length - trimStartBy(c, isSpaceOrTab).length;
+    const raw = trimBlanks(c);
     return { raw, text: shownText(raw, texts[i] ?? ""), at: lineAt + (starts[i] ?? 0) + lead };
   });
 }

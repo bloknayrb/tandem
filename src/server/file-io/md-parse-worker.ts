@@ -58,7 +58,7 @@ interface Limits {
 
 export type WorkerRequest =
   | ({ kind: "md"; text: string; math: boolean; evenTables: boolean } & Limits)
-  | ({ kind: "pmd-load"; text: string; maxBlocks: number } & Limits)
+  | ({ kind: "pmd-load"; text: string; maxBlocks: number; asBefore8?: boolean } & Limits)
   | ({ kind: "pmd-view"; text: string } & Limits)
   | ({ kind: "pmd-comments"; text: string; editedJson: string } & Limits)
   | ({
@@ -217,7 +217,7 @@ function overLimit(tree: Root, limits: { maxDepth: number; maxBlocks: number }) 
 
 function pmdLoad(message: Extract<WorkerRequest, { kind: "pmd-load" }>): WorkerReply {
   try {
-    const loaded = loadPmd(message.text);
+    const loaded = loadPmd(message.text, { asBefore8: message.asBefore8 });
     const reason = overLimit(loaded.tree, message);
     if (reason) return { ok: false, reason };
     const payload: PmdLoadPayload = {

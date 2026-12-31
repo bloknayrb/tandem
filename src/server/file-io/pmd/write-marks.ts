@@ -8,6 +8,7 @@
 
 import type { PhrasingContent } from "mdast";
 import { matchLabel } from "../../../shared/pmd/refs.js";
+import { isAnySpace } from "../../../shared/pmd/space.js";
 
 /**
  * Do the written parts end in a `!` that no backslash escapes? An even run of
@@ -76,15 +77,68 @@ export function unflankedMarks(
   out.forEach((w, k) => {
     const inner = inners[k];
     const ch = nodes[k]?.type === "delete" ? "~" : "*";
-    const flank = inner !== null && inner !== w ? markFlanks(w, ch, tail, after[k]) : "yes";
-    if (flank === "no" || (flank === "joins" && !rejoins(k))) {
+    if (inner === null || inner === w) {
+      tail = (tail + w).slice(-TAIL);
+      return;
+    }
+    const stands = (before: string, next = after[k]) => {
+      const fit = markFit(w, ch, before, next);
+      return fit.opens && fit.closes && (!fit.joins || rejoins(k));
+    };
+    const spelled = stands(tail) ? tail : spellBeside(out, nodes, k, tail, stands);
+    if (spelled === undefined) {
       out[k] = escapeJoins(inner as string, nodes, k);
       escapeBangBefore(out, k);
       report.droppedMarks = true;
-    }
+    } else tail = spelled;
     // Enough characters to judge the last one and the escapes before it.
     if (out[k] !== "") tail = (tail + out[k]).slice(-TAIL);
   });
+}
+
+/**
+ * What JavaScript counts as white space and SPEC 3.3 does not (`\v`, U+2028,
+ * U+2029, U+FEFF). The hoisting in `normalize.ts` moves it out of a mark, and there
+ * a run of `*` against punctuation does not flank (`<U+FEFF>**(a)**`). Written by its
+ * number it does: the `;` or `&` is punctuation. A letter there is left for the save
+ * to refuse, which tells the user to put a space in; this they could not see.
+ */
+const isOddSpace = (c: string) => isAnySpace(c) && !WS.test(c);
+const byNumber = (c: string) => `&#x${c.charCodeAt(0).toString(16).toUpperCase()};`;
+
+const isOddText = (node: PhrasingContent | undefined, c: string) =>
+  node?.type === "text" && isOddSpace(c);
+
+/**
+ * Write such a character straight before or after mark `k` by its number, if the mark
+ * `stands` there then. The end of the text before the mark, or `undefined` if it does not.
+ */
+function spellBeside(
+  out: string[],
+  nodes: PhrasingContent[],
+  k: number,
+  tail: string,
+  stands: (before: string, next?: string) => boolean,
+): string | undefined {
+  const [prev, next] = [out[k - 1] ?? "", out[k + 1] ?? ""];
+  const last = isOddText(nodes[k - 1], prev.slice(-1));
+  const first = isOddText(nodes[k + 1], next.slice(0, 1));
+  const spelledPrev = last ? prev.slice(0, -1) + byNumber(prev.slice(-1)) : undefined;
+  const spelledNext = first ? byNumber(next[0]) + next.slice(1) : undefined;
+  // One of them if that will do. In place first, as `stands` may read the pieces.
+  for (const [p, n] of [
+    [spelledPrev, undefined],
+    [undefined, spelledNext],
+    [spelledPrev, spelledNext],
+  ]) {
+    if (p !== undefined) out[k - 1] = p;
+    if (n !== undefined) out[k + 1] = n;
+    const end = p?.slice(-TAIL) ?? tail;
+    if (stands(end, n?.[0])) return end;
+    if (p !== undefined) out[k - 1] = prev;
+    if (n !== undefined) out[k + 1] = next;
+  }
+  return undefined;
 }
 
 /** Characters of the text before a piece that flanking looks at. */
@@ -98,19 +152,21 @@ function endsWithBare(text: string, ch: string): boolean {
   return (text.length - 2 - k) % 2 === 0;
 }
 
+/** How a mark's runs stand where they are written (`markFit`). */
+interface Fit {
+  opens: boolean;
+  closes: boolean;
+  joins: boolean;
+}
+
 /**
  * Do a mark's `ch` runs (`*`, or `~` for struck text) open and close where
  * they stand, with `tail` the text before it and `next` the first character
- * after it? "joins" when they would, but one touches a neighbour's run
- * (`**a***b*`): the two then read as one run, which may still split as
- * written, so the caller reads them back.
+ * after it? `joins` when one touches a neighbour's run (`**a***b*`): the two
+ * then read as one run, which may still split as written, so the caller reads
+ * them back.
  */
-function markFlanks(
-  w: string,
-  ch: string,
-  tail: string,
-  next: string | undefined,
-): "yes" | "no" | "joins" {
+function markFit(w: string, ch: string, tail: string, next: string | undefined): Fit {
   // Flanking is judged on whole delimiter runs: a mark around a mark
   // (`***x***`) is one run of three on each side.
   const lead = w.indexOf(ch);
@@ -127,8 +183,11 @@ function markFlanks(
   const joinsAfter = end === w.length - 1 && next === ch;
   const inside = firstChar(w.slice(open));
   const insideEnd = lastChar(w.slice(0, close + 1));
-  if (!flanks(before, inside) || !flanks(after, insideEnd)) return "no";
-  return joinsBefore || joinsAfter ? "joins" : "yes";
+  return {
+    opens: flanks(before, inside),
+    closes: flanks(after, insideEnd),
+    joins: joinsBefore || joinsAfter,
+  };
 }
 
 /**

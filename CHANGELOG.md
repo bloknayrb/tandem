@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Saving a `.pmd` no longer takes no-break spaces out of its tables.** When you changed one cell, every cell of that table lost the no-break spaces and other special spaces at its start and end, and Tandem didn't say so. They now stay, and so does a cell that holds nothing else, in a Markdown table too. A `.pmd` with such a character next to bold text could also refuse to save; it now saves.
 - **When Codex or OpenCode asks to save, the card says what Deny does.** Tandem saves Markdown and plain-text files by itself about once a minute, so a change you had already allowed still reached the file after you denied the save, while Codex said that saving was canceled. The card now says so before you choose, and both are told to say it too, and to ask to save only when you want that. When Tandem saves has not changed.
 - **It is clear why "Allow once" is off.** It turns on when you have seen the whole request, and now the card says that there is more to read. A change of a word or two usually fits without scrolling.
 - **"Allow once" no longer turns on while the chat is behind another tab.** If Codex or OpenCode asked while the chat was behind the **Annotations** tab, a long request counted as read to its end, so **Allow once** was already on when you opened the chat. It also waits a moment when you come back to Tandem from another app, so the click that brings Tandem forward can't allow anything.

@@ -171,3 +171,6 @@ probe/local-model-spike/runs/
 # `capture-part-c-master-record.test.ts`'s output, written beside the committed
 # fixture only when that helper is run (#1123 part B, R0.8).
 tests/server/local-model/__fixtures__/*.captured.json
+
+# Behaviour-case results (scripts/behavior/README.md)
+behavior-results/

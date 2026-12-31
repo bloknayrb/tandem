@@ -35,8 +35,8 @@ import { parseAttrBlock } from "../../../shared/pmd/attrs.js";
 import { readsAsLink } from "../../../shared/pmd/inlines.js";
 import { type RefMap } from "../../../shared/pmd/refs.js";
 import {
-  type CharTest,
   isAnySpace,
+  isBlank,
   isLineSpace,
   isSpaceOrTab,
   replaceBreakRuns,
@@ -90,9 +90,7 @@ export interface NormalizeReport {
 type Place = "para" | "line" | "cell";
 
 function cleanText(raw: string, place: Place): string {
-  const value = lfOnly(raw);
-  if (place !== "para") return replaceBreakRuns(value, isAnySpace, " ");
-  return replaceBreakRuns(value, isLineSpace, "\n");
+  return replaceBreakRuns(lfOnly(raw), isLineSpace, place === "para" ? "\n" : " ");
 }
 
 /** Edge whitespace of a mark is written outside its delimiters (`wrapMark`). */
@@ -296,25 +294,24 @@ function mapsOf(report: NormalizeReport) {
 }
 
 /**
- * Whitespace a block edge loses. A paragraph or heading keeps other Unicode
- * whitespace (a no-break space) at its edges, since the reader strips only
- * spaces and tabs there; a table cell's text is trimmed whole (`table.ts`).
+ * What a block edge loses. A paragraph, a heading and a table's cell keep other
+ * Unicode whitespace (a no-break space) at their edges, since the reader strips
+ * only spaces and tabs there.
  */
-function isEdgeBlank(n: PhrasingContent, ws: CharTest): boolean {
-  if (n.type === "break") return true;
-  return n.type === "text" && trimStartBy(n.value, ws) === "";
+function isEdgeBlank(n: PhrasingContent): boolean {
+  return n.type === "break" || (n.type === "text" && isBlank(n.value));
 }
 
 /** Edge whitespace and hard breaks of a block are not written (`writeParagraph` trims). */
-function trimEdges(nodes: PhrasingContent[], cell = false): PhrasingContent[] {
-  const ws = cell ? isAnySpace : isLineSpace;
+function trimEdges(nodes: PhrasingContent[]): PhrasingContent[] {
   const out = [...nodes];
-  while (out.length > 0 && isEdgeBlank(out[0], ws)) out.shift();
-  while (out.length > 0 && isEdgeBlank(out[out.length - 1], ws)) out.pop();
+  while (out.length > 0 && isEdgeBlank(out[0])) out.shift();
+  while (out.length > 0 && isEdgeBlank(out[out.length - 1])) out.pop();
   const first = out[0];
-  if (first?.type === "text") out[0] = { ...first, value: trimStartBy(first.value, ws) };
+  if (first?.type === "text") out[0] = { ...first, value: trimStartBy(first.value, isLineSpace) };
   const last = out[out.length - 1];
-  if (last?.type === "text") out[out.length - 1] = { ...last, value: trimEndBy(last.value, ws) };
+  if (last?.type === "text")
+    out[out.length - 1] = { ...last, value: trimEndBy(last.value, isLineSpace) };
   return trimAroundBreaks(out);
 }
 
@@ -496,7 +493,7 @@ function block<T extends Nodes>(node: T, report: NormalizeReport, afterBox = fal
   if (node.type === "heading")
     return { ...node, children: headingChildren(node.children, report) } as T;
   if (node.type === "tableCell") {
-    return { ...node, children: trimEdges(phrasing(node.children, "cell", report), true) } as T;
+    return { ...node, children: trimEdges(phrasing(node.children, "cell", report)) } as T;
   }
   if (node.type === "listItem") return listItem(node, report) as T;
   if (node.type === "code") return code(node, report) as T;
