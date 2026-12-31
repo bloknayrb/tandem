@@ -22,6 +22,9 @@ import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
  */
 export const WIN_EXTENDED_DRIVE_RE = /^\\\\\?\\([A-Za-z]:)/;
 
+/** Fixed at load, like the default flavour of `node:path`: the disk has one. */
+const HOST = process.platform;
+
 /** Bounds a link chain, as the kernel's own resolver does. */
 const MAX_LINK_HOPS = 40;
 
@@ -32,7 +35,7 @@ export interface LinkStat {
 }
 
 export interface WalkDeps {
-  /** Path flavour. Defaults to `process.platform`. */
+  /** Path flavour. Defaults to this computer's. */
   platform?: NodeJS.Platform;
   /** `lstat` that never follows. Throws when the path cannot be inspected. */
   lstat?: (p: string) => LinkStat;
@@ -143,7 +146,7 @@ function walkSync(p: string, deps: WalkDeps, exact: boolean): Walked {
       return { err };
     }
   };
-  const steps = walk(p, deps.platform ?? process.platform, exact);
+  const steps = walk(p, deps.platform ?? HOST, exact);
   let step = steps.next();
   while (!step.done) step = steps.next(answer(step.value));
   return step.value;
@@ -182,7 +185,7 @@ export async function linkLeadsAwayAsync(p: string): Promise<boolean> {
       (value: unknown) => ({ value }),
       (err: unknown) => ({ err }),
     );
-  const steps = walk(p, process.platform, false);
+  const steps = walk(p, HOST, false);
   let step = steps.next();
   while (!step.done) step = steps.next(await answer(step.value));
   return refuses(step.value);
