@@ -1,3 +1,4 @@
+import * as Y from "yjs";
 import { API_PMD_PAGE, API_PMD_PAGES } from "../../shared/api-paths.js";
 import { topBlockMap } from "../../shared/pmd/block-map.js";
 import { PMD_EDIT_ON_PAGES, type PmdPagesEngine } from "../../shared/pmd/edit-on-pages.js";
@@ -174,6 +175,26 @@ export function stateVectorParam(sv: Uint8Array): string {
   let bin = "";
   for (const b of sv) bin += String.fromCharCode(b);
   return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/** How often a one-off request is asked again while the server lacks the latest edits. */
+export const BEHIND_TRIES = 10;
+const BEHIND_WAIT_MS = 250;
+export const STILL_BEHIND =
+  "Your latest edits hadn't reached Tandem's server yet. Try again in a moment.";
+
+/** `ask`'s first answer from a server that has every edit in `ydoc`, or "behind" after a few tries. */
+export async function untilCaughtUp<T>(
+  ydoc: Y.Doc,
+  ask: (sv: string) => Promise<T | "behind">,
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+): Promise<T | "behind"> {
+  for (let i = 0; i < BEHIND_TRIES; i++) {
+    const answer = await ask(stateVectorParam(Y.encodeStateVector(ydoc)));
+    if (answer !== "behind") return answer;
+    await wait(BEHIND_WAIT_MS);
+  }
+  return "behind";
 }
 
 /**

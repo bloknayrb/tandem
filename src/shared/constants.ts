@@ -647,6 +647,23 @@ export const AUTO_SAVE_FORMATS: ReadonlySet<string> = new Set(["md", "txt"]);
 export const EXPLICIT_SAVE_FORMATS: ReadonlySet<string> = new Set(["pmd"]);
 
 /**
+ * How this document's edits reach the file on disk: `by-itself` with the next
+ * autosave, `when-asked` only through an explicit save, `never` not at all.
+ * The autosave loop and what a permission card says about it read this one
+ * function. A conflict or a file that is read-only on disk can still hold an
+ * autosave back.
+ */
+export function savingOf(doc: {
+  format: string;
+  source: string;
+  readOnly?: boolean;
+}): "by-itself" | "when-asked" | "never" {
+  if (doc.source !== "file" || doc.readOnly === true) return "never";
+  if (AUTO_SAVE_FORMATS.has(doc.format)) return "by-itself";
+  return EXPLICIT_SAVE_FORMATS.has(doc.format) ? "when-asked" : "never";
+}
+
+/**
  * Every format with SOME path back to disk. `.html` is the one supported format
  * in none — `saveDocumentToDisk` refuses it outright — so "keep my edits" there
  * means "keep them in this session only".
@@ -697,7 +714,7 @@ export function canCompareWithBackups(doc: {
   source: string;
   readOnly?: boolean;
 }): boolean {
-  return canCompareWithDisk(doc) && AUTO_SAVE_FORMATS.has(doc.format);
+  return savingOf(doc) === "by-itself";
 }
 
 /**

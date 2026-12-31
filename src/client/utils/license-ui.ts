@@ -17,6 +17,7 @@
  * (loopback only) used for the "Licensed to {email}" label.
  */
 import {
+  AI_TRIAL_PHRASE,
   type AiRefusalKind,
   formatGraceEndDate,
   type LicenseUnverifiableCode,
@@ -109,6 +110,9 @@ interface LicenseUiFields {
 export type LicenseUi = LicenseUiFields &
   ({ aiNotice: null; aiOff: false } | { aiNotice: AiNotice; aiOff: true });
 
+/** `AI_TRIAL_PHRASE` opening a line. */
+const AI_TRIAL_LABEL = AI_TRIAL_PHRASE.charAt(0).toUpperCase() + AI_TRIAL_PHRASE.slice(1);
+
 function trialDays(state: LicenseStatusResponse): number | null {
   return state.trial?.daysRemaining ?? state.daysRemaining ?? null;
 }
@@ -162,7 +166,10 @@ export function deriveLicenseUi(state: LicenseStatusResponse | null): LicenseUi 
       aiOff: false,
       showTrialBanner: true,
       trialDaysRemaining: days,
-      statusLabel: days != null ? `Trial — ${days} day${days === 1 ? "" : "s"} left` : "Trial",
+      statusLabel:
+        days != null
+          ? `${AI_TRIAL_LABEL} — ${days} day${days === 1 ? "" : "s"} left`
+          : AI_TRIAL_LABEL,
     };
   }
 

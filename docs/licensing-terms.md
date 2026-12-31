@@ -45,7 +45,7 @@ Stated as the code behaves, not as marketing:
 | **Right to run** | Perpetual. The run gate checks the Ed25519 signature only (`verifyLicenseSignature`, never the expiry date), so a paid licence runs **forever** — including after any update window ends (only a hand-signed key has one), and including after a refund. |
 | **Updates** | All future updates included, with no guarantee that any will be released (decided 2026-10-09, A5). Paid and grandfathered keys alike are issued with `expiresAt` / `updateWindowEnd` null. There is no renewal product (B6). |
 | **Activation** | Fully offline. No server contact, no activation call, no device count, no seat check. |
-| **Devices and people per key** | Not limited by `LICENSE` and not enforced in the code. `LICENSE` sets no device count and does not tie a key to one person, and customer copy states no device or person count (decided 2026-10-15); checkout copy is still to state its one exclusion, until a commercial SKU exists: a shared or hosted deployment (tracked in [licensing-operations.md §8](licensing-operations.md#8-pre-launch-gate-all-of-these-before-a-stranger-can-pay); Terms §4 states it). See §2. |
+| **Devices and people per key** | Not limited by `LICENSE` and not enforced in the code. `LICENSE` sets no device count and does not tie a key to one person, and customer copy states no device or person count (decided 2026-10-15); checkout copy states its one exclusion, until a commercial SKU exists: a shared or hosted deployment (/buy and Terms §4 both state it). See §2. |
 | **Transfer** | Not restricted (left out of the terms by decision, 2026-10-09). |
 | **Organisational use** | Each production use must be personal use or individual self-hosting, which `LICENSE` defines as one natural person's. An employee using Tandem for their own work is inside; a deployment one installation serves to several people is not. See §2. |
 
@@ -64,7 +64,7 @@ for clients, and "individual self-hosting" is one natural person running Tandem
 on a device that person controls, for that person's use only. For v1.0 and later
 the grant runs for 14 days from first launch, then for as long as the person holds
 a key, and without a key for use that leaves out the AI features. This wording
-first ships in v0.29: v0.26 to v0.28 carry the earlier wording in
+first shipped in v0.29: v0.26 to v0.28 carry the earlier wording in
 their own `LICENSE`.
 
 **Employees are inside** (decision A1, 2026-10-09). The definitions say nothing
@@ -82,9 +82,8 @@ this pipeline cannot issue one.
 people or devices one key serves: clause (b) asks only that the user hold "a
 license key the Licensor issued". A per-key clause was drafted and declined so
 that the licence stays plain. Customer copy therefore states no device or
-person count. Checkout copy is still to state its one exclusion, until a
-commercial SKU exists: a shared or hosted deployment (below; tracked in
-[licensing-operations.md §8](licensing-operations.md#8-pre-launch-gate-all-of-these-before-a-stranger-can-pay)). Each use must still be one natural person's
+person count. Checkout copy states its one exclusion, until a
+commercial SKU exists: a shared or hosted deployment (below). Each use must still be one natural person's
 (personal use or individual self-hosting).
 
 The failure mode for that case is worse than a loud error. `issue()` hardcodes
@@ -141,7 +140,8 @@ software's own licence doesn't grant is the worst version of this problem.
 
 ## 4. Trial
 
-- **14 days**, from first launch of a gate-active build.
+- **14 days** of the AI features, free, from first launch of a gate-active build. The editor
+  itself is free with no time limit.
 - The clock is a local timestamp with **no anti-rollback**, deliberately
   (ADR-040 §3). Deleting `trial.json` restarts it. This is a soft gate; the
   signed licence is the only hard one.
@@ -158,7 +158,7 @@ software's own licence doesn't grant is the worst version of this problem.
   such versions", which is the one `trial.json` the product keeps across
   versions. The licence still says *device* where the product's clock belongs
   to an [app-data directory](glossary.md#app-data-directory); that is the deliberate soft gate above. This wording
-  first ships in v0.29; v0.26 to v0.28 carry the earlier wording.
+  first shipped in v0.29; v0.26 to v0.28 carry the earlier wording.
 - After the 14 days, `LICENSE` grants keyless use that leaves out the AI
   features (decision A4). That matches ADR-040's 2026-08-18 amendment
   (unlicensed = an editor with no AI), which Bryan confirmed on 2026-10-11 as
@@ -254,11 +254,11 @@ Roughly in priority order:
    kept while keys are reissued, erased on request (§5).*
 3. **Withdrawal-right waiver** availability alongside a trial (§3).
 4. **Pre-contractual disclosure** (CRD Art. 6). Two gaps were open: (a) the update
-   terms (all future updates included, none guaranteed; A5) are not yet shown
-   at checkout — the README and the license email state them, but the email
+   terms (all future updates included, none guaranteed; A5) were not
+   shown at checkout — the README and the license email state them, but the email
    arrives after the sale, which is too late for a pre-contractual disclosure;
    and (b) the licence gate as a technical protection measure, which nothing
-   customer-facing discloses yet. *Addressed by the published pages:* (a)
+   customer-facing disclosed. *Addressed by the published pages:* (a)
    /buy says the key covers 1.0 and every version after it, and
    [Terms](https://tandem.ink/terms) §6, which /buy requires the buyer to
    accept, says none is guaranteed; (b) Terms §3 and §5 describe the trial and
@@ -276,13 +276,20 @@ Roughly in priority order:
    question: the terms leave it unrestricted (A2). #1943 is built (local only:
    deletes the file, releases no seat, the key stays activatable from its
    email); open is only whether resale law requires more than that.
-7. **BUSL Change Date** ([LICENSE](../LICENSE)) — *decided 2026-10-09 (A6):*
-   four years from the date each version is first made publicly available, and
-   a version is a release on the repository's Releases page, so that release's
+7. **BUSL Change Date** ([LICENSE](../LICENSE)) — *decided 2026-12-30:* two
+   years from the date each version is first made publicly available, for every
+   version released after 1.5.1. Versions 0.29.0 to 1.5.1 keep the four years
+   decided on 2026-10-09 (A6); 0.11.0 to 0.28.0 keep the date in their own
+   `LICENSE` (2029-06-10 at the latest), except the 0.11.0 to 0.14.3 desktop
+   builds, which are MIT, as is every version before 0.11.0. A
+   released version's date never moves later. In all of these a version is a
+   release on the repository's Releases page, so that release's
    publication date is the tracking record. (Reading "first made publicly
    available" as the earlier of the release and its tag is the conservative
    reading; the decision does not settle it.) Still open: on that date the
-   *code* becomes MIT while the shipped v1.0 binary still refuses its AI features without a key. Answering that support ticket
+   *code* becomes MIT while that version's shipped binary (1.0 and later) still
+   refuses its AI features without a key. The first version released after
+   1.5.1 gets there before 1.0 does. Answering that support ticket
    requires shipping something.
 
 ## 7. Customer-facing documents
@@ -290,7 +297,7 @@ Roughly in priority order:
 - [x] End-user licence agreement / terms of sale: [tandem.ink/terms](https://tandem.ink/terms)
 - [x] Refund policy (customer-facing wording of §3): [tandem.ink/refunds](https://tandem.ink/refunds)
 - [x] Privacy notice (customer-facing wording of §5): [tandem.ink/privacy](https://tandem.ink/privacy)
-- Checkout copy stating that a key is not for a shared or hosted deployment, and no other rule about who may use it (§2): still open, tracked in [licensing-operations.md §8](licensing-operations.md#8-pre-launch-gate-all-of-these-before-a-stranger-can-pay)
+- [x] Checkout copy stating that a key is not for a shared or hosted deployment, and no other rule about who may use it (§2): beside the checkout on tandem.ink/buy
 
 ## Related
 

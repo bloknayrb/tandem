@@ -1,5 +1,6 @@
 <script lang="ts">
 import { API_DOCUMENT_MAKE_EDITABLE } from "../../shared/api-paths";
+import { handFocusToEditor } from "../editor/focus-handover";
 import type { DocListEntry } from "../types";
 import { API_BASE } from "../utils/fileUpload";
 
@@ -14,6 +15,7 @@ async function run() {
   const id = doc.id;
   busy = true;
   failure = null;
+  if (doc.editable === "in-place") handFocusToEditor(id); // This button goes.
   try {
     const res = await fetch(`${API_BASE}${API_DOCUMENT_MAKE_EDITABLE}`, {
       method: "POST",
@@ -22,8 +24,10 @@ async function run() {
     });
     if (res.ok) return; // The document list brings the change; a toast says what happened.
     const body = (await res.json().catch(() => null)) as { message?: string } | null;
+    handFocusToEditor(null);
     failure = { id, message: body?.message ?? `Request failed (HTTP ${res.status}).` };
   } catch {
+    handFocusToEditor(null);
     failure = { id, message: "Could not reach the server." };
   } finally {
     busy = false;

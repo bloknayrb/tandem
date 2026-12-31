@@ -5,6 +5,8 @@ import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   EDGE_GAP_PX,
+  linePosition,
+  MIN_LIST_PX,
   menuPosition,
   submenuPosition,
 } from "../../src/client/context-menu/menu-position";
@@ -213,5 +215,33 @@ describe("menu positions", () => {
   it("puts a submenu to the right, or to the left where there is no room", () => {
     expect(submenuPosition({ left: 100, right: 300, top: 50 }, size, win).left).toBe(300);
     expect(submenuPosition({ left: 550, right: 750, top: 50 }, size, win).left).toBe(350);
+  });
+
+  it("puts a list above its line at the foot of the window, and caps one that fits nowhere", () => {
+    const line = (top: number) => ({ left: 100, top, bottom: top + 20 });
+    const list = { width: 200, height: 300 };
+    const win = { width: 800, height: 600, top: 0 };
+    expect(linePosition(line(100), list, win)).toMatchObject({ left: 100, top: 128 });
+    expect(linePosition(line(500), list, win).top).toBe(192);
+    // A row short of fitting either way: the larger side, at that side's height.
+    const tall = { width: 200, height: 580 };
+    expect(linePosition(line(400), tall, win)).toEqual({
+      side: "above",
+      left: 100,
+      top: 8,
+      maxHeight: 384,
+    });
+    expect(linePosition(line(100), tall, win)).toMatchObject({
+      top: 128,
+      maxHeight: 464,
+    });
+    expect(linePosition(line(400), tall, { ...win, top: 40 })).toMatchObject({ top: 48 });
+    // Filtered down to a few rows it keeps its side, touching the line.
+    const few = { width: 200, height: 100 };
+    expect(linePosition(line(400), few, win).side).toBe("below");
+    expect(linePosition(line(400), few, win, "above")).toMatchObject({ side: "above", top: 292 });
+    expect(linePosition(line(60), few, win, "above").side).toBe("below");
+    // No room on either side still leaves a height the browser accepts.
+    expect(linePosition(line(10), tall, { ...win, height: 40 }).maxHeight).toBe(MIN_LIST_PX);
   });
 });

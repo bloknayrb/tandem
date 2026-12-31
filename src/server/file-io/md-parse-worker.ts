@@ -31,6 +31,7 @@ import { type CommentsOut, writeComments } from "./pmd/comments-out.js";
 import { comparableTexts } from "./pmd/compare.js";
 import { getSection, parseContainer } from "./pmd/container.js";
 import { loadPmd, PmdFileError, savePmd } from "./pmd/file.js";
+import { fileHoldsHiddenText } from "./pmd/hidden-text.js";
 import { saveBody } from "./pmd/locate.js";
 import { PmdSaveError } from "./pmd/save.js";
 import type { PmdSaveSpot } from "./pmd/save-error.js";
@@ -83,6 +84,8 @@ export type WorkerRequest =
 export interface PmdLoadPayload {
   tree: Root;
   issueCount: number;
+  /** Does the file hold hidden text (SPEC 4)? The text itself never leaves the worker this way. */
+  hidden: boolean;
   conditions: { bom: boolean; cr: boolean; unterminated: boolean };
 }
 
@@ -109,6 +112,8 @@ export interface PmdViewPayload {
 export interface PmdSavePayload {
   text: string;
   changed: boolean;
+  /** Does `text` hold hidden text (SPEC 4)? */
+  hidden: boolean;
   notices: ReturnType<typeof savePmd>["notices"];
   /** Comments that could not be written, when there were any to write. */
   commentsLeft?: number;
@@ -219,6 +224,7 @@ function pmdLoad(message: Extract<WorkerRequest, { kind: "pmd-load" }>): WorkerR
       tree: loaded.tree,
       // Lines, not issues: one line can hold two (raw HTML inside an unclosed directive).
       issueCount: new Set(loaded.issues.map((i) => i.line)).size,
+      hidden: fileHoldsHiddenText(message.text, loaded.reads),
       conditions: loaded.conditions,
     };
     return capped(JSON.stringify(payload), message.maxReplyChars);
@@ -265,8 +271,11 @@ function pmdCompare(message: Extract<WorkerRequest, { kind: "pmd-compare" }>): W
   }
 }
 
+/** A save before its text is looked at for hidden text. */
+type Merged = Omit<PmdSavePayload, "hidden">;
+
 /** The saved file with Tandem's comments in it. The text edit is safe whatever comes of them. */
-function withComments(saved: PmdSavePayload, edited: Root, want: CommentsOut): PmdSavePayload {
+function withComments(saved: Merged, edited: Root, want: CommentsOut): Merged {
   const { text, changed, left, notices } = writeComments(saved.text, edited, want);
   if (!changed) return { ...saved, commentsLeft: left };
   if (Buffer.byteLength(text) > MAX_FILE_SIZE) return { ...saved, commentsLeft: want.put.length };
@@ -292,8 +301,11 @@ function pmdSave(message: Extract<WorkerRequest, { kind: "pmd-save" }>): WorkerR
     }
     const edited = JSON.parse(message.editedJson) as Root;
     const saved = savePmd(message.diskText, edited, saveBody);
-    const payload = message.comments ? withComments(saved, edited, message.comments) : saved;
-    return capped(JSON.stringify(payload), message.maxReplyChars);
+    const payload: Merged = message.comments
+      ? withComments(saved, edited, message.comments)
+      : saved;
+    const done: PmdSavePayload = { ...payload, hidden: fileHoldsHiddenText(payload.text) };
+    return capped(JSON.stringify(done), message.maxReplyChars);
   } catch (err) {
     if (err instanceof PmdFileError) return { ok: false, pmdFile: err.detail };
     if (err instanceof PmdSaveError) {

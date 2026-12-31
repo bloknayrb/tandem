@@ -453,7 +453,7 @@ const sure = $derived(!stale && (session?.confirmed ?? false));
 const pageWidth = $derived(shown ? `min(100%, ${(shown.width * 96) / 72}px)` : "100%");
 const note = $derived(
   lastGood
-    ? "These pages are from before the problem, so they don't include your latest edits."
+    ? "These pages are from before the problem, so they don't show the file as it is now."
     : pages?.unmerged
       ? "Pages show the file as last saved: your edits can't be laid out until they can be saved."
       : !pages || !pages.live

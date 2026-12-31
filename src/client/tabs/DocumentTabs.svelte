@@ -341,11 +341,10 @@ async function runTabAction(id: TabContextMenuActionId, target: typeof ctxTab) {
       if (isRenamable(tab)) startRename(tabId);
       return;
     case "ctx:tab:save":
-      if (!tab.readOnly) {
-        const intent = tab.source === "upload" ? "save-as" : "save";
-        await onSaveTarget?.(tabId, intent);
-      }
+      if (tab.readOnly) return;
+      await onSaveTarget?.(tabId, tab.source === "upload" ? "save-as" : "save");
       return;
+    case "ctx:tab:pmdCopy":
     case "ctx:tab:copyFileName":
     case "ctx:tab:copyPath":
     case "ctx:tab:reveal":

@@ -241,7 +241,8 @@ async function confirmRemove(): Promise<void> {
         rel="noopener noreferrer">Buy a license</a
       >
       <div class="settings-hint">
-        You pay once. A license runs forever and includes all future updates.
+        The editor is always free for personal use and individual self-hosting. A license is for
+        the AI features: you pay once, and it runs forever and includes all future updates.
         {@render betaOffer()}
       </div>
     </div>

@@ -34,6 +34,7 @@ import {
   parseLauncherSettings,
 } from "../../shared/launcher/contract.js";
 import { SAVE_ERROR_CODE_SUFFIX_EXEMPT } from "../components/activityCenter.js";
+import { handFocusToEditor } from "../editor/focus-handover.js";
 import { clearDriftNudgeOptOut, driftNudgeOptedOut } from "../status/cwdDriftDismiss.svelte.js";
 import { otherAgent, tandemAgentName } from "../status/tandem-agent.svelte.js";
 import { logClientWarning } from "../utils/client-log.js";
@@ -42,8 +43,9 @@ import { resolveDefaultDirectory } from "../utils/default-directory.js";
 import { downloadBlob } from "../utils/download-blob.js";
 import { API_BASE } from "../utils/fileUpload.js";
 import { AI_OFF_TITLE, aiOffCopy } from "../utils/license-ui.js";
+import { saveAsNote } from "../utils/pmd-copy.js";
 import { addRecentFile, loadRecentFiles, saveRecentFiles } from "../utils/recentFiles.js";
-import { openCommentsExportOfActiveDoc, openVersionHistoryOfActiveDoc } from "./document-modals.js";
+import { DOCUMENT_MODAL_ACTIONS } from "./document-modals.js";
 import { type ActionDeps, notifyUser, runBoundAction } from "./executor.js";
 import {
   deriveCwdFromDocPath,
@@ -285,7 +287,10 @@ export async function triggerSaveAs(opts: SaveAsOptions): Promise<boolean> {
   saveAsInflight = true;
   try {
     if (isTauriRuntime()) {
-      return await runTauriSaveAs(activeDocId, notify, defaultName ?? "Scratchpad.md");
+      const name = defaultName ?? "Scratchpad.md";
+      const saved = await runTauriSaveAs(activeDocId, notify, name, sourceFormat);
+      if (!saved) handFocusToEditor(null);
+      return saved;
     } else {
       return await runBrowserSaveAs(activeDocId, notify, sourceFormat);
     }
@@ -298,6 +303,7 @@ async function runTauriSaveAs(
   activeDocId: string,
   notify: SaveAsOptions["notify"],
   defaultName: string,
+  sourceFormat: string | undefined,
 ): Promise<boolean> {
   let selected: string | null;
   try {
@@ -326,18 +332,15 @@ async function runTauriSaveAs(
   const format: SaveAsFormat = lower.endsWith(".txt") ? "txt" : "md";
   const normalizedPath = normalizeSaveAsExtension(selected, format);
   if (normalizedPath !== selected) {
-    notify("info", `Saving as ${format.toUpperCase()} — only .md and .txt are supported.`);
+    notify("info", saveAsNote(selected, format, sourceFormat));
   }
 
   try {
+    handFocusToEditor(activeDocId);
     const res = await fetch(`${API_BASE}${API_SAVE}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        documentId: activeDocId,
-        targetPath: normalizedPath,
-        format,
-      }),
+      body: JSON.stringify({ documentId: activeDocId, targetPath: normalizedPath, format }),
     });
     if (!res.ok) {
       // cr-6 (#1816 follow-up): this branch is `routes/save.ts`'s Save-As
@@ -348,8 +351,7 @@ async function runTauriSaveAs(
       // the source (generic `reason` text, raw error logged server-side —
       // see its `assertPathSafe` catch), so `body.message` is already plain
       // language here, not because this call passed through `sendApiError`.
-      // `body.error` is the structured code — append it as a details
-      // suffix, matching `triggerSave`'s `(${errorCode})` pattern.
+      // `body.error` is the structured code, appended as `triggerSave` does.
       const body = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
       notify(
         "error",
@@ -1233,26 +1235,7 @@ const BUILTINS: Action[] = [
       runBoundAction("toggle-source-view", (d) => d.toggleSourceView());
     },
   },
-  {
-    // Palette-only: the on-ramp to the document's backups (#1086). Opens the
-    // Version history (ADR-057 PR 2). The id is unchanged; the label names
-    // both what it is and what people search for.
-    id: "restore-backup",
-    label: "Version history: restore a backup…",
-    group: "document",
-    run() {
-      runBoundAction("restore-backup", openVersionHistoryOfActiveDoc);
-    },
-  },
-  {
-    // The way in when the annotations panel is hidden (margin view).
-    id: "export-comments",
-    label: "Export comments…",
-    group: "document",
-    run() {
-      runBoundAction("export-comments", openCommentsExportOfActiveDoc);
-    },
-  },
+  ...DOCUMENT_MODAL_ACTIONS,
   {
     id: "launcher-relaunch-here",
     label: "Relaunch Claude in this folder",

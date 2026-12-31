@@ -1,7 +1,7 @@
 # Tandem documentation
 
-Tandem is an editor for the Markdown and plain-text files on your disk, with Claude Code or Claude
-Desktop working on them in place: the AI reads what you highlight, leaves comments and suggestions
+Tandem is an editor for the Markdown and plain-text files on your disk, with Claude Code, Claude Desktop,
+Codex or OpenCode working on them in place: the AI reads what you highlight, leaves comments and suggestions
 beside the text, and chats with you. These docs are laid out like a wiki. The pages under `docs/`
 are the notes, the **maps** below group them by what you are trying to do, and the
 [glossary](glossary.md) defines the terms they share. Most pages describe Tandem as it is now;
@@ -40,11 +40,11 @@ The [History map](maps/history.md) indexes the dated plans, reviews, spikes and 
 | Map | For |
 |---|---|
 | [Using Tandem](maps/using-tandem.md) | People writing and reviewing documents |
-| [Connecting an AI](maps/connecting-ai.md) | Setting up Claude Code, Claude Desktop or another MCP client, a local model, and real-time updates |
+| [Connecting an AI](maps/connecting-ai.md) | Setting up Claude Code, Claude Desktop, Codex, OpenCode or another MCP client, a local model, and real-time updates |
 | [Troubleshooting and your data](maps/troubleshooting-and-data.md) | Fixing problems, finding and removing Tandem's files, privacy |
 | [Contributing](maps/contributing.md) | Working on the code: setup, rules, design system, review agents |
 | [Internals](maps/internals.md) | Architecture, data flows, coordinate systems, decisions by topic |
-| [Security and licensing](maps/security-and-licensing.md) | The security model and the v1.0 licence system |
+| [Security and licensing](maps/security-and-licensing.md) | The security model and the licence system |
 | [Releases and operations](maps/releases-and-ops.md) | Cutting and checking a release, gates, roadmap |
 | [History](maps/history.md) | Dated plans, reviews, spikes and design records |
 | [Glossary](glossary.md) | Every term above, in plain language |

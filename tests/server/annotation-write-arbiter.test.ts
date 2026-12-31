@@ -472,7 +472,10 @@ describe("write arbiter wired into attachObservers", () => {
   });
 
   /** Two browsers decide one proposal concurrently: A Accepts, B Dismisses and wins by clientID. */
-  function acceptVsDismiss(): { sMap: Y.Map<unknown>; done: () => void } {
+  function acceptVsDismiss(
+    first: Rec = { status: "accepted" },
+    second: Rec = {},
+  ): { sMap: Y.Map<unknown>; done: () => void } {
     server.clientID = 500;
     const sMap = server.getMap(Y_MAP_ANNOTATIONS);
     withInternal(server, () => sMap.set("a1", claudeSuggestion()));
@@ -484,8 +487,10 @@ describe("write arbiter wired into attachObservers", () => {
     push(server, b, connection);
     const aMap = a.getMap(Y_MAP_ANNOTATIONS);
     const bMap = b.getMap(Y_MAP_ANNOTATIONS);
-    withBrowser(a, () => aMap.set("a1", { ...(aMap.get("a1") as Rec), status: "accepted" }));
-    withBrowser(b, () => bMap.set("a1", { ...(bMap.get("a1") as Rec), status: "dismissed" }));
+    withBrowser(a, () => aMap.set("a1", { ...(aMap.get("a1") as Rec), ...first }));
+    withBrowser(b, () =>
+      bMap.set("a1", { ...(bMap.get("a1") as Rec), status: "dismissed", ...second }),
+    );
     push(a, server, connection);
     push(b, server, connection);
     return {
@@ -514,6 +519,26 @@ describe("write arbiter wired into attachObservers", () => {
       "annotation:dismissed",
       "annotation:accepted",
     ]);
+    done();
+  });
+
+  it.each([
+    ["an automatic Dismiss displacing the user's", undefined, "text-deleted"],
+    ["an automatic Dismiss restored over the user's", "text-deleted", undefined],
+  ])("%s: the last reason pushed is the one stored", (_name, first, second) => {
+    const { events, cleanup } = collectEvents();
+    const because = (reason?: string): Rec => ({
+      status: "dismissed",
+      ...(reason ? { dismissReason: reason } : {}),
+    });
+    const { sMap, done } = acceptVsDismiss(because(first), because(second));
+    cleanup();
+
+    expect((sMap.get("a1") as Rec).dismissReason).toBe("text-deleted");
+    const reasons = events
+      .filter((e) => e.type === "annotation:dismissed")
+      .map((e) => (e as unknown as { payload: Rec }).payload.reason);
+    expect(reasons).toEqual([first, second, ...(first ? [first] : [])]);
     done();
   });
 

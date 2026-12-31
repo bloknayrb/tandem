@@ -40,12 +40,18 @@
  * counterpart that can, gated by `isRecordedPathGone` below.
  */
 import { execFile } from "node:child_process";
-import { lstatSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { lstatSync, realpathSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { posix as posixPath, resolve, win32 as win32Path } from "node:path";
 import { isAppTranslocatedPath } from "../../shared/integrations/app-translocation.js";
 import { isValidNodeBinary } from "../../shared/integrations/node-binary-name.js";
 import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
+import {
+  pathFlavour,
+  screenedRealPath,
+  type WalkDeps,
+  WIN_EXTENDED_DRIVE_RE,
+} from "../file-io/screened-real-path.js";
 import { isRecordableSystemNode } from "./system-node-version.js";
 
 export {
@@ -58,16 +64,6 @@ export {
  *  cannot be produced or would not validate. Never emit something the
  *  validator rejects — that is strictly worse than the bare name. */
 export const BARE_NODE = "node";
-
-/**
- * Windows extended-length prefix, DRIVE form only (`\\?\C:\…`).
- *
- * Deliberately not `^\\\\\?\\` — `\\?\UNC\server\share\…` must keep its leading
- * `\\` so `isValidNodeBinary`'s UNC rejection still fires. Stripping the prefix
- * blindly would convert an NTLM-leaking UNC path into one that validates, which
- * is the opposite of what this normalization is for.
- */
-export const WIN_EXTENDED_DRIVE_RE = /^\\\\\?\\([A-Za-z]:)/;
 
 /**
  * Resolve the Node binary to embed in a generated `tandem-channel` entry.
@@ -251,9 +247,6 @@ export const SYSTEM_NODE_VERSION_TIMEOUT_MS = 2000;
  */
 export const SYSTEM_NODE_MAX_PROBES = 4;
 
-/** Bounds a link chain, as the kernel's own resolver does. */
-const MAX_LINK_HOPS = 40;
-
 /**
  * Version-manager shims and per-shell directories. A Node found through one of
  * these answers differently per shell or per working directory, so recording
@@ -306,27 +299,15 @@ export function isAppImageMountPath(p: string, env: NodeJS.ProcessEnv = process.
   return p === appDir || p.startsWith(root);
 }
 
-/** The minimal `lstat` result the walk needs — injectable for tests. */
-export interface LinkStat {
-  isSymbolicLink(): boolean;
-  isFile(): boolean;
-}
-
 /** The minimal `stat` result the POSIX ownership check needs — injectable for tests. */
 export interface OwnerStat {
   uid: number;
   mode: number;
 }
 
-export interface SystemNodeDeps {
+export interface SystemNodeDeps extends WalkDeps {
   /** Tandem's own `PATH`. Defaults to `process.env.PATH`. */
   pathVar?: string;
-  /** Path flavour and delimiter. Defaults to `process.platform`. */
-  platform?: NodeJS.Platform;
-  /** `lstat` that never follows. Throws when the path cannot be inspected. */
-  lstat?: (p: string) => LinkStat;
-  /** `readlink`. Throws when the path is not a link or cannot be read. */
-  readlink?: (p: string) => string;
   /** Run `<p> --version` (bounded) and return its stdout, or null on any failure. */
   runVersion?: (p: string) => string | null;
   /** Async twin of `runVersion`, used by the boot sweep. */
@@ -447,10 +428,6 @@ export function isUnderWindowsInstallRoot(real: string, env: NodeJS.ProcessEnv):
   return roots.some((root) => isUnderRoot(real, root, "win32"));
 }
 
-function pathFlavour(platform: NodeJS.Platform): typeof posixPath {
-  return platform === "win32" ? win32Path : posixPath;
-}
-
 /**
  * Is this PATH entry one the walk may look in at all? Pure string tests, run
  * BEFORE any filesystem call: a UNC entry is refused first (a `stat` of
@@ -471,87 +448,6 @@ export function isWalkablePathEntry(entry: string, platform: NodeJS.Platform): b
   }
   if (entry.split(/[/\\]/).includes("..")) return false;
   return !isNonDurableNodeDir(entry);
-}
-
-/** The Windows extended-length DRIVE prefix only — see `WIN_EXTENDED_DRIVE_RE`. */
-function stripExtendedDrivePrefix(p: string): string {
-  return p.replace(WIN_EXTENDED_DRIVE_RE, "$1");
-}
-
-/**
- * Resolve `p` to its real path WITHOUT following any link before its target
- * has been screened.
- *
- * `realpath` and `stat` follow every link in every component, so a junction
- * planted at ANY level of a PATH entry (not only the leaf) would take them to a
- * share before a guard could object. This walks component by component with
- * `lstat`, reads each link with `readlink`, screens the target with
- * `rejectUnsafeWindowsPrefix` before using it, and restarts the walk from the
- * target. Returns null on any refusal, any unreadable component, or more than
- * {@link MAX_LINK_HOPS} links.
- *
- * Exported for tests; production callers reach it through {@link findSystemNodeAsync}.
- */
-export function screenedRealPath(p: string, deps: SystemNodeDeps = {}): string | null {
-  const platform = deps.platform ?? process.platform;
-  const P = pathFlavour(platform);
-  const lstat = deps.lstat ?? ((q: string) => lstatSync(q));
-  const readlink = deps.readlink ?? ((q: string) => readlinkSync(q));
-  const split = (q: string): { root: string; rest: string[] } => {
-    const root = P.parse(q).root;
-    return {
-      root,
-      rest: q
-        .slice(root.length)
-        .split(/[/\\]/)
-        .filter((s) => s.length > 0),
-    };
-  };
-
-  if (rejectUnsafeWindowsPrefix(p) !== null || !P.isAbsolute(p)) return null;
-  let { root: current, rest: pending } = split(p);
-  if (current.length === 0) return null;
-  let hops = 0;
-  while (pending.length > 0) {
-    const segment = pending.shift() as string;
-    if (segment === ".") continue;
-    if (segment === "..") {
-      current = P.dirname(current);
-      continue;
-    }
-    const next = P.join(current, segment);
-    let st: LinkStat;
-    try {
-      st = lstat(next);
-    } catch {
-      return null;
-    }
-    if (!st.isSymbolicLink()) {
-      current = next;
-      continue;
-    }
-    if (++hops > MAX_LINK_HOPS) return null;
-    let target: string;
-    try {
-      target = stripExtendedDrivePrefix(readlink(next));
-    } catch {
-      return null;
-    }
-    if (rejectUnsafeWindowsPrefix(target) !== null) return null;
-    let absolute: string;
-    if (platform === "win32" && /^[\\/](?![\\/])/.test(target)) {
-      // Root-relative: on the drive of the link itself.
-      absolute = P.join(P.parse(current).root, target);
-    } else {
-      absolute = P.isAbsolute(target) ? target : P.join(current, target);
-    }
-    if (rejectUnsafeWindowsPrefix(absolute) !== null) return null;
-    const restarted = split(absolute);
-    if (restarted.root.length === 0) return null;
-    current = restarted.root;
-    pending = [...restarted.rest, ...pending];
-  }
-  return current;
 }
 
 /**

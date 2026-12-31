@@ -471,8 +471,9 @@ export function rangeOverlapsHeadingPrefix(
  * Convert a flat text offset to a JSON-serialized Yjs RelativePosition.
  * Returns null if the offset falls in a heading prefix or can't be resolved.
  *
- * Sole mint of `SerializedRelPos` — no other code path constructs the wire
- * shape. Readers (`relPosToFlatOffset` here + `relRangeToPmPositions` in
+ * Sole mint of `SerializedRelPos` from an offset. {@link mintAgain} is the one
+ * other place that builds the wire shape, and only from an anchor minted here.
+ * Readers (`relPosToFlatOffset` here + `relRangeToPmPositions` in
  * `src/client/positions.ts`) must tolerate `Y.createRelativePositionFromJSON`
  * throwing on stale items after `reloadFromDisk` replaces the Y.Doc content;
  * see `docs/lessons-learned.md` "Dead CRDT RelativePositions Must Be Stripped,
@@ -572,6 +573,31 @@ export function anchorFlatRange(
   try {
     const fromRel = flatOffsetToRelPos(doc, from, 0);
     const toRel = flatOffsetToRelPos(doc, to, -1);
+    return fromRel && toRel ? { fromRel, toRel } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `rel` minted again where it now points. An undo gives deleted text back as new
+ * items, and only the tab that undid it can follow an old anchor into them. Minted
+ * again it resolves everywhere, without `anchorFlatRange`'s two walks from the top
+ * of the document. Only for an anchor the caller has found to hold its text.
+ */
+export function mintAgain(doc: Y.Doc, rel: RelativeRange): RelativeRange | null {
+  const end = (json: SerializedRelPos): SerializedRelPos | null => {
+    const at = Y.createAbsolutePositionFromRelativePosition(
+      Y.createRelativePositionFromJSON(json),
+      doc,
+    );
+    if (!at) return null;
+    const rpos = Y.createRelativePositionFromTypeIndex(at.type, at.index, at.assoc);
+    return toSerializedRelPos(Y.relativePositionToJSON(rpos));
+  };
+  try {
+    const fromRel = end(rel.fromRel);
+    const toRel = end(rel.toRel);
     return fromRel && toRel ? { fromRel, toRel } : null;
   } catch {
     return null;

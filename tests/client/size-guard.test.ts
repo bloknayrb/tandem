@@ -6,7 +6,6 @@
  */
 
 import { Editor } from "@tiptap/core";
-import Collaboration from "@tiptap/extension-collaboration";
 import { Plugin, TextSelection } from "@tiptap/pm/state";
 import { prosemirrorToYXmlFragment } from "@tiptap/y-tiptap";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -18,6 +17,7 @@ vi.mock(import("../../src/shared/constants"), async (importOriginal) => ({
 }));
 
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
+import { editorCollaboration } from "../../src/client/editor/extensions/collaboration";
 import {
   FindReplaceExtension,
   replaceActive,
@@ -39,7 +39,7 @@ function open(html: string): void {
   editor = new Editor({
     extensions: [
       ...buildSchemaExtensions(),
-      Collaboration.configure({ document: ydoc }),
+      editorCollaboration(ydoc),
       FindReplaceExtension,
       SizeGuardExtension.configure({ ydoc, onNotify: (n) => notices.push(n) }),
     ],

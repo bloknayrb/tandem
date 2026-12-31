@@ -371,9 +371,7 @@
   border-left: 8px solid var(--tandem-lcars-orange);
   border-radius: 18px 0 0;
 }
-:root[data-theme="console"]
-  .selection-popup
-  :is(.composer-input, .composer-audience, .composer-actions button) {
+:root[data-theme="console"] .selection-popup :is(.composer-input, .composer-audience) {
   border-radius: 0;
 }
 :root[data-theme="console"] .selection-popup .audience-thumb {
@@ -444,17 +442,20 @@
   border: none;
   margin-block: 3px;
   border-radius: 0 18px 18px 0;
-  font: 500 15px / 1.25 var(--tandem-font-sans);
+  font: 600 15px / 1.25 var(--tandem-font-sans);
   letter-spacing: 0.035em;
   text-transform: uppercase;
   min-height: 32px;
 }
 :root[data-theme="console"]
   :is(.dm-item, .menu-wrap .mi, .settings-modal-nav-btn)
-  :is(svg, .dm-label, .mi-label, .mi-tag, kbd) {
+  :is(svg, .dm-label, .mi-ic, .mi-label, .mi-tag, kbd) {
   color: inherit;
 }
-:root[data-theme="console"] :is(.dm-item, .menu-wrap .mi, .settings-modal-nav-btn):hover {
+:root[data-theme="console"]
+  :is(.dm-item, .menu-wrap .mi, .settings-modal-nav-btn):hover:where(
+    :not([aria-checked="true"], [aria-current="page"])
+  ) {
   background: var(--tandem-lcars-tan);
   color: var(--tandem-lcars-ink);
 }
@@ -634,13 +635,17 @@
 :root[data-theme="console"] .status-dock :is(.status-dot, .claude-dot) {
   width: 14px !important;
   height: 8px !important;
+  margin-inline: 3px;
   border-radius: 0 !important;
+  /* A lit lamp needs a dark cell: on the bright key no state's colour shows. */
+  box-shadow: 0 0 0 3px var(--tandem-lcars-ink);
 }
 :root[data-theme="console"] .status-dock [data-testid="status-word-count"] {
   padding: 0 10px !important;
   background: var(--tandem-lcars-blue) !important;
   color: var(--tandem-lcars-ink) !important;
   height: var(--console-band);
+  font-weight: 700 !important;
   text-transform: uppercase;
   white-space: nowrap;
 }
@@ -1137,8 +1142,12 @@
   background: var(--tandem-lcars-orange);
   border-radius: 0;
 }
+:root[data-theme="console"] .mode-toggle button + button {
+  border-left: 4px solid var(--tandem-lcars-ink);
+}
 :root[data-theme="console"] .mode-toggle button {
   color: var(--tandem-lcars-ink);
+  font-size: 14px;
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
@@ -1183,8 +1192,12 @@
   color: var(--tandem-lcars-ink);
   white-space: normal;
 }
-:root[data-theme="console"] .status-dock .status-ai-indicator {
+/* A button when there is something to do, which brings its own margin and case. */
+:root[data-theme="console"] .status-dock .status-ai-indicator,
+:root[data-theme="console"] .status-dock .status-ai-indicator:is(button):hover {
+  margin: 0;
   background: var(--tandem-lcars-lilac);
+  text-transform: uppercase;
 }
 :root[data-theme="console"] .status-dock .status-ai-indicator .status-label-fade {
   color: var(--tandem-lcars-ink) !important;
@@ -1221,6 +1234,10 @@
 }
 :root[data-theme="console"] .activity-anchor .activity-shell.has-warning .led {
   background: var(--tandem-lcars-warning);
+}
+:root[data-theme="console"] .activity-anchor .activity-shell:is(.has-warning, .has-error) .led {
+  margin-inline: 3px;
+  box-shadow: 0 0 0 3px var(--tandem-lcars-ink);
 }
 :root[data-theme="console"] .activity-anchor .pill-row .count {
   border: 0;
@@ -1356,7 +1373,7 @@
   border-radius: 0 0 20px 20px;
   background: var(--tandem-lcars-orange);
   color: var(--tandem-lcars-ink);
-  font: 600 16px var(--tandem-font-sans);
+  font: 700 16px var(--tandem-font-sans);
 }
 /* Banners and density can shrink the rail independently of the viewport. */
 @container console-peek (height < 365px) {
@@ -1472,7 +1489,7 @@
 }
 :root[data-theme="console"] .outline-number {
   display: block;
-  font: 500 13px / 1.2 var(--tandem-font-sans);
+  font: 700 13px / 1.2 var(--tandem-font-sans);
   letter-spacing: 0.09em;
   margin-bottom: 3px;
 }
@@ -1522,6 +1539,7 @@
   text-transform: uppercase;
   border: 0;
   font-size: 16px;
+  font-weight: 700;
   padding: 8px 12px 6px 16px;
   min-height: clamp(28px, 5vh, 48px);
 }
@@ -1578,7 +1596,7 @@
   border-radius: 0;
   min-height: 32px;
   text-transform: uppercase;
-  font: 400 18px / 22px var(--tandem-font-sans);
+  font: 600 18px / 22px var(--tandem-font-sans);
   letter-spacing: 0.04em;
 }
 :root[data-theme="console"] .rail-tab:first-child {
@@ -1588,6 +1606,12 @@
   background: var(--tandem-lcars-blue);
   color: var(--tandem-lcars-ink);
   box-shadow: none;
+}
+/* A count, not a fault: red stays for errors. */
+:root[data-theme="console"] .rail-tab-badge {
+  border-radius: 0;
+  background: var(--tandem-lcars-ink);
+  color: var(--tandem-lcars-tan);
 }
 :root[data-theme="console"] .rail-tab:hover:not(.on) {
   color: var(--tandem-lcars-ink);
@@ -1635,7 +1659,7 @@
   min-width: var(--key-size);
   padding-inline: 6px;
   flex: none;
-  font: 600 14px / 1 var(--tandem-font-sans);
+  font: 700 14px / 1 var(--tandem-font-sans);
   letter-spacing: 0.025em;
   text-transform: uppercase;
 }
@@ -1855,8 +1879,7 @@
     [data-testid="annotation-sort-toggle"],
     [data-testid="filter-bar-toggle"],
     [data-testid="comments-export-open"],
-    [data-testid="bulk-accept-btn"],
-    [data-testid="bulk-dismiss-btn"]
+    :where(button)[data-testid^="bulk-"]
   ) {
   background: var(--tandem-lcars-bluegrey) !important;
   color: var(--tandem-lcars-ink) !important;
@@ -1864,16 +1887,20 @@
   border-radius: 0 !important;
   min-height: 26px;
   text-transform: uppercase;
+  white-space: nowrap;
   font-size: 14px !important;
 }
 :root[data-theme="console"]
-  :is([data-testid="bulk-accept-btn"], [data-testid="filter-bar-toggle"][aria-expanded="true"]) {
+  :is(
+    [data-testid^="bulk-accept"],
+    [data-testid="bulk-confirm-btn"][data-accepts],
+    [data-testid="filter-bar-toggle"][aria-expanded="true"]
+  ) {
   background: var(--tandem-lcars-tan) !important;
 }
 :root[data-theme="console"]
   :is(
-    [data-testid="bulk-accept-btn"],
-    [data-testid="bulk-dismiss-btn"],
+    :where(button)[data-testid^="bulk-"],
     [data-testid="annotation-sort-toggle"],
     [data-testid="filter-bar-toggle"],
     [data-testid="comments-export-open"]
@@ -2006,13 +2033,17 @@
   flex: 1 0 14px;
   pointer-events: none;
 }
-:root[data-theme="console"] [data-density="full"] :is(.aca-btn, .art-root button:not(.art-toggle)) {
+/* `:where()`, or the reply selector's weight would carry over to the action keys
+   and beat the colours Dismiss and Remove take below. */
+:root[data-theme="console"]
+  [data-density="full"]
+  :is(.aca-btn, :where(.art-root button:not(.art-toggle))) {
   color: var(--tandem-lcars-ink) !important;
   background: var(--tandem-lcars-tan) !important;
   border: 0 !important;
   border-radius: 0 !important;
   padding: 5px 10px !important;
-  font: 500 14px var(--tandem-font-sans) !important;
+  font: 700 14px var(--tandem-font-sans) !important;
   text-transform: uppercase;
 }
 :root[data-theme="console"]
@@ -2276,9 +2307,30 @@
     .rail-tab,
     .tandem-toolbar-ctl,
     .chat-send-btn
-  ):hover:not(:disabled) {
+  ):hover:not(:disabled, [aria-disabled="true"]) {
   filter: brightness(1.15);
-  text-decoration: underline;
+}
+/* Pressed, a key flashes brighter. Darker would put the ink under 4.5:1. */
+:root[data-theme="console"]
+  :is(
+    .title-bar-btn,
+    .brand-btn,
+    .brand-theme-sw,
+    .brand-menu-item,
+    .tab-add-pill,
+    .outline-item,
+    .console-footer button,
+    .aca-btn,
+    :where(.art-root button:not(.art-toggle)),
+    .rail-tab,
+    .tandem-toolbar-ctl,
+    .chat-send-btn,
+    .mode-toggle button,
+    .settings-modal-nav-btn,
+    .dm-item,
+    .menu-wrap .mi
+  ):active:not(:disabled, [aria-disabled="true"]) {
+  filter: brightness(1.3);
 }
 :root[data-theme="console"]
   :is(
@@ -2320,7 +2372,8 @@
     .aca-btn,
     .tandem-toolbar-ctl,
     .chat-send-btn,
-    .settings-modal-nav-btn
+    .settings-modal-nav-btn,
+    :is(.console-window, .console-menu, .console-bar) button
   ) {
   transition: none;
 }
@@ -2343,6 +2396,9 @@
   }
   :root[data-theme="console"] :is(button, [role="tab"]):focus-visible {
     outline: 2px solid Highlight !important;
+  }
+  :root[data-theme="console"] button:hover:enabled {
+    text-decoration: underline;
   }
   :root[data-theme="console"]
     :is(
@@ -2442,8 +2498,8 @@
   content: "";
   flex: 1;
   max-width: 130px;
-  height: 8px;
-  margin-top: 8px;
+  height: 12px;
+  margin-top: 6px;
   background: var(--tandem-lcars-periwinkle);
   border-radius: 6px 0 0 6px;
 }
@@ -2462,7 +2518,7 @@
 }
 :root[data-theme="console"] .toast-stack {
   right: var(--console-inset);
-  bottom: calc(var(--tandem-space-3) + var(--console-band) + 7px);
+  --toast-rest: calc(var(--tandem-space-3) + var(--console-band) + 7px);
   max-width: min(360px, calc(100vw - var(--console-inset) * 2));
 }
 :root[data-theme="console"] .toast-card {
@@ -2516,7 +2572,7 @@
 }
 @media (max-width: 900px) {
   :root[data-theme="console"] .toast-stack {
-    bottom: calc(var(--tandem-space-3) + var(--console-band) * 2 + 12px);
+    --toast-rest: calc(var(--tandem-space-3) + var(--console-band) * 2 + 12px);
   }
 }
 

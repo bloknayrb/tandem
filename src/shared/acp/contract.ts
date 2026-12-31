@@ -176,6 +176,9 @@ export interface AcpPermissionTarget {
   name: string;
   /** The file's full path, or the comment's text. */
   detail?: string;
+  /** On a save: whether Tandem writes the file without being asked. Absent
+   *  when neither is so. */
+  saving?: "by-itself" | "when-asked";
 }
 
 /** One argument of the call, whole. Hidden characters are shown as tokens. */

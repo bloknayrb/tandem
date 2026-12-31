@@ -35,6 +35,11 @@ const statusView = $derived(
     : null,
 );
 
+// The status is polled, up to half a minute apart, so a card can come first.
+const busy = $derived(
+  controls?.status?.state === "busy" || (controls?.pendingPermissions.length ?? 0) > 0,
+);
+
 // The stopped text says the agent starts when you write to it: not true here.
 const title = $derived.by(() => {
   if (!localPeriod) return statusView?.detail;
@@ -54,7 +59,7 @@ const title = $derived.by(() => {
       {statusView.label}
     </span>
     <div class="acp-chat-actions">
-      {#if controls.status?.state === "busy"}
+      {#if busy}
         <button
           type="button"
           class="acp-chat-btn"
