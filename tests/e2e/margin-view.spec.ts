@@ -809,6 +809,24 @@ test("tab switch: bubbles rebind to the active doc's annotations", async ({ page
         { timeout: 5_000, message: "bubble id must change on tab switch" },
       )
       .not.toEqual(bIds);
+
+    // A card selected here must not select one in the other document (it is open and
+    // synced, so its comment is there at once). The pointer is off both cards.
+    const lit = page.getByTestId("margin-leader-lit");
+    await rightBubbles.locator(".tandem-annotation-card").click();
+    await page.mouse.move(5, 5);
+    await expect(lit).toHaveCount(1);
+    const tabB = page.locator("[role='tab']").filter({
+      has: page.locator("[data-testid^='tab-name-']", { hasText: /^sample2\.md$/ }),
+    });
+    await tabB.click();
+    await expect
+      .poll(() =>
+        rightBubbles.evaluateAll((els) => els.map((el) => el.getAttribute("data-testid"))),
+      )
+      .toEqual(bIds);
+    await nextFrames(page, 5);
+    await expect(lit).toHaveCount(0);
   } finally {
     cleanupFixtureDir(dirB);
   }

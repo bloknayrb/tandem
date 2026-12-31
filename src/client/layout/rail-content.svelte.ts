@@ -1,4 +1,5 @@
 import type { Editor as TiptapEditor } from "@tiptap/core";
+import { untrack } from "svelte";
 import { toPmPos } from "../../shared/positions/types";
 import { SNAPSHOT_CAP } from "../../shared/snapshot";
 import type { Annotation, CapturedAnchor } from "../../shared/types";
@@ -12,8 +13,9 @@ import type { RailTab } from "./model.svelte";
  *
  * ADR-035 Unit 10c. `createLayoutModel` (Unit 10b) owns rail visibility and
  * which of the two fixed tabs is selected; this owns the two things that live
- * inside the rail and outlive a tab switch — the transient chat reveal with its
- * captured selection anchor, and the annotation-review selection.
+ * inside the rail and outlive a switch between those tabs: the transient chat reveal
+ * with its captured selection anchor, and the annotation-review selection. Of these,
+ * only the anchor outlives a switch to another document, and it knows which it is from.
  *
  * **Why a sibling module rather than a fold into `createLayoutModel`.** The
  * first draft argued that `createLayoutModel` is chartered as a store over
@@ -27,7 +29,7 @@ import type { RailTab } from "./model.svelte";
  *
  * 1. **Effect and listener ownership.** `createLayoutModel` registers zero
  *    effects and zero listeners; it is derivations plus actions. This model owns
- *    three `$effect`s and two capture-phase `window` listeners with a teardown.
+ *    several `$effect`s and two capture-phase `window` listeners with a teardown.
  * 2. **Scope.** `activeAnnotationId` is per-document. Every member of
  *    `createLayoutModel` is app-global.
  *
@@ -74,6 +76,8 @@ export interface RailContentModel {
   /** The annotation the review UI is focused on. */
   readonly activeAnnotationId: string | null;
   setCapturedAnchor(anchor: CapturedAnchor | null): void;
+  /** What a chat message sent now is about: the quote's own document, else the shown one. */
+  chatContext(): { documentId: string | null; anchor: CapturedAnchor | null };
   setActiveAnnotationId(id: string | null): void;
   /**
    * Open the reveal over a collapsed rail, remembering which document it belongs
@@ -107,6 +111,9 @@ export function createRailContentModel(opts: RailContentOptions): RailContentMod
   // Plain for the same reason: read once, when Escape closes the reveal.
   let returnFocus: (() => HTMLElement | null) | undefined;
   let capturedAnchor = $state<CapturedAnchor | null>(null);
+  // Its positions mean nothing in another document, and one can open while a message
+  // is being written.
+  let capturedAnchorDocumentId: string | null = null;
   let activeAnnotationId = $state<string | null>(null);
 
   function closeReveal(): void {
@@ -134,6 +141,7 @@ export function createRailContentModel(opts: RailContentOptions): RailContentMod
     if (from === to) return;
     const range = pmSelectionToFlat(editor.state.doc, { from: toPmPos(from), to: toPmPos(to) });
     const text = editor.state.doc.textBetween(from, to, "\n");
+    capturedAnchorDocumentId = opts.getActiveTabId();
     capturedAnchor = {
       ...range,
       // Keeps the in-band ellipsis that annotations shed in #1486, deliberately.
@@ -191,6 +199,17 @@ export function createRailContentModel(opts: RailContentOptions): RailContentMod
     };
   });
 
+  // The selected comment belongs to the document it is in. Kept over a switch, the review
+  // takes the missing comment for a resolved one and selects the new document's first.
+  // `.pre`, so a reveal that switches documents selects its comment after this.
+  let shownDocumentId = untrack(opts.getActiveTabId);
+  $effect.pre(() => {
+    const activeId = opts.getActiveTabId();
+    if (activeId === shownDocumentId) return;
+    shownDocumentId = activeId;
+    activeAnnotationId = null;
+  });
+
   // A reveal belongs to the document it was opened over; switching documents
   // ends it. Tracked deps are exactly {active tab id, chatReveal}.
   $effect(() => {
@@ -210,8 +229,8 @@ export function createRailContentModel(opts: RailContentOptions): RailContentMod
   // text, comments included, so the full attribute spelling would mint a
   // phantom selector and break the committed snapshot.)
   //
-  // **Both reads are unconditional**, matching the document-switch effect
-  // above: a short-circuited `if (chatReveal && opts.get...())` never calls the
+  // **Both reads are unconditional**, matching the effect above that ends a
+  // reveal on a document switch: a short-circuited `if (chatReveal && opts.get...())` never calls the
   // thunk while the reveal is closed, dropping the visibility dependency
   // between reveals. Writing a dependency is fine -- `closeReveal` is guarded,
   // so the second pass is a no-op.
@@ -267,7 +286,13 @@ export function createRailContentModel(opts: RailContentOptions): RailContentMod
       return activeAnnotationId;
     },
     setCapturedAnchor(anchor: CapturedAnchor | null) {
+      capturedAnchorDocumentId = opts.getActiveTabId();
       capturedAnchor = anchor;
+    },
+    chatContext() {
+      return capturedAnchor
+        ? { documentId: capturedAnchorDocumentId, anchor: capturedAnchor }
+        : { documentId: opts.getActiveTabId(), anchor: null };
     },
     setActiveAnnotationId(id: string | null) {
       activeAnnotationId = id;
