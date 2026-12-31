@@ -34,45 +34,71 @@
   position: relative;
   z-index: var(--tandem-z-base);
 }
-:root[data-theme="console"] .title-bar-spacer-fixed::before,
-:root[data-theme="console"] .console-elbow::before {
+/* The frame's left corners: an arm along the edge of the window and a leg down
+   the side, drawn twice from the same corner with the same two borders.
+
+   `::before` has the inner outline (leg, curve, and arm) as one border, so no
+   zoom level can put a step in it. That needs a corner radius that is wrong on
+   the outside, so its outer part is clipped away and `::after` draws the outside.
+   The clip also takes the open end's last pixel, where a border that isn't there
+   still leaves a faint line. */
+:root[data-theme="console"] :is(.title-bar-spacer-fixed, .console-elbow) {
+  --leg: min(var(--console-col), calc(42vw - 40px));
+  --outer: 60px;
+}
+:root[data-theme="console"] .title-bar-spacer-fixed {
+  --bend: 40px;
+  color: var(--tandem-lcars-amber);
+}
+:root[data-theme="console"] .console-elbow {
+  --bend: 32px;
+  display: contents;
+  color: var(--tandem-lcars-trim);
+}
+:root[data-theme="console"] :is(.title-bar-spacer-fixed, .console-elbow)::before,
+:root[data-theme="console"] :is(.title-bar-spacer-fixed, .console-elbow)::after {
   content: "";
   position: absolute;
   left: 0;
   width: min(calc(var(--console-col) + 40px), 42vw);
-  height: 100%;
   box-sizing: border-box;
-  border-left: min(var(--console-col), calc(42vw - 40px)) solid;
+  border-left: var(--leg) solid;
   pointer-events: none;
 }
-:root[data-theme="console"] .title-bar-spacer-fixed::before {
+:root[data-theme="console"] .title-bar-spacer-fixed::before,
+:root[data-theme="console"] .title-bar-spacer-fixed::after {
   top: 4px;
-  /* Overlap the outline by one pixel to seal fractional-scale seams. */
+  /* Two pixels under the Outline title. Zoom and display scaling put edges
+     between screen pixels, where pieces that only touch show a line. */
   height: calc(
     max(100%, var(--tandem-banner-stack-bottom, 0px) - 16px) +
     var(--tandem-rail-top-clearance) +
-    1px
+    var(--lap, 2px)
   );
   z-index: var(--tandem-z-base);
-  color: var(--tandem-lcars-amber);
   border-top: var(--console-band) solid;
-  border-top-left-radius: 60px;
-  background:
-    radial-gradient(circle at bottom right, transparent 39px, currentColor 40px) top left / 40px
-    40px no-repeat padding-box;
 }
-:root[data-theme="console"] .console-elbow {
-  display: contents;
+:root[data-theme="console"] .title-bar-spacer-fixed::before {
+  border-top-left-radius: calc(var(--leg) + var(--bend)) calc(var(--console-band) + var(--bend));
+  --clip: inset(calc(var(--console-band) - 8px) 0 1px);
+  clip-path: var(--clip);
 }
-:root[data-theme="console"] .console-elbow::before {
+:root[data-theme="console"] .title-bar-spacer-fixed::after {
+  border-top-left-radius: var(--outer);
+}
+:root[data-theme="console"] .console-elbow::before,
+:root[data-theme="console"] .console-elbow::after {
   bottom: 0;
   height: calc(var(--tandem-status-clearance-total) - var(--tandem-space-3) - 6px);
-  color: var(--tandem-lcars-trim);
   border-bottom: var(--console-band) solid;
-  border-bottom-left-radius: 60px;
-  background:
-    radial-gradient(circle at top right, transparent 31px, currentColor 32px) bottom left / 32px
-    32px no-repeat padding-box;
+}
+:root[data-theme="console"] .console-elbow::before {
+  border-bottom-left-radius: calc(var(--leg) + var(--bend)) calc(var(--console-band) + var(--bend));
+  --clip: inset(1px 0 calc(var(--console-band) - 8px));
+  clip-path: var(--clip);
+}
+:root[data-theme="console"] .console-elbow::after {
+  border-bottom-left-radius: var(--outer);
 }
 :root[data-theme="console"] .title-bar-center > div::after {
   content: "";
@@ -124,6 +150,9 @@
   :root[data-theme="console"]
     body:not(.tandem-reduce-motion)
     :is(.title-bar-spacer-fixed, .console-elbow)::before,
+  :root[data-theme="console"]
+    body:not(.tandem-reduce-motion)
+    :is(.title-bar-spacer-fixed, .console-elbow)::after,
   :root[data-theme="console"] body:not(.tandem-reduce-motion) .title-bar-center > div::after {
     animation-name: tandem-console-sweep;
     animation-duration: 400ms;
@@ -685,7 +714,7 @@
     clip-path: inset(0 100% 0 0);
   }
   to {
-    clip-path: inset(0);
+    clip-path: var(--clip, inset(0));
   }
 }
 :root[data-theme="console"] .title-bar-left {
@@ -1260,6 +1289,11 @@
   box-shadow: none;
   background: var(--tandem-lcars-ink);
 }
+/* The frame's corner reaches under this. A fill here would cover that overlap
+   and leave a line where they meet. */
+:root[data-theme="console"] .rail-shell-left {
+  background: transparent;
+}
 /* The collapsed panel keeps one hit target. The floating panel hides that
    target, so only style the strip while it is actually exposed. */
 :root[data-theme="console"] .rail-shell-right.collapsed {
@@ -1441,11 +1475,21 @@
   outline: 2px solid var(--tandem-lcars-orange);
   outline-offset: 2px;
 }
-/* The trim block fills whatever height the headings leave in the column. */
+/* The trim block fills whatever height the headings leave in the column. It is
+   a piece of its own: behind the list, it would show along the list's edges. */
 :root[data-theme="console"] .rail-full-left .tandem-scroll-fade-y {
+  display: flex;
+  flex-direction: column;
   padding: 0 !important;
-  background: var(--tandem-lcars-trim);
   mask-image: none;
+}
+:root[data-theme="console"] .rail-full-left .tandem-scroll-fade-y::after {
+  content: "";
+  flex: 1;
+}
+:root[data-theme="console"] .rail-full-left .tandem-scroll-fade-y > div,
+:root[data-theme="console"] .rail-full-left .tandem-scroll-fade-y::after {
+  background-color: var(--tandem-lcars-trim);
 }
 :root[data-theme="console"] .rail-full-left .tandem-scroll-fade-y > div {
   color: var(--tandem-lcars-ink) !important;
@@ -1477,6 +1521,8 @@
   --tandem-fg-subtle: var(--tandem-lcars-ink);
   --tandem-surface-muted: transparent;
   background: var(--row) !important;
+  /* The current row's gap. Every row has it, so becoming current moves no text. */
+  border-left: 5px solid var(--row) !important;
   min-height: clamp(36px, 7vh, 80px);
   letter-spacing: 0.035em;
   text-align: right !important;
@@ -1495,7 +1541,8 @@
 }
 :root[data-theme="console"] .outline-item[aria-current] {
   --row: var(--tandem-lcars-orange);
-  box-shadow: inset 5px 0 var(--tandem-lcars-ink);
+  border-left-color: transparent !important;
+  background-clip: padding-box !important;
 }
 :root[data-theme="console"] .console-footer {
   display: grid;
@@ -1582,6 +1629,12 @@
 }
 :root[data-theme="console"] .rail-tabs-row {
   margin: 0 0 12px;
+}
+/* The gap the tabs have between them, before the frame starts. */
+:root[data-theme="console"]
+  .rail-shell-right:is(:not(.collapsed), .rail-floating-chrome)
+  .rail-tabs-row {
+  margin-right: 6px;
 }
 :root[data-theme="console"] .rail-tabs-track {
   background: transparent;
@@ -1820,19 +1873,20 @@
   :root[data-theme="console"] {
     --console-spine: clamp(8px, 4vw - 18px, 20px);
   }
-  :root[data-theme="console"]:has(.tandem-fmtbar-wrap) .title-bar-spacer-fixed::before {
-    --bend: 14px;
-    border-left-width: var(--console-spine);
-    border-top-left-radius: 36px;
-    /* Painted under the border too, or the thin inner corner shows a seam. */
-    background:
-      radial-gradient(circle at bottom right, transparent 13px, currentColor 14px) top left /
-      var(--bend) var(--bend) no-repeat padding-box border-box,
-      radial-gradient(circle at top right, transparent 13px, currentColor 14px) bottom left /
-      var(--bend) var(--bend) no-repeat padding-box border-box;
+  :root[data-theme="console"] :is(.title-bar-spacer-fixed, .console-elbow) {
+    --outer: min(36px, var(--console-band));
   }
-  :root[data-theme="console"] .console-elbow::before {
-    border-bottom-left-radius: 36px;
+  :root[data-theme="console"]:has(.tandem-fmtbar-wrap) .title-bar-spacer-fixed {
+    --leg: var(--console-spine);
+    --bend: 14px;
+  }
+  /* A second curve at the foot, into the Outline title it ends under. The
+     overlap is deeper, to hide this curve's own outer corner. */
+  :root[data-theme="console"]:has(.tandem-fmtbar-wrap) .title-bar-spacer-fixed::before {
+    --lap: 8px;
+    width: calc(var(--leg) + var(--bend) + 2px);
+    border-bottom: var(--lap) solid;
+    border-bottom-left-radius: calc(var(--leg) + var(--bend)) calc(var(--lap) + var(--bend));
   }
   :root[data-theme="console"] .tandem-fmtbar-wrap {
     left: calc(var(--console-inset) + var(--console-spine) + 2px) !important;
@@ -1912,8 +1966,10 @@
 :root[data-theme="console"] .rail-full-right [data-testid="annotation-list-scroll-container"] {
   mask-image: none;
 }
-/* Leave compact, clamped and private stub layouts in charge of their own visibility. */
-:root[data-theme="console"] .tandem-annotation-card[data-density="full"] {
+/* `.console-card` is every card but the margin's dots. A short card (compact or
+   clamped) hides its own parts, so a rule here must not show them again. Rules
+   that would are kept to `[data-density="full"]`. */
+:root[data-theme="console"] .tandem-annotation-card.console-card {
   --band: var(--tandem-lcars-amber);
   /* Inline closed opacity would dim the entire header below AA. The status
      badge still distinguishes closed records. */
@@ -1921,12 +1977,10 @@
   border: 0;
   display: grid;
   grid-template-columns: 22px minmax(0, 1fr) 10px;
-  border-radius: 20px 0 0 10px;
+  border-radius: 20px 16px 0 10px;
   padding: 0 0 9px;
 }
-:root[data-theme="console"]
-  .tandem-annotation-card[data-density="full"]
-  > .console-annotation-rail {
+:root[data-theme="console"] .tandem-annotation-card.console-card > .console-annotation-rail {
   display: block;
   position: absolute;
   inset: 20px auto 0 0;
@@ -1936,11 +1990,11 @@
   pointer-events: none;
 }
 :root[data-theme="console"]
-  .tandem-annotation-card[data-density="full"]
+  .tandem-annotation-card.console-card
   > :not(.ach-row, .console-annotation-rail) {
   grid-column: 2;
 }
-:root[data-theme="console"] .tandem-annotation-card[data-density="full"]:not(.is-review-target) {
+:root[data-theme="console"] .tandem-annotation-card.console-card:not(.is-review-target) {
   background-color: var(--tandem-lcars-ink) !important;
 }
 :root[data-theme="console"] .tandem-annotation-card[data-suggestion] {
@@ -1952,7 +2006,7 @@
 :root[data-theme="console"] .tandem-annotation-card[data-annotation-type="highlight"] {
   --band: var(--tandem-lcars-tan);
 }
-:root[data-theme="console"] [data-density="full"] .ach-row {
+:root[data-theme="console"] .console-card .ach-row {
   grid-column: 1 / -1;
   background: var(--band);
   margin: 0 0 8px;
@@ -1964,18 +2018,18 @@
   min-height: 25px;
 }
 :root[data-theme="console"]
-  [data-density="full"]
+  .console-card
   :is(.ach-type, .ach-author, .ach-time, .ach-badge, .ach-edited, .ach-edit-btn, .ach-status) {
   color: var(--tandem-lcars-ink);
   font: 500 14px var(--tandem-font-sans);
   flex-wrap: wrap;
 }
 /* Status and Solo colours were picked for a black card and fail on the bands. */
-:root[data-theme="console"] [data-density="full"] .ach-status {
+:root[data-theme="console"] .console-card .ach-status {
   text-transform: uppercase;
 }
 :root[data-theme="console"]
-  [data-density="full"]
+  .console-card
   .ach-type
   > :is(.ach-held-pill, [data-testid="annotation-private-pill"]) {
   /* The private pill carries its colours inline. */
@@ -1984,29 +2038,30 @@
   border: 0;
   border-radius: 0 !important;
 }
-:root[data-theme="console"] [data-density="full"] .ach-dot {
+:root[data-theme="console"] .console-card .ach-dot {
   display: none;
 }
-:root[data-theme="console"] [data-density="full"] .art-root textarea {
+:root[data-theme="console"] .console-card .art-root textarea {
   background: var(--tandem-surface-muted) !important;
   border: 0 !important;
   border-left: 5px solid var(--band) !important;
   border-radius: 0 !important;
 }
-:root[data-theme="console"] [data-density="full"] .art-root button:not(.art-toggle):disabled {
+:root[data-theme="console"] .console-card .art-root button:not(.art-toggle):disabled {
   background: var(--tandem-lcars-bluegrey) !important;
 }
-:root[data-theme="console"] [data-density="full"] .ach-time {
+:root[data-theme="console"] .console-card .ach-time {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   padding-left: 6px;
   border-left: 2px solid currentColor;
 }
-:root[data-theme="console"] [data-density="full"] .ach-type {
+:root[data-theme="console"] .console-card .ach-type {
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
 :root[data-theme="console"] [data-density="full"] .ach-badge-word {
+  font-size: 13px;
   position: static;
   clip-path: none;
   width: auto;
@@ -2014,8 +2069,7 @@
   overflow: visible;
   margin-left: 4px;
 }
-:root[data-theme="console"] [data-density="full"] .aca-row {
-  display: flex;
+:root[data-theme="console"] .console-card .aca-row {
   gap: 5px;
   flex-wrap: wrap;
 }
@@ -2023,7 +2077,7 @@
   display: block;
   min-width: 0;
 }
-:root[data-theme="console"] [data-density="full"] .aca-row::after {
+:root[data-theme="console"] .console-card .aca-row::after {
   content: "";
   align-self: center;
   height: 5px;
@@ -2035,9 +2089,7 @@
 }
 /* `:where()`, or the reply selector's weight would carry over to the action keys
    and beat the colours Dismiss and Remove take below. */
-:root[data-theme="console"]
-  [data-density="full"]
-  :is(.aca-btn, :where(.art-root button:not(.art-toggle))) {
+:root[data-theme="console"] .console-card :is(.aca-btn, :where(.art-root button:not(.art-toggle))) {
   color: var(--tandem-lcars-ink) !important;
   background: var(--tandem-lcars-tan) !important;
   border: 0 !important;
@@ -2047,20 +2099,47 @@
   text-transform: uppercase;
 }
 :root[data-theme="console"]
-  [data-density="full"]
+  .console-card
   :is(.aca-btn--resolve, .aca-btn--reject, .aca-btn--ghost) {
   background: var(--tandem-lcars-bluegrey) !important;
 }
-:root[data-theme="console"] [data-density="full"] .aca-btn.aca-remove {
+:root[data-theme="console"] .console-card .aca-btn.aca-remove {
   background: var(--tandem-lcars-red) !important;
   order: 1;
 }
-:root[data-theme="console"] [data-density="full"] .aca-btn.aca-btn--armed {
+:root[data-theme="console"] .console-card .aca-btn.aca-btn--armed {
   outline: 2px solid var(--tandem-lcars-tan);
 }
 :root[data-theme="console"] .art-replies {
   border-left: 4px solid var(--band);
   padding-left: 8px;
+}
+/* An imported comment wraps its header; let the band reach the card's edges. */
+:root[data-theme="console"] .console-card > div:has(> div > .ach-row):not(:has(> input)),
+:root[data-theme="console"] .console-card > div:not(:has(> input)) > div:has(> .ach-row) {
+  display: contents !important;
+}
+:root[data-theme="console"] .console-card > div > div:has(> .ach-row) > :not(.ach-row) {
+  grid-column: 2;
+}
+/* Keep the keys and the text clear of the chevron in the corner. */
+:root[data-theme="console"] .margin-bubble:has(> .margin-pin-btn) .console-card {
+  grid-template-columns: 22px minmax(0, 1fr) 24px;
+}
+:root[data-theme="console"] .console-card:not([data-density="full"]) .ach-row {
+  margin-bottom: 5px;
+  padding-block: 2px;
+}
+:root[data-theme="console"] .console-card:not([data-density="full"]) .aca-row::after {
+  flex-basis: 0;
+}
+/* The one-line text runs its list items together, so an oval would cover words. */
+:root[data-theme="console"]
+  .console-card:not([data-density="full"])
+  .tandem-markdown
+  ul
+  > li::before {
+  display: none;
 }
 
 :root[data-theme="console"] .chat-bubble:is(.user, .claude) {
@@ -2381,9 +2460,9 @@
   animation-timing-function: step-end !important;
 }
 @media (forced-colors: active) {
-  :root[data-theme="console"] .title-bar-spacer-fixed::before,
+  :root[data-theme="console"] :is(.title-bar-spacer-fixed, .console-elbow)::before,
+  :root[data-theme="console"] :is(.title-bar-spacer-fixed, .console-elbow)::after,
   :root[data-theme="console"] .title-bar-center > div::after,
-  :root[data-theme="console"] .console-elbow::before,
   :root[data-theme="console"] .status-dock::after,
   :root[data-theme="console"]
     .rail-shell-right:is(:not(.collapsed), .rail-floating-chrome)
@@ -2391,8 +2470,11 @@
   :root[data-theme="console"]
     .rail-shell-right:is(:not(.collapsed), .rail-floating-chrome)
     .panel-edge-collapse-right::after,
-  :root[data-theme="console"] [data-density="full"] .aca-row::after {
+  :root[data-theme="console"] .console-card .aca-row::after {
     display: none;
+  }
+  :root[data-theme="console"] .outline-item {
+    border-left-width: 0 !important;
   }
   :root[data-theme="console"] :is(button, [role="tab"]):focus-visible {
     outline: 2px solid Highlight !important;
@@ -2443,9 +2525,6 @@
   --tandem-surface-muted: var(--tandem-lcars-ink);
   --tandem-surface: var(--tandem-lcars-ink);
 }
-:root[data-theme="console"] .tandem-annotation-card[data-density="full"] .ach-badge-word {
-  font-size: 13px;
-}
 :root[data-theme="console"] .chat-bubble.claude.identified {
   --rail-color: var(--chat-agent-color);
 }
@@ -2479,7 +2558,8 @@
     right: var(--console-inset);
     bottom: 4px;
   }
-  :root[data-theme="console"] .console-elbow::before {
+  :root[data-theme="console"] .console-elbow::before,
+  :root[data-theme="console"] .console-elbow::after {
     display: none;
   }
   :root[data-theme="console"] .activity-anchor {
@@ -2750,5 +2830,19 @@
       .tandem-banner__cta
     ) {
     border: 1px solid ButtonBorder;
+  }
+  :root[data-theme="console"] .tandem-annotation-card.console-card {
+    border: 1px solid CanvasText;
+  }
+  :root[data-theme="console"]
+    .console-card
+    :is(.aca-btn, :where(.art-root button:not(.art-toggle))) {
+    border: 1px solid ButtonBorder !important;
+  }
+  :root[data-theme="console"]
+    .console-card
+    .ach-type
+    > :is(.ach-held-pill, [data-testid="annotation-private-pill"]) {
+    border: 1px solid CanvasText;
   }
 }

@@ -567,7 +567,8 @@ test("a narrow Console window keeps the open tab and the new-tab menu in view", 
         overlap: title.left + parseFloat(style.borderLeftWidth) - key.getBoundingClientRect().left,
       };
     });
-    expect(Math.abs(frame.gap)).toBeLessThanOrEqual(1.5);
+    // It reaches under the title, so no zoom leaves a line between them.
+    expect(frame.gap).toBeCloseTo(-8, 1);
     expect(frame.overlap).toBeLessThan(0);
     for (const width of [800, 850]) {
       await page.setViewportSize({ width, height: 600 });
