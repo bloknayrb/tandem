@@ -1,13 +1,15 @@
 import { Editor } from "@tiptap/core";
-import { TextSelection } from "@tiptap/pm/state";
+import { type EditorState, TextSelection } from "@tiptap/pm/state";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensions";
+import { prefixOf } from "../../../src/client/editor/pmd-page-edit/block-ids";
 import {
   PE_BREAK,
   PE_FREE,
   PE_MARK,
 } from "../../../src/client/editor/pmd-page-edit/decoration-specs";
+import { flowSets } from "../../../src/client/editor/pmd-page-edit/flow-sets";
 import {
   disturbersOf,
   modelRuns,
@@ -18,7 +20,6 @@ import {
 } from "../../../src/client/editor/pmd-page-edit/layout-decorations";
 import { DRAWN, NOT_DRAWN, PAIRED } from "../../../src/client/editor/pmd-page-edit/mode-css";
 import {
-  flowSets,
   LOADING_NOTE,
   MODE_CSS,
   type PageEditApply,
@@ -411,7 +412,7 @@ describe("pmdPageEditPlugin", () => {
     e.commands.insertContentAt(second + 3, "x");
     e.view.dispatch(e.state.tr.split(second + 1));
     const st = pmdPageEditKey.getState(e.state)!;
-    const at = st.flowing.get("pe1");
+    const at = st.flowing.get(pre(e, 1));
     expect(at).not.toBeNull();
     expect(e.state.doc.nodeAt(at as number)?.textContent).toBe("thxree four");
   });
@@ -499,12 +500,12 @@ describe("pmdPageEditPlugin", () => {
     const pos = topBlocks(e.state.doc)[0].pos;
     const run = modelRuns(
       pmdPageEditKey.getState(e.state)!.layout!.applied.models.get(0)!,
-      "pe0",
+      pre(e, 0),
       pos,
     )[0];
     e.view.dispatch(e.state.tr.insertText("zz", pos + 3));
     e.view.dispatch(e.state.tr.insertText("y", pos + 2));
-    const kept = pmdPageEditKey.getState(e.state)!.runs.get("pe0")!;
+    const kept = pmdPageEditKey.getState(e.state)!.runs.get(pre(e, 0))!;
     expect(kept.map((r) => [r.from, r.to])).toEqual([[run.from, run.to + 3]]);
     // And the decoration drawn is that span.
     const decos = pmdPageEditKey
@@ -576,31 +577,40 @@ describe("pmdPageEditPlugin", () => {
     const b = topBlocks(e.state.doc)[1].pos;
     e.view.dispatch(e.state.tr.split(b + 1)); // Enter at the start of "three four"
     const moved = topBlocks(e.state.doc)[2].pos;
-    expect(pmdPageEditKey.getState(e.state)!.flowing.get("pe1")).toBe(moved);
+    expect(pmdPageEditKey.getState(e.state)!.flowing.get(pre(e, 1))).toBe(moved);
     e.view.dispatch(e.state.tr.insertText("x", moved + 3));
     const st = pmdPageEditKey.getState(e.state)!;
-    expect(st.flowing.get("pe1")).toBe(moved);
-    expect(st.runs.get("pe1")?.[0].from).toBe(moved + 1);
+    expect(st.flowing.get(pre(e, 1))).toBe(moved);
+    expect(st.runs.get(pre(e, 1))?.[0].from).toBe(moved + 1);
   });
 });
+
+/** The prefix of answer block `ordinal` in `e`'s applied layout. */
+function pre(e: { state: EditorState }, ordinal: number): string {
+  return prefixOf(pmdPageEditKey.getState(e.state)!.layout!.applied, ordinal) as string;
+}
 
 describe("flowSets", () => {
   // Review of PR 2927: a block measured before it unpaired is still flowing for
   // its colour (it waits for its next page's drawing, rule 4); only its fonts
   // come from its page's sheet rather than the flow sheet.
   it("colours every unpaired block as flowing, and leaves only unmeasured ones to the flow sheet", () => {
-    const model = { runs: [{ cls: "r" }] };
+    const model = { runs: [{ cls: "r" }], lines: [], breaks: [] };
     const layout = {
-      applied: { models: new Map([1, 2, 3].map((n) => [n, model])) },
+      applied: {
+        models: new Map([1, 2, 3].map((n) => [n, model])),
+        blocks: [1, 2, 3].map((n) => ({ ordinal: n, digest: `d${n}` })),
+      },
       families: new Map([1, 2, 3].map((n) => [n, ["F"]])),
     } as unknown as PageEditApply;
+    const [p1, p2, p3] = [1, 2, 3].map((n) => prefixOf(layout.applied, n) as string);
     const flowing = new Map<string, number | null>([
-      ["pe1", 0],
-      ["pe2", 10],
-      ["pe3", 20],
+      [p1, 0],
+      [p2, 10],
+      [p3, 20],
     ]);
-    const sets = flowSets(layout, flowing, new Set(["pe3"]), new Map([["pe1", {}]]));
-    expect([...sets.colour].sort()).toEqual(["pe1", "pe2"]);
-    expect(sets.unmeasured.map((f) => f.prefix)).toEqual(["pe2"]);
+    const sets = flowSets(layout, flowing, new Set([p3]), new Map([[p1, {}]]));
+    expect([...sets.colour].sort()).toEqual([p1, p2].sort());
+    expect(sets.unmeasured.map((f) => f.prefix)).toEqual([p2]);
   });
 });

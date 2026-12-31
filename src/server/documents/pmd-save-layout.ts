@@ -58,6 +58,9 @@ const LOSS: Record<Failure, Loss> = {
   links: NOT_THIS_FILE,
   // Only a page drawn without some blocks answers `unknown-block`.
   "unknown-block": NOT_NOW,
+  // Only making a new file from Markdown answers these two.
+  "too-deep": NOT_THIS_FILE,
+  empty: NOT_THIS_FILE,
   busy: NOT_NOW,
   crashed: NOT_NOW,
   unavailable: NOT_NOW,

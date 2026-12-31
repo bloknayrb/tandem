@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MIN_NODE_VERSION } from "../../../src/cli/doctor.js";
+import { type LinkStat, screenedRealPath } from "../../../src/server/file-io/screened-real-path.js";
 import {
   _resetSystemNodeCacheForTests,
   findSystemNode,
@@ -20,11 +21,9 @@ import {
   isRecordableSystemNode,
   isUnderWindowsInstallRoot,
   isWalkablePathEntry,
-  type LinkStat,
   meetsSystemNodeFloor,
   SYSTEM_NODE_MAX_PROBES,
   SYSTEM_NODE_MIN_VERSION,
-  screenedRealPath,
   stableManagerPath,
   systemNodeCandidates,
 } from "../../../src/server/integrations/node-binary.js";

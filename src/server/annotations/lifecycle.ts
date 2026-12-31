@@ -1496,7 +1496,7 @@ function writeReply(
  *
  * **That is a statement about `src/`, not about reachability.** This entry is
  * also one HTTP POST away: `/api/annotation-reply` is loopback-only but carries
- * no origin gate — it is one of the six routes CLAUDE.md's security inventory
+ * no origin gate — it is one of the six routes src/server/CLAUDE.md's inventory
  * names as relying solely on the path-wide invariant — so anything running on
  * the machine can write an `author: "user"` reply into a note thread. That is
  * unchanged from before ADR-035 and is not what the importer pin is for; the pin

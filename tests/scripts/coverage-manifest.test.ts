@@ -1,3 +1,4 @@
+import { readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { buildManifest, MAX_EXEMPT_STATEMENTS } from "../../scripts/ci/coverage-manifest.mjs";
 
@@ -204,6 +205,18 @@ describe("coverage baseline: refusals", () => {
     const r = refused(buildManifest({ ...input, onDisk: [...input.onDisk, "src/loose.ts"] }));
     expect(r.message).toContain("belong to no area");
     expect(r.message).toContain("src/loose.ts");
+  });
+
+  it("accepts src/CLAUDE.md, the one loose file, and nothing else is loose in the real tree", () => {
+    // The refusal above runs only in CI's `coverage` job, after both shards, so a file added
+    // directly under src/ passed every local check (#2949). This reads the real folder.
+    const input = validInput();
+    const built = buildManifest({ ...input, onDisk: [...input.onDisk, "src/CLAUDE.md"] });
+    expect(built.ok).toBe(true);
+    const loose = readdirSync(new URL("../../src/", import.meta.url), { withFileTypes: true })
+      .filter((entry) => !entry.isDirectory())
+      .map((entry) => entry.name);
+    expect(loose).toEqual(["CLAUDE.md"]);
   });
 
   it("refuses an area on disk that AREA_PROJECTS does not label", () => {

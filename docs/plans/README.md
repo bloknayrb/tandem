@@ -50,6 +50,8 @@ One line per file, taken from its title.
   workflow script, `2026-09-06-open-issues-sweep.workflow.js`, sits beside it.
 - [2026-12-27-tech-debt.md](2026-12-27-tech-debt.md): the tech debt programme: findings, fix
   plan and status table.
+- [2026-12-29-shorter-claude-md.md](2026-12-29-shorter-claude-md.md): the root CLAUDE.md cut to a
+  fifth, with what was deleted and why.
 
 ## Archived
 

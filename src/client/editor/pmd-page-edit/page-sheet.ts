@@ -23,16 +23,9 @@ import {
   runCss,
   zeroCss,
 } from "../../../shared/pmd/page-css.js";
-import type { ModelBlock, ModelRun } from "../../../shared/pmd/page-model.js";
-import {
-  PE_BREAK,
-  PE_FLOW,
-  PE_FREE,
-  PE_MARK,
-  PE_ZERO,
-  pairingPrefix,
-  runClass,
-} from "./decoration-specs.js";
+import type { ModelRun } from "../../../shared/pmd/page-model.js";
+import { type BlockIds, type IdSource, prefixOf } from "./block-ids.js";
+import { PE_BREAK, PE_FLOW, PE_FREE, PE_MARK, PE_ZERO, runClass } from "./decoration-specs.js";
 
 /** A paired block: the one kind of block holding spacers. */
 export const HOLDS_SPACERS: ChildSelector = { classes: [], has: [PE_BREAK] };
@@ -129,16 +122,16 @@ interface ColourBlock {
  * have grown), the page after them.
  */
 function colourBlocks(
-  models: ReadonlyMap<number, ModelBlock | null>,
+  layout: IdSource & { ids?: BlockIds },
   families: ReadonlyMap<number, unknown>,
   flowing: ReadonlySet<string>,
   drawn: (page: number) => boolean,
   count: number,
 ): ColourBlock[] {
   const out: ColourBlock[] = [];
-  for (const [ordinal, model] of models) {
-    if (!model || !families.has(ordinal)) continue;
-    const prefix = pairingPrefix(ordinal);
+  for (const [ordinal, model] of layout.models) {
+    const prefix = prefixOf(layout, ordinal);
+    if (!model || !families.has(ordinal) || prefix === null) continue;
     const pages = model.lines.map((l) => l.page);
     const next = Math.max(...pages) + 1;
     if (flowing.has(prefix) && next < count) pages.push(next);

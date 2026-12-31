@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 
 import { Editor } from "@tiptap/core";
-import Collaboration from "@tiptap/extension-collaboration";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
 import { AwarenessExtension } from "../../src/client/editor/extensions/awareness";
+import { editorCollaboration } from "../../src/client/editor/extensions/collaboration";
 import { flatOffsetToPmPos, pmPosToFlatOffset } from "../../src/client/positions";
 import { loadMarkdown } from "../../src/server/file-io/markdown";
 import { extractText } from "../../src/server/mcp/document-model";
@@ -50,7 +50,7 @@ function boundEditor(markdown: string) {
   const editor = new Editor({
     extensions: [
       ...buildSchemaExtensions(),
-      Collaboration.configure({ document: ydoc }),
+      editorCollaboration(ydoc),
       AwarenessExtension.configure({ ydoc }),
     ],
   });

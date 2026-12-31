@@ -124,6 +124,7 @@ export const SUSPENDED_TIMING_SITES = [
   "tests/server/file-io/md-parse.test.ts",
   "tests/server/indexed-walk-scale.test.ts",
   "tests/server/pmd-comments-in.test.ts",
+  "tests/server/pmd-new-file.test.ts",
 ];
 
 /**
@@ -320,9 +321,10 @@ export function buildManifest({
   const areaIds = [...new Set(onDisk.map(areaOf).filter(Boolean))].sort();
 
   // A file sitting directly in `src/` belongs to no area, so the derivation
-  // would step straight over it. Nothing is loose there today, which is exactly
-  // when it is cheap to refuse.
-  const unassigned = onDisk.filter((f) => !areaOf(f));
+  // would step straight over it. No code is loose there today, which is exactly
+  // when it is cheap to refuse. `src/CLAUDE.md` is instructions for Claude Code
+  // and has to sit there to load for all of `src/`; it has nothing to cover.
+  const unassigned = onDisk.filter((f) => !areaOf(f) && f !== "src/CLAUDE.md");
   if (unassigned.length > 0) {
     return refuse(
       `files sit directly in src/ and belong to no area: ${unassigned.join(", ")}`,

@@ -9,18 +9,22 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import {
+  applyOverrides,
   CHIME_LICENCE_PATH,
   chimeLicenceProblems,
   classifyLicence,
   findVendoredLicenceFiles,
+  fontLicenceProblems,
   hasFullLicenceText,
   licenceCovered,
   licenceFullyCovered,
   packageRootOf,
   readLicenceFiles,
   readNpmPackage,
+  readOverrides,
   renderSection,
 } from "../../scripts/third-party-notices/lib.mjs";
 
@@ -63,6 +67,50 @@ describe("chimeLicenceProblems", () => {
     expect(chimeLicenceProblems(files, read(cc0))).toEqual([
       `chimes/hi.wav is not listed in ${CHIME_LICENCE_PATH}`,
     ]);
+  });
+});
+
+describe("fontLicenceProblems", () => {
+  const read = () => "SIL OPEN FONT LICENSE Version 1.1";
+
+  it("pairs each font with its family's text", () => {
+    const files = [
+      "inter-tight-latin.woff2",
+      "inter-tight-latin-ext.woff2",
+      "OFL-InterTight.txt",
+      "NotoSerif-BoldItalic-GreekCyrillic.ttf",
+      "OFL-NotoSerif.txt",
+      "pin.json",
+    ];
+    expect(fontLicenceProblems(files, read)).toEqual([]);
+  });
+
+  it("fails for a font with no text, and for a text that is another licence", () => {
+    expect(fontLicenceProblems(["NotoSerif-Bold.ttf", "OFL-NotoSans.txt"], () => "MIT")).toEqual([
+      "OFL-NotoSans.txt is not a SIL Open Font License text",
+      "NotoSerif-Bold.ttf has no licence text for its family beside it",
+    ]);
+  });
+
+  it("takes a public-domain text for a font Tandem drew", () => {
+    const files = ["TandemBox-Regular.ttf", "TandemBox-Regular-Emoji.ttf", "CC0-TandemBox.txt"];
+    expect(fontLicenceProblems(files, () => "CC0 1.0 Universal")).toEqual([]);
+    expect(fontLicenceProblems(files, read)).toEqual(["CC0-TandemBox.txt is not a CC0 1.0 text"]);
+  });
+
+  it.each(["sub/Foo.ttf", "Foo.ttc", "Foo.TTF", "evil.node"])("does not let %s by", (stray) => {
+    const files = ["Inter-Bold.ttf", "OFL-Inter.txt", stray];
+    expect(fontLicenceProblems(files, read)).toEqual([
+      `${stray} is neither a font nor a font's licence`,
+    ]);
+  });
+
+  it("does not take one family's name for the start of another's", () => {
+    expect(fontLicenceProblems(["Inter-Boldonse.ttf", "OFL-Inter.txt"], read)).toHaveLength(1);
+  });
+
+  it("fails for a folder with no fonts", () => {
+    expect(fontLicenceProblems([], read)).toEqual(["there are no fonts"]);
   });
 });
 
@@ -205,6 +253,62 @@ describe("licenceCovered", () => {
 
   it("licenceFullyCovered never counts an unknown id as reproduced", () => {
     expect(licenceFullyCovered("MIT OR LGPL-2.1-only", [MIT])).toBe(false);
+  });
+});
+
+describe("CC BY 4.0 and the page engine's own crates", () => {
+  const dir = fileURLToPath(
+    new URL("../../scripts/third-party-notices/overrides/pmd-web", import.meta.url),
+  );
+  const mit = { file: "LICENSE", text: "to deal in the Software without restriction" };
+  const parser = {
+    name: "pmd-parser",
+    version: "0.1.0",
+    license: "MIT AND Unicode-3.0 AND CC-BY-4.0",
+    texts: [mit],
+    own: true,
+  };
+  const ownText = () => {
+    const o = readOverrides(dir).get("pmd-parser");
+    return { file: "o", text: (o as { text: string }).text };
+  };
+
+  it("counts only its own full text, and still needs a reviewed entry", () => {
+    const by = "Creative Commons Attribution 4.0 International Public License\n";
+    const share = by.replace("4.0", "ShareAlike 4.0").replace("Attribution ", "Attribution-");
+    const terms = "\nSection 3 -- License Conditions.\n";
+    expect(licenceFullyCovered("CC-BY-4.0", [{ file: "a", text: by + terms }])).toBe(true);
+    expect(licenceFullyCovered("CC-BY-4.0", [{ file: "a", text: by }])).toBe(false);
+    expect(licenceFullyCovered("CC-BY-4.0", [{ file: "a", text: share + terms }])).toBe(false);
+    expect(classifyLicence(parser.license)).toBe("not-allowlisted");
+  });
+
+  it("does not take MIT's text for all three of pmd-parser's licences", () => {
+    expect(licenceCovered(parser.license, [mit])).toBe(false);
+    const noCcBy = { file: "u", text: ownText().text.split("=".repeat(71))[0] };
+    expect(licenceFullyCovered("MIT AND Unicode-3.0", [mit, noCcBy])).toBe(true);
+    expect(licenceCovered(parser.license, [mit, noCcBy])).toBe(false);
+    expect(licenceCovered(parser.license, [mit, ownText()])).toBe(true);
+  });
+
+  it("adds the texts and credits to that crate alone", () => {
+    const font = { ...parser, name: "pmd-font", license: "MIT" };
+    const p = { ...parser, notes: [] as string[] };
+    const f = { ...font };
+    applyOverrides([p, f], readOverrides(dir), "pmd-web");
+    expect(p.texts).toHaveLength(2);
+    expect(p.notes[0]).toMatch(/© WHATWG \(Apple, Google, Mozilla, Microsoft\)/);
+    expect(p.notes[0]).toMatch(/They were changed:/);
+    expect(p.notes[0]).toMatch(/© 1991-2024 Unicode, Inc\./);
+    expect(f).toEqual(font);
+  });
+
+  it("stops for another licence, and for an override that adds nothing", () => {
+    const run = (c: object) => () =>
+      applyOverrides([{ ...parser, ...c }], readOverrides(dir), "pmd-web");
+    expect(run({ license: "MIT AND Unicode-3.0" })).toThrow(/declares "MIT AND Unicode-3.0"/);
+    expect(run({ license: "MIT" })).toThrow(/unused/);
+    expect(run({ name: "other", license: "MIT" })).toThrow(/unused/);
   });
 });
 

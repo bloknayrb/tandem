@@ -13,12 +13,15 @@
  * POST and per pushed event.
  */
 import type { Response } from "express";
+import { TANDEM_PURCHASE_URL } from "../../shared/constants.js";
 import {
   AI_REFUSAL_STATE_UNREADABLE_MESSAGE,
   AI_REFUSAL_UNLICENSED_MESSAGE,
   type AiRefusalKind,
+  aiRefusalForClaude,
   aiRefusalUnverifiableMessage,
   LICENSE_REQUIRED,
+  LICENSE_REQUIRED_RPC_CODE,
 } from "../../shared/license-copy.js";
 import { GATE_ENABLED } from "./gate-flag.js";
 import { resolveLiveLicenseState } from "./license-state.js";
@@ -82,6 +85,24 @@ export function aiRefusal(): AiRefusal | null {
       message: AI_REFUSAL_STATE_UNREADABLE_MESSAGE,
     };
   }
+}
+
+/** The JSON-RPC `error` object for a licence refusal (#1521). */
+export function licenseRefusalRpcError(refusal: AiRefusal): {
+  code: number;
+  message: string;
+  data: { error: string; kind: AiRefusal["kind"]; purchaseUrl?: string };
+} {
+  return {
+    code: LICENSE_REQUIRED_RPC_CODE,
+    message: aiRefusalForClaude(refusal.message),
+    data: {
+      error: refusal.error,
+      kind: refusal.kind,
+      // Never on `unverifiable`: that reader most likely already paid.
+      ...(refusal.kind === "unlicensed" ? { purchaseUrl: TANDEM_PURCHASE_URL } : {}),
+    },
+  };
 }
 
 /**

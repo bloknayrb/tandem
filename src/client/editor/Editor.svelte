@@ -1,12 +1,13 @@
 <script lang="ts">
 import { HocuspocusProvider } from "@hocuspocus/provider";
 import { Editor as TiptapEditor } from "@tiptap/core";
-import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCursor from "@tiptap/extension-collaboration-cursor";
 import Typography from "@tiptap/extension-typography";
+import { yUndoPluginKey } from "@tiptap/y-tiptap";
 import { untrack } from "svelte";
 import * as Y from "yjs";
 import type { PublishedOwnerFields } from "../../shared/ownership-published";
+import { isPlaintextFormat } from "../../shared/plaintext-format";
 import type { TandemNotification } from "../../shared/types.js";
 import { licenseStore } from "../hooks/useLicense.svelte";
 import { createTandemSettings } from "../hooks/useTandemSettings.svelte";
@@ -26,12 +27,13 @@ import { AnnotationAutoDismiss } from "./extensions/annotation-auto-dismiss";
 import { AnnotationPingExtension } from "./extensions/annotationPing";
 import { AuthorshipExtension } from "./extensions/authorship";
 import { AwarenessExtension, awarenessPluginKey } from "./extensions/awareness";
+import { editorCollaboration } from "./extensions/collaboration";
 import { DirectEditMarksExtension } from "./extensions/direct-edit-marks";
 import { FindReplaceExtension } from "./extensions/find-replace";
 import { FirstSyncGuardExtension } from "./extensions/first-sync-guard";
 import { FrontmatterGuardExtension } from "./extensions/frontmatter-guard";
 import { FrontmatterViewExtension } from "./extensions/frontmatter-view";
-import { HeadingCollapseExtension } from "./extensions/heading-collapse";
+import { HeadingCollapseExtension, moveCollapsed } from "./extensions/heading-collapse";
 import { MathInputExtension } from "./extensions/math-input";
 import { MathViewExtension } from "./extensions/math-view";
 import { PlaintextBreaksExtension } from "./extensions/plaintext-breaks";
@@ -48,6 +50,7 @@ import { SelectionDecorationExtension } from "./extensions/selection-decoration"
 import { SizeGuardExtension } from "./extensions/size-guard";
 import { SoftWrapExtension } from "./extensions/soft-wrap";
 import { UpdateFreezeExtension } from "./extensions/update-freeze";
+import { handFocusToEditor, takeHandedFocus } from "./focus-handover";
 import PropertiesPanel from "./properties/PropertiesPanel.svelte";
 import { readSelectionNow } from "./read-selection-now";
 import { SlashCommandExtension } from "./slash-menu";
@@ -104,11 +107,11 @@ interface Props {
 }
 
 const {
-  ydoc,
-  provider,
+  ydoc: ydocProp,
+  provider: providerProp,
   readOnly,
   currentFilePath,
-  format,
+  format: formatProp,
   activeAnnotationId,
   onEditorReady,
   onAnnotationClick,
@@ -120,6 +123,17 @@ const {
   removeHighlights = null,
   claudeFocusOwner,
 }: Props = $props();
+
+// The tab object is replaced whenever its name, path or read-only state changes
+// (Save As, a rename, "Make editable"), and reading a prop reads through it, so
+// an effect that read the props would run again for the same Y.Doc: the editor
+// was rebuilt, with the caret at the top and no Undo. A `$derived` that comes
+// out the same wakes nobody.
+const ydoc = $derived(ydocProp);
+const provider = $derived(providerProp);
+const format = $derived(formatProp);
+/** For what the editor keeps: the format now, without rebuilding the editor when it changes. */
+const liveFormat = () => untrack(() => formatProp ?? undefined);
 
 let editor = $state<TiptapEditor | null>(null);
 let editorRoot: HTMLDivElement | null = null;
@@ -182,7 +196,7 @@ $effect(() => {
       // ListItemCheckbox stays after StarterKit's listItem:false and
       // HeadingCollapse stays after AnnotationExtension (#650).
       ...buildSchemaExtensions(),
-      Collaboration.configure({ document: ydoc }),
+      editorCollaboration(ydoc),
       FirstSyncGuardExtension.configure({ ydoc }),
       SizeGuardExtension.configure({ ydoc, onNotify: (n) => untrack(() => onNotify?.(n)) }),
       CollaborationCursor.configure({
@@ -210,10 +224,8 @@ $effect(() => {
       // display: none vs annotation-class composition. Decoration ordering
       // matters here — see issue #650.
       HeadingCollapseExtension.configure({
-        // Captured-once via untrack: the editor is keyed by activeTab.id in
-        // App.svelte, so currentFilePath is stable for this editor's lifetime.
-        // Passing a reactive $state value here would rebuild the editor on
-        // every toggle. See the readOnly last-value guard at ~line 200.
+        // Where it starts. A rename or Save As changes the path under this
+        // editor, and the effect below that calls `moveCollapsed` follows it.
         filePath: untrack(() => currentFilePath ?? null),
       }),
       AuthorshipExtension.configure({ ydoc }),
@@ -224,8 +236,8 @@ $effect(() => {
         shows: (claude) => untrack(() => attributeActivity(claude, claudeFocusOwner).focus),
       }),
       SlashCommandExtension.configure({
-        onOpenChange: onSlashCommandMenuChange,
-        getFormat: () => format ?? undefined,
+        onOpenChange: untrack(() => onSlashCommandMenuChange),
+        getFormat: liveFormat,
       }),
       FindReplaceExtension,
       SelectionDecorationExtension,
@@ -241,34 +253,34 @@ $effect(() => {
       // #1460: a plaintext document cannot store a newline inside a textblock,
       // so Shift+Enter has to split the block instead of inserting a hardBreak.
       //
-      // `getFormat` is a live getter, NOT `untrack`ed like `filePath` above, and
-      // the difference is the point: Save-As promotes a document in place (same
+      // `getFormat` reads the format at each use, where `filePath` above is only
+      // the first one, and the difference is the point: Save-As promotes a document in place (same
       // docId, same ydoc, same provider), so this editor survives a `.md`
       // scratchpad becoming a `.txt` file. A captured format would stay "md" and
       // keep accepting hardBreaks into a document that is now plaintext.
-      PlaintextBreaksExtension.configure({ getFormat: () => format ?? undefined }),
+      PlaintextBreaksExtension.configure({ getFormat: liveFormat }),
       // Marks a .pmd body cannot hold (underline, sup/sub, highlight):
       // the same live getter, for the same reason.
-      PmdMarksExtension.configure({ getFormat: () => format ?? undefined }),
+      PmdMarksExtension.configure({ getFormat: liveFormat }),
       // Nothing changes the text once an update is installing.
       UpdateFreezeExtension,
       // An edit at a note's front matter leaves it front matter, or removes it whole.
-      FrontmatterGuardExtension.configure({ getFormat: () => format ?? undefined }),
+      FrontmatterGuardExtension.configure({ getFormat: liveFormat }),
       // Hides its source while the properties panel above the editor shows it as a list.
-      FrontmatterViewExtension.configure({ getFormat: () => format ?? undefined }),
+      FrontmatterViewExtension.configure({ getFormat: liveFormat }),
       // Draws a .pmd body's directives, ids and inline directives over their
       // source; decorations only, so nothing it does reaches the document.
-      PmdViewExtension.configure({ getFormat: () => format ?? undefined }),
+      PmdViewExtension.configure({ getFormat: liveFormat }),
       // The same for a Markdown document's LaTeX formulas, and what typing one needs.
-      MathViewExtension.configure({ getFormat: () => format ?? undefined }),
-      MathInputExtension.configure({ getFormat: () => format ?? undefined }),
+      MathViewExtension.configure({ getFormat: liveFormat }),
+      MathInputExtension.configure({ getFormat: liveFormat }),
       // Joins a Markdown file's hand-wrapped lines on screen; decorations only.
-      SoftWrapExtension.configure({ getFormat: () => format ?? undefined }),
+      SoftWrapExtension.configure({ getFormat: liveFormat }),
     ],
     enablePasteRules: PASTE_RULES,
     editorProps: makeEditorProps(
       untrack(() => spellcheckOn),
-      () => format ?? undefined,
+      liveFormat,
     ),
     editable: untrack(() => !readOnly),
     autofocus: untrack(() => !readOnly) && startsAtTop(provider.configuration.name),
@@ -357,6 +369,33 @@ $effect(() => {
   ed.setEditable(!ro);
 });
 
+// -- The same document under another name (Save As, a rename) or no longer
+// read-only. Declared after the effects above: the editor exists and is editable.
+let known: TiptapEditor | null = null;
+$effect(() => {
+  const ed = editor;
+  const path = currentFilePath ?? null;
+  const ro = readOnly;
+  const same = ed === known;
+  known = ed;
+  if (!ed) return;
+  if (!same) return handFocusToEditor(null); // It was for the editor before.
+  untrack(() => {
+    moveCollapsed(ed.view, path);
+    if (ro || !takeHandedFocus(provider.configuration.name)) return;
+    // Not from another control the user went to meanwhile.
+    if (document.activeElement === document.body) ed.view.focus();
+  });
+});
+
+// A plain text file can't hold a line break inside a paragraph, a heading or a
+// list, and Undo could put one back that Save As took out.
+$effect(() => {
+  if (editor && isPlaintextFormat(format ?? undefined)) {
+    yUndoPluginKey.getState(editor.state)?.undoManager.clear();
+  }
+});
+
 // #2167: a change of holder can change whether Claude's focus marker shows,
 // with no awareness write to rebuild it; rebuild it here.
 $effect(() => {
@@ -440,7 +479,7 @@ $effect(() => {
   // correct, and unreachable. Passing a getter rather than a value keeps this
   // effect from gaining `format` as a dependency: the closure is built here but
   // only read later, inside a paste handler.
-  ed.setOptions({ editorProps: makeEditorProps(spellcheckOn, () => format ?? undefined) });
+  ed.setOptions({ editorProps: makeEditorProps(spellcheckOn, liveFormat) });
 });
 
 // -- Keep CollaborationCursor name synced with stored display name --------

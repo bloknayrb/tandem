@@ -25,4 +25,17 @@ describe("Spacers", () => {
     s.set("pe1-s0", 7);
     expect(el.style.height).toBe("7px");
   });
+
+  it("forgets the spacers of blocks no live layout names", () => {
+    const s = new Spacers();
+    const kept = document.createElement("div");
+    const gone = document.createElement("div");
+    s.adopt("pmd-pe-x1-s0", kept);
+    s.adopt("pmd-pe-x2-s1", gone);
+    s.keepOnly(new Set(["pmd-pe-x1"]));
+    s.set("pmd-pe-x1-s0", 3);
+    s.set("pmd-pe-x2-s1", 4);
+    expect(kept.style.height).toBe("3px");
+    expect(gone.style.height).toBe("0px");
+  });
 });

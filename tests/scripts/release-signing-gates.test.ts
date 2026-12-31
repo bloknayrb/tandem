@@ -406,11 +406,13 @@ describe("the macOS release legs fail closed on missing signing material (#1746)
       expect(workflow.defaults).toBeUndefined();
     });
 
-    it("the macOS verify step still runs after a failed build", () => {
+    it("the Apple steps run on both Mac legs, and the verify step after a failed build too", () => {
       // ADR-051 rule 4: assert the value, never `?? "always()"` — absent is the
       // regression. `always()` is what makes the step observe a build that
       // failed *because* signing failed.
       expect(MACOS_VERIFY.if).toBe("always() && matrix.platform == 'macos-latest'");
+      expect(APPLE_GATE.if).toBe("matrix.platform == 'macos-latest'");
+      expect(DECODE_GATE.if).toBe("matrix.platform == 'macos-latest'");
     });
   });
 

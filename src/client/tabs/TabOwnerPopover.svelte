@@ -199,7 +199,7 @@ async function run(action: "release" | "assign", ownerLabel?: string) {
 
 <div
   bind:this={el}
-  class="owner-popover"
+  class="owner-popover console-menu"
   role="dialog"
   tabindex="-1"
   aria-label={`Who works on ${fileName}`}

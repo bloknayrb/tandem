@@ -23,6 +23,7 @@ import { correctGap, gapStyle, snap64 } from "../../../shared/pmd/page-gaps.js";
 import type { ModelBlock } from "../../../shared/pmd/page-model.js";
 import { readBack } from "../../../shared/pmd/page-readback.js";
 import { PE_MARK } from "./decoration-specs.js";
+import type { BlockDesc, DescState } from "./descs.js";
 import { type BlockLengths, pageSheetText } from "./page-sheet.js";
 import { probeScale, probeWholePixel, WholePixelAdvances } from "./probes.js";
 import {
@@ -40,6 +41,10 @@ export interface PassBlock {
   pos: number;
   /** Per run, its face's generated family. */
   families: readonly string[];
+  /** Its view desc (`descs.ts`), when the view has one we can use. */
+  desc?: BlockDesc;
+  /** Its key (`block-ids.ts`), stored with the lengths measured for it. */
+  key?: string;
 }
 
 export interface PassGeometry {
@@ -57,6 +62,50 @@ export interface Lengths extends BlockLengths {
   breaks: Map<string, number>;
   /** The page of the block's first line: the sheet its rules are in. */
   page: number;
+  /** The key and DOM its x lengths were measured for (PR 4.7: kept only for the same). */
+  key?: string;
+  dom?: DescState;
+  /** Its lines' pages and record baselines when last read (`wantsOf`). */
+  wants?: string;
+}
+
+/**
+ * A model's lines' pages and record baselines, as one string to compare.
+ * Memoized per model (a layout's own objects): every pass stamps it on every
+ * block, and building it afresh cost a keystroke about 0.7 ms at 75 pages.
+ */
+export function wantsOf(model: ModelBlock): string {
+  let w = wantsMemo.get(model);
+  if (w === undefined) {
+    w = model.lines.map((l) => `${l.page}:${l.baseline}`).join(" ");
+    wantsMemo.set(model, w);
+  }
+  return w;
+}
+const wantsMemo = new WeakMap<ModelBlock, string>();
+
+/**
+ * The pages a pass after a new layout reads (PR 4.7): `base`, the pages of
+ * the blocks whose decorations were built again (`PageEditState.relaid`),
+ * and the old and new pages of every block whose lengths are not kept or
+ * whose lines' record places moved. A page outside them holds the same
+ * blocks on the same DOM wanting the same baselines, so its spacers stand;
+ * a push from above still reaches it through `verticalPages`' chain.
+ */
+export function relaidPages(
+  base: ReadonlySet<number>,
+  blocks: readonly { prefix: string; model: ModelBlock }[],
+  known: ReadonlyMap<string, Lengths>,
+): Set<number> {
+  const out = new Set(base);
+  for (const b of blocks) {
+    const l = known.get(b.prefix);
+    const now = wantsOf(b.model);
+    if (l?.wants === now) continue;
+    for (const line of b.model.lines) out.add(line.page);
+    for (const w of l?.wants?.split(" ") ?? []) out.add(Number(w.split(":")[0]));
+  }
+  return out;
 }
 
 /**
@@ -72,6 +121,24 @@ export interface PassScope {
   kept: Map<number, number>;
   /** The window's scale from CSS px to rect px, when the caller has it (`probeScale`). */
   scale?: number;
+  /**
+   * Where the pass writes the rules of the blocks it measures from scratch
+   * while it measures them (`ModeSheets.scratch`): emptied at its end, once
+   * each page sheet holds them. Without it every round rewrites page sheets.
+   */
+  scratch?: (text: string) => void;
+  /**
+   * After a new layout (plan pr47 R7): the bound, in CSS px, past which a
+   * kept block's line start on a page the pass read counts as stale. Its
+   * prefix is then in `PassResult.stale`, for the caller to measure afresh.
+   */
+  judgeKept?: number;
+  /**
+   * Pages whose sheets are rebuilt with the changed ones: those that held a
+   * kept length the caller dropped. Its prefix may be measured afresh on
+   * another page, and the old page's rules, later in the cascade, would win.
+   */
+  rewrite?: ReadonlySet<number>;
 }
 
 /** How far a kept first line may read from its last reading before its page is read again. */
@@ -86,6 +153,8 @@ export interface PassResult {
   worstBaseline: number;
   /** Every block's lengths, by prefix, for the next pass (the known ones not in it too). */
   lengths: Map<string, Lengths>;
+  /** Kept blocks whose line starts read past `PassScope.judgeKept` (empty without it). */
+  stale: string[];
 }
 
 /** Corrections after the first gap write, as the fidelity check runs them. */
@@ -118,26 +187,26 @@ export function runPass(
   spacer: (id: string, height: number) => void = () => {},
   scope: PassScope = { dirty: null, kept: new Map() },
 ): PassResult {
-  const lengths = blocks.map((b) => known.get(b.prefix) ?? initialLengths(b));
-  const fresh = blocks.map((b) => !known.has(b.prefix));
-  const all = new Map(known);
-  blocks.forEach((b, i) => all.set(b.prefix, lengths[i]));
-  for (const [i, l] of lengths.entries())
-    if (fresh[i]) for (const [id, v] of l.breaks) spacer(id, v);
+  const { lengths, fresh, all } = startLengths(blocks, known, spacer);
   // Only the sheets of pages holding a block measured from scratch are built
   // and written; the others' text cannot have changed.
-  const changed = new Set(lengths.filter((_, i) => fresh[i]).map((l) => l.page));
+  const changed = new Set([
+    ...lengths.filter((_, i) => fresh[i]).map((l) => l.page),
+    ...(scope.rewrite ?? []),
+  ]);
   let dirty = changed.size > 0;
-  const flush = () => {
+  const pageSheets = () => {
     const byPage = new Map<number, BlockLengths[]>([...changed].map((p) => [p, []]));
     for (const l of all.values()) byPage.get(l.page)?.push(l);
-    const sheets = new Map([...byPage].map(([p, ls]) => [p, pageSheetText(ls)]));
-    if (sheets.size > 0) write(sheets);
+    return new Map([...byPage].map(([p, ls]) => [p, pageSheetText(ls)]));
+  };
+  const flush = () => {
     dirty = false;
-    return sheets;
+    if (scope.scratch) scope.scratch(pageSheetText(lengths.filter((_, i) => fresh[i])));
+    else if (changed.size > 0) write(pageSheets());
   };
   const scale = scaleOf(scope);
-  if (fresh.some(Boolean) && wholePixelWindow(blocks)) throw new WholePixelAdvances();
+  if (fresh.some(Boolean) && wholePixelWindow(blocks, scale)) throw new WholePixelAdvances();
   const content = view.dom.getBoundingClientRect();
   const pageTop = (n: number) => n * (geo.pageHeight + geo.pageGap);
   const refs: LineRef[] = [];
@@ -151,15 +220,20 @@ export function runPass(
   const wordRect = (bi: number, li: number, k: number) => {
     const b = blocks[bi];
     const w = b.model.lines[li].words[k];
-    return rangeRect(view, b.pos + 1 + w.from, b.pos + 1 + w.to, scale);
+    return rangeRect(view, b, w.from, w.to, scale);
   };
+  /** How far line `li` of block `bi` starts from its record, CSS px. */
+  const startMiss = (bi: number, li: number) =>
+    Math.abs(
+      blocks[bi].model.lines[li].words[0].x - (wordRect(bi, li, 0).left - content.left / scale),
+    );
   // The marks of the blocks read, each block's found in its own DOM (a query
   // per line walks the whole editor each time, quadratic on a long
   // document); a mark is `PE_MARK <id>`.
   const marksById = (sel: readonly LineRef[]) => {
     const out = new Map<string, Element>();
     for (const bi of new Set(sel.map((r) => r.block))) {
-      const dom = view.nodeDOM(blocks[bi].pos);
+      const dom = blocks[bi].desc?.el ?? view.nodeDOM(blocks[bi].pos);
       if (!(dom instanceof HTMLElement)) continue;
       for (const el of dom.querySelectorAll(`.${PE_MARK}`)) out.set(el.classList[1] ?? "", el);
     }
@@ -228,12 +302,17 @@ export function runPass(
         return { starts, ends };
       },
       reset: () => {
+        // A fresh block's gaps start at 0 (`initialLengths`), so a reset that
+        // changes none writes no sheet: each write costs a style pass over
+        // the whole document (PR 4.7).
         flat.forEach(({ bi }, i) =>
-          gapIds[i].forEach(({ id, textual }) =>
-            (textual ? lengths[bi].gaps : lengths[bi].margins).set(id, 0),
-          ),
+          gapIds[i].forEach(({ id, textual }) => {
+            const m = textual ? lengths[bi].gaps : lengths[bi].margins;
+            if (m.get(id) === 0) return;
+            m.set(id, 0);
+            dirty = true;
+          }),
         );
-        dirty = true;
       },
       write: (i, k, g, letterSpacing) => {
         const { bi } = flat[i];
@@ -247,24 +326,78 @@ export function runPass(
     geo.snapZoom,
     CORRECTIONS,
   );
-  const sheets = dirty ? flush() : new Map<number, string>();
+  if (dirty) flush();
   // Each line's first word, read once more after the last write: the gap
   // read-back scores only the words after it.
-  let firstWorst = 0;
-  for (const { bi, li, l } of flat) {
-    const miss = Math.abs(l.words[0].x - (wordRect(bi, li, 0).left - content.left / scale));
-    firstWorst = Math.max(firstWorst, Number.isNaN(miss) ? Number.POSITIVE_INFINITY : miss);
+  const firstWorst = flat.reduce((w, { bi, li }) => {
+    const miss = startMiss(bi, li);
+    return Math.max(w, Number.isNaN(miss) ? Number.POSITIVE_INFINITY : miss);
+  }, 0);
+  const stale = staleKept(read, blocks, fresh, scope.judgeKept, startMiss);
+  const baseline = (() => {
+    const lines = vLines(read);
+    const at = lines.map((l, i) => ({ ...l, pos: blocks[read[i].block].pos }));
+    return worstBaseline(lines, judgedLines(at, disturbers));
+  })();
+  // Last, after every read: the page sheets take the scratch sheet's rules
+  // with the same values, so nothing moves and no read waits on the restyle.
+  blocks.forEach((b, i) => {
+    lengths[i].wants = wantsOf(b.model);
+  });
+  const sheets = changed.size > 0 ? pageSheets() : new Map<number, string>();
+  if (scope.scratch && changed.size > 0) {
+    write(sheets);
+    scope.scratch("");
   }
   return {
     sheets,
     lengths: all,
     worstStart: result.worst.reduce((w, x) => Math.max(w, x), firstWorst),
-    worstBaseline: (() => {
-      const lines = vLines(read);
-      const at = lines.map((l, i) => ({ ...l, pos: blocks[read[i].block].pos }));
-      return worstBaseline(lines, judgedLines(at, disturbers));
-    })(),
+    worstBaseline: baseline,
+    stale,
   };
+}
+
+/** Each block's lengths to start from: its kept ones, or fresh ones for its DOM as it stands. */
+function startLengths(
+  blocks: readonly PassBlock[],
+  known: ReadonlyMap<string, Lengths>,
+  spacer: (id: string, height: number) => void,
+): { lengths: Lengths[]; fresh: boolean[]; all: Map<string, Lengths> } {
+  const fresh = blocks.map((b) => !known.has(b.prefix));
+  const lengths = blocks.map((b, i) => {
+    if (!fresh[i]) return known.get(b.prefix) as Lengths;
+    const l = initialLengths(b);
+    l.key = b.key;
+    l.dom = b.desc?.state;
+    for (const [id, v] of l.breaks) spacer(id, v);
+    return l;
+  });
+  const all = new Map(known);
+  blocks.forEach((b, i) => all.set(b.prefix, lengths[i]));
+  return { lengths, fresh, all };
+}
+
+/**
+ * R7: a kept block's lengths stand only if its lines still start where they
+ * were placed; judged on the pages read, the only ones whose neighbourhood
+ * changed. The prefixes of those that do not (none without a bound).
+ */
+function staleKept(
+  read: readonly LineRef[],
+  blocks: readonly PassBlock[],
+  fresh: readonly boolean[],
+  bound: number | undefined,
+  startMiss: (bi: number, li: number) => number,
+): string[] {
+  const stale = new Set<string>();
+  if (bound === undefined) return [];
+  for (const r of read) {
+    const prefix = blocks[r.block].prefix;
+    if (fresh[r.block] || stale.has(prefix)) continue;
+    if (!(startMiss(r.block, r.line) <= bound)) stale.add(prefix);
+  }
+  return [...stale];
 }
 
 /** The scope's scale, probed when the caller has none. */
@@ -351,10 +484,15 @@ function vLength(len: Lengths, b: PassBlock, line: number): number {
  */
 let measure: Range | null = null;
 
-/** A text range's rect in CSS px (left and right only are read). */
-function rangeRect(view: EditorView, from: number, to: number, scale: number) {
-  const a = view.domAtPos(from, 1);
-  const b = view.domAtPos(to, -1);
+/**
+ * A text range's rect in CSS px (left and right only are read); `from` and
+ * `to` are offsets in the block's text, resolved through its own desc.
+ */
+function rangeRect(view: EditorView, block: PassBlock, from: number, to: number, scale: number) {
+  const d = block.desc;
+  const base = block.pos + 1;
+  const a = d ? d.domFromPos(from, 1) : view.domAtPos(base + from, 1);
+  const b = d ? d.domFromPos(to, -1) : view.domAtPos(base + to, -1);
   measure ??= document.createRange();
   const r = measure;
   r.setStart(a.node, a.offset);
@@ -366,12 +504,28 @@ function rangeRect(view: EditorView, from: number, to: number, scale: number) {
 }
 
 /**
+ * The windows already probed and found to place glyphs between pixels, by
+ * face, glyph, device pixel ratio and scale: the same window draws the same
+ * face the same way, and each probe costs three forced layouts (PR 4.7). A
+ * whole-pixel verdict is never kept: it ends the mode. Emptied with the kept
+ * lengths (`forgetProbes`: a new scale, or the mode starting again). So a
+ * window moved to a display that rounds, at the same pixel ratio, is refused
+ * only then; meanwhile the bound check still ends the mode as soon as a
+ * block measured there lands off its record (rule 7).
+ */
+const notWholePixel = new Set<string>();
+
+/** Every kept probe verdict dropped, with the kept lengths. */
+export function forgetProbes(): void {
+  notWholePixel.clear();
+}
+
+/**
  * The fidelity check's probe (rule 6), in the face of the first block's
  * first word: "n" when that run draws one, else the word's first character.
- * Asked again whenever a block is measured from scratch, so a window moved to
- * a display that rounds is refused at its next full pass.
+ * Asked whenever a block is measured from scratch and no verdict is kept.
  */
-function wholePixelWindow(blocks: readonly PassBlock[]): boolean {
+function wholePixelWindow(blocks: readonly PassBlock[], scale: number): boolean {
   for (const b of blocks) {
     const first = b.model.lines[0]?.words[0];
     const family = first && b.families[first.run];
@@ -379,7 +533,12 @@ function wholePixelWindow(blocks: readonly PassBlock[]): boolean {
     const words = b.model.lines.flatMap((l) => l.words.filter((w) => w.run === first.run));
     const drawsN = words.some((w) => b.model.text.slice(w.from, w.to).includes("n"));
     const glyph = drawsN ? "n" : Array.from(b.model.text.slice(first.from, first.to))[0];
-    return glyph ? probeWholePixel(family, glyph) : false;
+    if (!glyph) return false;
+    const key = `${family}|${glyph}|${window.devicePixelRatio}|${scale}`;
+    if (notWholePixel.has(key)) return false;
+    const whole = probeWholePixel(family, glyph);
+    if (!whole) notWholePixel.add(key);
+    return whole;
   }
   return false;
 }

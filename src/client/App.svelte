@@ -779,6 +779,7 @@ const actionExecutor = mountActionExecutor({
   openSettings: openSettingsModalWithAck,
   openVersionHistory: (id) => docModals.openVersionHistory(id),
   openCommentsExport: (id) => docModals.openCommentsExport(id),
+  openPmdCopy: (id) => docModals.openPmdCopy(id),
   toggleSoloMode: () =>
     modeState.setTandemMode(modeState.tandemMode === "solo" ? "tandem" : "solo"),
   openFindBar: () => {
@@ -859,9 +860,7 @@ const actionExecutor = mountActionExecutor({
   toggleSourceView: () => documentWorkspace.requestToggleSourceView(),
   focusChat,
   save: async () => documentWorkspace.saveDocumentTarget(yjsSync.activeTabId, "save"),
-  saveAs: async () => {
-    await documentWorkspace.saveDocumentTarget(yjsSync.activeTabId, "save-as");
-  },
+  saveAs: async () => documentWorkspace.saveDocumentTarget(yjsSync.activeTabId, "save-as"),
 });
 onDestroy(() => actionExecutor.dispose());
 
@@ -981,7 +980,7 @@ createTextSizeControl(() => shortcutOverrides);
 
 let showHelp = $state(false);
 
-// Version history, Compare and Export comments: one document's window each,
+// Version history, Compare, Export comments and the .pmd copy: one document's window each,
 // never two at once. The other exclusive surfaces are read live.
 const docModals = createDocumentModals({
   getTabs: () => yjsSync.tabs,
@@ -992,12 +991,12 @@ const docModals = createDocumentModals({
     wizardLifecycle.show ||
     fileOpenDialogOpen ||
     wizardLifecycle.modelPickerOpen,
-  isInSourceView: () => documentWorkspace.inSourceView,
+  isInSourceView: (id) => documentWorkspace.isTabInSourceView(id),
   captureComments: (fileName) =>
     captureCommentsExport({
       fileName,
       editor,
-      ydoc: activeTab?.ydoc ?? null,
+      ydoc: activeYdoc,
       annotations: visibleAnnotations,
       repliesById: marginReplies.byId,
     }),
@@ -1195,6 +1194,8 @@ createAppShortcutDispatch({
 // outside any tracking scope, so the effect registers once with current values.
 
 const activeTab = $derived(yjsSync.tabs.find((t) => t.id === yjsSync.activeTabId));
+// Apart from the tab, whose object a rename or Save As replaces: what follows the document stays.
+const activeYdoc = $derived(activeTab?.ydoc ?? null);
 // A `.pmd`'s left rail switches between its outline and its pages.
 const pmdRailId = $derived(activeTab?.format === "pmd" ? activeTab.id : null);
 const leftTab = $derived(pmdRailId ? pmdView.leftRailTab(pmdRailId) : "outline");
@@ -1291,7 +1292,7 @@ const consoleSounds = createConsoleSounds({
     chat: chatVisible,
     settings: settingsModalOpen,
   }),
-  getAnnotationDoc: () => activeTab?.ydoc ?? null,
+  getAnnotationDoc: () => activeYdoc,
 });
 
 // Raw-markdown source view (#1021). Only editable .md documents qualify
@@ -1560,7 +1561,7 @@ $effect(() => {
 //      directly without an upward callback.
 // SidePanel now receives `review` as a prop.
 const review = useAnnotationReview({
-  getYdoc: () => activeTab?.ydoc ?? null,
+  getYdoc: () => activeYdoc,
   getEditor: () => editor,
   getAnnotations: () => visibleAnnotations,
   onActiveAnnotationChange: (id) => {
@@ -1635,7 +1636,7 @@ const marginComments = $derived(
 );
 const margin = createMarginLeaders({
   getEditor: () => editor,
-  getYdoc: () => activeTab?.ydoc ?? null,
+  getYdoc: () => activeYdoc,
   getAnnotations: () => [...marginNotes, ...marginComments],
   getLayerEl: () => marginLayerEl,
   getEnabled: () => editorStage.effectivelyOn,
@@ -1647,17 +1648,15 @@ const headingsState = createHeadings({ getEditor: () => editor });
 // The raw Y.Map, for the bubble reply count and thread preview. MarginColumn applies the ADR-027
 // filter (`getVisibleReplies()`) at the lookup, so note / highlight bubbles never expose replies.
 const marginReplies = createAnnotationReplies({
-  getYdoc: () => activeTab?.ydoc ?? null,
+  getYdoc: () => activeYdoc,
 });
 
 const heldCount = $derived(countHeldInSolo(visibleAnnotations, marginReplies.byId));
 
-// All six handlers + ydoc/docId in one $derived so closures capture the same
-// activeTab snapshot. Per-property access at call sites preserves reactivity
-// (destructuring would freeze the values at template-instantiation time).
+// All six handlers + ydoc/docId in one $derived so closures capture the same snapshot.
+// Destructuring this at a call site would freeze the values there.
 const marginHandlers = $derived.by(() => {
-  const ydoc = activeTab?.ydoc ?? null;
-  const docId = activeTab?.id;
+  const [ydoc, docId] = [activeYdoc, activeTab?.id];
   return {
     ydoc,
     docId,
@@ -1720,7 +1719,7 @@ const tutorial = createTutorial(
 
     <Toolbar
       {editor}
-      ydoc={activeTab?.ydoc ?? null}
+      ydoc={activeYdoc}
       removeHighlights={highlightRemoverForTab(activeTab, notifications.push)}
       selectionToolbar={settingsState.settings.selectionToolbar}
       suppressSelectionToolbar={slashCommandMenuOpen || findBarOpen || paletteOpen}
@@ -1746,7 +1745,7 @@ const tutorial = createTutorial(
     {#if settingsState.settings.formattingBarVisible && !pagesOverText}
       <FormattingBar
         {editor}
-        ydoc={activeTab?.ydoc ?? null}
+        ydoc={activeYdoc}
         removeHighlights={highlightRemoverForTab(activeTab, notifications.push)}
         showAuthorship={settingsState.settings.showAuthorship}
         showComments={settingsState.settings.showComments}
@@ -1827,7 +1826,7 @@ const tutorial = createTutorial(
             kind="outline"
             focusTrigger={outlineFocusTrigger}
             {editor}
-            ydoc={activeTab?.ydoc ?? null}
+            ydoc={activeYdoc}
             headings={headingsState.headings}
             onSectionChange={(i: number) => { sectionIndex = i; }}
             showPositions={consoleTheme}
@@ -1835,11 +1834,11 @@ const tutorial = createTutorial(
             showLabel={!pmdRailId}
           />
           {#if pmdRailId && activeTab && leftTab === "pages"}
-            {#key pmdRailId}<PmdThumbs documentId={pmdRailId} ydoc={activeTab.ydoc} {editor} headings={headingsState.headings} active={effectiveLeftVisible} inSourceView={documentWorkspace.inSourceView} />{/key}
+            {#key pmdRailId}<PmdThumbs documentId={pmdRailId} ydoc={activeYdoc!} {editor} headings={headingsState.headings} active={effectiveLeftVisible} inSourceView={documentWorkspace.inSourceView} />{/key}
           {/if}
           {#if consoleTheme}
             <ConsoleFooter
-              editor={documentWorkspace.inSourceView ? null : editor}
+              editor={documentWorkspace.inSourceView ? null : editor} pages={pagesOverText}
               labels={effectiveShortcutLabels}
               onCommands={togglePalette}
               onHelp={() => { if (!wizardLifecycle.modelPickerOpen) showHelp = true; }}
@@ -1940,7 +1939,7 @@ const tutorial = createTutorial(
             kind="side"
             annotations={visibleAnnotations}
             {editor}
-            ydoc={activeTab?.ydoc ?? null}
+            ydoc={activeYdoc}
             documentId={activeTab?.id}
             activeAnnotationId={railContent.activeAnnotationId}
             onActiveAnnotationChange={(id) => railContent.setActiveAnnotationId(id)}
@@ -2095,10 +2094,10 @@ const tutorial = createTutorial(
 {#snippet editorColumn()}
   <div class="editor-column-wrap">
     {#if consoleTheme && editor && activeTab && !documentWorkspace.inSourceView}
-      <ConsoleReadout {editor} headings={headingsState.headings} index={sectionIndex} />
+      <ConsoleReadout {editor} pages={pagesOverText} headings={headingsState.headings} index={sectionIndex} />
     {/if}
     {#if activeTab?.format === "pmd" && !documentWorkspace.inSourceView}
-      {#key activeTab.id}<PmdPages documentId={activeTab.id} ydoc={activeTab.ydoc} {editor} tab={activeTab} openPaths={() => yjsSync.tabs.map((t) => t.filePath)} bind:overText={pagesOverText} scrollPill={scrollPillEnabled} reduceMotion={settingsState.settings.reduceMotion} />{/key}
+      {#key activeTab.id}<PmdPages documentId={activeTab.id} ydoc={activeYdoc!} {editor} tab={activeTab} openPaths={() => yjsSync.tabs.map((t) => t.filePath)} bind:overText={pagesOverText} scrollPill={scrollPillEnabled} reduceMotion={settingsState.settings.reduceMotion} />{/key}
     {/if}
     <!-- `role="main"`, not `region`: the document being edited is the page's main
          content (as a region, axe's `page-has-main` / `landmark-one-main` fired,
@@ -2131,7 +2130,7 @@ const tutorial = createTutorial(
     />
     {#snippet editorContent()}
       <Editor
-        ydoc={activeTab!.ydoc}
+        ydoc={activeYdoc!}
         claudeFocusOwner={activeOwnerFields}
         provider={activeTab!.provider}
         readOnly={isReadOnly}
@@ -2205,7 +2204,7 @@ const tutorial = createTutorial(
       {#key activeTab.id}
         <SourceView
           documentId={activeTab.id}
-          ydoc={activeTab.ydoc}
+          ydoc={activeYdoc!}
           initialDraft={documentWorkspace.sourceDrafts.get(activeTab.id)}
           onDraftChange={(documentId, text, dirty) => documentWorkspace.updateSourceDraft(documentId, text, dirty)}
           onSave={(documentId, intent, ydoc) =>

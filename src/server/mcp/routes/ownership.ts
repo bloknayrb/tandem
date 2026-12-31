@@ -46,7 +46,7 @@ const ACTIONS: ReadonlySet<string> = new Set<OwnershipControlAction>(["release",
 /**
  * `POST /api/ownership` `{documentId, action: "release" | "assign", ownerLabel?}`
  * (ownership design §10.1). Gated at the top on the origin allowlist and on
- * loopback (so CLAUDE.md's enumeration of routes that call neither is
+ * loopback (so src/server/CLAUDE.md's enumeration of routes that call neither is
  * unchanged), and it requires a parsed JSON object body, so a `text/plain`
  * simple request (no preflight, `express.json` leaves the body undefined)
  * cannot reach it.

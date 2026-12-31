@@ -146,6 +146,11 @@ export interface ParseBodyResult {
   refs: RefMap;
   /** The names of definitions a link or image by reference uses, table cells included. */
   used: ReadonlySet<string>;
+  /**
+   * Everything SPEC 4 reads for hidden text: the text of each paragraph,
+   * heading and cell, and each target, title, description and info string.
+   */
+  reads: string[];
 }
 
 export interface ParseBodyOptions {
@@ -192,12 +197,15 @@ interface Ctx {
   refs: RefMap;
   /** Names that links and images by reference used. */
   used: Set<string>;
+  /** `ParseBodyResult.reads`. */
+  reads: string[];
 }
 
 /** Parse inline source with the body's definitions, noting the names it uses. */
 function inlines(ctx: Ctx, source: string): ReturnType<typeof parseInlines> {
   const r = parseInlines(source, ctx.refs);
   for (const k of r.refsUsed) ctx.used.add(k);
+  pushAll(ctx.reads, r.reads);
   return r;
 }
 
@@ -401,11 +409,12 @@ function paraLeaf(ctx: Ctx, leaf: PLeaf): LeafBlock[] {
   ];
 }
 
-function fenceLeaf(leaf: PLeaf): LeafBlock {
+function fenceLeaf(ctx: Ctx, leaf: PLeaf): LeafBlock {
   const first = leaf.lines[0];
   const run = leaf.fence as string;
   const opener = unindented(first.text, first.col) ?? "";
   const info = unescapeString(opener.slice(run.length).trim());
+  ctx.reads.push(info);
   const end = leaf.closed ? leaf.lines.length - 1 : leaf.lines.length;
   const body = leaf.lines.slice(1, end).map((l) =>
     // SPEC 3.1: `\%PMD:` in a fenced code block is the line `%PMD:` (one backslash fewer).
@@ -431,6 +440,7 @@ function tableLeaf(ctx: Ctx, leaf: PLeaf): LeafBlock {
     ctx.refs,
   );
   for (const k of table.refsUsed) ctx.used.add(k);
+  pushAll(ctx.reads, table.reads);
   for (const k of table.htmlRows) ctx.issues.push({ line: leaf.lines[k].abs, code: "raw-html" });
   for (const k of table.badRows) ctx.issues.push({ line: leaf.lines[k].abs, code: "bad-table" });
   const node = tableToMdast(table, ctx.refs) ?? rawNode(leaf.lines);
@@ -455,7 +465,7 @@ function toLeaf(ctx: Ctx, leaf: PLeaf): LeafBlock | LeafBlock[] {
     case "setext":
       return setextLeaf(ctx, leaf);
     case "fence":
-      return fenceLeaf(leaf);
+      return fenceLeaf(ctx, leaf);
     case "icode":
       return indentedCodeLeaf(leaf);
     case "table":
@@ -682,7 +692,7 @@ export function parseBody(body: string, opts: ParseBodyOptions = {}): ParseBodyR
       firstLine.set(f.key, f.line);
     }
   }
-  const ctx: Ctx = { issues: [], refs: opts.refs ?? own, used: new Set() };
+  const ctx: Ctx = { issues: [], refs: opts.refs ?? own, used: new Set(), reads: [] };
   const blocks = toBlocks(ctx, root, 1);
   if (body.includes("\0")) blocks.forEach(replaceNulIn);
   if (opts.refs === undefined) {
@@ -691,5 +701,5 @@ export function parseBody(body: string, opts: ParseBodyOptions = {}): ParseBodyR
     }
   } else defIssues.length = 0;
   const all = [...issues, ...ctx.issues, ...defIssues].sort((a, b) => a.line - b.line);
-  return { blocks, issues: all, refs: ctx.refs, used: ctx.used };
+  return { blocks, issues: all, refs: ctx.refs, used: ctx.used, reads: ctx.reads };
 }

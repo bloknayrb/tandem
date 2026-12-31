@@ -401,6 +401,38 @@ if (LEG === "chromium") {
     expectPlaced(await placement(page, documentId));
   });
 
+  test("a comment from Claude, then an edit elsewhere: the re-layout places every word", async ({
+    page,
+  }) => {
+    // PR 4.7: a new layout keeps the lengths of blocks whose DOM is the same.
+    // Claude's comment redraws its block (a decoration splits the text), so
+    // that block is measured afresh and the rest are kept; every word must
+    // still be on its record after the re-layout.
+    await page.goto("/");
+    await enterMode(page);
+    const text = (await mcp.callTool("tandem_getTextContent", { documentId })) as {
+      data?: { text?: string };
+    };
+    const flat = text.data?.text ?? "";
+    const at = flat.indexOf("the");
+    expect(at).toBeGreaterThan(0);
+    await mcp.callTool("tandem_comment", {
+      documentId,
+      from: at,
+      to: at + 3,
+      text: "A note from the 6b check.",
+    });
+    // Drawn in the page text (a decoration that splits its block's DOM).
+    await expect(page.locator(".pmd-pe-on [data-annotation-id]").first()).toBeVisible({
+      timeout: 15_000,
+    });
+    await page.locator(".tiptap p", { hasText: "This line is filled" }).click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" and more");
+    await settle(page, 30_000);
+    expectPlaced(await placement(page, documentId));
+  });
+
   test("edits from Claude and from another window pair again", async ({ page, browser }) => {
     await page.goto("/");
     await enterMode(page);

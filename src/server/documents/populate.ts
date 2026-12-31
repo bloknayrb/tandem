@@ -34,6 +34,7 @@ import { deleteSession } from "../session/manager.js";
 import { applyAfterSwap, captureForSwap } from "./attribution.js";
 import { bumpContentGeneration } from "./content-generation.js";
 import { markClean } from "./dirty.js";
+import { hiddenTextIsNews, toldInWindow } from "./hidden-text-told.js";
 import { noteReplacing, settle } from "./just-opened.js";
 import { endReadOnlyFileEpisode } from "./read-only-file.js";
 import { getOpenDocs, type OpenDoc } from "./registry.js";
@@ -72,6 +73,9 @@ function applyPreparedContent(doc: Y.Doc, prepared: Prepared, ctx: PopulateConte
   const applyIssues = adapter.apply(doc, prepared, { fileName: ctx.displayName });
   for (const issue of prepared.issues) notifyIssue(issue, ctx);
   for (const issue of applyIssues) notifyIssue(issue, ctx);
+  if (prepared.format === "pmd" && hiddenTextIsNews(doc, prepared.hidden)) {
+    toldInWindow(doc, ctx.dedupSource);
+  }
 }
 
 /**
@@ -80,12 +84,15 @@ function applyPreparedContent(doc: Y.Doc, prepared: Prepared, ctx: PopulateConte
  * a reload must say so as an open does. Other formats' issues stay silent on
  * reload (`swapContent`).
  */
-export function notifyReloadIssues(prepared: Prepared, filePath: string): void {
-  // Only the can't-save warning is news on a reload; the line count alone
-  // would re-toast on every external edit.
-  if (prepared.format !== "pmd" || !prepared.unsafe) return;
+export function notifyReloadIssues(doc: Y.Doc, prepared: Prepared, filePath: string): void {
+  if (prepared.format !== "pmd") return;
+  const news = hiddenTextIsNews(doc, prepared.hidden);
+  // That Tandem can't save into the file is told each time, and hidden text
+  // when it is news; the line count alone would re-toast on every external edit.
+  if (!prepared.unsafe && !news) return;
   const ctx = { displayName: path.basename(filePath), dedupSource: path.resolve(filePath) };
   for (const issue of prepared.issues) notifyIssue(issue, ctx);
+  if (news) toldInWindow(doc, ctx.dedupSource);
 }
 
 /** Tell the user about one LoadIssue. This is its only user-facing half. */

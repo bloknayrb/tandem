@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 
 import { type AnyExtension, Editor, Extension } from "@tiptap/core";
-import Collaboration from "@tiptap/extension-collaboration";
 import { Plugin } from "@tiptap/pm/state";
 import { yUndoPluginKey } from "@tiptap/y-tiptap";
 import { afterEach, describe, expect, it } from "vitest";
@@ -11,6 +10,7 @@ import {
   AnnotationAutoDismiss,
   SKIP_AUTO_DISMISS_META,
 } from "../../src/client/editor/extensions/annotation-auto-dismiss";
+import { editorCollaboration } from "../../src/client/editor/extensions/collaboration";
 import {
   flatOffsetToPmPos,
   pmDocFlatText,
@@ -42,7 +42,7 @@ function boundEditor(markdown: string, extra: AnyExtension[] = []) {
     extensions: [
       ...buildSchemaExtensions(),
       ...extra,
-      Collaboration.configure({ document: ydoc }),
+      editorCollaboration(ydoc),
       AnnotationAutoDismiss.configure({ ydoc }),
     ],
   });
@@ -244,7 +244,7 @@ describe("auto-dismiss on deleted text", () => {
     const replica = new Y.Doc();
     Y.applyUpdate(replica, Y.encodeStateAsUpdate(env.ydoc));
     const other = new Editor({
-      extensions: [...buildSchemaExtensions(), Collaboration.configure({ document: replica })],
+      extensions: [...buildSchemaExtensions(), editorCollaboration(replica)],
     });
     live.push(other);
     const resolved = rec.relRange && relRangeToPmPositions(replica, other.state.doc, rec.relRange);
@@ -613,6 +613,71 @@ describe("auto-dismiss on deleted text", () => {
     await settle();
     expect(env.get("a1").status).toBe("pending");
     expect(anchoredText(env, "a1")).toBe("beta");
+  });
+
+  it("Ctrl+Z after deleting everything brings back every record it dismissed", async () => {
+    const words = Array.from({ length: 40 }, (_, i) => `word${i + 100}`);
+    const env = boundEditor(words.map((w) => `Before ${w} after.\n`).join("\n"));
+    for (const w of words) seed(env, w, w);
+    const um = undoManager(env.editor);
+    const back = () => words.filter((w) => anchoredText(env, w) === w).length;
+    const dismissed = () => words.filter((w) => env.get(w).status === "dismissed").length;
+    um.stopCapturing();
+    // Two steps, as the keys are: y-sync ignores a first change that empties the document.
+    env.editor.commands.selectAll();
+    env.editor.commands.deleteSelection();
+    await settle();
+    expect(dismissed()).toBe(words.length);
+    // One update brings them all back, and one takes them away again.
+    let updates = 0;
+    env.ydoc.on("update", () => {
+      updates += 1;
+    });
+    // Nor does it walk the document for each: on 5 MB, 1,000 records froze the editor.
+    let walks = 0;
+    const body = env.ydoc.getXmlFragment("default");
+    const toArray = body.toArray.bind(body);
+    body.toArray = () => {
+      walks += 1;
+      return toArray();
+    };
+    for (const [act, count] of [
+      ["undo", back],
+      ["redo", dismissed],
+      ["undo", back],
+    ] as const) {
+      updates = 0;
+      walks = 0;
+      um[act]();
+      await settle();
+      expect(updates).toBeLessThanOrEqual(3);
+      expect(walks).toBeLessThan(10);
+      expect([act, count()]).toEqual([act, words.length]);
+    }
+    expect(dismissed()).toBe(0);
+  });
+
+  it("a word pasted back does not reopen every record that was on such a word", async () => {
+    const ids = Array.from({ length: 30 }, (_, i) => `t${i}`);
+    const env = boundEditor(`${ids.map(() => "TODO here.\n").join("\n")}\nLast line.\n`);
+    const flat = pmDocFlatText(env.editor.state.doc);
+    let from = -1;
+    for (const id of ids) {
+      from = flat.indexOf("TODO", from + 1);
+      const range = { from: off(from), to: off(from + 4) };
+      const relRange = anchorFlatRange(env.ydoc, range.from, range.to) ?? undefined;
+      seed(env, id, "TODO", { range, relRange });
+    }
+    const to = pmRangeOf(env.editor, "Last").from - 1;
+    env.editor.view.dispatch(env.editor.state.tr.delete(1, to - 1).setMeta("uiEvent", "cut"));
+    await settle();
+    expect(ids.filter((id) => env.get(id).status === "dismissed")).toHaveLength(30);
+    const at = pmRangeOf(env.editor, "line").from;
+    env.editor.view.dispatch(
+      env.editor.state.tr.insertText("TODO ", at).setMeta("uiEvent", "paste"),
+    );
+    await settle();
+    expect(ids.filter((id) => env.get(id).status === "pending").length).toBeLessThanOrEqual(16);
   });
 
   it("a paste of the same text after a plain delete does not bring the record back", async () => {

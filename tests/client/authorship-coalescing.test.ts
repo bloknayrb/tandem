@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 
 import { Editor } from "@tiptap/core";
-import Collaboration from "@tiptap/extension-collaboration";
 import { ySyncPluginKey, yUndoPluginKey } from "@tiptap/y-tiptap";
 import { afterEach, describe, expect, it } from "vitest";
 import * as Y from "yjs";
@@ -12,6 +11,7 @@ import {
   AuthorshipExtension,
   buildAuthorshipDecorations,
 } from "../../src/client/editor/extensions/authorship";
+import { editorCollaboration } from "../../src/client/editor/extensions/collaboration";
 import { loadMarkdown } from "../../src/server/file-io/markdown";
 import { Y_MAP_AUTHORSHIP } from "../../src/shared/constants";
 import type { AuthorshipRange } from "../../src/shared/types";
@@ -46,7 +46,7 @@ function boundEditor(markdown: string) {
   const editor = new Editor({
     extensions: [
       ...buildSchemaExtensions(),
-      Collaboration.configure({ document: ydoc }),
+      editorCollaboration(ydoc),
       AuthorshipExtension.configure({ ydoc }),
     ],
   });

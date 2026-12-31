@@ -1,5 +1,5 @@
 import { Extension } from "@tiptap/core";
-import type { Node as PmNode, Slice as PmSlice } from "@tiptap/pm/model";
+import type { Node as PmNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Mapping } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
@@ -21,6 +21,7 @@ import {
   wholeCharacters,
 } from "../../positions";
 import { afterYjsTransaction } from "./after-yjs-transaction";
+import { changesNodes } from "./block-structure";
 
 export const authorshipPluginKey = new PluginKey("tandemAuthorship");
 
@@ -438,34 +439,6 @@ interface CapturedPosition {
 export interface StructuralCapture {
   transaction: Transaction;
   positions: CapturedPosition[];
-}
-
-/**
- * Does this transaction change block structure?
- *
- * `structure` is the flag `prosemirror-transform` sets on the steps that move
- * or replace whole nodes — split, join, `setBlockType`, `wrap`, `lift`. It is
- * **not in the typings** (a constructor parameter only), so this reads an
- * undeclared runtime field; if it ever stops being stored, the repair below
- * becomes a silent no-op, which is what the positive half of the perf test
- * exists to catch.
- *
- * The second clause is not redundant. A two-paragraph paste is a plain
- * `ReplaceStep` with `structure: false` and a slice of `{openStart: 1,
- * openEnd: 1, childCount: 2}` — it destroys a covering entry's anchor exactly
- * like a split, and a gate keyed on the flag alone would miss it. It also fires
- * on some purely inline replacements (a DOM diff spanning a mark boundary
- * produces `childCount > 1`), which costs a resolve pass that then declines to
- * act; that is the trade for not missing the paste door.
- */
-function changesBlockStructure(transaction: Transaction): boolean {
-  for (const step of transaction.steps) {
-    if ((step as unknown as { structure?: boolean }).structure === true) return true;
-    const slice = (step as unknown as { slice?: PmSlice }).slice;
-    if (!slice) continue;
-    if (slice.openStart > 0 || slice.openEnd > 0 || slice.content.childCount > 1) return true;
-  }
-  return false;
 }
 
 /**
@@ -1021,7 +994,7 @@ export const AuthorshipExtension = Extension.create<AuthorshipOptions, Authorshi
               !tr.getMeta(ySyncPluginKey) &&
               !meta &&
               tr.docChanged &&
-              changesBlockStructure(tr)
+              changesNodes(tr)
             ) {
               // y-sync is excluded because for a remote or MCP change Y is
               // written BEFORE ProseMirror applies, so there is no pre-change

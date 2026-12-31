@@ -1,7 +1,7 @@
 {
   "repository": "https://github.com/portable-markdown/pmd-rs.git",
-  "commit": "d2d8b89101725925fecb42447e7e737c010c9bab",
-  "specCommit": "aad68c6774784d691399dc9e8d56916895a8176b",
+  "commit": "d4ae642f36f30db8d8a5483a27bd67fcb0660cd8",
+  "specCommit": "f9eb62ba6b1797c403675a2c0bd06a3ba322ded2",
   "maxMemoryBytes": 536870912,
-  "sha256": "8aff1c4a5e5034c79bf95c53257c35bca241856fdcd59f63c05014db1feb9f66"
+  "sha256": "8f208b7a537fa75af3f4a9e85332e4811bad2e27b7c92d58c1e448c139ee3fbf"
 }

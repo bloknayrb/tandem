@@ -19,6 +19,7 @@ import {
 import type { LaidOut } from "../../file-io/pmd-pages-worker.js";
 import { readWithin } from "../../file-io/regular-file.js";
 import { mayReadOwnWindowSetting, type OwnWindowPolicy } from "../../models/own-window.js";
+import { changesOf } from "../../yjs/content-changes.js";
 import { getDocument } from "../../yjs/provider.js";
 import { findPmd, type OpenPmd, readPmdBytes } from "./pmd-view.js";
 
@@ -119,22 +120,6 @@ function forgetClosed(): void {
   }
 }
 
-/** Changes to each document's content since it was first asked about. */
-const changeCounts = new WeakMap<Y.Doc, { n: number }>();
-
-function changesOf(doc: Y.Doc): number {
-  let count = changeCounts.get(doc);
-  if (!count) {
-    const c = { n: 0 };
-    changeCounts.set(doc, c);
-    doc.getXmlFragment("default").observeDeep(() => {
-      c.n++;
-    });
-    count = c;
-  }
-  return count.n;
-}
-
 /** Whether `doc` holds every change `sv` names; null for a vector that does not decode. */
 export function covers(doc: Y.Doc, sv: string): boolean | null {
   let theirs: Map<number, number>;
@@ -146,6 +131,29 @@ export function covers(doc: Y.Doc, sv: string): boolean | null {
   const ours = Y.decodeStateVector(Y.encodeStateVector(doc));
   for (const [client, clock] of theirs) if ((ours.get(client) ?? 0) < clock) return false;
   return true;
+}
+
+/**
+ * The document `id` once it holds every change of the editor's state vector
+ * `sv`, or null when this answered for it: not loaded yet, a vector that
+ * doesn't decode, or `{ behind: true }`, after which the window asks again. A
+ * vector past `MAX_SV_CHARS` is not compared.
+ */
+export function caughtUpDoc(res: Response, id: string, sv: string): Y.Doc | null {
+  const doc = getDocument(id);
+  if (!doc) {
+    // The room is not loaded yet (just after a restart) or is being swapped.
+    res.status(503).json({ error: "UNAVAILABLE", reason: "not-loaded" });
+    return null;
+  }
+  const covered = sv.length > MAX_SV_CHARS ? true : covers(doc, sv);
+  if (covered) return doc;
+  if (covered === null) {
+    res.status(400).json({ error: "BAD_REQUEST", message: "A state vector is required." });
+  } else {
+    res.json({ behind: true });
+  }
+  return null;
 }
 
 /** The own-window test, then the open `.pmd` the request names, if it has a file. */

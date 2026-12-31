@@ -175,6 +175,10 @@ describe("/api/acp/*", () => {
     const refused = await post(API_ACP_START);
     expect(refused.status).toBe(409);
     expect(await refused.json()).toMatchObject({ code: "ACP_NOT_SELECTED" });
+    startResult = { ok: false, reason: "closed", gate: "walkthrough" };
+    expect(await (await post(API_ACP_START)).json()).toMatchObject({
+      message: "OpenCode can start once you finish setting up Tandem.",
+    });
     startResult = {
       ok: false,
       reason: "refused",

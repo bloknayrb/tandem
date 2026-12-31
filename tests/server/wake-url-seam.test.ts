@@ -153,7 +153,7 @@ describe("the wakeUrl seam", () => {
   it("the wakeUrl key exists only on the tool payload and the surfaces that name it", () => {
     expect(filesMentioning("wakeUrl")).toStrictEqual([
       "src/server/mcp/output-schemas.ts", // statusOutputShape's declared field
-      "src/server/mcp/server.ts", // SERVER_INSTRUCTIONS prose
+      "src/server/mcp/server-instructions.ts", // SERVER_INSTRUCTIONS prose
       WAKE_URL, // the local inside wakeUrlField
     ]);
   });

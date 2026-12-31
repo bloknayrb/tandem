@@ -61,17 +61,19 @@ import { fileURLToPath } from "node:url";
 import { DEFAULT_NODE_VERSION } from "../node-sidecar-version.mjs";
 import { uncoveredOverlaySettings } from "./config-overlays.mjs";
 import {
+  applyOverrides,
   byCodeUnit,
   chimeLicenceProblems,
   classifyLicence,
   findVendoredLicenceFiles,
-  hasFullLicenceText,
+  fontLicenceProblems,
   licenceCovered,
-  licenceFullyCovered,
   normalizeText,
   packageRootOf,
+  parseOverrideFile,
   readComponentTexts,
   readNpmPackage,
+  readOverrides,
   renderSection,
 } from "./lib.mjs";
 
@@ -106,6 +108,8 @@ const ENGINE_FILES = new Set([
  */
 const HB_DIR = join(REPO, "vendor", "harfbuzz-subset");
 const HB_LABEL = "font rebuild (server/file-io/harfbuzz-subset/harfbuzz-subset.wasm)";
+/** The fonts a new `.pmd` starts with, copied by tsup beside the pages worker. */
+const STARTER_FONTS = "server/file-io/pmd-starter-fonts";
 const ENGINE_NOTICES = join(REPO, "vendor", "pmd-web", "notices.json");
 const ENGINE_LABEL = "page-layout engine (server/pmd-web/pmd.wasm)";
 const ENGINE_TITLE =
@@ -211,111 +215,16 @@ function walkFiles(dir) {
 
 // ── Overrides ───────────────────────────────────────────────────────────────
 
-/**
- * Licence text for components whose published package/crate carries no FULL
- * licence text of its own. Each file is `overrides/<ecosystem>/<name>.txt`
- * (`/` in a scoped npm name becomes `+`): header lines, a `---` line, then the
- * text. Headers:
- *   Source:  where the text was copied from (required)
- *   License: the component's declared licence expression, exactly (required).
- *            The override stops applying, loudly, if a new version changes it.
- *   Note:    shown in the notices beside the component (optional; following
- *            lines that are not another header continue it)
- * Applied only when the component has no full text of its own; the override's
- * text is added to whatever partial files it does ship. An override no
- * component uses fails the build, so the set cannot rot.
- */
-function parseOverrideFile(path, label) {
-  const raw = readFileSync(path, "utf8").replace(/\r\n?/g, "\n");
-  const sep = raw.indexOf("\n---\n");
-  if (sep === -1) fail(`override ${label} has no "---" separator`);
-  const headers = {};
-  let last = null;
-  for (const line of raw.slice(0, sep).split("\n")) {
-    const m = /^(Source|License|Note):\s*(.*)$/.exec(line);
-    if (m) {
-      last = m[1];
-      headers[last] = m[2].trim();
-    } else if (last === "Note" && line.trim()) {
-      headers.Note += ` ${line.trim()}`;
-    } else if (line.trim()) {
-      fail(`override ${label} has an unknown header line: ${line}`);
-    }
+/** Run one of lib.mjs's override steps, whose errors stop the build as this file's own do. */
+function orFail(step) {
+  try {
+    return step();
+  } catch (err) {
+    return fail(err.message);
   }
-  if (!headers.Source) fail(`override ${label} has no Source: line`);
-  if (!headers.License) fail(`override ${label} has no License: line`);
-  const text = normalizeText(raw.slice(sep + 5));
-  if (!hasFullLicenceText([{ text }]))
-    fail(`override ${label} does not contain a full licence text`);
-  return { source: headers.Source, license: headers.License, note: headers.Note, text };
 }
 
-function loadOverrides(ecosystem) {
-  const dir = join(OVERRIDES_DIR, ecosystem);
-  const map = new Map();
-  if (!existsSync(dir)) return map;
-  for (const file of readdirSync(dir).sort(byCodeUnit)) {
-    if (!file.endsWith(".txt")) continue;
-    map.set(file.slice(0, -4).replace(/\+/g, "/"), {
-      file,
-      ...parseOverrideFile(join(dir, file), `${ecosystem}/${file}`),
-      used: false,
-    });
-  }
-  return map;
-}
-
-/**
- * `otherTargets` names components some other release target links (a
- * Windows-only crate on a Linux build): their overrides are not "unused" just
- * because this target does not.
- */
-function applyOverrides(components, overrides, ecosystem, otherTargets = new Set()) {
-  const missing = [];
-  for (const c of components) {
-    if (licenceCovered(c.license, c.texts)) continue;
-    const o = overrides.get(c.name);
-    if (!o) {
-      const had = c.texts.length > 0 ? `only ${c.texts.map((t) => t.file).join(", ")}` : "nothing";
-      missing.push(`${c.name}@${c.version} (${c.license}) — ships ${had}`);
-      continue;
-    }
-    if (o.license !== c.license) {
-      fail(
-        `override ${ecosystem}/${o.file} is for licence "${o.license}", but ${c.name}@${c.version} ` +
-          `declares "${c.license}". Re-check the upstream text and update the override.`,
-      );
-    }
-    o.used = true;
-    c.texts = [...c.texts, { file: `overrides/${ecosystem}/${o.file}`, text: o.text }];
-    // With an override in play, EVERY option must end up reproduced: carrying
-    // one text of "MIT OR Apache-2.0" would pick a licence on the owner's behalf.
-    if (!licenceFullyCovered(c.license, c.texts)) {
-      fail(
-        `with override ${ecosystem}/${o.file}, ${c.name} still lacks the text of a licence in ` +
-          `"${c.license}" — reproduce every option, so the notices make no choice between them`,
-      );
-    }
-    c.textSource = o.source;
-    if (o.note) c.notes = [...(c.notes ?? []), o.note];
-  }
-  if (missing.length > 0) {
-    fail(
-      `${missing.length} ${ecosystem} component(s) ship no full licence text and have no override in ` +
-        `scripts/third-party-notices/overrides/${ecosystem}/:\n  ${missing.join("\n  ")}\n` +
-        "Copy the text from the component's upstream repository; the file format is described at loadOverrides().",
-    );
-  }
-  const unused = [...overrides.entries()]
-    .filter(([name, o]) => !o.used && !otherTargets.has(name))
-    .map(([, o]) => o.file);
-  if (unused.length > 0) {
-    fail(
-      `unused ${ecosystem} override(s): ${unused.join(", ")} — the component now ships its own ` +
-        "licence text or no release target includes it. Delete the override.",
-    );
-  }
-}
+const loadOverrides = (ecosystem) => orFail(() => readOverrides(join(OVERRIDES_DIR, ecosystem)));
 
 // ── npm ─────────────────────────────────────────────────────────────────────
 
@@ -353,10 +262,14 @@ function collectBundleModules() {
     // a split chunk ships too. Each must carry the sourcemap tsup writes in the
     // same pass, which is what lists its inputs.
     const files = walkFiles(dir);
+    const inDist = (f) => relative(DIST, f).split("\\").join("/");
     const strays = files.filter(
       (f) =>
-        !/\.[cm]?js(\.map)?$/.test(f) && !ENGINE_FILES.has(relative(DIST, f).split("\\").join("/")),
+        !/\.[cm]?js(\.map)?$/.test(f) &&
+        !ENGINE_FILES.has(inDist(f)) &&
+        !inDist(f).startsWith(`${STARTER_FONTS}/`),
     );
+    if (name === "server") checkFontLicences(join(DIST, STARTER_FONTS));
     if (strays.length > 0) {
       fail(
         `dist/${name}/ holds files no sourcemap describes: ${strays.map((f) => relative(REPO, f)).join(", ")}`,
@@ -398,6 +311,15 @@ function collectCodexAcpModules(dir) {
   return [join(host, "package.json"), ...bundled];
 }
 
+/** Every font in the folder has its licence beside it and nothing else is there, or the build stops. */
+function checkFontLicences(dir) {
+  const names = walkFiles(dir).map((f) => relative(dir, f).split("\\").join("/"));
+  const read = (f) => readFileSync(join(dir, f), "utf8");
+  for (const problem of fontLicenceProblems(names, read)) {
+    fail(`${relative(REPO, dir)}: ${problem}`);
+  }
+}
+
 function collectClientModules(dir) {
   const tracePath = join(TRACE_DIR, "client.json");
   if (!existsSync(tracePath)) {
@@ -408,23 +330,12 @@ function collectClientModules(dir) {
   const { chunks } = JSON.parse(readFileSync(tracePath, "utf8"));
   const onDisk = walkFiles(dir).map((f) => relative(dir, f).split("\\").join("/"));
   // The header says each font's OFL text ships in the client's fonts/ folder; hold it to that.
-  // Pairs by family: inter-tight-latin.woff2 needs OFL-InterTight.txt.
-  const family = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
-  const ofl = new Map(
-    onDisk
-      .filter((f) => /^fonts\/OFL-[^/]+\.txt$/.test(f))
-      .map((f) => [family(f.slice("fonts/OFL-".length, -".txt".length)), f]),
-  );
-  for (const f of ofl.values()) {
-    if (!/SIL OPEN FONT LICENSE/i.test(readFileSync(join(dir, f), "utf8"))) {
-      fail(`dist/client/${f} is not an SIL Open Font License text`);
-    }
-  }
-  for (const f of onDisk.filter((x) => /^fonts\/[^/]+\.(woff2?|ttf|otf)$/.test(x))) {
-    const name = family(f.slice("fonts/".length).replace(/-latin.*$|\.[^.]+$/, ""));
-    if (!ofl.has(name)) fail(`dist/client/${f} has no OFL text for its family beside it`);
-  }
-  if (onDisk.some((f) => /^assets\/KaTeX_[^/]+\.woff2$/.test(f)) && !ofl.has("katex")) {
+  const fonts = join(dir, "fonts");
+  if (existsSync(fonts)) checkFontLicences(fonts);
+  if (
+    onDisk.some((f) => /^assets\/KaTeX_[^/]+\.woff2$/.test(f)) &&
+    !onDisk.includes("fonts/OFL-KaTeX.txt")
+  ) {
     fail("dist/client/assets has KaTeX fonts, but fonts/OFL-KaTeX.txt is missing");
   }
   // Likewise the reply sounds' CC0 licence file, which must name every clip.
@@ -628,7 +539,7 @@ function collectNpm() {
       `unused npm-inlined.json entries: ${unusedInlined.join(", ")} — no bundle contains them now. Delete them.`,
     );
   }
-  applyOverrides(components, loadOverrides("npm"), "npm");
+  orFail(() => applyOverrides(components, loadOverrides("npm"), "npm"));
 
   // Positive anchors: prove the tsup and Vite traces each still see real
   // packages AND that licence text is still being read, not merely names.
@@ -870,7 +781,9 @@ function applyNativeCode(crates, elsewhere) {
     if (!entry.why) fail(`native-code.json entry ${c.name} has no "why"`);
     used.add(c.name);
     if (entry.extraText) {
-      const extra = parseOverrideFile(join(OVERRIDES_DIR, entry.extraText), entry.extraText);
+      const extra = orFail(() =>
+        parseOverrideFile(join(OVERRIDES_DIR, entry.extraText), entry.extraText),
+      );
       c.texts = [
         ...c.texts,
         { file: `overrides/${entry.extraText}`, text: extra.text, vendored: true },
@@ -915,7 +828,7 @@ function collectCrates(triple) {
     crates.map((c) => c.name),
   );
   applyNativeCode(crates, elsewhere);
-  applyOverrides(crates, loadOverrides("cargo"), "cargo", elsewhere);
+  orFail(() => applyOverrides(crates, loadOverrides("cargo"), "cargo", elsewhere));
   const tauri = crates.find((c) => c.name === "tauri");
   if (!tauri) fail("anchor crate tauri not found — the cargo walk is broken");
   if (!tauri.texts.some((t) => t.text.includes("Apache License"))) {
@@ -1077,7 +990,8 @@ function header(kind, extra = [], extraNotes = []) {
     "not Tandem's: each component is included under its own licence, whose text follows.",
     "",
     "Not repeated here: the bundled fonts' licences (SIL Open Font License 1.1), which ship",
-    "in the client's fonts/ folder; and the reply-sound recordings,",
+    "in the client's fonts/ folder and the server's pmd-starter-fonts/ folder; Tandem's own",
+    "box font, CC0 1.0, whose text is in the latter; and the reply-sound recordings,",
     "excerpts of the Versilian Community Sample Library dedicated to the public domain under",
     "CC0 1.0, credited in the client's chimes/LICENSE-VCSL.txt.",
     ...extraNotes,

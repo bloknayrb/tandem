@@ -1,6 +1,7 @@
 import { Editor } from "@tiptap/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensions";
+import { prefixOf } from "../../../src/client/editor/pmd-page-edit/block-ids";
 import { PE_FREE } from "../../../src/client/editor/pmd-page-edit/decoration-specs";
 import {
   type AppliedLayout,
@@ -82,8 +83,8 @@ describe("layoutSpecs", () => {
     const second = topBlocks(e.state.doc)[1].pos;
     e.commands.insertContentAt(second + 3, "x");
     const flowing = new Map([
-      ["pe0", topBlocks(e.state.doc)[0].pos],
-      ["pe1", second],
+      [prefixOf(applied, 0) as string, topBlocks(e.state.doc)[0].pos],
+      [prefixOf(applied, 1) as string, second],
     ]);
     const specs = layoutSpecs(e.state.doc, applied, flowing);
     const atSecond = specs.filter((s) => (s.type === "widget" ? s.at : s.from) >= second);
@@ -102,7 +103,12 @@ describe("layoutSpecs", () => {
     const applied = apply(e);
     e.commands.insertContentAt(topBlocks(e.state.doc)[1].pos + 3, "x"); // pe1 no longer pairs
     const third = topBlocks(e.state.doc)[2].pos;
-    const specs = layoutSpecs(e.state.doc, applied, new Map([["pe1", third]]), [third]);
+    const specs = layoutSpecs(
+      e.state.doc,
+      applied,
+      new Map([[prefixOf(applied, 1) as string, third]]),
+      [third],
+    );
     expect(specs.filter((s) => (s.type === "widget" ? s.at : s.from) >= third)).toEqual([]);
   });
 

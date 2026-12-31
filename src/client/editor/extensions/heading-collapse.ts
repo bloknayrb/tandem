@@ -1,7 +1,8 @@
 import { Extension } from "@tiptap/core";
 import type { Node as PmNode } from "@tiptap/pm/model";
-import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { type EditorState, Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
+import { ySyncPluginKey } from "@tiptap/y-tiptap";
 
 /**
  * Heading section collapse (basic scope, issue #650).
@@ -26,10 +27,9 @@ import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
  *   collapsed). A text edit must NEVER erase persisted collapse state.
  * - **Positions live in plugin state**, mapped through `tr.mapping.map()` on
  *   every transaction so collapse decorations stay aligned during edits.
- * - **No Svelte $state into .configure().** The `filePath` option is read once
- *   when the editor is constructed. Editor instances are keyed by tab id in
- *   App.svelte, so the file path is stable for the editor's lifetime; switching
- *   tabs rebuilds the editor (and re-hydrates from localStorage).
+ * - **No Svelte $state into .configure().** The `filePath` option is only where
+ *   the editor starts. A rename or Save As changes the path under the same
+ *   editor, so the plugin state holds it and `moveCollapsed` changes it.
  *
  * # Known limitation: positional anchoring (duplicates, reorder, replace)
  * Headings have no stable per-heading identity in "basic scope" — collapse is
@@ -56,7 +56,7 @@ import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 export const headingCollapseKey = new PluginKey<HeadingCollapseState>("tandemHeadingCollapse");
 
 export interface HeadingCollapseOptions {
-  /** Absolute path of the active file. Used as the localStorage namespace. */
+  /** Absolute path of the file as the editor is made. Used as the localStorage namespace. */
   filePath: string | null;
 }
 
@@ -70,6 +70,8 @@ interface HeadingEntry {
 }
 
 export interface HeadingCollapseState {
+  /** The file whose folds these are: the localStorage namespace. */
+  filePath: string | null;
   /** Set of currently-collapsed heading hashes. */
   collapsed: Set<string>;
   /** Headings discovered in the current doc, ordered by position. */
@@ -99,7 +101,10 @@ export interface HeadingCollapseState {
   hasSeenContent: boolean;
 }
 
-type HeadingCollapseMeta = { type: "toggle"; hash: string } | { type: "rehydrate" };
+type HeadingCollapseMeta =
+  | { type: "toggle"; hash: string }
+  | { type: "rehydrate" }
+  | { type: "move"; filePath: string | null };
 
 // ---------------------------------------------------------------------------
 // localStorage helpers
@@ -143,6 +148,14 @@ export function saveCollapsed(filePath: string | null, collapsed: Set<string>): 
   } catch {
     // Best effort — incognito / storage-disabled / quota exceeded.
   }
+}
+
+/** The file was renamed: a file made later under its old name must not get its folds. */
+export function moveSavedCollapsed(from: string, to: string): void {
+  const collapsed = loadCollapsed(from);
+  if (collapsed.size === 0) return; // None, or another window has moved them.
+  saveCollapsed(to, collapsed);
+  saveCollapsed(from, new Set());
 }
 
 // ---------------------------------------------------------------------------
@@ -363,6 +376,55 @@ function sectionEnd(doc: PmNode, headings: HeadingEntry[], index: number): numbe
   return headings.slice(index + 1).find((h) => h.level <= level)?.pos ?? doc.content.size;
 }
 
+/** The headings whose collapsed section hides `pos`. */
+function foldsOver(
+  doc: PmNode,
+  headings: HeadingEntry[],
+  collapsed: ReadonlySet<string>,
+  pos: number,
+): HeadingEntry[] {
+  return headings.filter(
+    (h, i) =>
+      collapsed.has(h.hash) &&
+      h.pos + (doc.nodeAt(h.pos)?.nodeSize ?? 0) <= pos &&
+      pos < sectionEnd(doc, headings, i),
+  );
+}
+
+/**
+ * `collapsed` without the sections that hide the cursor since this undo or redo,
+ * or the user would type where they can't see: it moved the cursor into them, or
+ * took away the heading that kept the cursor's paragraph out of them. A cursor
+ * that was hidden before opens nothing.
+ */
+function openAfterUndo(
+  tr: Transaction,
+  prev: HeadingCollapseState,
+  old: EditorState,
+  headings: HeadingEntry[],
+  collapsed: Set<string>,
+): Set<string> {
+  const sync = tr.getMeta(ySyncPluginKey) as { isUndoRedoOperation?: boolean } | undefined;
+  if (!sync?.isUndoRedoOperation || collapsed.size === 0) return collapsed;
+  if (foldsOver(old.doc, prev.headings, prev.collapsed, old.selection.head).length > 0) {
+    return collapsed;
+  }
+  const over = foldsOver(tr.doc, headings, collapsed, tr.selection.head);
+  if (over.length === 0) return collapsed;
+  const next = new Set(collapsed);
+  for (const { hash } of over) next.delete(hash);
+  saveCollapsed(prev.filePath, next);
+  return next;
+}
+
+/** The document in `view` is now the file at `filePath`: keep its folds under that path. */
+export function moveCollapsed(view: EditorView, filePath: string | null): void {
+  const state = headingCollapseKey.getState(view.state);
+  if (!state || state.filePath === filePath) return;
+  const meta: HeadingCollapseMeta = { type: "move", filePath };
+  view.dispatch(view.state.tr.setMeta(headingCollapseKey, meta));
+}
+
 /**
  * Expand every collapsed section that hides `pos`, before scrolling to it.
  *
@@ -373,13 +435,7 @@ function sectionEnd(doc: PmNode, headings: HeadingEntry[], index: number): numbe
 export function expandSectionsAround(view: EditorView, pos: number): void {
   const state = headingCollapseKey.getState(view.state);
   if (!state) return;
-  const hiding = state.headings.filter(
-    (h, i) =>
-      state.collapsed.has(h.hash) &&
-      h.pos + (view.state.doc.nodeAt(h.pos)?.nodeSize ?? 0) <= pos &&
-      pos < sectionEnd(view.state.doc, state.headings, i),
-  );
-  for (const { hash } of hiding) {
+  for (const { hash } of foldsOver(view.state.doc, state.headings, state.collapsed, pos)) {
     const meta: HeadingCollapseMeta = { type: "toggle", hash };
     view.dispatch(view.state.tr.setMeta(headingCollapseKey, meta));
   }
@@ -456,10 +512,7 @@ export const HeadingCollapseExtension = Extension.create<HeadingCollapseOptions>
   },
 
   addProseMirrorPlugins() {
-    // Captured once at editor construction — see file-header design note.
-    // The editor is re-created on tab switch (App.svelte uses `{#key activeTab.id}`),
-    // so this value is stable for the editor's lifetime.
-    const filePath = this.options.filePath;
+    const { filePath: startPath } = this.options;
 
     return [
       new Plugin<HeadingCollapseState>({
@@ -472,17 +525,26 @@ export const HeadingCollapseExtension = Extension.create<HeadingCollapseOptions>
             // the user's saved set. The `rehydrate` meta path runs after the
             // first non-empty transaction (see view.update below) to do the
             // real reconciliation.
-            const collapsed = loadCollapsed(filePath);
+            const collapsed = loadCollapsed(startPath);
             const headings = walkHeadings(state.doc);
             return {
+              filePath: startPath,
               collapsed,
               headings,
               decoSet: buildDecorations(state.doc, headings, collapsed),
               hasSeenContent: headings.length > 0,
             };
           },
-          apply(tr, prev, _oldState, newState) {
+          apply(tr, prev, oldState, newState) {
             const meta = tr.getMeta(headingCollapseKey) as HeadingCollapseMeta | undefined;
+            const { filePath } = prev;
+
+            // Another name for the same document: its folds go with it.
+            if (meta?.type === "move") {
+              saveCollapsed(meta.filePath, prev.collapsed);
+              saveCollapsed(filePath, new Set()); // Or another file by the old name gets them.
+              return { ...prev, filePath: meta.filePath };
+            }
 
             // Toggle: flip the hash in/out of the collapsed set, persist, rebuild.
             if (meta?.type === "toggle") {
@@ -494,6 +556,7 @@ export const HeadingCollapseExtension = Extension.create<HeadingCollapseOptions>
               }
               saveCollapsed(filePath, next);
               return {
+                filePath,
                 collapsed: next,
                 headings: prev.headings,
                 decoSet: buildDecorations(newState.doc, prev.headings, next),
@@ -517,6 +580,7 @@ export const HeadingCollapseExtension = Extension.create<HeadingCollapseOptions>
                 saveCollapsed(filePath, pruned);
               }
               return {
+                filePath,
                 collapsed: pruned,
                 headings,
                 decoSet: buildDecorations(newState.doc, headings, pruned),
@@ -541,7 +605,10 @@ export const HeadingCollapseExtension = Extension.create<HeadingCollapseOptions>
               collapsed = reconcileOnEdit(prev.headings, headings, prev.collapsed, filePath);
             }
 
+            collapsed = openAfterUndo(tr, prev, oldState, headings, collapsed);
+
             return {
+              filePath,
               collapsed,
               headings,
               // Map the previous deco set through the transaction so chevron

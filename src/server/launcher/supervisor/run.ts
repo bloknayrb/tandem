@@ -118,8 +118,8 @@ export function scheduleRestart(sup: SupervisorState): void {
   );
 }
 
-/** A crash restart's `buildPlan` threw: `integrations.json` could not be
- * read or did not validate. MUST be total, because it runs in the `.catch`
+/** A start's or crash restart's `buildPlan` threw: `integrations.json` could
+ * not be read or did not validate. MUST be total, because it runs in the catch
  * whose whole job is that nothing escapes. */
 export function onRestartFailed(sup: SupervisorState, err: unknown, epoch: number): void {
   if (epoch !== sup.stopEpoch || sup.child !== null) {
@@ -130,11 +130,11 @@ export function onRestartFailed(sup: SupervisorState, err: unknown, epoch: numbe
     // still in flight; the `child` half covers a spawn that happened
     // meanwhile without passing through `stopInternal` (a locked `start()`,
     // or another restart chain).
-    console.error("[Launcher] Superseded restart's plan read failed (ignored):", err);
+    console.error("[Launcher] Superseded start's plan read failed (ignored):", err);
     return;
   }
   if (sup.breakerTripped) {
-    console.error("[Launcher] Restart plan read failed after the breaker tripped:", err);
+    console.error("[Launcher] Plan read failed after the breaker tripped:", err);
     return;
   }
   const code = (err as { code?: unknown } | null)?.code;
@@ -145,7 +145,7 @@ export function onRestartFailed(sup: SupervisorState, err: unknown, epoch: numbe
     // so it takes the crash loop's backoff and breaker. A lock that persists
     // usually trips the breaker, though a loop already at the longest backoff
     // can stay under its window and keep retrying, as any crash loop can.
-    console.error("[Launcher] Restart could not read integrations.json — retrying:", err);
+    console.error("[Launcher] Could not read integrations.json — retrying:", err);
     scheduleRestart(sup);
     if (sup.breakerTripped) {
       console.error("[Launcher] Giving up: integrations.json stayed unreadable");
@@ -156,7 +156,7 @@ export function onRestartFailed(sup: SupervisorState, err: unknown, epoch: numbe
   // cannot fix (EISDIR, ENOTDIR…): the user's Restart awaits `buildPlan` and
   // shows the real message.
   setLastError(sup, "spawn-failed");
-  console.error("[Launcher] Restart failed — staying down until Restart:", err);
+  console.error("[Launcher] Start failed — staying down until Restart:", err);
 }
 
 /** Internal start without lock acquisition — called by scheduleRestart,

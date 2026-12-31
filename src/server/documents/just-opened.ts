@@ -209,10 +209,12 @@ export function noteFatalError(): void {
 }
 
 /**
- * Any other exit, a clean quit or a port that is taken, is no file's fault. A
- * crash never gets here. Except the one startup was still reopening: that may be
- * what hung, until somebody stopped Tandem. Those after it were never tried. A clean quit calls this before it lets
- * go of the store: after that, the list belongs to whichever Tandem takes it next.
+ * Any other exit, a clean quit, a port that is taken or a build's unwired
+ * ownership seam, is no file's fault. A crash never gets here. Except the one
+ * startup was still reopening: that may be what hung, until somebody stopped
+ * Tandem. Those after it were never tried. A clean quit calls this before it
+ * lets go of the store: after that, the list belongs to whichever Tandem takes
+ * it next.
  */
 export function noteCleanExit(): void {
   if (exiting || !taken) return;
