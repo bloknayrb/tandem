@@ -38,6 +38,7 @@ import {
 } from "./anchor.js";
 import { type ListBlock, type PmdBlock, parseBody, type QuoteBlock } from "./blocks.js";
 import { PAIR_MIN_SAME_KIND, textSimilarity } from "./pair.js";
+import { MIN_LED_QUOTE, staleHolderAt } from "./stale-at.js";
 
 export interface CommentRemapCounts {
   moved: number;
@@ -87,8 +88,6 @@ export function countComments(lines: readonly string[], cap?: number): number {
   for (const b of parseBody(lines.join("\n")).blocks) codeLines(b, skip);
   return at.filter((n) => !skip.has(n)).length;
 }
-/** A quote shorter than this is too common to find again by its text alone. */
-const MIN_LED_QUOTE = 3;
 
 interface LineContext {
   lineMap: Map<number, number>;
@@ -559,6 +558,10 @@ function remapLine(line: string, ctx: LineContext): string | null {
   // An `at` that is not a line number is left as written.
   if (!block || atRaw === undefined || !/^\d+$/.test(atRaw)) return line;
   const at = Number(atRaw);
+  // A stale `at` (lines added or taken out above it outside Tandem) follows
+  // its quote's one holder, as the read does (`stale-at.ts`).
+  const holder = staleHolderAt(ctx.disk, atRaw, attrValue(block, "quote"));
+  if (holder) return moveComment(line, block, at, holder, ctx);
   const outside = outOfRange(line, block, at, ctx);
   if (outside !== undefined) return outside;
   const b = ctx.disk.starts.get(at);
@@ -594,7 +597,11 @@ function checkResult(
   if (output === null) return null;
   const before = attrsOf(input);
   const after = attrsOf(output);
-  if (!before || !after || !validIn(ctx.disk, before)) return output;
+  if (!before || !after) return output;
+  // A stale comment, invalid on disk, is checked too once it followed its quote.
+  const healed = () =>
+    staleHolderAt(ctx.disk, attrValue(before, "at"), attrValue(before, "quote")) !== undefined;
+  if (!validIn(ctx.disk, before) && !healed()) return output;
   const lostQuote =
     isHighlight(input, before) &&
     attrValue(after, "quote") === undefined &&
