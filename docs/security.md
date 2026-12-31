@@ -335,7 +335,8 @@ pictures a document names and writes a new file from text anyone may have writte
   because the colors are wrong without it; it can name the device or program that made it.
 - **The window gets counts, front matter field names, the names of the picture files that go in, and
   the addresses of those left out**, and the copy itself only when the user has
-  to say where it goes. These routes log counts and fixed codes only.
+  to say where it goes. These routes log counts and fixed codes only;
+  the shared code that opens a file, or keeps old edits of one, logs its path when that fails.
 - **A copy saved beside its original takes on nothing Tandem keeps for another file.** Its name is one
   Tandem remembers nothing under, and opening it skips the search that hands a renamed file its
   comments back.

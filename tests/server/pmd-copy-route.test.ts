@@ -76,6 +76,7 @@ import { createOwnWindowPolicy } from "../../src/server/models/own-window.js";
 import { resolveAppDataDir, SESSION_DIR } from "../../src/server/platform.js";
 import { anchoredRange } from "../../src/server/positions.js";
 import {
+  legacySessionKey,
   loadSession,
   saveSession,
   sessionNamesNewestFirst,
@@ -626,10 +627,7 @@ describe("a copy with no place beside its original", () => {
     const [current] = await sessionNamesNewestFirst(chosen);
     const older = await fs.readFile(current);
     await leaveEdits(chosen, "Newer words.");
-    await fs.writeFile(
-      path.join(path.dirname(current), `${encodeURIComponent(chosen)}.json`),
-      older,
-    );
+    await fs.writeFile(path.join(path.dirname(current), `${legacySessionKey(chosen)}.json`), older);
     expect(await sessionNamesNewestFirst(chosen)).toHaveLength(2);
 
     const { documentId } = await openScratchpad("New words.");
@@ -678,6 +676,17 @@ describe("a copy with no place beside its original", () => {
       });
     }
     await untouched(other);
+
+    // A link is judged by what it leads to.
+    if (process.platform !== "win32") {
+      const text = path.join(dir, "text.txt");
+      await fs.copyFile(chosen, text);
+      const link = path.join(dir, "link.pmd");
+      await fs.symlink(text, link);
+      expect((await ask(openCopy, { token, filePath: link })).body.data).toMatchObject({
+        documentId: null,
+      });
+    }
 
     expect((await ask(openCopy, { token, filePath: chosen })).body.data).toMatchObject({
       documentId: expect.any(String),

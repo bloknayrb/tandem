@@ -401,6 +401,8 @@ fn write_kind(
     if kind.new_document {
         // Tandem opens it by this path, so without the `\\?\` Windows can put
         // before a local one. A share's then has no root: `UNC\server\share`.
+        // A name that isn't Unicode can't be handed over as text, and would change.
+        target.to_str().ok_or(WRITE_FAILED)?;
         let plain = strip_win_prefix(&target);
         target = screened(&plain).ok_or(NETWORK)?.to_path_buf();
     }
@@ -692,6 +694,16 @@ mod tests {
         fs::remove_file(d.path().join("long.pmd")).unwrap();
         assert_eq!(save(&d.path().join("models.json")), Ok(d.path().join("models.json.pmd")));
         assert_eq!(names(d.path()), ["models.json.pmd", "plan.pmd"]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_pmd_copy_is_not_written_under_another_name_than_the_one_picked() {
+        use std::os::unix::ffi::OsStringExt as _;
+        let d = dir();
+        let odd = d.path().join(OsString::from_vec(b"caf\xe9.pmd".to_vec()));
+        assert_eq!(write_kind(&PMD, &odd, b"%PMD-0.1", &[], None, None), Err(WRITE_FAILED));
+        assert!(names(d.path()).is_empty());
     }
 
     #[test]

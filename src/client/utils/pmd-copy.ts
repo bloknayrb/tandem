@@ -129,7 +129,7 @@ const UNSAVED: Record<SaveRefusal, { kind: "again" | "elsewhere" | "failed"; mes
   },
   "no-folder": {
     kind: "elsewhere",
-    message: "The original's folder isn't there any more, so no copy was saved yet.",
+    message: "Tandem can't save in the original's folder, so no copy was saved yet.",
   },
   "long-name": {
     kind: "elsewhere",

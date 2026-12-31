@@ -34,7 +34,8 @@ import { caughtUpDoc } from "./pmd-pages.js";
  *
  * Tandem's own window only, by its exact origin, like `pmd-comments.ts`: they
  * write a file, hand out its text, and name the pictures in the document's
- * folder. No tool can do any of it, and no path is logged.
+ * folder. No tool can do any of it. Nothing here logs a path; opening the copy
+ * can, when it fails, as for any file Tandem opens.
  */
 export const PMD_COPY_OWN_WINDOW_MESSAGE = "Only Tandem's own window can make this copy.";
 

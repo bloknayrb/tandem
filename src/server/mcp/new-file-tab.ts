@@ -4,6 +4,7 @@
  * The new file must not take on anything Tandem keeps for another one, neither
  * by its name (`isRemembered`) nor by its text (`justWritten`).
  */
+import { isPmdPath } from "../../shared/pmd/path.js";
 import { docHash } from "../annotations/doc-hash.js";
 import { commentChoice, forgetCommentChoice } from "../annotations/pmd-comment-store.js";
 import { envelopeFilePresent } from "../annotations/store.js";
@@ -26,7 +27,7 @@ export const openNewFile = (target: string): Promise<OpenSuccess> =>
   openFromDisk(target, { justWritten: true });
 
 /**
- * Open the new file the user saved where they chose (`comments_export.rs`), so
+ * Open the new `.pmd` the user saved where they chose (`comments_export.rs`), so
  * under a name Tandem may remember (`isRemembered`). Two of those things go
  * first: the comment answer, with which the next save would put comments into
  * a file the user has not been asked about, and the session, which would show
@@ -46,7 +47,7 @@ export async function openChosenFile(
     });
   }
   const bytes = await readRegularFile(target);
-  if (!Buffer.isBuffer(bytes) || !isNew(bytes)) {
+  if (!isPmdPath(target) || !Buffer.isBuffer(bytes) || !isNew(bytes)) {
     throw Object.assign(new Error("That is not the file just saved."), { code: "NOT_THE_COPY" });
   }
   await forgetCommentChoice(target);
