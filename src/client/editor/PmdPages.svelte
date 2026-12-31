@@ -30,7 +30,7 @@ import { MAX_EDIT_PAGES, offeredTo } from "./pmd-page-edit/apply-layout.js";
 import {
   cssZoom,
   type EditEnd,
-  editOffered,
+  editWhyNot,
   layoutTimeOffered,
   pageCountOffered,
   startPageEdit,
@@ -213,15 +213,15 @@ $effect(() => {
   keptFor = s;
 });
 const known = $derived(pages ?? keptPages);
-// Rule 7's layout time is judged when the mode is entered (the button, and
-// the start below the first time it runs); a slower layout while editing
-// does not end it. $state, so leaving the mode judges the time again; the
-// start effect's own write changes nothing it reads (canEdit stays true).
+// Rule 7's layout time is judged on entering the mode (the button, and the start
+// below the first time it runs), never while editing. $state, so leaving the mode
+// judges it again; the start effect's write changes nothing it reads.
 let timeJudgedFor = $state<string | null>(null);
 $effect(() => {
   if (mode !== "edit") timeJudgedFor = null;
 });
-const canEdit = $derived(editOffered(known, engine, scale, timeJudgedFor !== documentId));
+const editWhy = $derived(editWhyNot(known, engine, scale, timeJudgedFor !== documentId));
+const canEdit = $derived(editWhy === null);
 let editNote = $state("");
 $effect(() => {
   if (mode === "edit" && !canEdit && known) {
@@ -483,7 +483,7 @@ async function onKeydown(e: KeyboardEvent): Promise<void> {
 </script>
 
 <div class="pmd-pages-host" bind:this={host}>
-  <div class="pmd-view-switch" class:beside role="group" aria-label="View">
+  <div class="pmd-view-switch" class:beside role="group" aria-label="View" data-edit-why={import.meta.env.DEV ? (editWhy ?? "") : undefined}>
     <button
       type="button"
       data-testid="pmd-view-switch-text"

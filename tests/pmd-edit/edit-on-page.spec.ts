@@ -195,9 +195,13 @@ if (LEG === "chromium") {
       await page.goto("/");
       await enterMode(page);
       for (const s of ZOOM_STEPS) {
-        await zoomLive(page, s);
-        await settle(page);
-        const p = await placement(page, documentId);
+        const p = await (async () => {
+          await zoomLive(page, s);
+          await settle(page);
+          return placement(page, documentId);
+        })().catch((err: unknown) => {
+          throw new Error(`zoom ${s}: ${err instanceof Error ? err.message : err}`, { cause: err });
+        });
         if (!p.on || p.issues.length || p.words !== GOLDEN_WORDS)
           misses.push(`${s}: on ${p.on}, words ${p.words}, ${p.issues.join("; ")}`);
         else if (p.worstStart > PMD_EDIT_START_PT || p.worstBaseline > PMD_EDIT_START_PT)
@@ -220,6 +224,8 @@ if (LEG === "chromium") {
               `${s}: start ${p.worstStart} pt (${p.startMisses} over, worst ${p.worstStartAt}), baseline ${p.worstBaseline} pt`,
             );
           note(s, p);
+        } catch (err) {
+          throw new Error(`zoom ${s}: ${err instanceof Error ? err.message : err}`, { cause: err });
         } finally {
           await ctx.close();
         }
