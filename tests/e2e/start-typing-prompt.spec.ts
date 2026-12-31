@@ -21,6 +21,8 @@ test.beforeEach(async () => {
   tmpDir = createFixtureDir();
   full = path.join(tmpDir, "full.md");
   fs.writeFileSync(full, "Some text.\n", "utf8");
+  // An open document before the page: with none, the app makes a scratchpad of its own.
+  await mcp.callTool("tandem_open", { filePath: full });
 });
 
 test.afterEach(async () => {
@@ -29,15 +31,13 @@ test.afterEach(async () => {
   cleanupFixtureDir(tmpDir);
 });
 
-/** What is drawn on the caret's empty line: `none` would mean the caret is not on one. */
+/** What is drawn on the caret's empty line. Times out if the caret is not on one. */
 const drawn = (page: Page) =>
   page
     .locator(".tandem-editor > p.is-empty")
     .evaluate((line) => getComputedStyle(line, "::before").content);
 
 test("a blank scratchpad shows it on its first line only", async ({ page }) => {
-  // An open document first: with none, the app makes a scratchpad of its own.
-  await mcp.callTool("tandem_open", { filePath: full });
   await page.goto("/");
   const editor = page.locator(".tandem-editor");
   await expect(editor).toContainText("Some text.");
@@ -64,8 +64,6 @@ test("a blank file shows it, and a file with text never does", async ({ page }) 
   fs.writeFileSync(blank, "", "utf8");
   await page.goto("/");
   const editor = page.locator(".tandem-editor");
-
-  await mcp.callTool("tandem_open", { filePath: full });
   await expect(editor).toContainText("Some text.");
   await editor.getByText("Some text.").click();
   await page.keyboard.press("End");
