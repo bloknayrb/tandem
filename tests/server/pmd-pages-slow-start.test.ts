@@ -84,10 +84,11 @@ describe("a pages worker slow to start", () => {
     const text = "%PMD-0.1\n%PMD:body\nbig\n%PMD:end\n";
     /** One real try: a worker started (init) and given the layout, which runs out. */
     const tries = async (key: string, sent: number) => {
-      const job = layOut(key, text);
+      // Caught at once: the time-out rejects while the timers run.
+      const failed = failureOf(layOut(key, text));
       await postedCount(sent);
       await vi.advanceTimersByTimeAsync(LAYOUT_TIME_LIMIT_MS + 1);
-      expect(await failureOf(job)).toBe("time");
+      expect(await failed).toBe("time");
     };
     await tries("big", 2);
     // Once is not enough (a laptop asleep mid-layout): it is tried again.
