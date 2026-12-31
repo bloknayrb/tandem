@@ -139,7 +139,7 @@ async function work({ id: replyTo, documentId }) {
     case 12:
       return say("I found two things. You are in Solo, so I'm holding my comments until you ask.");
     case 13:
-      await comment("refund within 14 days", "Change to 30 days.", "refund within 30 days");
+      await comment("refund within 14 days", "This should say 30 days.");
       return say("This page is read-only, so I left the change as a comment.");
     case 14:
       await change(documentId, "refund within 14 days", "refund within 30 days");
