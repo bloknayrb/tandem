@@ -87,27 +87,31 @@ function loadIssues(payload: PmdLoadPayload): LoadIssue[] {
   return [{ message: parts.join(" ") }];
 }
 
-export const pmdAdapter: FormatAdapter = {
-  async parse(content): Promise<Prepared> {
-    const text = decodePmd(content);
-    let payload: PmdLoadPayload;
-    try {
-      payload = JSON.parse(await loadPmdInWorker(text, maxPmdBlocks())) as PmdLoadPayload;
-    } catch (err) {
-      if (err instanceof PmdWorkerRefusal && "pmdFile" in err.refusal) {
-        throw pmdFormatError(describePmdFileError(err.refusal.pmdFile));
-      }
-      throw err;
+/** `asBefore8`: `ParseBodyOptions.asBefore8`. */
+export async function parsePmd(content: string | Buffer, asBefore8 = false): Promise<Prepared> {
+  const text = decodePmd(content);
+  let payload: PmdLoadPayload;
+  try {
+    const json = await loadPmdInWorker(text, maxPmdBlocks(), {}, asBefore8);
+    payload = JSON.parse(json) as PmdLoadPayload;
+  } catch (err) {
+    if (err instanceof PmdWorkerRefusal && "pmdFile" in err.refusal) {
+      throw pmdFormatError(describePmdFileError(err.refusal.pmdFile));
     }
-    const { bom, cr, unterminated } = payload.conditions;
-    return {
-      format: "pmd",
-      tree: payload.tree as MarkdownRoot,
-      issues: loadIssues(payload),
-      unsafe: bom || cr || unterminated,
-      hidden: payload.hidden,
-    };
-  },
+    throw err;
+  }
+  const { bom, cr, unterminated } = payload.conditions;
+  return {
+    format: "pmd",
+    tree: payload.tree as MarkdownRoot,
+    issues: loadIssues(payload),
+    unsafe: bom || cr || unterminated,
+    hidden: payload.hidden,
+  };
+}
+
+export const pmdAdapter: FormatAdapter = {
+  parse: (content) => parsePmd(content),
   apply(doc, prepared) {
     if (prepared.format !== "pmd") return [];
     mdastToYDoc(doc, prepared.tree);

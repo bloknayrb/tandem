@@ -161,6 +161,12 @@ export interface ParseBodyOptions {
    * checked (`unused-definition`, `duplicate-definition`).
    */
   refs?: RefMap;
+  /**
+   * Read table cells as the versions before model revision 8 did, without a
+   * no-break space or any other Unicode space at their edges. Only to find what
+   * such a version read (`documents/pmd-older-cells.ts`).
+   */
+  asBefore8?: boolean;
 }
 
 function rawNode(lines: SrcLine[]): BlockContent {
@@ -199,6 +205,8 @@ interface Ctx {
   used: Set<string>;
   /** `ParseBodyResult.reads`. */
   reads: string[];
+  /** `ParseBodyOptions.asBefore8`. */
+  asBefore8?: boolean;
 }
 
 /** Parse inline source with the body's definitions, noting the names it uses. */
@@ -443,7 +451,8 @@ function tableLeaf(ctx: Ctx, leaf: PLeaf): LeafBlock {
   pushAll(ctx.reads, table.reads);
   for (const k of table.htmlRows) ctx.issues.push({ line: leaf.lines[k].abs, code: "raw-html" });
   for (const k of table.badRows) ctx.issues.push({ line: leaf.lines[k].abs, code: "bad-table" });
-  const node = tableToMdast(table, ctx.refs) ?? rawNode(leaf.lines);
+  const trimCell = ctx.asBefore8 ? (c: string) => c.trim() : undefined;
+  const node = tableToMdast(table, ctx.refs, trimCell) ?? rawNode(leaf.lines);
   return { kind: "leaf", node, lines: leaf.lines, gap: 0, cells: table.cellTexts, ids: table.ids };
 }
 
@@ -692,7 +701,13 @@ export function parseBody(body: string, opts: ParseBodyOptions = {}): ParseBodyR
       firstLine.set(f.key, f.line);
     }
   }
-  const ctx: Ctx = { issues: [], refs: opts.refs ?? own, used: new Set(), reads: [] };
+  const ctx: Ctx = {
+    issues: [],
+    refs: opts.refs ?? own,
+    used: new Set(),
+    reads: [],
+    asBefore8: opts.asBefore8,
+  };
   const blocks = toBlocks(ctx, root, 1);
   if (body.includes("\0")) blocks.forEach(replaceNulIn);
   if (opts.refs === undefined) {

@@ -25,7 +25,6 @@ vi.mock("../../src/server/file-watcher", async (original) => ({
 import { docHash } from "../../src/server/annotations/doc-hash.js";
 import { closeStore, getAnnotationsDir } from "../../src/server/annotations/store.js";
 import { openFromDisk } from "../../src/server/documents/open.js";
-import { asReadBefore8 } from "../../src/server/documents/pmd-older-cells.js";
 import { removeDoc } from "../../src/server/documents/registry-testing.js";
 import { resolveExternalConflict } from "../../src/server/documents/reload-family.js";
 import { clearFileSyncContext } from "../../src/server/events/queue.js";
@@ -216,9 +215,17 @@ describe("a file last read by an older version", () => {
     removeDocument(id());
   };
 
-  /** Open the file as the older version read it. */
+  /** Open the file as the older version read it: its rows (each starts with a pipe) trimmed. */
   async function openAsBefore(source: string): Promise<void> {
-    await fs.writeFile(at, asReadBefore8(source) ?? source);
+    const older = source.replace(/^(> )?\|.*\|$/gm, (row) =>
+      row
+        .split("|")
+        .map((c, k) => (k === 0 ? c : ` ${c.trim()} `))
+        .join("|")
+        .trimEnd(),
+    );
+    expect(older).not.toBe(source);
+    await fs.writeFile(at, older);
     await openFromDisk(at);
   }
 
@@ -252,11 +259,11 @@ describe("a file last read by an older version", () => {
   }
 
   /** Close Tandem with the session of an older version left behind, then write the real file. */
-  async function quitBefore8(change: Record<string, unknown>): Promise<void> {
+  async function quitBefore8(change: Record<string, unknown>, source = SOURCE): Promise<void> {
     await saveSession(at, "pmd", doc());
     await closeStore(docHash(at));
     forget();
-    await fs.writeFile(at, SOURCE);
+    await fs.writeFile(at, source);
     const { mtimeMs } = await fs.stat(at);
     const p = path.join(SESSION_DIR, `${sessionKey(at)}.json`);
     const session = JSON.parse(await fs.readFile(p, "utf-8"));
@@ -276,6 +283,10 @@ describe("a file last read by an older version", () => {
   it.each([
     ["", SOURCE],
     [", in a quote", file(`> Start.\n>\n${TABLE.replace(/^/gm, "> ")}\n\nThe target is here.`)],
+    [
+      ", with such a character beside a pipe that splits no cell",
+      file(`a | ${NBSP}b |\n\n\`\`\`\nx | ${NBSP}y | z\n\`\`\`\n\n${TABLE}\n\nThe target is here.`),
+    ],
   ])("has comments on their words after it was closed%s", async (_name, source) => {
     await openAsBefore(source);
     comment("target");
@@ -291,10 +302,10 @@ describe("a file last read by an older version", () => {
     expect(commentIsOn()).toBe("target");
   });
 
-  async function saveUnsavedEdit(edit: () => void): Promise<string> {
-    await openAsBefore(SOURCE);
+  async function saveUnsavedEdit(edit: () => void, source = SOURCE): Promise<string> {
+    await openAsBefore(source);
     withBrowser(doc(), edit);
-    await quitBefore8({ dirty: true });
+    await quitBefore8({ dirty: true }, source);
     await openFromDisk(at);
     await resolveExternalConflict(id(), "keep");
     expect((await saveDocumentToDisk(id(), "manual")).status).toBe("saved");
@@ -314,15 +325,13 @@ describe("a file last read by an older version", () => {
     );
     expect(saved).toContain(`| 123 | ${NBSP}2 |`);
   });
-});
 
-describe("asReadBefore8", () => {
-  it("leaves a file without such a character at a cell's edge alone", () => {
-    expect(asReadBefore8("|a| 10\u00A0000 |\n\na\u00A0b")).toBeUndefined();
-  });
-
-  it("trims between the pipes that split a row, and nothing else", () => {
-    const line = `> a${NBSP}| ${NBSP}b \\| c${NBSP} |${BOM}| \\\\|${NBSP}{#id}`;
-    expect(asReadBefore8(line)).toBe(`> a${NBSP}| b \\| c |  | \\\\|${NBSP}{#id}`);
+  it("with one of two tables that read alike deleted, leaves the other as it was", async () => {
+    const [a, b] = [`| h |\n|--|\n| ${NBSP}x |`, "| h |\n|--|\n| x |"];
+    const saved = await saveUnsavedEdit(
+      () => doc().getXmlFragment("default").delete(0, 1),
+      file(`${a}\n\nBetween.\n\n${b}`),
+    );
+    expect(bodyOf(saved)).toBe(`Between.\n\n${b}`);
   });
 });

@@ -31,7 +31,7 @@ import { loadMarkdownTree } from "../file-io/markdown.js";
 import { parseMarkdownTree } from "../file-io/md-parse.js";
 import { extractText } from "../mcp/document-model.js";
 import { decodeSessionToScratchDoc } from "../session/manager.js";
-import { asReadBefore8, pmdScratchDoc } from "./pmd-older-cells.js";
+import { mayHaveCellEdges, pmdScratchDoc } from "./pmd-older-cells.js";
 import { captureRemapInput } from "./reload-remap.js";
 import type { Hunk } from "./touched-hunks.js";
 
@@ -204,8 +204,7 @@ async function* olderReadings(filePath: string, format: string): AsyncGenerator<
   try {
     const source = await readFile(filePath, "utf-8");
     if (format === "pmd") {
-      const older = asReadBefore8(source);
-      if (older !== undefined) yield capture(await pmdScratchDoc(older), filePath);
+      if (mayHaveCellEdges(source)) yield capture(await pmdScratchDoc(source, true), filePath);
       return;
     }
     const text = stripBom(toLf(source));

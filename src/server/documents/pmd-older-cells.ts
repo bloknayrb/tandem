@@ -6,7 +6,7 @@
  * such a version outlive the upgrade:
  *
  * - a comment file, whose offsets count the text without those characters:
- *   `asReadBefore8` gives the file as it was read, for `stale-session-anchors.ts`;
+ *   `stale-session-anchors.ts` reads the file as it was read then;
  * - a session with unsaved edits, which is restored as it was read. Saved like
  *   that, a table nobody touched would lose those characters from the file, since
  *   it no longer matches the table there: `refillCellEdges` puts them back.
@@ -16,43 +16,22 @@ import { readFile } from "node:fs/promises";
 import * as Y from "yjs";
 import { withInternal } from "../../shared/origins.js";
 import { LEAF_CHAR } from "../../shared/pmd/block-digest.js";
-import { trimBlanks } from "../../shared/pmd/space.js";
 import type { SessionData } from "../../shared/types.js";
-import { decodePmd, pmdAdapter } from "../file-io/pmd-adapter.js";
-
-/** `line` with what stands between two pipes trimmed. A backslash escapes what follows it. */
-function trimCells(line: string): string {
-  let out = "";
-  let from = 0;
-  for (let i = 0; i < line.length; i++) {
-    if (line[i] === "\\") i++;
-    else if (line[i] === "|") {
-      const part = line.slice(from, i);
-      const cell = part.trim();
-      // Before the first pipe stands a quote's `>` or an item's indentation.
-      out += from === 0 || cell === trimBlanks(part) ? `${part}|` : ` ${cell} |`;
-      from = i + 1;
-    }
-  }
-  return out + line.slice(from);
-}
+import { withOpenRetry } from "../annotations/write-retry.js";
+import { decodePmd, parsePmd, pmdAdapter } from "../file-io/pmd-adapter.js";
 
 /**
- * The file with its table cells trimmed as they used to be, or `undefined` when
- * that changes nothing. By line, without looking whether it is a table's: the
- * caller uses the reading only if its text has the hash it looks for.
+ * Can a table cell of `source` have such a character at an edge? If not, an older
+ * version read the file as it is read now. By pipes alone, so it can say yes for a
+ * line that is no table's.
  */
-export function asReadBefore8(source: string): string | undefined {
-  const older = source
-    .split("\n")
-    .map((line) => (line.includes("|") ? trimCells(line) : line))
-    .join("\n");
-  return older === source ? undefined : older;
+export function mayHaveCellEdges(source: string): boolean {
+  return /\|[ \t]*[^\S \t\r\n]|[^\S \t\r\n][ \t]*\|/.test(source);
 }
 
 /** A `.pmd`'s body in a document of its own, to compare with. */
-export async function pmdScratchDoc(source: string): Promise<Y.Doc> {
-  const prepared = await pmdAdapter.parse(source);
+export async function pmdScratchDoc(source: string, asBefore8 = false): Promise<Y.Doc> {
+  const prepared = await parsePmd(source, asBefore8);
   const doc = new Y.Doc();
   withInternal(doc, () => pmdAdapter.apply(doc, prepared));
   return doc;
@@ -77,6 +56,17 @@ interface TableCells {
   cells: Y.XmlText[];
   /** The same for a table and for how an older version read it. */
   key: string;
+}
+
+/** The cells of the tables that read alike, in order. */
+function byKey(tables: TableCells[]): Map<string, Y.XmlText[][]> {
+  const out = new Map<string, Y.XmlText[][]>();
+  for (const { key, cells } of tables) {
+    const same = out.get(key);
+    if (same) same.push(cells);
+    else out.set(key, [cells]);
+  }
+  return out;
 }
 
 /** The tables of `doc`, wherever they are. One with a cell of another shape is left out. */
@@ -129,21 +119,21 @@ export async function refillCellEdges(
     if (tablesOf(doc).length === 0) return;
     // Safe FS sink (CodeQL js/path-injection): the path `openValidated` screened, whose
     // session is being restored. An open without one reads the same file.
-    const source = decodePmd(await readFile(filePath));
+    // The chance does not come again (the next session write is stamped 8), so a file
+    // that Windows holds for a moment is waited for.
+    let raw = Buffer.alloc(0);
+    await withOpenRetry(async () => (raw = await readFile(filePath)));
+    const source = decodePmd(raw);
     // `&nbsp;` was never lost, so a file without such a character has nothing to put back.
-    if (asReadBefore8(source) === undefined) return;
+    if (!mayHaveCellEdges(source)) return;
     file = await pmdScratchDoc(source);
-    // Tables that read alike are paired in order.
-    const byKey = new Map<string, { tables: TableCells[]; next: number }>();
-    for (const table of tablesOf(file)) {
-      const same = byKey.get(table.key);
-      if (same) same.tables.push(table);
-      else byKey.set(table.key, { tables: [table], next: 0 });
-    }
+    const now = byKey(tablesOf(file));
     withInternal(doc, () => {
-      for (const { cells, key } of tablesOf(doc)) {
-        const same = byKey.get(key);
-        same?.tables[same.next++]?.cells.forEach((cell, k) => refill(cells[k], plain(cell)));
+      for (const [key, held] of byKey(tablesOf(doc))) {
+        // Tables that read alike are paired in order, so not if one came or went.
+        const same = now.get(key);
+        if (same?.length !== held.length) continue;
+        held.forEach((cells, t) => cells.forEach((cell, k) => refill(cell, plain(same[t][k]))));
       }
     });
   } catch (err) {

@@ -19,6 +19,7 @@ import { declaredIds } from "./anchor.js";
 import {
   isCloserLine,
   isDirectiveOpen,
+  type ParseBodyOptions,
   type PmdBlock,
   type PmdIssue,
   parseBody,
@@ -96,10 +97,10 @@ export interface LoadedPmd {
   reads: string[];
 }
 
-export function loadPmd(text: string): LoadedPmd {
+export function loadPmd(text: string, opts?: Pick<ParseBodyOptions, "asBefore8">): LoadedPmd {
   const parsed = parseContainer(text);
   if (!parsed.ok) throw new PmdFileError(parsed.error);
-  const body = parseBody(bodyText(parsed.container));
+  const body = parseBody(bodyText(parsed.container), opts);
   return {
     tree: { type: "root", children: body.blocks.map((b) => b.node) } as Root,
     issues: body.issues,

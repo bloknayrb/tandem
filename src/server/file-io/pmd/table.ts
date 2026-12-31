@@ -36,15 +36,22 @@ function pipeInCode(cell: string, refs: RefMap): boolean {
   return visit(parseInlines(trimBlanks(cell), refs).nodes);
 }
 
-/** An mdast table, or null when the caller must carry the table raw. */
-export function tableToMdast(t: PmdTable, refs: RefMap = NO_REFS): Table | null {
+/**
+ * An mdast table, or null when the caller must carry the table raw. `trimCell`
+ * is another one only to read a file as an older version did (`asBefore8`).
+ */
+export function tableToMdast(
+  t: PmdTable,
+  refs: RefMap = NO_REFS,
+  trimCell: (cell: string) => string = trimBlanks,
+): Table | null {
   if (!fitsEditorTable(t, refs)) return null;
   const toRow = (r: Row): TableRow => ({
     type: "tableRow",
     children: r.cells.map(
       (c): TableCell => ({
         type: "tableCell",
-        children: parseInlines(trimBlanks(c), refs).nodes as TableCell["children"],
+        children: parseInlines(trimCell(c), refs).nodes as TableCell["children"],
       }),
     ),
   });

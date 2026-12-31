@@ -244,7 +244,7 @@ export const SESSION_MAX_AGE = 30 * 24 * 60 * 60 * 1000; // 30 days
  *   7 — #2362: a `.md` table's short rows are filled up with empty cells. Also
  *       fewer backslashes in footnotes, definitions and images kept as source.
  *   8 — a `.pmd` table's cells keep the no-break spaces, U+FEFF and other Unicode
- *       spaces at their edges.
+ *       spaces at their edges. Clean sessions of every format are read again, once, as for 6 and 7.
  */
 export const DOCUMENT_MODEL_REVISION = 8;
 export const TYPING_DEBOUNCE = 3000; // 3 seconds

@@ -81,9 +81,11 @@ export function unflankedMarks(
       tail = (tail + w).slice(-TAIL);
       return;
     }
-    const fit = markFit(w, ch, tail, after[k]);
-    if (spellBefore(out, nodes, k, fit)) tail = out[k - 1].slice(-TAIL);
-    spellAfter(out, nodes, k, fit);
+    let fit = markFit(w, ch, tail, after[k]);
+    const before = fit.opens ? tail : spellBefore(out, nodes, k, tail);
+    const next = fit.closes ? after[k] : spellAfter(out, nodes, k, after[k]);
+    if (before !== tail || next !== after[k]) fit = markFit(w, ch, before, next);
+    tail = before;
     if (!fit.opens || !fit.closes || (fit.joins && !rejoins(k))) {
       out[k] = escapeJoins(inner as string, nodes, k);
       escapeBangBefore(out, k);
@@ -104,21 +106,25 @@ export function unflankedMarks(
 const isOddSpace = (c: string) => isAnySpace(c) && !WS.test(c);
 const byNumber = (c: string) => `&#x${c.charCodeAt(0).toString(16).toUpperCase()};`;
 
-/** Where mark `k` does not open for such a character before it, write that by its number. */
-function spellBefore(out: string[], nodes: PhrasingContent[], k: number, fit: Fit): boolean {
+/** Write such a character straight before mark `k` by its number. The text before the mark then. */
+function spellBefore(out: string[], nodes: PhrasingContent[], k: number, tail: string): string {
   const last = out[k - 1]?.slice(-1) ?? "";
-  if (fit.opens || nodes[k - 1]?.type !== "text" || !isOddSpace(last)) return false;
+  if (nodes[k - 1]?.type !== "text" || !isOddSpace(last)) return tail;
   out[k - 1] = out[k - 1].slice(0, -1) + byNumber(last);
-  fit.opens = true;
-  return true;
+  return out[k - 1].slice(-TAIL);
 }
 
-/** The same where it does not close for one after it. */
-function spellAfter(out: string[], nodes: PhrasingContent[], k: number, fit: Fit): void {
+/** The same for one straight after it. The first character after the mark then. */
+function spellAfter(
+  out: string[],
+  nodes: PhrasingContent[],
+  k: number,
+  next: string | undefined,
+): string | undefined {
   const first = out[k + 1]?.[0] ?? "";
-  if (fit.closes || nodes[k + 1]?.type !== "text" || !isOddSpace(first)) return;
+  if (nodes[k + 1]?.type !== "text" || !isOddSpace(first)) return next;
   out[k + 1] = byNumber(first) + out[k + 1].slice(1);
-  fit.closes = true;
+  return "&";
 }
 
 /** Characters of the text before a piece that flanking looks at. */
