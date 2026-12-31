@@ -146,7 +146,7 @@ export function noDocumentError(): McpToolResult {
   // open, and opening a document is something it does only when asked.
   return mcpError(
     "NO_DOCUMENT",
-    "No document is open. tandem_listDocuments lists open documents; open one with tandem_open only if the user asked for it.",
+    "No document is open or active, or documentId names one that is not open. tandem_listDocuments lists open documents; open one with tandem_open only if the user asked for it.",
   );
 }
 

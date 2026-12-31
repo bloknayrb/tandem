@@ -20,7 +20,7 @@ export async function convertToMarkdown(documentId?: string): Promise<ConvertRes
   const docState = getCurrentDoc(documentId);
   if (!docState) {
     throw Object.assign(
-      new Error("No document is open, or documentId names a document that is not open."),
+      new Error("No document is open or active, or documentId names one that is not open."),
       { code: "NO_DOCUMENT" },
     );
   }

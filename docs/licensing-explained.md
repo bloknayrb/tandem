@@ -346,8 +346,8 @@ restart, then email support): it cannot know a licence exists, so it never says 
 it carries no purchase URL either (#2206). `kind: "unlicensed"` carries the URL
 in its message. On the wire, the `/api` 403 body is that object, `{ error, kind, message }`
 (`res.status(403).json({ ...extra, ...refusal })` in `ai-refusal.ts`). The MCP refusal is a JSON-RPC
-`-32003` error whose `message` is the refusal's message and whose `data` is `{ error, kind, purchaseUrl }`,
-with `purchaseUrl` present only for `unlicensed` (`licenseRefusalRpcError` in `src/server/mcp/server.ts`).
+`-32003` error whose `message` is the refusal reworded for Claude (`aiRefusalForClaude`) and whose `data` is `{ error, kind, purchaseUrl }`,
+with `purchaseUrl` present only for `unlicensed` (`licenseRefusalRpcError` in `src/server/license/ai-refusal.ts`).
 
 Until #1521 enforcement worked the other way round, and that history explains several tests: **Surface
 A** marked [Hocuspocus](glossary.md#hocuspocus) document rooms read-only, and **Surface B** (`gatedTool()` on 14 MCP write tools,

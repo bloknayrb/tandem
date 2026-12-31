@@ -81,7 +81,7 @@ The hinted tools also carry `openWorldHint: false`. Everything else is unannotat
 
 | Code | Trigger |
 |------|---------|
-| `NO_DOCUMENT` | Tool called before `tandem_open`, or specified `documentId` not found. |
+| `NO_DOCUMENT` | No document is open or active, or the `documentId` names one that is not open. |
 | `NOT_FOUND` | The named **annotation** does not exist (`tandem_resolveAnnotation`, `tandem_removeAnnotation`, `tandem_editAnnotation`, `tandem_annotationReply`), or `tandem_rename` was given a document id that is not open. Distinct from `NO_DOCUMENT`, which is about the document. |
 | `FILE_NOT_FOUND` | File doesn't exist. A UNC path is `INVALID_PATH`. |
 | `FILE_LOCKED` | File is open in another program: `EBUSY`, or `EPERM` from any syscall but `open`. Close it first. On Windows, an `EPERM` on the atomic write's `rename` can also be a file with the read-only attribute, which the errno cannot tell apart from a lock. `tandem_open` and `tandem_save` draw this split the same way. |
@@ -95,7 +95,7 @@ The hinted tools also carry `openWorldHint: false`. Everything else is unannotat
 | `RANGE_GONE` | Target text was deleted from the document. |
 | `PERMISSION_DENIED` | File path is not accessible (OS-level permission denied): `EACCES`, or on Windows `EPERM` from `open`, which is how a folder you can read but not write, or a file you cannot read, fails there. `tandem_open` and `tandem_save` answer these with it. |
 | `READ_ONLY` | The document is read-only, so the mutation was refused: `tandem_edit`, `tandem_editList`, `tandem_appendContent`, `tandem_restoreBackup` and `tandem_rename`. `tandem_save` instead succeeds session-only with `saved: false` and `reason: "read-only"`, and the annotation tools do not check `readOnly` at all -- annotations are not document content and never reach the file. |
-| `EXTERNAL_CONFLICT` | The file changed on disk since Tandem loaded it. Saving is blocked until the user answers the keep-vs-reload banner, so a save reports this rather than claiming success. |
+| `EXTERNAL_CONFLICT` | The file changed on disk since Tandem loaded it. Saving is blocked until the user answers the keep-vs-reload banner, so a save reports this rather than claiming success. The choice is the user's: Claude reloads with `tandem_open({ force: true })` only when they ask. |
 | `RELOAD_IN_PROGRESS` | A reload from disk is mid-flight, or (any build, ownership on or off) a browser tab connected and replaced the document during a reload's read or parse, so nothing was reloaded ([#2610](https://github.com/bloknayrb/tandem/issues/2610)); retry once it settles. `tandem_open` with `force` can answer it this way. |
 | `LICENSE_REQUIRED` | Tandem is unlicensed, so its AI features are off (#1521). No individual tool returns it: the `/mcp` transport refuses the session itself, as a JSON-RPC error with code `-32003` whose `data` is `{ error: "LICENSE_REQUIRED", kind, purchaseUrl? }` -- `kind` is `unlicensed` or `unverifiable`, and `purchaseUrl` appears only on `unlicensed`. A session already open is closed by its next request. `tandem_reply` can carry it too, as defence in depth. The editor itself is never refused. Never returned while the gate ships dark. |
 | `BACKUP_FAILED` | `tandem_open` with `force`, a `tandem_restoreBackup` restore and `tandem_close`: the document had unsaved edits and Tandem could not keep a backup of them, so it changed nothing ([ADR-057](decisions.md#adr-057-undo-not-ask-keep-unsaved-edits-a-claude-action-discards)). |
@@ -194,7 +194,7 @@ tandem_open({ filePath: "C:\\Users\\you\\Documents\\progress-report-feb.md" })
 - Opening a file that's already open switches to its tab (returns `alreadyOpen: true`).
 - **Auto-reload:** Open documents are automatically reloaded when the file changes on disk (e.g., Claude's Edit tool, `git pull`). Annotations are preserved. A toast notification appears in the editor.
 - **Exception — unsaved edits:** if the document has body edits that haven't reached disk, the reload is held and the editor raises a keep-vs-reload banner instead (#1238). Until the user answers it, every save path is blocked, including `tandem_save`, which returns `EXTERNAL_CONFLICT`. Note that `tandem_edit` marks a document dirty, so editing through Tandem and then through your own file-editing tool raises this banner rather than auto-reloading. A document that is read-only because the *user* asked for it (View Changelog, an explicit `readOnly` open) still reloads unconditionally — but a `.html`, read-only only because its format cannot be written back, gets the banner like any other dirty document (#1798). Its Y.Doc is the only copy of those edits, so reloading over them would destroy them.
-- Pass `force: true` to manually reload from disk. Discards unsaved edits and the session, keeping the edits first as an `unsaved`-kind backup ([ADR-057](decisions.md#adr-057-undo-not-ask-keep-unsaved-edits-a-claude-action-discards)); annotations are kept and remapped onto the reloaded text, and records whose text changed come back `degraded` (#2269). Returns `forceReloaded: true`. Typically unnecessary now that auto-reload handles external changes.
+- Pass `force: true` to manually reload from disk, only when the user asks. Discards unsaved edits and the session, keeping the edits first as an `unsaved`-kind backup ([ADR-057](decisions.md#adr-057-undo-not-ask-keep-unsaved-edits-a-claude-action-discards)); annotations are kept and remapped onto the reloaded text, and records whose text changed come back `degraded` (#2269). Returns `forceReloaded: true`. Typically unnecessary now that auto-reload handles external changes.
 - Multiple documents can be open simultaneously -- each gets its own tab.
 - If a session exists for this file (and the source hasn't changed), annotations are restored.
 
@@ -369,7 +369,7 @@ tandem_edit({ from: 180, to: 193, newText: "$13.1 million" })
 - Newlines in `newText` are inserted as literal characters, not new paragraphs — **in a Markdown document. In a plaintext one (`.txt`; `.html` is read-only and refused earlier) a newline is REFUSED with `INVALID_ARGUMENT` (#1460).** Those formats spell a paragraph boundary and an intra-paragraph break identically, so a literal newline would save to bytes that reopen as two paragraphs — the document coming back a different shape than the one written. Issue one `tandem_edit` per line instead. (`tandem_appendContent` is not a substitute — it refuses any non-markdown document outright.) The refusal is deliberate rather than a silent split: `newText` is inserted literally and never creates a block, and `RANGE_MOVED`'s retry contract assumes the inserted text stays inside one block.
 - Cross-element edits (spanning multiple paragraphs) are supported but merge into one paragraph.
 - Edits appear instantly in the editor.
-- Read-only documents (uploads, and files opened with `readOnly`) reject edits -- use annotations instead.
+- Read-only documents (uploads, and files opened with `readOnly`) reject edits -- leave a comment instead.
 - On an **empty** document `tandem_edit` returns `EMPTY_DOCUMENT` -- seed content with `tandem_appendContent` or `tandem_scratchpad({ content })` first.
 
 ---
@@ -398,7 +398,7 @@ tandem_appendContent({ content: "# Notes\n\n- First point\n- Second point\n\nA c
 ```
 
 **Notes:**
-- Content is **appended at the end** — it never deletes or overwrites existing content. To replace text, use `tandem_edit`; to reload a file wholesale, use `tandem_open({ force: true })`.
+- Content is **appended at the end** — it never deletes or overwrites existing content. To replace text, use `tandem_edit`; to reload a file wholesale, use `tandem_open({ force: true })`, only when the user asks.
 - Appending shifts no existing offsets, so existing annotations and authorship ranges stay valid.
 - Appended text is attributed to Claude (authorship overlay), matching `tandem_edit`.
 - Markdown documents only. Non-markdown documents are rejected with `FORMAT_ERROR` -- the check is the document's format, not its read-only flag.
@@ -933,7 +933,7 @@ Restore a document from a backup. Tandem keeps two kinds of snapshot under `{APP
     { "name": "thesis-20260609-141500-ab12cd34.md", "timestamp": "2026-06-09T14:15:00.000Z", "size": 18234, "kind": "disk" },
     { "name": "thesis-20260609-140200-9f8e7d6c-unsaved.md", "timestamp": "2026-06-09T14:02:00.000Z", "size": 18190, "kind": "unsaved" }
   ],
-  "message": "Snapshots listed newest first. Call tandem_restoreBackup again with `backup` set to one of these names to restore it."
+  "message": "Snapshots listed newest first. Once the user has picked one, call tandem_restoreBackup again with `backup` set to its name to restore it."
 }
 ```
 

@@ -164,7 +164,7 @@ afterAll(() => shutdownSearchWorker());
 
 /** `noDocumentError()`'s text. It must not tell Claude to open a document unasked. */
 const NO_DOCUMENT_MESSAGE =
-  "No document is open. tandem_listDocuments lists open documents; open one with tandem_open only if the user asked for it.";
+  "No document is open or active, or documentId names one that is not open. tandem_listDocuments lists open documents; open one with tandem_open only if the user asked for it.";
 
 /**
  * Replace CTRL_ROOM's chat with one unread user message. Chat is not cleared
