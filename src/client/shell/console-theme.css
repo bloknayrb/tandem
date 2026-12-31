@@ -1873,12 +1873,14 @@
   :root[data-theme="console"] {
     --console-spine: clamp(8px, 4vw - 18px, 20px);
   }
-  :root[data-theme="console"] :is(.title-bar-spacer-fixed, .console-elbow) {
-    --outer: min(36px, var(--console-band));
+  :root[data-theme="console"] .console-elbow {
+    --outer: 36px;
   }
   :root[data-theme="console"]:has(.tandem-fmtbar-wrap) .title-bar-spacer-fixed {
     --leg: var(--console-spine);
     --bend: 14px;
+    /* Rounder than the arm is thick, the inside would round off as well. */
+    --outer: var(--console-band);
   }
   /* A second curve at the foot, into the Outline title it ends under. The
      overlap is deeper, to hide this curve's own outer corner. */
@@ -2435,6 +2437,14 @@
   outline: 2px solid var(--tandem-lcars-ink);
   outline-offset: -3px;
   box-shadow: inset 0 0 0 4px var(--tandem-lcars-periwinkle);
+}
+/* A shadow stops at the border, so this row's left border is the ring's side. */
+:root[data-theme="console"] .outline-item:focus-visible {
+  border-left-color: var(--tandem-lcars-periwinkle) !important;
+  box-shadow:
+    inset 0 4px 0 var(--tandem-lcars-periwinkle),
+    inset 0 -4px 0 var(--tandem-lcars-periwinkle),
+    inset -4px 0 0 var(--tandem-lcars-periwinkle);
 }
 /* Keys and lamps change colour at once, like a lit panel. */
 :root[data-theme="console"]

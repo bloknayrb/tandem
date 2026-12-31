@@ -71,7 +71,8 @@ async function seams(page: Page) {
       const keys = [
         ...document.querySelectorAll(".tandem-fmtbar-wrap [data-console-group='history']"),
       ].map((key) => key.getBoundingClientRect());
-      areas["key strip"] = [bar.left, keys[0].top, bar.left + 12, keys[keys.length - 1].bottom];
+      if (keys.length)
+        areas["key strip"] = [bar.left, keys[0].top, bar.left + 12, keys[keys.length - 1].bottom];
     }
 
     const found: string[] = [];
@@ -120,27 +121,33 @@ for (const colors of ["classic", "slate"]) {
           height: Math.round(HEIGHT / deviceScaleFactor),
         },
       });
-      await context.addInitScript(
-        ([key, set]) => {
-          localStorage.setItem("tandem:console-unlocked", "1");
-          localStorage.setItem("tandem:console-colors", set);
-          localStorage.setItem(key, JSON.stringify({ theme: "console", rightPanelVisible: true }));
-        },
-        [TANDEM_SETTINGS_KEY, colors] as const,
-      );
-      const page = await context.newPage();
-      await page.goto("/");
-      await expect(page.locator(".tiptap p").first()).toBeVisible({ timeout: 15_000 });
-      await setRailVisible(page, "left", true);
-      const result = await seams(page);
-      const at = `${Math.round(zoom * 100)}%`;
-      expect.soft(result.found, at).toEqual([]);
-      // Zooming in drops the column of keys, and then the bottom corner.
-      const areas = ["top left"];
-      if (zoom < 2) areas.push("bottom left");
-      if (zoom <= 1) areas.push("top right", "key strip");
-      expect.soft(result.read, at).toEqual(areas);
-      await context.close();
+      try {
+        await context.addInitScript(
+          ([key, set]) => {
+            localStorage.setItem("tandem:console-unlocked", "1");
+            localStorage.setItem("tandem:console-colors", set);
+            localStorage.setItem(
+              key,
+              JSON.stringify({ theme: "console", rightPanelVisible: true }),
+            );
+          },
+          [TANDEM_SETTINGS_KEY, colors] as const,
+        );
+        const page = await context.newPage();
+        await page.goto("/");
+        await expect(page.locator(".tiptap p").first()).toBeVisible({ timeout: 15_000 });
+        await setRailVisible(page, "left", true);
+        const result = await seams(page);
+        const at = `${Math.round(zoom * 100)}%`;
+        expect.soft(result.found, at).toEqual([]);
+        // Zooming in drops the column of keys, and then the bottom corner.
+        const areas = ["top left"];
+        if (zoom < 2) areas.push("bottom left");
+        if (zoom <= 1) areas.push("top right", "key strip");
+        expect.soft(result.read, at).toEqual(areas);
+      } finally {
+        await context.close();
+      }
     }
   });
 }

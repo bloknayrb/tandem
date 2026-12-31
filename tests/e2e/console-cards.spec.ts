@@ -28,20 +28,24 @@ test.describe.configure({ timeout: 90_000 });
 const WIDTH = { compact: 1560, clamped: 1340, stub: 1100 } as const;
 
 let mcp: McpTestClient;
-let dir: string;
+let dir = "";
 
 test.beforeEach(async () => {
   mcp = new McpTestClient();
   await mcp.connect();
 });
 test.afterEach(async ({ page }) => {
-  // The mode lives on the server, and Solo would dim the next spec's cards.
-  const tandem = page.locator("[data-testid='mode-tandem-btn']");
-  await tandem.click();
-  await expect(tandem).toHaveAttribute("aria-pressed", "true");
-  await cleanupAllOpenDocuments(mcp);
-  await mcp.close();
-  cleanupFixtureDir(dir);
+  try {
+    // The mode lives on the server, and Solo would dim the next spec's cards.
+    const tandem = page.locator("[data-testid='mode-tandem-btn']");
+    await tandem.click({ timeout: 5_000 });
+    await expect(tandem).toHaveAttribute("aria-pressed", "true");
+  } finally {
+    await cleanupAllOpenDocuments(mcp);
+    await mcp.close();
+    if (dir) cleanupFixtureDir(dir);
+    dir = "";
+  }
 });
 
 async function boot(page: Page, width: number, colors = "classic") {
