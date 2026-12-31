@@ -1111,7 +1111,7 @@ seam that disables it.**
 
 - [Contributing map](maps/contributing.md): the rest of the contributor docs.
 - [Gotchas](gotchas.md): the operational rule each lesson turned into, by area.
-- [CLAUDE.md → Gotchas](../CLAUDE.md#gotchas): the one-line rules that cite these lessons.
+- [CLAUDE.md](../CLAUDE.md#where-to-look) and the folder files it lists: the rules that cite these lessons.
 - [Decisions](decisions.md): the ADRs several of these lessons led to.
 - [Architecture](architecture.md): the current design these lessons hardened.
 - [Glossary](glossary.md): the terms the lessons use.

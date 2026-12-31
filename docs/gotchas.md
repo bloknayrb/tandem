@@ -8,13 +8,11 @@ aliases: [Gotchas, Silent-failure catalogue]
 [Home](README.md) › [Contributing](maps/contributing.md)
 
 
-> Mechanism and evidence for the rules listed under **Gotchas** in
-> [CLAUDE.md](../CLAUDE.md#gotchas). Each rule stays inline there because violating it
-> fails silently; the *why* lives here so it is one link away rather than ambient
-> context in every session. Some rules now live in the colocated files instead, because
-> only one directory can break them ([ADR-058](decisions.md#adr-058-checks-over-prose-review-tiered-by-risk)):
-> [src/server/CLAUDE.md](../src/server/CLAUDE.md), [src/client/CLAUDE.md](../src/client/CLAUDE.md)
-> and [tests/CLAUDE.md](../tests/CLAUDE.md).
+> Mechanism and evidence for the rules in the `CLAUDE.md` files. Each rule sits in the
+> `CLAUDE.md` of the folder it is about, or in the root one if it can be broken without
+> opening that folder ([ADR-058](decisions.md#adr-058-checks-over-prose-review-tiered-by-risk));
+> the root's ["Where to look"](../CLAUDE.md#where-to-look) table lists them. The *why* lives
+> here so it is one link away rather than ambient context in every session.
 >
 > Narrative lessons with issue archaeology live in
 > [lessons-learned.md](lessons-learned.md); this file is the operational detail behind
@@ -247,7 +245,7 @@ source: `y-prosemirror.cjs:834` merges adjacent Y.Text nodes in an untagged tran
 ## Related
 
 - [Contributing map](maps/contributing.md): the rest of the contributor docs.
-- [CLAUDE.md → Gotchas](../CLAUDE.md#gotchas): the one-line rules this file explains.
+- [CLAUDE.md](../CLAUDE.md#where-to-look) and the folder files it lists: the rules this file explains.
 - [Lessons learned](lessons-learned.md): the narrative and issue history behind many of them.
 - [Architecture → Origin tagging](architecture.md#origin-tagging-echo-prevention): where the origin helpers sit in the event pipeline.
 - [ADR-031](decisions.md#adr-031-origin-tagged-transaction-wrappers): the origin-tagging decision.

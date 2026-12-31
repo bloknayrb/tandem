@@ -107,7 +107,7 @@ Two entry points, and the difference matters:
   `gh stack rebase` then `gh stack push`.
 - Branch protections and required checks still apply, per PR. `.github/workflows/ci.yml` fires
   on `merge_group` for a merge queue, but as of 2026-10-21 PRs merged directly and a PR behind
-  `master` had to be updated first (see CLAUDE.md's Status section); whether a queue is
+  `master` had to be updated first (see [.github/CLAUDE.md](../.github/CLAUDE.md)); whether a queue is
   configured at all is unverified. Whether `gh stack merge` goes through a queue, and whether its
   method flag below is honoured there, is unverified too: GitHub described
   stack support for merge queues as still rolling out at the preview announcement. Check both

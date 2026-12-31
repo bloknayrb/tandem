@@ -38,6 +38,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { claudeMdFiles } from "../docs/claude-md-files.js";
 import { SRC_FILES } from "../helpers/src-tree.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -89,6 +90,16 @@ describe("src/ and tests/ carry no raw control characters", () => {
     // before the sweep's own result is trusted.
     expect(SRC_FILES.size, "control: the sweep found source files").toBeGreaterThan(100);
     expect(offendersIn(SRC_FILES)).toStrictEqual([]);
+  });
+
+  it("finds every offender in the CLAUDE.md files, which SRC_FILES leaves out", () => {
+    // Strict, as SRC_FILES is: a badly encoded file throws instead of reading as U+FFFD.
+    const strict = new TextDecoder("utf-8", { fatal: true });
+    const files = new Map(
+      claudeMdFiles().map((rel) => [rel, strict.decode(readFileSync(path.join(ROOT, rel)))]),
+    );
+    expect(files.has("src/CLAUDE.md")).toBe(true);
+    expect(offendersIn(files)).toStrictEqual([]);
   });
 
   it("finds every offender in tests/", () => {
