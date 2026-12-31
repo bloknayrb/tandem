@@ -318,8 +318,11 @@ pictures a document names and writes a new file from text anyone may have writte
   file in Tandem's own folder, or where the original's folder can't be written, the window hands the
   text to the desktop app (`save_pmd_copy` in `src-tauri/src/comments_export.rs`), which writes only a
   `.pmd` starting `%PMD-`, at the place picked in the native dialog, never over any file and never at a
-  `\\server\share` path. `/api/pmd/copy/open` then opens it, which
-  `/api/open` could also do. In a browser it is a download.
+  `\\server\share` path. `/api/pmd/copy/open` then opens it. In a browser it is a download.
+- **`/api/pmd/copy/open` takes a path, and does more with it than `/api/open`:** it clears what Tandem
+  keeps for a deleted file there (below). So it also takes the copy's token, and before it clears
+  anything it reads the file and goes on only when that is, byte for byte, the text last handed out
+  for the token. That works once per copy. For any other path it reads the file and changes nothing.
 - **Pictures come only from the document's own folder** and the folders inside it, by real path, so
   neither `../` nor a link out of the folder reaches another file. A document in a home folder or at
   the top of a drive gets none, and no document does when the home folder can't be found. Nothing is fetched from the web. This matters because the copy is
@@ -339,7 +342,8 @@ pictures a document names and writes a new file from text anyone may have writte
 - **A place the user picks can be one where Tandem remembers a deleted file.** Its comments then show in
   Tandem again, as they do for any file that comes back. Before the copy opens, Tandem forgets the
   answer to put comments in that file, so none goes into the new one until the user is asked, and
-  keeps any unsaved edits of the old file as a backup instead of restoring them over the copy. If
+  keeps any unsaved edits of the old file, from every session file it has, as backups instead of
+  restoring them over the copy. If
   either fails, the copy isn't opened. **Residual:** both happen only in `/api/pmd/copy/open`. A copy
   that wasn't opened there, or was downloaded by a browser to such a place, is an ordinary file when
   the user opens it later: an old answer of "in the file" still holds, and old unsaved edits are
@@ -1407,6 +1411,14 @@ not a reflex "it was dismissed before".
   `exists` uses `lstat`, so a link counts as taken, and `reserve` creates with `wx`. The one
   `unlink` removes the file `reserve` made in the same call. **Check before relying on this for a
   new caller:** that `source` is a registry path and that `ext` is a constant.
+- **The alerts `POST /api/pmd/copy/open` raises in the open path, and they stay OPEN** (raised on
+  #2981). The route's `filePath` is a new source for sinks that `/api/open` already reaches:
+  `resolveAndValidatePath`, the session and annotation files named by a path's hash, and the read
+  itself. The path goes through `resolveOpenPath`, so a share is refused before any filesystem call,
+  and only a `.pmd` is accepted. What the route does beyond `/api/open`, clearing what Tandem keeps
+  for that path, waits until the file read there equals the copy the server made for the token.
+  **Check before relying on this for a new caller:** that `openChosenFile` is still given a test of
+  the file's bytes that only the caller's own new file can pass.
 - **`js/tainted-format-string` on `sessionPath` interpolations.** The flagged
   argument genuinely *is* the format string (a template literal), so the rule
   reads the shape correctly. The disposition rests on the value: the

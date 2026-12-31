@@ -6,6 +6,7 @@ import { createExternalConflict } from "../hooks/useExternalConflict.svelte";
 import { isTauriRuntime } from "../tauri/runtime";
 import { trapTab } from "../utils/focus-trap.js";
 import {
+  plainCopyName,
   preparePmdCopy,
   savePmdCopy,
   savePmdCopyWhereChosen,
@@ -73,6 +74,8 @@ let destroyed = false;
 
 const copy = $derived(made && !("failed" in made) ? made : null);
 const choosing = $derived(elsewhere || copy?.beside === false);
+/** Beside the original it may need a number, which means nothing in another folder. */
+const copyName = $derived(elsewhere ? plainCopyName(filePath) : copy?.fileName);
 const failure = $derived(made && "failed" in made ? made.failed : null);
 const changes = $derived(copy ? changeSentences(copy.report) : []);
 const pages = $derived(copy ? pagesSentences(copy.pages, copy.report.boxes) : []);
@@ -166,10 +169,11 @@ function tryAgain() {
 }
 
 async function save() {
-  if (saving || !copy) return;
+  if (saving || !copy || !copyName) return;
   saving = true;
   status = null;
-  const { token, fileName: name } = copy;
+  const { token } = copy;
+  const name = copyName;
   // Read now: the tab, and this window with it, can be gone by the time it is saved.
   const original = filePath;
   const outcome = choosing
@@ -350,11 +354,11 @@ let pressedOnBackdrop = false;
           {/if}
           <p class="text" data-testid="pmd-copy-place">
             {#if !choosing}
-              It will be saved as <strong>{copy.fileName}</strong> in the same folder as the original.
+              It will be saved as <strong>{copyName}</strong> in the same folder as the original.
             {:else if desktop}
               You choose where to save it, under a new name.
             {:else}
-              It will be downloaded as <strong>{copy.fileName}</strong>.
+              It will be downloaded as <strong>{copyName}</strong>.
             {/if}
           </p>
         </div>

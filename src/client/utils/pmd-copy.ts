@@ -163,6 +163,10 @@ function savedOutcome({ ok, body }: Answered): SaveCopyOutcome | null {
   return { kind: documentId === null ? "unopened" : "saved", fileName };
 }
 
+/** The copy's name where nothing is known to be in its way: the original's, as a `.pmd`. */
+export const plainCopyName = (filePath: string): string =>
+  `${crossBasename(filePath).replace(/(?<=.)\.[^.]*$/, "")}.pmd`;
+
 export interface ChosenPlaceRequest {
   token: string;
   /** The copy's name, to start from. */
@@ -195,7 +199,7 @@ export async function savePmdCopyWhereChosen(req: ChosenPlaceRequest): Promise<C
   });
   if (saved.kind !== "saved") return saved;
   const filePath = saved.fileName;
-  const opened = await post(API_PMD_COPY_OPEN, { filePath });
+  const opened = await post(API_PMD_COPY_OPEN, { token: req.token, filePath });
   return (
     (opened && savedOutcome(opened)) || { kind: "unopened", fileName: crossBasename(filePath) }
   );

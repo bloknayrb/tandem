@@ -233,6 +233,8 @@ describe("PmdCopyModal", () => {
   });
 
   it("offers another place when the original's folder can't be written", async () => {
+    // A number that only that folder needs.
+    prepare.mockResolvedValue(copy({ fileName: "plan-1.pmd" }));
     save.mockResolvedValueOnce({ kind: "elsewhere", message: "Not allowed there." });
     const { get, button, onSaved } = open();
     await settle();
@@ -243,6 +245,7 @@ describe("PmdCopyModal", () => {
     await fireEvent.click(button("save"));
     await settle();
     expect(save).toHaveBeenCalledOnce();
+    expect(saveElsewhere.mock.lastCall?.[0]).toMatchObject({ fileName: "plan.pmd" });
     expect(onSaved).toHaveBeenCalledExactlyOnceWith("mine.pmd", "/docs/plan.md");
   });
 

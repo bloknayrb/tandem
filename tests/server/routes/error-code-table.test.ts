@@ -42,6 +42,7 @@ const NO_ROW_NEEDED: Record<string, string> = {
   SEARCH_BUSY: "tandem_search answers it; no /api route searches",
   ALREADY_OPEN: "mcp/pmd-copy.ts catches it and answers that the copy did not open",
   SESSION_LEFT: "mcp/pmd-copy.ts catches it and answers that the copy did not open",
+  NOT_THE_COPY: "mcp/pmd-copy.ts catches it and answers that the copy did not open",
   ENOTREG: "routes/pmd-view.ts catches it in the handler that throws it",
 };
 

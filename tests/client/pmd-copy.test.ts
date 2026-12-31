@@ -17,6 +17,7 @@ vi.mock("../../src/client/utils/default-directory", () => ({
 
 import {
   type CopyRequest,
+  plainCopyName,
   preparePmdCopy,
   saveAsNote,
   savePmdCopy,
@@ -163,7 +164,7 @@ describe("savePmdCopyWhereChosen", () => {
       [expect.stringMatching(/\/api\/pmd\/copy\/text$/), JSON.stringify({ token: "t" })],
       [
         expect.stringMatching(/\/api\/pmd\/copy\/open$/),
-        JSON.stringify({ filePath: "/home/me/mine.pmd" }),
+        JSON.stringify({ token: "t", filePath: "/home/me/mine.pmd" }),
       ],
     ]);
   });
@@ -209,6 +210,16 @@ describe("savePmdCopyWhereChosen", () => {
     expect(await savePmdCopyWhereChosen(request)).toMatchObject({ kind: "failed" });
     expect(invoke).not.toHaveBeenCalled();
   });
+});
+
+it("names a copy after its original", () => {
+  const paths = ["/docs/plan.md", "C:\\docs\\Notes v1.2.md", "upload://x/Scratchpad.md", "/d/.md"];
+  expect(paths.map(plainCopyName)).toEqual([
+    "plan.pmd",
+    "Notes v1.2.pmd",
+    "Scratchpad.pmd",
+    ".md.pmd",
+  ]);
 });
 
 it("starts on the page size of the user's place", () => {

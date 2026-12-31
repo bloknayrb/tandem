@@ -75,7 +75,11 @@ import {
 import { createOwnWindowPolicy } from "../../src/server/models/own-window.js";
 import { resolveAppDataDir, SESSION_DIR } from "../../src/server/platform.js";
 import { anchoredRange } from "../../src/server/positions.js";
-import { loadSession, saveSession } from "../../src/server/session/manager.js";
+import {
+  loadSession,
+  saveSession,
+  sessionNamesNewestFirst,
+} from "../../src/server/session/manager.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import { MAX_FILE_SIZE, Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
 import { withBrowser } from "../../src/shared/origins.js";
@@ -504,14 +508,24 @@ describe("one copy at a time", () => {
 describe("a copy with no place beside its original", () => {
   const textOf = async (token: string) =>
     ((await ask(text, { token })).body.data as { text: string }).text;
+  /** Copy `documentId` to `chosen`, as the desktop app does; the token to open it with. */
+  async function saveAt(chosen: string, documentId: string): Promise<string> {
+    const { token } = await prepared(documentId);
+    await fs.writeFile(chosen, await textOf(token));
+    return token;
+  }
 
   it("of a scratchpad: its text is handed over, as often as asked, and written nowhere", async () => {
-    const { documentId } = await openScratchpad("# Plan\n\n![x](a.png) ![y](https://e.org/b.png)");
+    const { documentId } = await openScratchpad(
+      "# Plan\n\n![x](a.png) ![y](https://e.org/b.png) ![z](../c.png)",
+    );
     const copy = await prepared(documentId);
     expect(copy).toMatchObject({ fileName: "Scratchpad.pmd", beside: false, pages: { count: 1 } });
     expect(copy.report.pictures.left).toEqual([
       { url: "a.png", reason: "no-folder" },
       { url: "https://e.org/b.png", reason: "web" },
+      // No folder would help this one.
+      { url: "../c.png", reason: "outside" },
     ]);
     // Beside it would be a path that starts with `upload:`.
     expect((await ask(save, { token: copy.token })).body).toMatchObject({ reason: "no-folder" });
@@ -555,11 +569,10 @@ describe("a copy with no place beside its original", () => {
 
   it("is opened as a new file, without the comment answer of one that was there", async () => {
     const { documentId } = await openScratchpad("Text.");
-    const made = await textOf((await prepared(documentId)).token);
     const chosen = path.join(dir, "mine.pmd");
     await setCommentChoice(chosen, { answer: "in", name: "Me" });
-    await fs.writeFile(chosen, made);
-    const answer = await ask(openCopy, { filePath: chosen });
+    const token = await saveAt(chosen, documentId);
+    const answer = await ask(openCopy, { token, filePath: chosen });
     const saved = answer.body.data as SavedCopy;
     expect(saved.fileName).toBe("mine.pmd");
     expect(getOpenDocs().get(saved.documentId ?? "")).toMatchObject({
@@ -571,9 +584,9 @@ describe("a copy with no place beside its original", () => {
   });
 
   /** Edits never saved, in the session of a file that is gone from `chosen`. */
-  async function leaveEdits(chosen: string): Promise<void> {
+  async function leaveEdits(chosen: string, words = "Old words."): Promise<void> {
     const old = new Y.Doc();
-    loadMarkdown(old, "Old words.");
+    loadMarkdown(old, words);
     await saveSession(chosen, "pmd", old, { dirty: true });
   }
 
@@ -581,8 +594,8 @@ describe("a copy with no place beside its original", () => {
     const chosen = path.join(dir, "mine.pmd");
     await leaveEdits(chosen);
     const { documentId } = await openScratchpad("New words.");
-    await fs.writeFile(chosen, await textOf((await prepared(documentId)).token));
-    const saved = (await ask(openCopy, { filePath: chosen })).body.data as SavedCopy;
+    const token = await saveAt(chosen, documentId);
+    const saved = (await ask(openCopy, { token, filePath: chosen })).body.data as SavedCopy;
     const id = saved.documentId as string;
     expect(extractText(getOrCreateDocument(id))).toBe("New words.");
     expect(isDirty(id)).toBe(false);
@@ -598,22 +611,89 @@ describe("a copy with no place beside its original", () => {
     const chosen = path.join(dir, "mine.pmd");
     await leaveEdits(chosen);
     const { documentId } = await openScratchpad("New words.");
-    await fs.writeFile(chosen, await textOf((await prepared(documentId)).token));
+    const token = await saveAt(chosen, documentId);
     vi.mocked(snapshotUnsavedEdits).mockResolvedValueOnce({ outcome: "failed" });
-    expect((await ask(openCopy, { filePath: chosen })).body.data).toMatchObject({
+    expect((await ask(openCopy, { token, filePath: chosen })).body.data).toMatchObject({
       documentId: null,
     });
     expect(await loadSession(chosen)).toMatchObject({ dirty: true });
   });
 
+  it("keeps the unsaved edits in both files a session can be in", async () => {
+    const chosen = path.join(dir, "mine.pmd");
+    await leaveEdits(chosen);
+    // The name sessions had before #1750, here with edits of its own.
+    const [current] = await sessionNamesNewestFirst(chosen);
+    const older = await fs.readFile(current);
+    await leaveEdits(chosen, "Newer words.");
+    await fs.writeFile(
+      path.join(path.dirname(current), `${encodeURIComponent(chosen)}.json`),
+      older,
+    );
+    expect(await sessionNamesNewestFirst(chosen)).toHaveLength(2);
+
+    const { documentId } = await openScratchpad("New words.");
+    const token = await saveAt(chosen, documentId);
+    const saved = (await ask(openCopy, { token, filePath: chosen })).body.data as SavedCopy;
+    expect(extractText(getOrCreateDocument(saved.documentId as string))).toBe("New words.");
+    const kept = await listDocBackups(chosen, resolveAppDataDir());
+    const texts = kept.map((k) =>
+      fsSync.readFileSync(
+        docBackupSnapshotPath(chosen, resolveAppDataDir(), k.name) as string,
+        "utf8",
+      ),
+    );
+    expect(texts.join()).toContain("Old words.");
+    expect(texts.join()).toContain("Newer words.");
+  });
+
+  it("is the only file whose name is cleared, once, and however long the save took", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    const { documentId } = await openScratchpad("New words.");
+    const chosen = path.join(dir, "mine.pmd");
+    const token = await saveAt(chosen, documentId);
+    const drop = [...timers.mock.calls]
+      .reverse()
+      .find(([, ms]) => ms && Math.abs(ms - COPY_KEPT_MS) < 1000);
+    (drop?.[0] as () => void)();
+
+    const other = path.join(dir, "other.pmd");
+    await fs.writeFile(other, `${await fs.readFile(chosen, "utf8")}\n`);
+    for (const at of [other, chosen]) {
+      await setCommentChoice(at, { answer: "in", name: "Me" });
+      await leaveEdits(at);
+    }
+    const untouched = async (at: string) => {
+      expect(commentChoice(at)).toBeDefined();
+      expect(await loadSession(at)).toMatchObject({ dirty: true });
+    };
+    expect((await ask(openCopy, { token: "other", filePath: chosen })).body).toMatchObject({
+      reason: "gone",
+    });
+    await untouched(chosen);
+    for (const filePath of [other, path.join(dir, "none.pmd")]) {
+      expect((await ask(openCopy, { token, filePath })).body.data).toMatchObject({
+        documentId: null,
+      });
+    }
+    await untouched(other);
+
+    expect((await ask(openCopy, { token, filePath: chosen })).body.data).toMatchObject({
+      documentId: expect.any(String),
+    });
+    expect((await ask(openCopy, { token, filePath: chosen })).body).toMatchObject({
+      reason: "gone",
+    });
+  });
+
   it("is not opened while a tab still holds the file that was there", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const { documentId } = await openScratchpad("New words.");
-    const made = await textOf((await prepared(documentId)).token);
     const chosen = path.join(dir, "mine.pmd");
-    await fs.writeFile(chosen, made);
+    const token = await saveAt(chosen, documentId);
     await openFromDisk(chosen);
-    expect((await ask(openCopy, { filePath: chosen })).body.data).toEqual({
+    expect((await ask(openCopy, { token, filePath: chosen })).body.data).toEqual({
       fileName: "mine.pmd",
       documentId: null,
     });
@@ -622,11 +702,11 @@ describe("a copy with no place beside its original", () => {
   it("does not take on the notes of another file with the same words", async () => {
     const { documentId } = await openScratchpad("Loose words.");
     const chosen = path.join(dir, "mine.pmd");
-    await fs.writeFile(chosen, await textOf((await prepared(documentId)).token));
+    const token = await saveAt(chosen, documentId);
     // Only now, or the scratchpad would have found them; and words no other test leaves behind,
     // since two files with the same ones are never guessed between.
     await leaveComments("gone.pmd", "Loose words.");
-    const saved = (await ask(openCopy, { filePath: chosen })).body.data as SavedCopy;
+    const saved = (await ask(openCopy, { token, filePath: chosen })).body.data as SavedCopy;
     expect(notes(saved.documentId as string)).toBe(0);
   });
 
@@ -634,10 +714,10 @@ describe("a copy with no place beside its original", () => {
     const chosen = path.join(dir, "mine.pmd");
     await setCommentChoice(chosen, { answer: "in", name: "Me" });
     const { documentId } = await openScratchpad("Text.");
-    await fs.writeFile(chosen, await textOf((await prepared(documentId)).token));
+    const token = await saveAt(chosen, documentId);
     vi.spyOn(fs, "rename").mockRejectedValueOnce(Object.assign(new Error("no"), { code: "EIO" }));
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const answer = await ask(openCopy, { filePath: chosen });
+    const answer = await ask(openCopy, { token, filePath: chosen });
     expect(answer.body.data).toEqual({ fileName: "mine.pmd", documentId: null });
     expect(warn.mock.calls.join()).not.toContain(dir);
     expect([...getOpenDocs().values()].map((d) => d.filePath)).not.toContain(chosen);
@@ -645,6 +725,8 @@ describe("a copy with no place beside its original", () => {
 
   it("is never looked for on a share", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { token } = await prepared((await openScratchpad("Text.")).documentId);
+    await textOf(token);
     const looks = [
       vi.spyOn(fs, "lstat"),
       vi.spyOn(fs, "stat"),
@@ -652,7 +734,7 @@ describe("a copy with no place beside its original", () => {
       vi.spyOn(fsSync, "lstatSync"),
     ];
     for (const filePath of ["\\\\host\\share\\a.pmd", "//host/share/a.pmd"]) {
-      const answer = await ask(openCopy, { filePath });
+      const answer = await ask(openCopy, { token, filePath });
       expect(answer.body.data).toMatchObject({ documentId: null });
     }
     const looked = looks.flatMap((look) => look.mock.calls.map(([p]) => String(p)));
@@ -688,7 +770,9 @@ describe("what it refuses", () => {
     for (const handler of [save, text, openCopy]) {
       expect((await ask(handler, undefined)).status).toBe(400);
     }
-    expect((await ask(openCopy, { filePath: path.join(dir, "a.md") })).status).toBe(400);
+    expect((await ask(openCopy, { token: "t", filePath: path.join(dir, "a.md") })).status).toBe(
+      400,
+    );
   });
 
   it("to copy before the last keystroke has arrived", async () => {

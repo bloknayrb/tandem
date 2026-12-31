@@ -11,6 +11,7 @@ import { type OpenSuccess, openFromDisk, resolveOpenPath } from "../documents/op
 import { getOpenDocs } from "../documents/registry.js";
 import { setAsideSession } from "../documents/stranded-edits.js";
 import { freeNameBeside, writeBeside } from "../file-io/new-file-beside.js";
+import { readRegularFile } from "../file-io/regular-file.js";
 import { sessionNamesNewestFirst } from "../session/manager.js";
 
 /** Write `text` beside `source` under a free name, and answer the path. */
@@ -31,14 +32,22 @@ export const openNewFile = (target: string): Promise<OpenSuccess> =>
  * a file the user has not been asked about, and the session, which would show
  * the old file's text in place of this one's. Its comments come back, as they
  * do for any file that does. Throws, and opens nothing, when either can't go
- * or a tab still holds the old file.
+ * or a tab still holds the old file; and before anything goes when `isNew`
+ * says the file there is not the new one.
  */
-export async function openChosenFile(filePath: string): Promise<OpenSuccess> {
+export async function openChosenFile(
+  filePath: string,
+  isNew: (bytes: Buffer) => boolean,
+): Promise<OpenSuccess> {
   const target = resolveOpenPath(filePath);
   if (isOpen(target)) {
     throw Object.assign(new Error("A tab still holds the file that was there."), {
       code: "ALREADY_OPEN",
     });
+  }
+  const bytes = await readRegularFile(target);
+  if (!Buffer.isBuffer(bytes) || !isNew(bytes)) {
+    throw Object.assign(new Error("That is not the file just saved."), { code: "NOT_THE_COPY" });
   }
   await forgetCommentChoice(target);
   await setAsideSession(target);

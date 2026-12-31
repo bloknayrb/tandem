@@ -170,7 +170,7 @@ describe("each user-side open applies the default rule", () => {
     const r = res();
     await open(
       {
-        ...req({ filePath: "/a.pmd" }),
+        ...req({ token: "t", filePath: "/a.pmd" }),
         headers: { origin: `http://${OWN_WINDOW.address}:${OWN_WINDOW.port}` },
       } as Request,
       r.response,

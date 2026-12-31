@@ -27,9 +27,10 @@ import { caughtUpDoc } from "./pmd-pages.js";
  * user picks the place, in the desktop app's own save window or as a browser's
  * download.
  *
- * POST /api/pmd/copy/open `{ filePath }`: open the file saved there as a new
- * one, which `/api/open` can't be told: nothing Tandem holds of a deleted file
- * with that name takes its place. Answers `{ data: SavedCopy }`.
+ * POST /api/pmd/copy/open `{ token, filePath }`: open the file saved there as a
+ * new one, which `/api/open` can't be told: nothing Tandem holds of a deleted
+ * file with that name takes its place. Only a file that is, byte for byte, the
+ * text last handed out for `token`, and once. Answers `{ data: SavedCopy }`.
  *
  * Tandem's own window only, by its exact origin, like `pmd-comments.ts`: they
  * write a file, hand out its text, and name the pictures in the document's
@@ -125,11 +126,15 @@ export function makePmdCopyTextHandler(policy: OwnWindowPolicy | undefined) {
 export function makePmdCopyOpenHandler(policy: OwnWindowPolicy | undefined) {
   return async (req: Request, res: Response): Promise<void> => {
     if (refused(req, res, policy)) return;
-    const { filePath } = (req.body ?? {}) as Record<string, unknown>;
+    const token = tokenOf(req, res);
+    if (token === null) return;
+    const { filePath } = req.body as Record<string, unknown>;
     if (typeof filePath !== "string" || !isPmdPath(filePath)) {
       return badRequest(res, "filePath must name a .pmd file.");
     }
-    sendSaved(res, await openSavedCopy(filePath));
+    const saved = await openSavedCopy(token, filePath);
+    if (typeof saved === "string") unsaved(res, saved);
+    else sendSaved(res, saved);
   };
 }
 

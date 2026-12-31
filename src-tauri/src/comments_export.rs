@@ -25,7 +25,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri_plugin_dialog::DialogExt;
 
-use crate::is_unc_or_network_path;
+use crate::{is_unc_or_network_path, strip_win_prefix};
 
 const FALLBACK_STEM: &str = "document";
 /// Leaves room for `-comments.md` in the 255 bytes a file name may have.
@@ -397,9 +397,12 @@ fn write_kind(
     zone: Option<u8>,
     widest: Option<u32>,
 ) -> Result<PathBuf, &'static str> {
-    let (target, confirmed) = target_for(kind, chosen)?;
-    if kind.new_document && is_unc_or_network_path(&target.to_string_lossy()) {
-        return Err(NETWORK);
+    let (mut target, confirmed) = target_for(kind, chosen)?;
+    if kind.new_document {
+        // Tandem opens it by this path, so without the `\\?\` Windows can put
+        // before a local one. A share's then has no root: `UNC\server\share`.
+        let plain = strip_win_prefix(&target);
+        target = screened(&plain).ok_or(NETWORK)?.to_path_buf();
     }
     if is_open_document(&target, open_paths) {
         return Err(OPEN_DOCUMENT);
@@ -683,6 +686,10 @@ mod tests {
         for share in [r"\\host\share\plan.pmd", "//host/share/plan.pmd", r"\\?\UNC\host\share\plan"] {
             assert_eq!(save(Path::new(share)), Err(NETWORK), "{share}");
         }
+        // The long form Windows gives a local path is no share, and Tandem opens the plain one.
+        let long = format!(r"\\?\{}", d.path().join("long.pmd").display());
+        assert_eq!(save(Path::new(&long)), Ok(d.path().join("long.pmd")));
+        fs::remove_file(d.path().join("long.pmd")).unwrap();
         assert_eq!(save(&d.path().join("models.json")), Ok(d.path().join("models.json.pmd")));
         assert_eq!(names(d.path()), ["models.json.pmd", "plan.pmd"]);
     }

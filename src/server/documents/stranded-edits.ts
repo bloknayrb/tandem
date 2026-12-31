@@ -93,13 +93,18 @@ async function rescue(filePath: string, openError: unknown): Promise<void> {
 /**
  * A new file stands where a deleted one did. A session of that one would be
  * restored over it, so it is dropped, once any unsaved edits in it are kept as
- * a backup, which the new file's Version history then offers. Throws, with the
- * session left as it was, when they can't be kept or the session can't be read.
+ * a backup, which the new file's Version history then offers. A session can be
+ * in two files (its name's older form), and both go, so both are looked in.
+ * Throws, with the session left as it was, when they can't be kept or the
+ * session can't be read.
  */
 export async function setAsideSession(filePath: string): Promise<void> {
   const loaded = await loadSessionWithPath(filePath);
-  if (loaded && holdsUnsavedWork(loaded.session)) {
-    const { ydocState, format } = loaded.session;
+  // The older first, so the newer is the newest backup.
+  const sessions = [loaded?.fallback?.session, loaded?.session];
+  for (const session of sessions) {
+    if (!session || !holdsUnsavedWork(session)) continue;
+    const { ydocState, format } = session;
     const copy = await copyEdits(filePath, ydocState, format);
     if (typeof copy !== "object") throw backupFailedError(filePath);
     pushNotification({

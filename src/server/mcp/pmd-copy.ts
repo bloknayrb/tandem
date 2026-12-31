@@ -12,7 +12,7 @@
  * for another whenever a choice in it changes. The original is never written.
  * Comments and notes stay with it (Bryan, 2026-12-30).
  */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import type * as Y from "yjs";
 import { MAX_FILE_SIZE } from "../../shared/constants.js";
@@ -29,7 +29,11 @@ import {
 import { isRightToLeft } from "../../shared/pmd/right-to-left.js";
 import { isInInstallFolder } from "../documents/editable-tier.js";
 import { getOpenDocs, type OpenDoc } from "../documents/registry.js";
-import { type ReadPicture, readDocumentPictures } from "../file-io/document-pictures.js";
+import {
+  leavePictures,
+  type ReadPicture,
+  readDocumentPictures,
+} from "../file-io/document-pictures.js";
 import { stripBom, toLf } from "../file-io/line-endings.js";
 import { countUnwritten, type Unwritten } from "../file-io/lost-marks.js";
 import { saveMarkdown } from "../file-io/markdown.js";
@@ -124,7 +128,7 @@ export async function prepareCopy(
     pageSize: choices.pageSize,
     readPictures: async (urls, signal) => {
       read = none
-        ? urls.map((url) => ({ url, reason: none }))
+        ? leavePictures(urls, none)
         : await readDocumentPictures({ filePath, urls, maxChars, signal });
       return read;
     },
@@ -210,10 +214,22 @@ function heldCopy(token: string): { copy: Held; open: OpenDoc } | SaveRefusal {
   return open ? "changed" : "closed";
 }
 
+const sha256 = (data: string | Buffer): string => createHash("sha256").update(data).digest("hex");
+
+/**
+ * The last copy handed out, by which its file is known again. Kept apart from
+ * the copy and with no time limit: the save window can stay open for as long
+ * as the user likes, and the document can change meanwhile.
+ */
+let handedOut: { token: string; hash: string } | null = null;
+
 /** The held copy itself, for the user to save where they choose. It stays held. */
 export function copyText(token: string): { text: string } | SaveRefusal {
   const found = heldCopy(token);
-  return typeof found === "string" ? found : { text: found.copy.text };
+  if (typeof found === "string") return found;
+  const { text } = found.copy;
+  handedOut = { token, hash: sha256(text) };
+  return { text };
 }
 
 /**
@@ -238,9 +254,21 @@ export async function saveCopy(token: string): Promise<SavedCopy | SaveRefusal> 
   return opened(target, openNewFile);
 }
 
-/** Open the copy the user saved at `filePath`, from the text `copyText` gave. */
-export const openSavedCopy = (filePath: string): Promise<SavedCopy> =>
-  opened(filePath, openChosenFile);
+/**
+ * Open the copy the user saved at `filePath`, from the text `copyText` gave for
+ * `token`. Once, and only a file holding exactly that text: for any other, what
+ * `openChosenFile` puts aside is its own.
+ */
+export async function openSavedCopy(token: string, filePath: string): Promise<SavedCopy | "gone"> {
+  const mine = handedOut;
+  if (mine?.token !== token) return "gone";
+  const isCopy = (bytes: Buffer): boolean => {
+    if (handedOut !== mine || sha256(bytes) !== mine.hash) return false;
+    handedOut = null;
+    return true;
+  };
+  return opened(filePath, (target) => openChosenFile(target, isCopy));
+}
 
 async function opened(target: string, open: typeof openNewFile): Promise<SavedCopy> {
   const fileName = path.basename(target);
