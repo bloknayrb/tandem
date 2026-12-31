@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { serverDownMessage } from "../../src/cli/mcp-stdio-messages.js";
 import { licenseRefusalRpcError } from "../../src/server/license/ai-refusal.js";
-import { readOnlyError, renameRefusal } from "../../src/server/mcp/read-only-error.js";
+import { fileActionRefusal, readOnlyError } from "../../src/server/mcp/read-only-error.js";
 import { TANDEM_PURCHASE_URL } from "../../src/shared/constants.js";
 import {
   AI_REFUSAL_STATE_UNREADABLE_MESSAGE,
@@ -31,10 +31,10 @@ describe("what Claude is told when Tandem refuses or is not there", () => {
     const elsewhere = /don't change a document the user has open in Tandem another way/;
     expect(serverDownMessage("unreachable")).toMatch(elsewhere);
     expect(serverDownMessage("unhealthy")).toMatch(elsewhere);
-    expect(renameRefusal({ reason: "No.", errorCode: "READ_ONLY" })).toMatch(
+    expect(fileActionRefusal("READ_ONLY", "No.")).toMatch(
       /^No\. .*Don't change the file on disk unless the user asks/,
     );
-    expect(renameRefusal({ reason: "No.", errorCode: "ALREADY_EXISTS" })).toBe("No.");
+    expect(fileActionRefusal("ALREADY_EXISTS", "No.")).toBe("No.");
   });
 
   // Claude Code cut a refused handshake's message at 200 characters, measured
@@ -48,11 +48,22 @@ describe("what Claude is told when Tandem refuses or is not there", () => {
     const unlicensed = seen("unlicensed", AI_REFUSAL_UNLICENSED_MESSAGE);
     expect(unlicensed).toContain(`"${AI_REFUSAL_UNLICENSED_OPENING}. `);
     expect(unlicensed).toContain(TANDEM_PURCHASE_URL);
-    const unverifiable = seen("unverifiable", aiRefusalUnverifiableMessage("BAD_SIGNATURE"));
-    expect(unverifiable).toContain(`"${AI_REFUSAL_UNVERIFIABLE_OPENING}. `);
     const unreadable = seen("unverifiable", AI_REFUSAL_STATE_UNREADABLE_MESSAGE);
-    for (const text of [unlicensed, unverifiable, unreadable]) {
+    for (const text of [unlicensed, unreadable]) {
       expect(text).toContain("don't edit their file another way.");
+    }
+    // A license that failed its check: why it failed has to fit as well.
+    for (const [code, why] of [
+      ["BAD_SIGNATURE", "it wasn't signed for this build"],
+      ["UNSUPPORTED_VERSION", "it needs a newer version"],
+      ["MALFORMED", "Tandem couldn't read it"],
+      ["UNKNOWN", "Tandem couldn't read it"],
+    ] as const) {
+      const text = seen("unverifiable", aiRefusalUnverifiableMessage(code));
+      expect(text).toContain(
+        `"${AI_REFUSAL_UNVERIFIABLE_OPENING}. Don't edit the file another way. A license is`,
+      );
+      expect(text).toContain(why);
     }
   });
 

@@ -8,9 +8,9 @@ import { restoreDocumentFromBackup } from "../documents/reload-family.js";
 import { listDocBackups } from "../file-io/doc-backup.js";
 import { resolveAppDataDir } from "../platform.js";
 import { backupKeptFields } from "./backup-kept.js";
-import { canSaveToDisk, getCurrentDoc } from "./document-service.js";
+import { getCurrentDoc } from "./document-service.js";
 import { noClaim, ownedWrite, writeTarget } from "./owned-op.js";
-import { readOnlyError } from "./read-only-error.js";
+import { fileActionRefusal } from "./read-only-error.js";
 import {
   type McpToolResult,
   mcpError,
@@ -129,7 +129,7 @@ export function registerRestoreBackupTool(server: ToolHost): void {
           if (e.code === "INVALID_PATH") return noClaim(mcpError("INVALID_PATH", e.message));
           if (e.code === "UNSUPPORTED_FORMAT") return noClaim(mcpError("FORMAT_ERROR", e.message));
           if (e.code === "READ_ONLY")
-            return noClaim(readOnlyError(docState.format, canSaveToDisk(docState.format)));
+            return noClaim(mcpError("READ_ONLY", fileActionRefusal(e.code, e.message)));
           // BACKUP_FAILED, FILE_TOO_LARGE (#1982), CONFLICT (#2605): refused before the write.
           const passThrough = RESTORE_PASS_THROUGH.find((code) => code === e.code);
           if (passThrough) return mcpError(passThrough, e.message);

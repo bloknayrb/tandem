@@ -72,6 +72,8 @@ export const AI_REFUSAL_RECONNECT_HINT =
 
 /** With no skill installed, Claude answered the refusal by editing the file on disk. */
 const AI_REFUSAL_HANDS_OFF = "The user can still edit; don't edit their file another way.";
+/** Shorter, so that why the license failed still fits after it (see below). */
+const AI_REFUSAL_HANDS_OFF_SHORT = "Don't edit the file another way.";
 
 /**
  * A refusal as `/mcp` words it. The added sentence sits right after the opening,
@@ -82,7 +84,10 @@ const AI_REFUSAL_HANDS_OFF = "The user can still edit; don't edit their file ano
 export function aiRefusalForClaude(message: string): string {
   return message.includes(DOCUMENT_UNAFFECTED)
     ? message.replace(DOCUMENT_UNAFFECTED, AI_REFUSAL_HANDS_OFF)
-    : message.replace(". ", `. ${AI_REFUSAL_HANDS_OFF} `);
+    : message.replace(
+        `${AI_REFUSAL_UNVERIFIABLE_OPENING}. `,
+        (opening) => `${opening}${AI_REFUSAL_HANDS_OFF_SHORT} `,
+      );
 }
 
 /**

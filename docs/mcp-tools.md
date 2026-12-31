@@ -933,7 +933,7 @@ Restore a document from a backup. Tandem keeps two kinds of snapshot under `{APP
     { "name": "thesis-20260609-141500-ab12cd34.md", "timestamp": "2026-06-09T14:15:00.000Z", "size": 18234, "kind": "disk" },
     { "name": "thesis-20260609-140200-9f8e7d6c-unsaved.md", "timestamp": "2026-06-09T14:02:00.000Z", "size": 18190, "kind": "unsaved" }
   ],
-  "message": "Snapshots listed newest first. Call tandem_restoreBackup again with `backup` set to one of these names to restore it."
+  "message": "Snapshots listed newest first. Once the user has picked one, call tandem_restoreBackup again with `backup` set to its name to restore it."
 }
 ```
 

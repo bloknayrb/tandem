@@ -820,7 +820,7 @@ const RESTORE_MARKS = [
   "<noDocumentError>",
   "INVALID_PATH",
   "FORMAT_ERROR",
-  "<readOnlyError>",
+  "READ_ONLY",
 ];
 
 describe("the never-claims marks, pinned from source", () => {

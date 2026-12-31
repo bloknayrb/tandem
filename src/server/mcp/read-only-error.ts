@@ -29,8 +29,10 @@ export function readOnlyError(format: string, saveable: boolean): McpToolResult 
   return mcpError("READ_ONLY", `${cause} ${COMMENT_INSTEAD} ${USERS_CHOICE}`);
 }
 
-/** Why a rename was refused. A comment is no substitute for one, so only the user's choice is named. */
-export function renameRefusal(result: { reason?: string; errorCode?: string }): string {
-  const reason = result.reason ?? "Rename failed.";
-  return result.errorCode === "READ_ONLY" ? `${reason} ${USERS_CHOICE}` : reason;
+/**
+ * Why a rename or a restore was refused. A comment is no substitute for either,
+ * so a read-only refusal names only the user's choice.
+ */
+export function fileActionRefusal(code: string | undefined, reason: string): string {
+  return code === "READ_ONLY" ? `${reason} ${USERS_CHOICE}` : reason;
 }

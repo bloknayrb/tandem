@@ -142,7 +142,7 @@ import {
   writeTarget,
 } from "./owned-op.js";
 import { noteClaudeActivity } from "./presence-expiry.js";
-import { readOnlyError, renameRefusal } from "./read-only-error.js";
+import { fileActionRefusal, readOnlyError } from "./read-only-error.js";
 import {
   getErrorMessage,
   lockOrPermissionCode,
@@ -1526,7 +1526,7 @@ export function registerDocumentTools(server: ToolHost): void {
 
             const result = await renameDocument(id, newName);
             if (result.status === "error") {
-              const reason = renameRefusal(result);
+              const reason = fileActionRefusal(result.errorCode, result.reason ?? "Rename failed.");
               // `errorCode` is an open string: `renameDocument`'s catches pass a raw
               // errno (`EXDEV`, `EACCES`, `UNKNOWN`) through it. Narrow against the
               // wire vocabulary rather than casting, and carry an unlisted one in
