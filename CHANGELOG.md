@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **The instructions Tandem gives Claude Code are 40% shorter.** Claude reads them at the start of a session that uses Tandem, so each one costs less of your plan. The rules that matter most now come first, so a long session that Claude Code compacts keeps them. If you set Tandem up with `tandem setup` or the desktop app, the new version arrives with the update; the Claude Code plugin updates by itself.
+- **The instructions Tandem gives Claude Code are 40% shorter.** Claude reads them at the start of a session that uses Tandem, so each one costs less of your plan. The rules that matter most now come first, so a long session that Claude Code compacts keeps them. If you set Tandem up with `tandem setup` or the desktop app, the new version arrives with the update. For the Claude Code plugin, run `claude plugin update tandem@tandem-editor`.
 
 ## [1.6.0] - 2026-12-31
 
