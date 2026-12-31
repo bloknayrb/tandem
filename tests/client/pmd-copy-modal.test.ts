@@ -10,12 +10,19 @@ import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import PmdCopyModal from "../../src/client/components/PmdCopyModal.svelte";
-import type { CopyRequest, SaveCopyOutcome } from "../../src/client/utils/pmd-copy";
+import type {
+  ChosenPlaceOutcome,
+  ChosenPlaceRequest,
+  CopyRequest,
+  SaveCopyOutcome,
+} from "../../src/client/utils/pmd-copy";
 import { Y_MAP_DOCUMENT_META, Y_MAP_EXTERNAL_CONFLICT } from "../../src/shared/constants";
 import { withBrowser } from "../../src/shared/origins";
 import type { PreparedCopy } from "../../src/shared/pmd/copy";
 
-const { prepare, save } = vi.hoisted(() => ({
+const { prepare, save, saveElsewhere, desktop } = vi.hoisted(() => ({
+  desktop: { value: true },
+  saveElsewhere: vi.fn<(r: ChosenPlaceRequest) => Promise<ChosenPlaceOutcome>>(),
   prepare: vi.fn<(r: CopyRequest, s: AbortSignal) => Promise<PreparedCopy | string>>(),
   save: vi.fn<(token: string) => Promise<SaveCopyOutcome>>(),
 }));
@@ -23,11 +30,17 @@ vi.mock(import("../../src/client/utils/pmd-copy"), async (real) => ({
   ...(await real()),
   preparePmdCopy: prepare,
   savePmdCopy: save,
+  savePmdCopyWhereChosen: saveElsewhere,
+}));
+vi.mock(import("../../src/client/tauri/runtime"), async (real) => ({
+  ...(await real()),
+  isTauriRuntime: () => desktop.value,
 }));
 
 const copy = (over: Partial<PreparedCopy> = {}): PreparedCopy => ({
   token: "t1",
   fileName: "plan.pmd",
+  beside: true,
   report: { changes: {}, properties: [], boxes: 0, pictures: { packed: 0, left: [] } },
   included: [],
   pages: { count: 3, wideTables: 0, wideLines: 0 },
@@ -45,7 +58,16 @@ function open(ydoc = new Y.Doc()) {
   const onSaved = vi.fn();
   const onProblem = vi.fn();
   const r = render(PmdCopyModal, {
-    props: { documentId: "d", fileName: "plan.md", ydoc, onClose, onSaved, onProblem },
+    props: {
+      documentId: "d",
+      fileName: "plan.md",
+      filePath: "/docs/plan.md",
+      openPaths: ["/docs/plan.md"],
+      ydoc,
+      onClose,
+      onSaved,
+      onProblem,
+    },
   });
   const get = (id: string) =>
     r.container.querySelector<HTMLElement>(`[data-testid='pmd-copy-${id}']`);
@@ -56,6 +78,8 @@ function open(ydoc = new Y.Doc()) {
 beforeEach(() => {
   prepare.mockReset().mockResolvedValue(copy());
   save.mockReset().mockResolvedValue({ kind: "saved", fileName: "plan-1.pmd" });
+  saveElsewhere.mockReset().mockResolvedValue({ kind: "saved", fileName: "mine.pmd" });
+  desktop.value = true;
 });
 afterEach(cleanup);
 
@@ -76,7 +100,7 @@ describe("PmdCopyModal", () => {
     await fireEvent.click(button("save"));
     await settle();
     expect(save).toHaveBeenCalledExactlyOnceWith("t1");
-    expect(onSaved).toHaveBeenCalledExactlyOnceWith("plan-1.pmd");
+    expect(onSaved).toHaveBeenCalledExactlyOnceWith("plan-1.pmd", "/docs/plan.md");
     expect(onClose).toHaveBeenCalledOnce();
   });
 
@@ -183,6 +207,63 @@ describe("PmdCopyModal", () => {
     expect(document.activeElement).toBe(button("save"));
   });
 
+  it("asks where to save a copy with no place beside its original", async () => {
+    prepare.mockResolvedValue(copy({ beside: false }));
+    saveElsewhere.mockResolvedValueOnce({ kind: "cancelled" });
+    const { get, button, onClose, onSaved } = open();
+    await settle();
+    expect(get("place")?.textContent).toContain("You choose where");
+    expect(button("save").textContent).toContain("Save copy as…");
+    await fireEvent.click(button("save"));
+    await settle();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(get("status")?.textContent?.trim()).toBe("");
+    expect(document.activeElement).toBe(button("save"));
+    await fireEvent.click(button("save"));
+    await settle();
+    expect(saveElsewhere).toHaveBeenLastCalledWith({
+      token: "t1",
+      fileName: "plan.pmd",
+      filePath: "/docs/plan.md",
+      openPaths: ["/docs/plan.md"],
+    });
+    expect(onSaved).toHaveBeenCalledExactlyOnceWith("mine.pmd", "/docs/plan.md");
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("offers another place when the original's folder can't be written", async () => {
+    // A number that only that folder needs.
+    prepare.mockResolvedValue(copy({ fileName: "plan-1.pmd" }));
+    save.mockResolvedValueOnce({ kind: "elsewhere", message: "Not allowed there." });
+    const { get, button, onSaved } = open();
+    await settle();
+    await fireEvent.click(button("save"));
+    await settle();
+    expect(get("status")?.textContent).toContain("Not allowed there.");
+    expect(button("save").textContent).toContain("Save copy as…");
+    await fireEvent.click(button("save"));
+    await settle();
+    expect(save).toHaveBeenCalledOnce();
+    expect(saveElsewhere.mock.lastCall?.[0]).toMatchObject({ fileName: "plan.pmd" });
+    expect(onSaved).toHaveBeenCalledExactlyOnceWith("mine.pmd", "/docs/plan.md");
+  });
+
+  it("says what to do with a download, which Tandem can't open by itself", async () => {
+    desktop.value = false;
+    prepare.mockResolvedValue(copy({ beside: false }));
+    saveElsewhere.mockResolvedValueOnce({ kind: "downloaded" });
+    const { get, button, onSaved } = open();
+    await settle();
+    expect(get("place")?.textContent).toContain("downloaded as plan.pmd");
+    expect(button("save").textContent).toContain("Download copy");
+    await fireEvent.click(button("save"));
+    await settle();
+    expect(get("downloaded")?.textContent).toMatch(/downloading plan\.pmd.*full path/);
+    expect(document.activeElement).toBe(button("done"));
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
   it("offers another try when no copy could be made", async () => {
     prepare.mockResolvedValueOnce("Tandem couldn't make this copy.");
     const { get, button } = open();
@@ -213,24 +294,26 @@ describe("PmdCopyModal", () => {
     expect(prepare.mock.calls[0][1].aborted).toBe(true);
   });
 
-  it("still says so when its tab closed during the save", async () => {
+  it.each([true, false])("still says so when its tab closed during the save", async (beside) => {
     let done!: (o: SaveCopyOutcome) => void;
-    save.mockReturnValueOnce(new Promise((r) => (done = r)));
+    prepare.mockResolvedValue(copy({ beside }));
+    (beside ? save : saveElsewhere).mockReturnValueOnce(new Promise((r) => (done = r)));
     const { button, onClose, onSaved, unmount } = open();
     await settle();
     await fireEvent.click(button("save"));
     unmount();
     done({ kind: "saved", fileName: "plan.pmd" });
     await settle();
-    expect(onSaved).toHaveBeenCalledOnce();
+    expect(onSaved).toHaveBeenCalledExactlyOnceWith("plan.pmd", "/docs/plan.md");
     // Another window may be open by now, and that callback closes whichever is.
     expect(onClose).not.toHaveBeenCalled();
   });
 
   it.each([
     [{ kind: "failed", message: "The disk is full." }, "The disk is full."],
-    [{ kind: "again", message: "Check it, then press Save copy." }, "wasn't saved"],
+    [{ kind: "again", message: "Check it, then save it." }, "wasn't saved"],
     [{ kind: "unopened", fileName: "plan.pmd" }, "saved as plan.pmd"],
+    [{ kind: "elsewhere", message: "Not allowed there." }, "Not allowed there."],
   ] as const)("says what went wrong after its tab closed: %j", async (outcome, words) => {
     let done!: (o: SaveCopyOutcome) => void;
     save.mockReturnValueOnce(new Promise((r) => (done = r)));

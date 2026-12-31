@@ -1,17 +1,18 @@
 /**
- * "Save a copy as Portable Markdown": a Markdown file on disk to a new `.pmd`
- * beside it, in two steps, for Tandem's own window (`routes/pmd-copy.ts`).
+ * "Save a copy as Portable Markdown": an open Markdown document to a new
+ * `.pmd`, in two steps, for Tandem's own window (`routes/pmd-copy.ts`).
  *
- * The first makes the whole file and says what it lost on the way; the second
- * writes those bytes, so what is saved is what was reported. Nothing of the
- * document goes back to the window but its name, counts, the names of its
- * front matter fields, and those of its pictures.
+ * The first makes the whole file and says what it lost on the way: its name,
+ * counts, the names of the document's front matter fields, and those of its
+ * pictures. The second writes those bytes beside the original, or hands them
+ * to the window for the user to say where, so what is saved is what was
+ * reported.
  *
  * One copy is held at a time, for five minutes: the window shows one, and asks
  * for another whenever a choice in it changes. The original is never written.
  * Comments and notes stay with it (Bryan, 2026-12-30).
  */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import type * as Y from "yjs";
 import { MAX_FILE_SIZE } from "../../shared/constants.js";
@@ -26,16 +27,20 @@ import {
   type SaveRefusal,
 } from "../../shared/pmd/copy.js";
 import { isRightToLeft } from "../../shared/pmd/right-to-left.js";
-import { isInInstallFolder } from "../documents/editable-tier.js";
+import { isInTandemFolder } from "../documents/editable-tier.js";
 import { getOpenDocs, type OpenDoc } from "../documents/registry.js";
-import { type ReadPicture, readDocumentPictures } from "../file-io/document-pictures.js";
+import {
+  leavePictures,
+  type ReadPicture,
+  readDocumentPictures,
+} from "../file-io/document-pictures.js";
 import { stripBom, toLf } from "../file-io/line-endings.js";
 import { countUnwritten, type Unwritten } from "../file-io/lost-marks.js";
 import { saveMarkdown } from "../file-io/markdown.js";
 import { type CopyOutcome, cancelCopy, makeCopy } from "../file-io/pmd-new-file.js";
 import { changesOf } from "../yjs/content-changes.js";
 import { getDocument } from "../yjs/provider.js";
-import { newFileName, openNewFile, writeNewFile } from "./new-file-tab.js";
+import { newFileName, openChosenFile, openNewFile, writeNewFile } from "./new-file-tab.js";
 
 export const COPY_KEPT_MS = 5 * 60_000;
 
@@ -79,11 +84,19 @@ export interface CopyChoices {
   pictures: boolean;
 }
 
-/** The open `.md` file `id` names, or undefined. */
+/** The open Markdown document `id` names, or undefined. */
 export function copyableDoc(id: unknown): OpenDoc | undefined {
   const open = typeof id === "string" ? getOpenDocs().get(id) : undefined;
   return canCopyAsPmd(open) ? open : undefined;
 }
+
+/**
+ * Whether its copy goes beside it. A scratchpad or an upload has no folder, and
+ * a copy beside a file in one of Tandem's own would be hard to find, or lost to
+ * the next update.
+ */
+const hasPlaceBeside = ({ source, filePath }: OpenDoc): boolean =>
+  source === "file" && !isInTandemFolder(filePath);
 
 /**
  * Make the copy of `open`, whose content is `doc`, and hold it. Ends any other.
@@ -97,33 +110,33 @@ export async function prepareCopy(
   unwanted: AbortSignal,
 ): Promise<PreparedCopy | CopyRefusal> {
   dropCopy();
-  // The new file would go with the folder at the next update.
-  if (isInInstallFolder(open.filePath)) return "installed";
   const mine = newest;
   unwanted.addEventListener("abort", () => {
     if (mine === newest) dropCopy();
   });
-  const { id: documentId, filePath } = open;
+  const { id: documentId, filePath, source } = open;
+  const name = path.basename(filePath, path.extname(filePath));
+  const beside = hasPlaceBeside(open);
   const markdown = stripBom(toLf(saveMarkdown(doc)));
   const unwritten = countUnwritten(doc);
   const changes = changesOf(doc);
   const maxChars = Math.max(0, MAX_FILE_SIZE - FONTS_RESERVE - 2 * Buffer.byteLength(markdown));
+  const none = !choices.pictures ? "off" : source !== "file" ? "no-folder" : null;
   let read: ReadPicture[] = [];
   const made = await makeCopy({
     markdown,
-    name: path.basename(filePath, path.extname(filePath)),
+    name,
     pageSize: choices.pageSize,
     readPictures: async (urls, signal) => {
-      read = choices.pictures
-        ? await readDocumentPictures({ filePath, urls, maxChars, signal })
-        : urls.map((url) => ({ url, reason: "off" }));
+      read = none
+        ? leavePictures(urls, none)
+        : await readDocumentPictures({ filePath, urls, maxChars, signal });
       return read;
     },
   });
-  // Where it can't be told, the save says why.
-  const fileName = await newFileName(filePath, ".pmd").catch(
-    () => `${path.basename(filePath, path.extname(filePath))}.pmd`,
-  );
+  // Where the free name can't be told, the save says why.
+  const plain = `${name}.pmd`;
+  const fileName = beside ? await newFileName(filePath, ".pmd").catch(() => plain) : plain;
   if (mine !== newest) return "superseded";
   if (!made.ok) return refusal(made.reason);
   const token = randomUUID();
@@ -132,6 +145,7 @@ export async function prepareCopy(
   return {
     token,
     fileName,
+    beside,
     report,
     included: included(read, made.report),
     pages: pagesOf(made.pages),
@@ -186,18 +200,50 @@ function refusal(reason: Extract<CopyOutcome, { ok: false }>["reason"]): CopyRef
 }
 
 /**
+ * The copy `token` names, and its original as it is now, since that may have
+ * been renamed, closed, or changed since. After the last two it is no use to
+ * anyone, so it is dropped.
+ */
+function heldCopy(token: string): { copy: Held; open: OpenDoc } | SaveRefusal {
+  if (!held || held.token !== token) return "gone";
+  const copy = held;
+  const open = copyableDoc(copy.documentId);
+  if (open && getDocument(open.id) === copy.doc && changesOf(copy.doc) === copy.changes) {
+    return { copy, open };
+  }
+  hold(null);
+  return open ? "changed" : "closed";
+}
+
+const sha256 = (data: string | Buffer): string => createHash("sha256").update(data).digest("hex");
+
+/**
+ * The last copy handed out, by which its file is known again. Kept apart from
+ * the copy and with no time limit: the save window can stay open for as long
+ * as the user likes, and the document can change meanwhile.
+ */
+let handedOut: { token: string; hash: string } | null = null;
+
+/** The held copy itself, for the user to save where they choose. It stays held. */
+export function copyText(token: string): { text: string } | SaveRefusal {
+  const found = heldCopy(token);
+  if (typeof found === "string") return found;
+  const { text } = found.copy;
+  handedOut = { token, hash: sha256(text) };
+  return { text };
+}
+
+/**
  * Write the held copy beside its original and open it. The copy is taken
  * before the first await, so a second press writes nothing, and given back
  * when the write fails, so the user can make room and try again.
  */
 export async function saveCopy(token: string): Promise<SavedCopy | SaveRefusal> {
-  if (!held || held.token !== token) return "gone";
-  const copy = held;
+  const found = heldCopy(token);
+  if (typeof found === "string") return found;
+  const { copy, open } = found;
+  if (!hasPlaceBeside(open)) return "no-folder";
   hold(null);
-  // The document as it is now: it may have been renamed, closed, or changed since.
-  const open = copyableDoc(copy.documentId);
-  if (!open) return "closed";
-  if (getDocument(open.id) !== copy.doc || changesOf(copy.doc) !== copy.changes) return "changed";
   const mine = newest;
   let target: string;
   try {
@@ -206,9 +252,29 @@ export async function saveCopy(token: string): Promise<SavedCopy | SaveRefusal> 
     if (mine === newest) hold(copy);
     return whyUnsaved(err);
   }
+  return opened(target, openNewFile);
+}
+
+/**
+ * Open the copy the user saved at `filePath`, from the text `copyText` gave for
+ * `token`. Once, and only a file holding exactly that text: for any other, what
+ * `openChosenFile` puts aside is its own.
+ */
+export async function openSavedCopy(token: string, filePath: string): Promise<SavedCopy | "gone"> {
+  const mine = handedOut;
+  if (mine?.token !== token) return "gone";
+  const isCopy = (bytes: Buffer): boolean => {
+    if (handedOut !== mine || sha256(bytes) !== mine.hash) return false;
+    handedOut = null;
+    return true;
+  };
+  return opened(filePath, (target) => openChosenFile(target, isCopy));
+}
+
+async function opened(target: string, open: typeof openNewFile): Promise<SavedCopy> {
   const fileName = path.basename(target);
   try {
-    return { documentId: (await openNewFile(target)).documentId, fileName };
+    return { documentId: (await open(target)).documentId, fileName };
   } catch (err) {
     console.warn("[PMD] the new copy did not open:", codeOf(err));
     return { documentId: null, fileName };
