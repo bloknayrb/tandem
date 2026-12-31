@@ -431,8 +431,9 @@ describe("one copy at a time", () => {
     vi.spyOn(fs, "rename").mockReturnValueOnce(new Promise((_, no) => (fail = no)));
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const saving = ask(save, { token: old.token });
+    // Only once the old save is held at its write is the newer copy newer.
+    await vi.waitFor(() => expect(fs.rename).toHaveBeenCalled(), { timeout: 10_000 });
     const { token } = await prepared(id);
-    expect(fs.rename).toHaveBeenCalled();
     fail(Object.assign(new Error("full"), { code: "ENOSPC" }));
     expect((await saving).body).toMatchObject({ reason: "full" });
     expect((await ask(save, { token: old.token })).body).toMatchObject({ reason: "gone" });
