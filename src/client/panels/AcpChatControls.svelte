@@ -77,7 +77,7 @@ const title = $derived.by(() => {
         >
           Stop {controls.agentName}
         </button>
-      {:else if !aiDisabled && !localPeriod}
+      {:else if !aiDisabled && !localPeriod && !controls.status?.waitsForSetup}
         <button
           type="button"
           class="acp-chat-btn"

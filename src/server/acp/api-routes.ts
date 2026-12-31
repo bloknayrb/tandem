@@ -120,13 +120,15 @@ function sendStartResult(res: Response, result: AcpStartResult, status: AcpStatu
     sendAiRefusal(res, result.refusal);
     return;
   }
+  const name = ACP_AGENT_NAMES[status.agentKind];
+  const why: Partial<Record<typeof result.gate, string>> = {
+    "not-selected": "This is not the agent Tandem runs. Choose it in Settings first.",
+    walkthrough: `${name} can start once you finish setting up Tandem.`,
+  };
   res.status(409).json({
     error: "CONFLICT",
     code: ERROR_CODE_ACP_NOT_SELECTED,
-    message:
-      result.gate === "not-selected"
-        ? "This is not the agent Tandem runs. Choose it in Settings first."
-        : `${ACP_AGENT_NAMES[status.agentKind]} cannot start now (${result.gate}).`,
+    message: why[result.gate] ?? `${name} cannot start now (${result.gate}).`,
   });
 }
 

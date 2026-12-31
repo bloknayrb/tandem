@@ -156,6 +156,16 @@ describe("OpenCode is the assistant Tandem runs, but chat is set to the local mo
     expect(send(container)?.getAttribute("aria-label")).toBe("Send to OpenCode");
     expect(container.querySelector("[data-testid='acp-chat-start']")).not.toBeNull();
   });
+
+  it("does not offer to start it before Tandem is set up", () => {
+    const status = { ...opencode.status, waitsForSetup: true };
+    const controls = { ...opencode, status } as unknown as AcpChatControlsData;
+    const { container } = renderChat([], { acpControls: controls });
+    expect(container.querySelector("[data-testid='acp-chat-start']")).toBeNull();
+    expect(container.querySelector("[data-testid='acp-chat-status']")?.getAttribute("title")).toBe(
+      "It can start once you finish setting up Tandem.",
+    );
+  });
 });
 
 describe("the local pickup row (R5)", () => {
