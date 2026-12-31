@@ -23,8 +23,8 @@ _Last reconciled against the tracker: 2026-12-31 (v1.6.0 is being released)._
 ## Editing a .pmd on its pages
 
 - **The pages become the editor** ([ADR-063](decisions.md#adr-063-editing-a-pmd-on-its-laid-out-pages)):
-  paragraphs and headings first, on Windows (#2865). Built up to the switch, and off in 1.6; it needs a
-  hand test on a real Windows PC first. Lists, quotes and tables follow.
+  paragraphs and headings first, on Windows (#2865). Built up to the switch, and off until it passes a
+  hand test on a real Windows PC. Lists, quotes and tables follow.
   macOS gets it only after the fidelity checks pass there (#2866). Not planned yet: Chromium on
   Linux (#2864), and the Linux desktop app, whose WebKitGTK engine has no fidelity check yet.
 
