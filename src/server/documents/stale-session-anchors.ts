@@ -31,6 +31,7 @@ import { loadMarkdownTree } from "../file-io/markdown.js";
 import { parseMarkdownTree } from "../file-io/md-parse.js";
 import { extractText } from "../mcp/document-model.js";
 import { decodeSessionToScratchDoc } from "../session/manager.js";
+import { asReadBefore8, pmdScratchDoc } from "./pmd-older-cells.js";
 import { captureRemapInput } from "./reload-remap.js";
 import type { Hunk } from "./touched-hunks.js";
 
@@ -140,13 +141,13 @@ export async function findStaleText(
   if (staleSession) return { older: [sessionText(staleSession, filePath, true)] };
   const session = changedSession ? [sessionText(changedSession, filePath, false)] : [];
   const onlySession = { older: session };
-  if (format !== "md") return onlySession;
+  if (format !== "md" && format !== "pmd") return onlySession;
 
   // Asked now if this file's stored comments were placed in other text, or later
   // if a renamed file's are looked for.
   let old: OldText | undefined;
   const olderHash: OlderHash = async (wanted) => {
-    for await (const reading of olderReadings(filePath)) {
+    for await (const reading of olderReadings(filePath, format)) {
       const hash = contentHash(reading.oldText);
       if (!(await wanted(hash))) continue;
       old = reading;
@@ -196,11 +197,17 @@ async function storedContentHash(filePath: string): Promise<string | undefined> 
  * fewer backslashes in what is kept as source) read it, newest first, or nothing
  * where it holds none of them. Before 7 a table was stored even or not, depending
  * on whether an editor had shown it, so math is tried with both. Every reading
- * keeps source as 1.2.1 did: 6 and 7 came out together.
+ * keeps source as 1.2.1 did: 6 and 7 came out together. A `.pmd` has the one
+ * reading of its own, from before revision 8.
  */
-async function* olderReadings(filePath: string): AsyncGenerator<OldText> {
+async function* olderReadings(filePath: string, format: string): AsyncGenerator<OldText> {
   try {
     const source = await readFile(filePath, "utf-8");
+    if (format === "pmd") {
+      const older = asReadBefore8(source);
+      if (older !== undefined) yield capture(await pmdScratchDoc(older), filePath);
+      return;
+    }
     const text = stripBom(toLf(source));
     // An escaped dollar can read differently too, so those count.
     const math = /\$\$|\\\$/.test(text) || DOLLAR_REFERENCE.test(text) || scanMath(text).length > 0;

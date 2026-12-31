@@ -243,8 +243,10 @@ export const SESSION_MAX_AGE = 30 * 24 * 60 * 60 * 1000; // 30 days
  *   6 — `.md` math kept verbatim; an older session holds it stripped of backslashes.
  *   7 — #2362: a `.md` table's short rows are filled up with empty cells. Also
  *       fewer backslashes in footnotes, definitions and images kept as source.
+ *   8 — a `.pmd` table's cells keep the no-break spaces, U+FEFF and other Unicode
+ *       spaces at their edges.
  */
-export const DOCUMENT_MODEL_REVISION = 7;
+export const DOCUMENT_MODEL_REVISION = 8;
 export const TYPING_DEBOUNCE = 3000; // 3 seconds
 export const DISCONNECT_DEBOUNCE_MS = 3000; // 3 seconds before showing "server not reachable"
 export const PROLONGED_DISCONNECT_MS = 30_000; // 30 seconds before showing App-level disconnect banner

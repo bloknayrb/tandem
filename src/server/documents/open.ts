@@ -142,6 +142,7 @@ import {
   loadSessionWithinStateCap,
 } from "./open-state-cap.js";
 import { pathsEqual } from "./paths-equal.js";
+import { refillCellEdges } from "./pmd-older-cells.js";
 import { clearAndReload, populateDocFromContent } from "./populate.js";
 import {
   activateDocument,
@@ -1461,6 +1462,7 @@ async function maybeRestoreSession(
       }
       const fragment = doc.getXmlFragment("default");
       if (fragment.length > 0) {
+        await refillCellEdges(doc, resolved, active);
         // Two independent reasons to prompt:
         //
         // (a) A conflict was already pending when the session was written.
@@ -1501,15 +1503,13 @@ async function maybeRestoreSession(
         // falsy for every document, reinstating the suppression in reverse.
         //
         // It must NOT gate (a). Suppressing a CARRIED conflict does not defer
-        // it, it DESTROYS it: `writeDocMeta` has already tombstoned the flag
-        // out of the restored Y.Doc, and the next session write (60s tick or
-        // shutdown, neither of which filters read-only docs) rewrites
-        // `conflict` from that now-empty Y.Doc. Reopening the same file
-        // writable afterwards then finds no flag and autosaves over the
-        // external change — the exact laundering the carry exists to prevent,
-        // reachable via View Changelog or any `POST /api/open {readOnly:true}`.
-        // The banner is not a dead end here either: "Reload from file" is a
-        // working branch on a read-only document.
+        // it, it DESTROYS it: `writeDocMeta` has already tombstoned the flag out of
+        // the restored Y.Doc, and the next session write (60s tick or shutdown,
+        // read-only docs too) rewrites `conflict` from that empty Y.Doc. Reopening
+        // the same file writable then finds no flag and autosaves over the
+        // external change: what the carry prevents, reachable via View Changelog or
+        // any `POST /api/open {readOnly:true}`. The banner is no dead end here either:
+        // "Reload from file" works on a read-only document.
         const carried = narrowConflict(active.conflict);
         const needsPrompt =
           carried !== undefined ||

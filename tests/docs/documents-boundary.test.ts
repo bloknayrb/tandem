@@ -674,6 +674,13 @@ const FAN_OUT = [
   "server/documents/stale-session-anchors.ts -> server/file-io/line-endings.ts (value) x1",
   "server/documents/stale-session-anchors.ts -> server/file-io/markdown.ts (value) x1",
   "server/documents/stale-session-anchors.ts -> server/file-io/md-parse.ts (value) x1",
+  // What a `.pmd` table's cells lost before model revision 8: the file read as it
+  // was then, and put back in a restored session.
+  "server/documents/pmd-older-cells.ts -> server/file-io/pmd-adapter.ts (value) x1",
+  "server/documents/pmd-older-cells.ts -> shared/origins.ts (value) x1",
+  "server/documents/pmd-older-cells.ts -> shared/pmd/block-digest.ts (value) x1",
+  "server/documents/pmd-older-cells.ts -> shared/pmd/space.ts (value) x1",
+  "server/documents/pmd-older-cells.ts -> shared/types.ts (type) x1",
   "server/documents/stale-session-anchors.ts -> server/mcp/document-model.ts (value) x1",
   "server/documents/stale-session-anchors.ts -> server/session/manager.ts (value) x1",
   "server/documents/stale-session-anchors.ts -> shared/math/scan.ts (value) x1",
@@ -788,6 +795,7 @@ const FAN_OUT = [
   "server/documents/pmd-save-spot.ts -> server/file-io/mdast-ydoc.ts (value) x1",
   "server/documents/pmd-save-spot.ts -> server/file-io/pmd/save-error.ts (type) x1",
   "server/documents/pmd-save-spot.ts -> server/mcp/document-model.ts (value) x1",
+  "server/documents/pmd-save-spot.ts -> shared/pmd/space.ts (value) x1",
   "server/documents/pmd-save.ts -> server/file-io/doc-backup.ts (value) x1",
   "server/documents/pmd-save.ts -> server/file-io/index.ts (value) x1",
   "server/documents/pmd-save.ts -> server/file-io/md-parse-worker.ts (type) x1",

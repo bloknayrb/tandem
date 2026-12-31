@@ -5,7 +5,7 @@
  * each run once.
  */
 
-export type CharTest = (c: string) => boolean;
+type CharTest = (c: string) => boolean;
 
 /** Spaces and tabs: what PMD treats as indentation. */
 export const isSpaceOrTab: CharTest = (c) => c === " " || c === "\t";
@@ -28,6 +28,20 @@ export function trimEndBy(s: string, test: CharTest): string {
 
 export function trimBy(s: string, test: CharTest): string {
   return trimStartBy(trimEndBy(s, test), test);
+}
+
+/**
+ * `s` without the spaces and tabs at its ends, as the format trims a line and a
+ * table's cell (SPEC 3.1). Not `trim()`, which also takes a no-break space,
+ * U+FEFF and every other Unicode space: those are text.
+ */
+export function trimBlanks(s: string): string {
+  return trimBy(s, isSpaceOrTab);
+}
+
+/** Does `s` hold nothing but spaces, tabs and line ends? */
+export function isBlank(s: string): boolean {
+  return trimStartBy(s, isLineSpace) === "";
 }
 
 /** Drop the spaces and tabs before each line end. */

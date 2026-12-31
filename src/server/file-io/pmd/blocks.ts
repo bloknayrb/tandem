@@ -30,7 +30,7 @@ import { dropColumns } from "../../../shared/pmd/columns.js";
 import { unescapeString } from "../../../shared/pmd/entities.js";
 import { inlineDirectiveIds, parseInlines } from "../../../shared/pmd/inlines.js";
 import { parseDefinitions, type RefDef, type RefMap } from "../../../shared/pmd/refs.js";
-import { isSpaceOrTab, trimBy, trimEndBy } from "../../../shared/pmd/space.js";
+import { isSpaceOrTab, trimBlanks, trimEndBy } from "../../../shared/pmd/space.js";
 import { parseTableLines } from "../../../shared/pmd/table.js";
 import {
   definitionLines,
@@ -265,8 +265,8 @@ function headingLeaf(
 /** An ATX heading's text: the closing run of `#` (after a space or tab) is no part of it. */
 function atxContent(content: string): string {
   // Spaces and tabs only: a no-break space at a heading's edge is its text.
-  const { prose, attrs } = splitAttrs(trimBy(content, isSpaceOrTab));
-  const closed = trimBy(trimEndBy(prose, isSpaceOrTab).replace(/(^|[ \t])#+$/, "$1"), isSpaceOrTab);
+  const { prose, attrs } = splitAttrs(trimBlanks(content));
+  const closed = trimBlanks(trimEndBy(prose, isSpaceOrTab).replace(/(^|[ \t])#+$/, "$1"));
   return attrs === null ? closed : `${closed}${closed === "" ? "" : " "}${attrs}`;
 }
 

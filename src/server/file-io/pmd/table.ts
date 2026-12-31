@@ -7,6 +7,7 @@
 import type { PhrasingContent, Table, TableCell, TableRow } from "mdast";
 import { parseInlines } from "../../../shared/pmd/inlines.js";
 import { NO_REFS, type RefMap } from "../../../shared/pmd/refs.js";
+import { trimBlanks } from "../../../shared/pmd/space.js";
 import { alignOf, type PmdTable, type Row } from "../../../shared/pmd/table.js";
 
 /** Can Tandem's GFM-shaped editor table hold this table exactly? */
@@ -32,7 +33,7 @@ function pipeInCode(cell: string, refs: RefMap): boolean {
         (n.type === "inlineCode" && n.value.includes("|")) ||
         ("children" in n && visit(n.children as PhrasingContent[])),
     );
-  return visit(parseInlines(cell.trim(), refs).nodes);
+  return visit(parseInlines(trimBlanks(cell), refs).nodes);
 }
 
 /** An mdast table, or null when the caller must carry the table raw. */
@@ -43,7 +44,7 @@ export function tableToMdast(t: PmdTable, refs: RefMap = NO_REFS): Table | null 
     children: r.cells.map(
       (c): TableCell => ({
         type: "tableCell",
-        children: parseInlines(c.trim(), refs).nodes as TableCell["children"],
+        children: parseInlines(trimBlanks(c), refs).nodes as TableCell["children"],
       }),
     ),
   });
