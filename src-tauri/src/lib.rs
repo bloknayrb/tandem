@@ -148,7 +148,7 @@ pub use open_candidate::{
 // by that one module: `classify_opened_url_tests`, the test module that stayed,
 // uses `classify_opened_url` and `OpenedUrlRejection` but never
 // `opened_url_reason_code`.
-pub(crate) use open_candidate::rejection_reason_code;
+pub(crate) use open_candidate::{is_unc_or_network_path, rejection_reason_code};
 #[cfg(any(target_os = "macos", test))]
 pub(crate) use open_candidate::{classify_opened_url, opened_url_reason_code, OpenedUrlRejection};
 #[cfg(test)]
@@ -1748,6 +1748,7 @@ pub fn run() {
             check_for_update_now,
             comments_export::save_comments_export,
             comments_export::save_pdf_export,
+            comments_export::save_pmd_copy,
             show_in_file_manager,
             context_menu::context_menu_items,
             context_menu::tab_context_menu_items,
@@ -1995,33 +1996,6 @@ pub(crate) fn show_server_error_dialog(
                 }
             });
         });
-}
-
-/// True when `path` is a UNC / network path, in either separator flavour.
-///
-/// Pure string test with no syscall, for the reason `windows-path-safety.ts`
-/// documents once for the whole codebase: on Windows the syscall IS the threat.
-/// Callers must run this *before* touching the filesystem, never on the result
-/// of resolving it (#1417).
-///
-/// Deliberately stricter than `cowork_workspace_scan::is_unc_path`, which
-/// permits `\\?\C:\…` because containment under %LOCALAPPDATA% confines it.
-/// Here there is no containment to lean on, and `strip_win_prefix()` is
-/// supposed to have removed the extended-length prefix upstream anyway, so the
-/// blunt form is correct: a false reject costs a failed "reveal in Explorer",
-/// a false accept costs a credential hash.
-///
-/// Matches on "two leading separators, either flavour" rather than on the two
-/// homogeneous pairs. Windows treats `/` and `\` as interchangeable, so
-/// `/\host\share` and `\/host/share` are UNC too — enumerating `\\` and `//`
-/// alone was a two-character bypass of this and of both TypeScript predicates
-/// (#1417).
-pub(crate) fn is_unc_or_network_path(path: &str) -> bool {
-    let mut chars = path.chars();
-    matches!(
-        (chars.next(), chars.next()),
-        (Some('\\' | '/'), Some('\\' | '/'))
-    )
 }
 
 /// Build the `(program, args)` tuple that reveals `path` in the host OS file

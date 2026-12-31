@@ -155,6 +155,12 @@ export function forgetCommentIds(filePath: string): Promise<void> {
   });
 }
 
+/** A new file has taken this path: the answer given for the one before it is not about this one. */
+export function forgetCommentChoice(filePath: string): Promise<void> {
+  const key = docHash(filePath);
+  return update((all) => all.delete(key));
+}
+
 /**
  * The file has a new path, and with it its records. Best effort: at worst the
  * question is asked again. The old path keeps no answer, since another file may

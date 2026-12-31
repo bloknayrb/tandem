@@ -354,6 +354,7 @@ const FAN_IN = [
   // whether a tab has the name, and the open of what was written.
   "server/mcp/new-file-tab.ts -> server/documents/open.ts (value) x1",
   "server/mcp/new-file-tab.ts -> server/documents/registry.ts (value) x1",
+  "server/mcp/new-file-tab.ts -> server/documents/stranded-edits.ts (value) x1",
   // The .pmd copy of a .md file: the open original, and whether it is Tandem's own file.
   "server/mcp/pmd-copy.ts -> server/documents/editable-tier.ts (value) x1",
   "server/mcp/pmd-copy.ts -> server/documents/registry.ts (value) x1",
@@ -585,6 +586,8 @@ const FAN_OUT = [
   // #2400: the 8.3 short-name expansion `resolveAndValidatePath` runs after its
   // UNC screens. The only filesystem behaviour that change added.
   "server/documents/open.ts -> server/file-io/short-names.ts (value) x1",
+  // Its path screens: the prefix, and where a link in the path leads.
+  "server/documents/open.ts -> server/file-io/screened-real-path.ts (value) x1",
   // Two edges from the seam back into mcp/, both ADR-034 residue: format
   // detection/id derivation, and the welcome-doc tutorial annotations.
   "server/documents/open.ts -> server/mcp/document-model.ts (value) x1",

@@ -73,15 +73,14 @@ import { snapshotBeforeFirstWrite } from "../file-io/doc-backup.js";
 import { validateRenameFilename } from "../file-io/filename-safety.js";
 import { failedSave, savePmdBranch } from "./pmd-save-branch.js";
 import { EXTERNAL_CONFLICT_SKIP_REASON, type SaveResult, type SkipCode } from "./save-result.js";
+import { assertDocumentTargetSafe, expandedSaveTarget } from "./save-target.js";
 
 export type { SaveResult, SkipCode };
 export { EXTERNAL_CONFLICT_SKIP_REASON };
 
 import { atomicWrite, getAdapter } from "../file-io/index.js";
 import { flattenPlaintextBreaks } from "../file-io/plaintext-flatten.js";
-import { expandShortNames } from "../file-io/short-names.js";
 import { rearmWatch, recordSelfWrite, suppressNextChange, unwatchFile } from "../file-watcher.js";
-import { assertPathSafe } from "../integrations/apply.js";
 import { pushNotification } from "../notifications.js";
 import { onDocumentClosed } from "../ownership/lifecycle.js";
 import { captureCarriedOverChat, undoClientChatWrites } from "../ownership/records.js";
@@ -728,7 +727,7 @@ export async function saveDocumentAsToDisk(
   // under its own root) while the realpath/symlink walk still rejects any
   // symlinked component. UNC is rejected separately above.
   try {
-    assertPathSafe(typedResolved, { allowedRoots: [path.parse(typedResolved).root] });
+    assertDocumentTargetSafe(typedResolved);
   } catch (err) {
     // cr-6 (#1816 follow-up): `assertPathSafe`'s thrown message embeds the
     // absolute path it rejected ("Refusing to operate on symlinked path:
@@ -1028,28 +1027,6 @@ export async function autoSaveAllToDisk(): Promise<void> {
   }
 }
 
-/**
- * The save-as target with its existing 8.3 short components expanded, or the
- * typed string when the expansion fails or does not pass the checks the typed
- * string already passed (prefix screen, extension, symlink walk).
- */
-async function expandedSaveTarget(typed: string, expectedExt: string): Promise<string> {
-  const expanded = expandShortNames(typed, { allowMissingTail: true });
-  if (expanded.failed !== undefined) {
-    console.error("[Save As] could not expand the short name in", typed, expanded.failed);
-    return typed;
-  }
-  if (expanded.path === typed) return typed;
-  if (rejectUnsafeWindowsPrefix(expanded.path) !== null) return typed;
-  if (path.extname(expanded.path).toLowerCase() !== expectedExt) return typed;
-  try {
-    assertPathSafe(expanded.path, { allowedRoots: [path.parse(expanded.path).root] });
-  } catch {
-    return typed;
-  }
-  return expanded.path;
-}
-
 export interface RenameResult {
   status: "renamed" | "error";
   /** When renamed: the previous on-disk path. */
@@ -1136,7 +1113,7 @@ export async function renameDocument(docId: string, newName: string): Promise<Re
   // rename onto a protected file). Widen allowed-roots to the path's own fs
   // root — same as Save-As — since the user renames within their existing dir.
   try {
-    assertPathSafe(newPath, { allowedRoots: [path.parse(newPath).root] });
+    assertDocumentTargetSafe(newPath);
   } catch (err) {
     // #1816: `assertPathSafe`'s thrown message embeds the absolute path it
     // rejected ("Refusing to operate on symlinked path: <abs>"), and

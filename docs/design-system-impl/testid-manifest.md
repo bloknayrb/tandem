@@ -365,7 +365,7 @@ more lines in `__snapshots__/testid-set.snap.txt`.
 - `pmd-copy-modal`, `pmd-copy-close`, `pmd-copy-conflict`, `pmd-copy-size-{letter,a4}`,
   `pmd-copy-pictures`, `pmd-copy-making`, `pmd-copy-report`, `pmd-copy-pictures-{in,out}`,
   `pmd-copy-changes`, `pmd-copy-failure`, `pmd-copy-status`, `pmd-copy-again`, `pmd-copy-cancel`,
-  `pmd-copy-save`, `pmd-copy-unopened`, `pmd-copy-done`, `pmd-copy-live` (Save a copy as Portable Markdown)
+  `pmd-copy-save`, `pmd-copy-place`, `pmd-copy-{unopened,downloaded}`, `pmd-copy-done`, `pmd-copy-live` (Save a copy as Portable Markdown)
 - `diff-view`, `diff-line` (`data-kind` add/remove/same/gap), `diff-none`, `diff-truncated`,
   `diff-too-large`, `diff-more`, `compare-modal`, `compare-close`, `compare-error`, `compare-refresh`, `compare-keep`, `compare-reload`, `compare-reload-anyway`, `compare-choice-message`, `compare-choice-live`, `diff-table`, `diff-row`, `diff-cell`, `compare-live`, `diff-md-note`, `diff-pmd-note`,
   `external-conflict-compare-btn` (ADR-057 PR 4 — the compare view)

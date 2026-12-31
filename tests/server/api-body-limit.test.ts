@@ -698,6 +698,8 @@ describe("#2304 F — every /api POST names one body parser, after its gates", (
       apiPaths.API_PMD_COMMENTS,
       apiPaths.API_PMD_COPY,
       apiPaths.API_PMD_COPY_SAVE,
+      apiPaths.API_PMD_COPY_TEXT,
+      apiPaths.API_PMD_COPY_OPEN,
       codexContract.API_CODEX_WAKE,
     ];
     // Any route with the refusal in one of its handlers, so a new one that has

@@ -166,6 +166,25 @@ describe("recoverRenamedEnvelope", () => {
     expect(doc.getMap(Y_MAP_ANNOTATIONS).size).toBe(0); // no injection
   });
 
+  it.skipIf(process.platform === "win32")(
+    "leaves an envelope whose old path goes through a link to a share",
+    async () => {
+      const body = "Words of a file in a linked folder.";
+      const link = path.join(env.tmpRoot, "away");
+      await fs.symlink("\\\\evil.example\\share", link);
+      const oldPath = path.join(link, "old.md");
+      await writeEnvelope(buildEnvelope(oldPath, body));
+      const newPath = path.join(env.tmpRoot, "new.md");
+      const access = vi.spyOn(fs, "access");
+      try {
+        expect(await recoverRenamedEnvelope(makeDoc(body), docHash(newPath), newPath)).toBe(false);
+        expect(access).not.toHaveBeenCalledWith(oldPath);
+      } finally {
+        access.mockRestore();
+      }
+    },
+  );
+
   it("does NOT unlink the old envelope when the store feature is disabled (TANDEM_ANNOTATION_STORE=off)", async () => {
     // Feature-off makes queueWrite/flush inert no-ops, and the open still
     // enters recovery. Without a feature-flag

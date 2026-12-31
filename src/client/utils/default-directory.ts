@@ -4,10 +4,11 @@ import { API_BASE } from "./fileUpload.js";
 /**
  * Shared smart-default directory resolution (#1023).
  *
- * Both the Save-As dialog (`actions/builtin.svelte.ts`) and the native
- * Open-file picker (`utils/browse-file.ts`) start in the same folder: the
+ * The Save-As dialog (`actions/builtin.svelte.ts`), the native Open-file
+ * picker (`utils/browse-file.ts`), and the save window for a `.pmd` copy
+ * (`utils/pmd-copy.ts`) start in the same folder: the
  * user's configured default save directory, else the Claude working folder,
- * else the OS home directory. Centralizing the precedence here keeps the two
+ * else the OS home directory. Centralizing the precedence here keeps the
  * dialogs in sync — a single "where do my files live" notion for the desktop
  * app.
  *

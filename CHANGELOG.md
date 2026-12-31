@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Turn a Markdown file into a Portable Markdown (`.pmd`) file.** Run **Save a copy as Portable Markdown…** from the command palette, or right-click the tab in the desktop app. Pick Letter or A4, and Tandem shows how many pages it makes, which pictures go in, and what a `.pmd` can't hold before anything is saved. The copy lands beside the original with its pictures, fonts, and page layout inside, and opens in a new tab. The original isn't changed, and your comments and notes stay with it.
+- **Turn a Markdown file into a Portable Markdown (`.pmd`) file.** Run **Save a copy as Portable Markdown…** from the command palette, or right-click the tab in the desktop app. Pick Letter or A4, and Tandem shows how many pages it makes, which pictures go in, and what a `.pmd` can't hold before anything is saved. The copy lands beside the original with its pictures, fonts, and page layout inside, and opens in a new tab. A scratchpad works too: you choose where its copy goes (in the browser, it downloads). The original isn't changed, and your comments and notes stay with it.
 - **Tandem tells you when a `.pmd` holds characters that can't be seen.** Text can be hidden in a file with characters no page shows, for an AI to read and you to miss. Portable Markdown no longer allows it, so Tandem says so when you open such a file, when another program puts some in a file you have open, and when a save puts some in. It takes nothing out of your text, and leaves such characters out of the comments it writes into the file. Emoji, flags, and the joiners some languages need are not affected.
 
 ### Changed
@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **In the Console theme, selected text and section titles are easy to see, and Accept, Dismiss, and Remove have different colors.** Section titles in the side panels were cut off at the bottom, and selected text was hard to make out.
 - **In the Console theme, "% read" follows a `.pmd`'s pages, and a document whose last section is folded.** It stood still while you scrolled the pages, and said 100% from the start when the last section was folded.
 - **The setup window greets a new install with the apps it works with.** It opened with "Tandem 1.0: check how Tandem connects to your AI", though nothing was connected yet. If something is already set up, it still asks you to check it, without the version number.
+- **Tandem checks where a link in a file's path leads before it uses the path.** If the link leads to a network location, or can't be checked, Tandem doesn't use the file or folder.
 - **The status bar no longer says Codex or OpenCode starts when you write to it before you have finished the first setup.** It now says it can start once you finish setting up Tandem, and the chat no longer offers a Start button that does nothing yet.
 - **Claude is told more plainly not to change your file behind Tandem's back.** When a document is read-only, Tandem isn't running or your trial is over, Claude could edit the file on disk instead. Tandem's own messages now tell it to stop, say why, and leave the choice to you, and to throw away unsaved edits only when you ask.
 
