@@ -155,7 +155,11 @@ function included(read: readonly ReadPicture[], report: CopyReport): PreparedCop
   return [...files].map(([file, bytes]) => ({ file, bytes }));
 }
 
-const CHARACTER_PROBLEMS = new Set(["missing-glyph", "unsupported-script", "not-implemented"]);
+/** Told apart as `client/utils/pmd-pages-problem.ts` does: the engine has one code for all it can't do yet. */
+const isCharacterProblem = ({ code, message }: { code: string; message: string }): boolean =>
+  code === "missing-glyph" ||
+  code === "unsupported-script" ||
+  (code === "not-implemented" && message.startsWith("right-to-left"));
 
 function pagesOf(pages: Extract<CopyOutcome, { ok: true }>["pages"]): CopyPages {
   if ("unknown" in pages) return { problem: "not-checked" };
@@ -165,7 +169,7 @@ function pagesOf(pages: Extract<CopyOutcome, { ok: true }>["pages"]): CopyPages 
     return { count: pages.pages, wideTables, wideLines: wide.length - wideTables };
   }
   const stops = pages.problems.filter((p) => !p.warning);
-  return { problem: stops.some((p) => CHARACTER_PROBLEMS.has(p.code)) ? "characters" : "other" };
+  return { problem: stops.some(isCharacterProblem) ? "characters" : "other" };
 }
 
 function refusal(reason: Extract<CopyOutcome, { ok: false }>["reason"]): CopyRefusal {

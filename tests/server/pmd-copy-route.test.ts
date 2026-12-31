@@ -264,9 +264,34 @@ describe("a copy of a .md file", () => {
     expect(maxChars).toBeGreaterThan(MAX_FILE_SIZE / 2);
   });
 
-  it("refuses a file in Tandem's own folder, which an update replaces", async () => {
+  it.each([
+    ["not-implemented", "right-to-left text is not laid out yet", "characters"],
+    ["not-implemented", "columns are not laid out yet", "other"],
+    ["missing-glyph", "no glyph", "characters"],
+    ["raw-html", "raw HTML", "other"],
+  ])("says what stops the pages: %s, %s", async (code, message, problem) => {
     const id = await open("a.md", "Text.");
-    _setInstallRootForTests(dir);
+    const made = await vi.mocked(makeCopy).getMockImplementation()?.({
+      markdown: "Text.",
+      name: "a",
+      pageSize: "letter",
+      readPictures: async () => [],
+    });
+    if (!made?.ok || "unknown" in made.pages) throw new Error("no copy");
+    const problems = [{ code, message, line: 1, warning: false }];
+    vi.mocked(makeCopy).mockResolvedValueOnce({
+      ...made,
+      pages: { ...made.pages, pages: 0, problems },
+    });
+    expect((await prepared(id)).pages).toEqual({ problem });
+  });
+
+  it.each([
+    ["Tandem's own folder, which an update replaces", () => dir],
+    ["what may be that folder", () => undefined],
+  ])("refuses a file in %s", async (_, root) => {
+    const id = await open("a.md", "Text.");
+    _setInstallRootForTests(root());
     try {
       expect(await ask(prepare, choices(id))).toMatchObject({
         status: 422,

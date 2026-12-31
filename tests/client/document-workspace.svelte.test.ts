@@ -1629,6 +1629,19 @@ describe("createDocumentWorkspace — save entry points", () => {
     h.dispose();
   });
 
+  it.each([
+    ["md", true],
+    ["txt", false],
+    ["html", false],
+  ])("Save As on a .%s file names the .pmd copy only where there is one", async (format, named) => {
+    const h = harness({ tabs: [tab({ id: "a", filePath: `/docs/a.${format}`, format })] });
+    await h.ws.saveDocumentTargetAfterSourceCommit("a", "save-as");
+    const message = String(h.calls.notifications[0].message);
+    expect(message).toContain("already saves to its file.");
+    expect(message.includes(".pmd")).toBe(named);
+    h.dispose();
+  });
+
   it("refuses to promote a read-only upload and says why", async () => {
     const h = harness({
       tabs: [tab({ id: "u", filePath: "upload://u/doc.md", source: "upload", readOnly: true })],

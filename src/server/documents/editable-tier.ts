@@ -52,9 +52,8 @@ function placeInInstall(filePath: string): string | null | undefined {
   return pathBelow(installRoot, filePath);
 }
 
-/** Whether an update or a reinstall can take the file's folder away, `sample/` included. */
-export const isInInstallFolder = (filePath: string): boolean =>
-  typeof placeInInstall(filePath) === "string";
+/** Whether an update or a reinstall can take the file's folder away, `sample/` included; yes when it can't be told. */
+export const isInInstallFolder = (filePath: string): boolean => placeInInstall(filePath) !== null;
 
 /**
  * A file inside the installed app opens read-only however it is opened, so

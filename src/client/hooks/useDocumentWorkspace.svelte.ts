@@ -757,7 +757,7 @@ export function createDocumentWorkspace(opts: CreateDocumentWorkspaceOpts): Docu
       if (tab.format === "pmd") return exportMarkdownCopy(tab.id, pushWorkspaceNotification); // a .md copy
       pushWorkspaceNotification(
         "info",
-        "This document already saves to its file. To make a .pmd from it, use “Save a copy as Portable Markdown”.",
+        `This document already saves to its file.${tab.format === "md" ? " To make a .pmd from it, use “Save a copy as Portable Markdown”." : ""}`,
       );
       return false;
     }

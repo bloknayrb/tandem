@@ -202,6 +202,8 @@ describe("pictureFolder", () => {
     expect(pictureFolder(root, join(docs, ".git"))).toBeNull();
     expect(pictureFolder(parse(docs).root, docs)).toBeNull();
     expect(pictureFolder(join(docs, "none"))).toBeNull();
+    // A home folder that can't be found could be any.
+    expect(pictureFolder(docs, join(root, "none"))).toBeNull();
   });
 
   it("knows the home folder by itself, not only by its name", () => {

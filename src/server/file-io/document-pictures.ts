@@ -46,7 +46,8 @@ export interface PictureRequest {
 /**
  * A picture read, with the file it came from: its path below the document's
  * folder, links resolved and `/` between names. An address can be written to
- * look like another one, so this is what the user is shown.
+ * look like another one, so this is what the user is shown. (On a disk without
+ * case, its capitals are the address's.)
  */
 export type ReadPicture = CopyPicture & { file?: string };
 
@@ -149,7 +150,8 @@ export function pictureFolder(dir: string, home = homedir()): string | null {
   const real = screenedRealPath(dir);
   if (!real || path.parse(real).root === real) return null;
   const realHome = screenedRealPath(home);
-  return realHome && holds(real, realHome) ? null : real;
+  // A home folder that can't be found could be this one.
+  return !realHome || holds(real, realHome) ? null : real;
 }
 
 /**
