@@ -2,11 +2,26 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
+
+const { invoke, desktop, downloadBlob } = vi.hoisted(() => ({
+  invoke: vi.fn(),
+  desktop: { value: true },
+  downloadBlob: vi.fn(),
+}));
+vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+vi.mock("../../src/client/tauri/runtime", () => ({ isTauriRuntime: () => desktop.value }));
+vi.mock("../../src/client/utils/download-blob", () => ({ downloadBlob }));
+vi.mock("../../src/client/utils/default-directory", () => ({
+  resolveDefaultDirectory: async () => "/home/me",
+}));
+
 import {
   type CopyRequest,
+  plainCopyName,
   preparePmdCopy,
   saveAsNote,
   savePmdCopy,
+  savePmdCopyWhereChosen,
   usualPageSize,
 } from "../../src/client/utils/pmd-copy";
 import {
@@ -54,7 +69,6 @@ describe("preparePmdCopy", () => {
   it.each([
     [{ error: "CANNOT_COPY", reason: "empty" }, 422, "nothing in this document"],
     [{ error: "CANNOT_COPY", reason: "too-deep" }, 422, "nested deeper"],
-    [{ error: "CANNOT_COPY", reason: "installed" }, 422, "came with Tandem"],
     [{ error: "CANNOT_COPY", reason: "superseded" }, 409, "Another Tandem window"],
     [{ error: "CANNOT_COPY", reason: "toString" }, 422, "couldn't make"],
     [{ error: "UNAVAILABLE", reason: "not-loaded" }, 503, "still opening"],
@@ -97,6 +111,11 @@ describe("savePmdCopy", () => {
       { kind: "failed", message: expect.stringContaining("disk is full") },
     ],
     [
+      { error: "CANNOT_COPY", reason: "denied" },
+      409,
+      { kind: "elsewhere", message: expect.stringContaining("isn't allowed to write") },
+    ],
+    [
       { error: "INTERNAL", message: "ENOENT /home/me/x" },
       500,
       { kind: "failed", message: "The copy couldn't be saved. Try again." },
@@ -115,6 +134,94 @@ describe("savePmdCopy", () => {
   });
 });
 
+describe("savePmdCopyWhereChosen", () => {
+  const request = {
+    token: "t",
+    fileName: "plan.pmd",
+    filePath: "/docs/plan.md",
+    openPaths: ["/docs/plan.md"],
+  };
+  beforeEach(() => {
+    desktop.value = true;
+    invoke.mockReset().mockResolvedValue("/home/me/mine.pmd");
+    downloadBlob.mockReset();
+    fetchMock.mockResolvedValueOnce(answer({ data: { text: "%PMD-0.1" } }, 200));
+  });
+
+  it("saves the text through the native window, then opens the file it names", async () => {
+    fetchMock.mockResolvedValueOnce(
+      answer({ data: { documentId: "x", fileName: "mine.pmd" } }, 200),
+    );
+    expect(await savePmdCopyWhereChosen(request)).toEqual({ kind: "saved", fileName: "mine.pmd" });
+    expect(invoke).toHaveBeenCalledExactlyOnceWith("save_pmd_copy", {
+      stem: "plan",
+      startDir: "/home/me",
+      contents: "%PMD-0.1",
+      openPaths: ["/docs/plan.md"],
+      sourcePath: "/docs/plan.md",
+    });
+    expect(fetchMock.mock.calls.map(([url, init]) => [String(url), init?.body])).toEqual([
+      [expect.stringMatching(/\/api\/pmd\/copy\/text$/), JSON.stringify({ token: "t" })],
+      [
+        expect.stringMatching(/\/api\/pmd\/copy\/open$/),
+        JSON.stringify({ token: "t", filePath: "/home/me/mine.pmd" }),
+      ],
+    ]);
+  });
+
+  it("downloads it in a browser, which can't say where it went", async () => {
+    desktop.value = false;
+    expect(await savePmdCopyWhereChosen(request)).toEqual({ kind: "downloaded" });
+    expect(downloadBlob).toHaveBeenCalledExactlyOnceWith(
+      "%PMD-0.1",
+      "plan.pmd",
+      "application/octet-stream",
+    );
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("tells a closed window, a refusal, and a file that won't open apart", async () => {
+    invoke.mockResolvedValueOnce(null);
+    expect(await savePmdCopyWhereChosen(request)).toEqual({ kind: "cancelled" });
+    expect(fetchMock).toHaveBeenCalledOnce();
+
+    fetchMock.mockResolvedValueOnce(answer({ data: { text: "%PMD-0.1" } }, 200));
+    invoke.mockRejectedValueOnce("exists");
+    expect(await savePmdCopyWhereChosen(request)).toMatchObject({
+      kind: "failed",
+      message: expect.stringContaining("already exists"),
+    });
+
+    fetchMock.mockResolvedValueOnce(answer({ data: { text: "%PMD-0.1" } }, 200));
+    fetchMock.mockRejectedValueOnce(new TypeError("offline"));
+    invoke.mockResolvedValueOnce("C:\\docs\\mine.pmd");
+    expect(await savePmdCopyWhereChosen(request)).toEqual({
+      kind: "unopened",
+      fileName: "mine.pmd",
+    });
+  });
+
+  it("opens no window for a copy the server no longer has", async () => {
+    fetchMock
+      .mockReset()
+      .mockResolvedValueOnce(answer({ error: "CANNOT_COPY", reason: "changed" }, 409));
+    expect(await savePmdCopyWhereChosen(request)).toMatchObject({ kind: "again" });
+    fetchMock.mockRejectedValueOnce(new TypeError("offline"));
+    expect(await savePmdCopyWhereChosen(request)).toMatchObject({ kind: "failed" });
+    expect(invoke).not.toHaveBeenCalled();
+  });
+});
+
+it("names a copy after its original", () => {
+  const paths = ["/docs/plan.md", "C:\\docs\\Notes v1.2.md", "upload://x/Scratchpad.md", "/d/.md"];
+  expect(paths.map(plainCopyName)).toEqual([
+    "plan.pmd",
+    "Notes v1.2.pmd",
+    "Scratchpad.pmd",
+    ".md.pmd",
+  ]);
+});
+
 it("starts on the page size of the user's place", () => {
   expect(["en-US", "en", "fr-CA", "es-MX"].map(usualPageSize)).toEqual(Array(4).fill("letter"));
   expect(["en-GB", "de", "fr", "pt-BR", "ja", "not a tag"].map(usualPageSize)).toEqual(
@@ -122,11 +229,14 @@ it("starts on the page size of the user's place", () => {
   );
 });
 
-it("offers the copy for Markdown files on disk alone", () => {
-  expect(canCopyAsPmd({ format: "md", source: "file" })).toBe(true);
-  expect(canCopyAsPmd({ format: "md", source: "upload" })).toBe(false);
-  expect(canCopyAsPmd({ format: "pmd", source: "file" })).toBe(false);
-  expect(canCopyAsPmd({ format: "txt", source: "file" })).toBe(false);
+it("offers the copy for Markdown documents alone", () => {
+  expect(["md", "pmd", "txt", "html"].map((format) => canCopyAsPmd({ format }))).toEqual([
+    true,
+    false,
+    false,
+    false,
+  ]);
+  expect(canCopyAsPmd(undefined)).toBe(false);
 });
 
 it("points from Save As to the copy only where there can be one", () => {

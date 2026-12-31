@@ -62,6 +62,8 @@ export type PictureReason =
   | "time"
   /** The document is not in a folder of its own (a home folder, a drive's root). */
   | "folder"
+  /** The document is not open from a folder at all: a scratchpad, or an upload. */
+  | "no-folder"
   /** The user left pictures out. */
   | "off";
 
@@ -86,10 +88,12 @@ export type CopyPages =
   | { problem: "characters" | "other" | "not-checked" };
 
 export interface PreparedCopy {
-  /** Names this copy to `POST /api/pmd/copy/save`. */
+  /** Names this copy to `POST /api/pmd/copy/save` and `/text`. */
   token: string;
   /** The name it will be saved under, unless that is taken by then. */
   fileName: string;
+  /** Whether it can go beside the original. If not, the user says where. */
+  beside: boolean;
   report: Omit<CopyReport, "title">;
   /**
    * The picture files put in: each one's path below the document's folder, not
@@ -101,8 +105,6 @@ export interface PreparedCopy {
 
 /** Why no copy was made. */
 export type CopyRefusal =
-  /** The file is in Tandem's own folder, which an update replaces. */
-  | "installed"
   /** Nothing to put on a page. */
   | "empty"
   | "too-large"
@@ -119,7 +121,7 @@ export type SaveRefusal =
   | "gone"
   /** The document has changed since it was made. */
   | "changed"
-  /** The document is closed, so there is no folder to save beside. */
+  /** The document is closed. */
   | "closed"
   | "denied"
   | "full"
@@ -133,6 +135,5 @@ export interface SavedCopy {
   documentId: string | null;
 }
 
-/** Whether a copy can be made of an open document: a scratchpad or an upload has no folder. */
-export const canCopyAsPmd = (doc?: { format?: string; source?: "file" | "upload" }): boolean =>
-  doc?.format === "md" && doc.source === "file";
+/** Whether a copy can be made of an open document. */
+export const canCopyAsPmd = (doc?: { format?: string }): boolean => doc?.format === "md";

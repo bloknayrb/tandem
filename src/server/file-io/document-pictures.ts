@@ -55,7 +55,7 @@ export type ReadPicture = CopyPicture & { file?: string };
 export async function readDocumentPictures(request: PictureRequest): Promise<ReadPicture[]> {
   const { urls, signal, timeLimitMs = TIME_LIMIT_MS } = request;
   const folder = pictureFolder(path.dirname(request.filePath));
-  if (!folder) return urls.map((url) => ({ url, reason: "folder" }));
+  if (!folder) return leavePictures(urls, "folder");
   const late = AbortSignal.any([signal, AbortSignal.timeout(timeLimitMs)]);
   // A read that hangs is left behind.
   const outOfTime = new Promise<Answer>((resolve) => {
@@ -73,6 +73,21 @@ export async function readDocumentPictures(request: PictureRequest): Promise<Rea
     else out.push({ url, ...(await Promise.race([readOne(folder, url, budget), outOfTime])) });
   }
   return out;
+}
+
+/**
+ * No picture read, for a `reason` that is the document's. One whose address
+ * would be left out in any folder says that instead, or the user would move
+ * the document for nothing.
+ */
+export function leavePictures(
+  urls: readonly string[],
+  reason: "off" | "folder" | "no-folder",
+): { url: string; reason: PictureReason }[] {
+  return urls.map((url) => {
+    const place = reason === "off" ? null : picturePlace(url);
+    return { url, reason: place && "reason" in place ? place.reason : reason };
+  });
 }
 
 type Answer =

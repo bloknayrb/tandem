@@ -142,7 +142,7 @@ describe("AppDialogs hands each dialog its own values", () => {
     ],
     [
       "CommentsExportModal",
-      "<CommentsExportModal snapshot={docModals.commentsExport} {aiOff} openPaths={yjsSync.tabs.map((t) => t.filePath)} onClose={docModals.close} />",
+      "<CommentsExportModal snapshot={docModals.commentsExport} {aiOff} openPaths={openPaths()} onClose={docModals.close} />",
     ],
     ["FileOpenDialog", "<FileOpenDialog onClose={onCloseFileOpen} />"],
     [
@@ -155,6 +155,22 @@ describe("AppDialogs hands each dialog its own values", () => {
     ],
   ])("%s", (tag, mount) => {
     expect(mountOf(MARKUP, tag)).toBe(mount);
+  });
+
+  it("the .pmd copy gets its original's path and every open one's, and says what stays unsaved", () => {
+    expect(DIALOGS).toContain("const openPaths = () => yjsSync.tabs.map((t) => t.filePath);");
+    expect(DIALOGS.replace(/\s+/g, " ")).toContain(
+      "isScratchpadPath(original) && openPaths().includes(original) ?",
+    );
+    const mount = mountOf(MARKUP, "PmdCopyModal");
+    for (const prop of [
+      "filePath={tab.filePath}",
+      "openPaths={openPaths()}",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: the source's own template text
+      "${stillUnsaved(original)}",
+    ]) {
+      expect(mount).toContain(prop);
+    }
   });
 
   it("the only blocks are the .pmd copy's, the wizard's, the model window's and the file-open dialog's", () => {

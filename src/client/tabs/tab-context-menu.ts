@@ -55,7 +55,7 @@ export interface TabContextMenuRequest {
   canSave: boolean;
   /** True selects the fixed Save As label for the save leaf. */
   saveAs: boolean;
-  /** The clicked tab is a Markdown file on disk → a `.pmd` copy can be made of it. */
+  /** The clicked tab is a Markdown document → a `.pmd` copy can be made of it. */
   canCopyAsPmd: boolean;
   /** A live tab always has a display filename; false only for stale ids. */
   canCopyFileName: boolean;

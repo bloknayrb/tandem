@@ -111,9 +111,13 @@ const EXCLUDED: Record<string, string> = {
   "post API_PMD_COMMENTS":
     "Tandem's own window and an open .pmd only; driven in pmd-comments-save.test.ts",
   "post API_PMD_COPY":
-    "Tandem's own window and an open .md file only; driven in pmd-copy-route.test.ts",
+    "Tandem's own window and an open Markdown document only; driven in pmd-copy-route.test.ts",
   "post API_PMD_COPY_SAVE":
     "Tandem's own window only, and it takes a token and opens a new document; driven in pmd-copy-route.test.ts",
+  "post API_PMD_COPY_TEXT":
+    "Tandem's own window only, and it takes a token and changes nothing; driven in pmd-copy-route.test.ts",
+  "post API_PMD_COPY_OPEN":
+    "Tandem's own window only, and it opens a new document; driven in pmd-copy-route.test.ts",
   "post API_OPEN": "driven as the setup step: it opens the document every other route acts on",
   "post API_UPLOAD":
     "opens a second document from a multipart body; the open path is covered by API_OPEN",

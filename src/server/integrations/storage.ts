@@ -50,7 +50,7 @@ import {
  * `filePath`, and the `message` that embeds it, must not reach a response a
  * caller off-loopback could read: `GET /api/integrations/*` is reachable
  * off-loopback under a non-loopback bind, so `sendInternal` there builds its own
- * text (see CLAUDE.md's MCP/Server gotcha). The one deliberate exception is the
+ * text (see src/server/CLAUDE.md). The one deliberate exception is the
  * launcher's loopback-only, origin-gated POST routes, which return `message`
  * through `sendUnexpected` — see the note at `MAX_ERROR_DETAIL` in
  * `launcher/api-routes.ts`.

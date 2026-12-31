@@ -11,7 +11,8 @@ import {
   UNNAMED_REVIEWER,
 } from "../panels/comments-export";
 import { trapTab } from "../utils/focus-trap.js";
-import { type SaveExportOutcome, saveCommentsExport } from "../utils/save-comments-export";
+import type { NativeSave } from "../utils/native-save";
+import { saveCommentsExport } from "../utils/save-comments-export";
 import LiveRegion from "./LiveRegion.svelte";
 
 /**
@@ -116,7 +117,7 @@ async function copy() {
   }
 }
 
-function describe(outcome: SaveExportOutcome): { failed: boolean; message: string } | null {
+function describe(outcome: NativeSave): { failed: boolean; message: string } | null {
   if (outcome.kind === "cancelled") return null;
   if (outcome.kind === "failed") return { failed: true, message: outcome.message };
   return {

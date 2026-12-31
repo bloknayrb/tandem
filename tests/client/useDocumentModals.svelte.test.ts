@@ -84,10 +84,15 @@ describe("createDocumentModals", () => {
 
   it("says why no .pmd copy can be made of another kind of document", () => {
     const { state, modals, push } = setup();
-    state.tabs = [{ ...tab("a"), source: "upload" }, tab("b")];
+    state.tabs = [
+      { ...tab("a"), format: "txt" },
+      { ...tab("b"), source: "upload" },
+    ];
     modals.openPmdCopy("a");
     expect(modals.anyOpen).toBe(false);
-    expect(push.mock.calls[0][0].message).toContain("Only a Markdown file");
+    expect(push.mock.calls[0][0].message).toContain("Only a Markdown document");
+    modals.openPmdCopy("b");
+    expect(modals.pmdCopyTab?.id).toBe("b");
   });
 
   it("exports only the active document, which is the one it reads", () => {

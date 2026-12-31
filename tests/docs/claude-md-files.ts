@@ -6,8 +6,7 @@ import { join } from "node:path";
  * Every `CLAUDE.md` in the repository, repo-relative and forward-slashed.
  *
  * Since the root `CLAUDE.md` was slimmed (ADR-058, amended 2026-11-28), rules
- * live in colocated files too (`src/server/CLAUDE.md`, `src/client/CLAUDE.md`,
- * `tests/CLAUDE.md`). A test that asserts "no instruction file claims X" must
+ * live in each folder's own file too, and that set grows. A test that asserts "no instruction file claims X" must
  * scan all of them, or a claim moved out of the root passes vacuously.
  *
  * The set is `git ls-files` unioned with untracked-but-not-ignored files, the

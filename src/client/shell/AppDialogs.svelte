@@ -15,6 +15,7 @@
  * where they are used; never destructure one, or its getters are read once.
  */
 import type { Editor as TiptapEditor } from "@tiptap/core";
+import { isScratchpadPath } from "../../shared/paths.js";
 import type { Annotation } from "../../shared/types.js";
 import { generateNotificationId } from "../../shared/utils";
 import { triggerSave } from "../actions/builtin.svelte";
@@ -133,6 +134,14 @@ let {
   onContextMenuClosed: () => void;
 } = $props();
 
+const openPaths = () => yjsSync.tabs.map((t) => t.filePath);
+
+/** Said of a scratchpad copied, unless it was closed or saved meanwhile. */
+const stillUnsaved = (original: string) =>
+  isScratchpadPath(original) && openPaths().includes(original)
+    ? " The scratchpad is still open, and it still isn't saved."
+    : "";
+
 const sayCopy = (severity: "info" | "warning", message: string) =>
   notifications.push({
     id: generateNotificationId(),
@@ -184,7 +193,7 @@ const sayCopy = (severity: "info" | "warning", message: string) =>
 <CommentsExportModal
   snapshot={docModals.commentsExport}
   {aiOff}
-  openPaths={yjsSync.tabs.map((t) => t.filePath)}
+  openPaths={openPaths()}
   onClose={docModals.close}
 />
 
@@ -193,10 +202,15 @@ const sayCopy = (severity: "info" | "warning", message: string) =>
   <PmdCopyModal
     documentId={tab.id}
     fileName={tab.fileName}
+    filePath={tab.filePath}
+    openPaths={openPaths()}
     ydoc={tab.ydoc}
     onClose={docModals.close}
-    onSaved={(fileName) =>
-      sayCopy("info", `Saved a copy as ${fileName}; it is open in a new tab.`)}
+    onSaved={(fileName, original) =>
+      sayCopy(
+        "info",
+        `Saved a copy as ${fileName}; it is open in a new tab.${stillUnsaved(original)}`,
+      )}
     onProblem={(message) => sayCopy("warning", message)}
   />
 {/if}
