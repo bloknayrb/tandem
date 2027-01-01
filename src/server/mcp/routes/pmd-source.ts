@@ -48,7 +48,7 @@ function refuse(res: Response, err: unknown): void {
 
 export function makePmdSourceHandler(policy: OwnWindowPolicy | undefined) {
   return async (req: Request, res: Response): Promise<void> => {
-    const entry = front(req, res, policy);
+    const entry = front(req, res, policy, PMD_SOURCE_OWN_WINDOW_MESSAGE);
     if (!entry) return;
     try {
       res.json(await readPmdSource(entry));

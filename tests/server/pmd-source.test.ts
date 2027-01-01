@@ -35,6 +35,7 @@ import {
   readPmdSource,
 } from "../../src/server/documents/pmd-source.js";
 import { getOpenDocs, type OpenDoc } from "../../src/server/documents/registry.js";
+import { acquireReloadGuard, releaseReloadGuard } from "../../src/server/documents/watcher.js";
 import * as docBackup from "../../src/server/file-io/doc-backup.js";
 import { docBackupSnapshotPath, listDocBackups } from "../../src/server/file-io/doc-backup.js";
 import * as fileIo from "../../src/server/file-io/index.js";
@@ -173,6 +174,22 @@ describe("applyPmdSource", () => {
       DocumentChangedError,
     );
     expect(blocks(d.doc)).toContain("Late: Last.");
+  });
+
+  it("keeps no copy for an apply it refuses, and says why in this view's words", async () => {
+    const d = await open();
+    d.type(1, "Typed: ");
+    const { revision } = await readPmdSource(d.entry);
+    expect(acquireReloadGuard(d.id)).toBe(true);
+    try {
+      await expect(applyPmdSource(d.entry, "All new.", revision)).rejects.toMatchObject({
+        label: "BUSY",
+        message: expect.stringContaining("Nothing was applied"),
+      });
+    } finally {
+      releaseReloadGuard(d.id);
+    }
+    expect(await listDocBackups(d.file, resolveAppDataDir())).toEqual([]);
   });
 
   it("refuses a line that would end the body", async () => {

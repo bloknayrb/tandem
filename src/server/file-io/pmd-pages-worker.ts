@@ -394,7 +394,7 @@ function checkReply(
   }
   const { info } = new PmdLayout(engine, prepared.text);
   const check = {
-    problems: stoppersInBody(prepared.container, info.problems),
+    problems: info.pages === 0 ? stoppersInBody(prepared.container, info.problems) : [],
     carriesFonts: carriesFonts(prepared.container),
   };
   return { id, ok: true, check };

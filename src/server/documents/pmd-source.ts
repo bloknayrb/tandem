@@ -222,15 +222,15 @@ async function dryRun(
 const applied = new WeakMap<Y.Doc, string>();
 
 /**
- * The unsaved edits an apply is about to replace, as the file a save would have
+ * The unsaved edits an apply replaced, as the file a save would have
  * made of them, in Version history. The editor's undo does not reach past a
  * replaced body, and a `.pmd` has no autosave, so nothing else holds them. Not
  * for a text that came from this view itself: Version history has room for three
- * such copies, and going back and forth would push out the one from before. A
+ * such copies, and going back and forth would push out the one from before. Nor
+ * for an apply that was refused, which is why it is written after the swap. A
  * failure does not stop the user's own edit, but they are told.
  */
 async function keepWhatWas(entry: OpenDoc, now: Reading): Promise<void> {
-  if (!isDirty(entry.id) || applied.get(now.doc) === now.source.revision) return;
   const { outcome } = await snapshotUnsavedEdits(entry.filePath, now.text, {
     appDataDir: resolveAppDataDir(),
   });
@@ -243,6 +243,21 @@ async function keepWhatWas(entry: OpenDoc, now: Reading): Promise<void> {
     dedupKey: `pmd-source-copy:${entry.id}`,
     timestamp: Date.now(),
   });
+}
+
+function swap(entry: OpenDoc, doc: Y.Doc, prepared: Prepared): void {
+  try {
+    // The same document by the same hand, so a field typed back gets its answer.
+    swapBody(entry.id, entry, doc, prepared, (run) => carryAnswers(doc, run), {});
+  } catch (err) {
+    // Worded for a restore.
+    const { code } = err as { code?: unknown };
+    if (code === "RELOAD_IN_PROGRESS") {
+      throw busy(`Tandem is reading this file again. ${NOTHING_APPLIED} Try again in a moment.`);
+    }
+    if (code !== "NO_DOCUMENT") throw err;
+    throw new PmdSourceRefusal("NO_DOCUMENT", 404, `This document was closed. ${NOTHING_APPLIED}`);
+  }
 }
 
 /**
@@ -265,14 +280,13 @@ export async function applyPmdSource(
   if (now.source.revision !== revision) throw new DocumentChangedError();
   const { prepared, source } = await dryRun(doc, now.diskText, markdown);
   if (source.revision === revision) return source;
-  const moved = () => readPendingConflict(doc) !== undefined || changesOf(doc) !== now.changes;
-  if (!moved()) await keepWhatWas(entry, now);
 
   // No await from here to the swap.
-  if (moved()) throw new DocumentChangedError();
-  // The same document by the same hand, so a field typed back gets its answer.
-  swapBody(entry.id, entry, doc, prepared, (swap) => carryAnswers(doc, swap), {});
+  if (readPendingConflict(doc) || changesOf(doc) !== now.changes) throw new DocumentChangedError();
+  const onlyHere = isDirty(entry.id) && applied.get(doc) !== now.source.revision;
+  swap(entry, doc, prepared);
   applied.set(doc, source.revision);
+  if (onlyHere) await keepWhatWas(entry, now);
   return source;
 }
 
@@ -298,9 +312,9 @@ export async function checkPmdSource(
   if (!doc) return unchecked;
   try {
     const diskText = await readDiskText(entry.filePath);
-    const check = await checkSource(diskText, markdown, keptAnswers(doc));
+    const check = await checkSource(entry.id, diskText, markdown, keptAnswers(doc));
     const code = MENDABLE.find((c) => c === check.problems[0]?.code);
-    if (!code || gone() || !(await mends(doc, diskText, markdown, code))) return check;
+    if (!code || gone() || !(await mends(entry.id, doc, diskText, markdown, code))) return check;
     return { ...check, mended: true };
   } catch (err) {
     if (err instanceof PmdPagesError || err instanceof PmdSourceRefusal) return unchecked;
@@ -314,6 +328,7 @@ export async function checkPmdSource(
  * true of, never for one that stands at every pause in the typing.
  */
 async function mends(
+  id: string,
   doc: Y.Doc,
   diskText: string,
   markdown: string,
@@ -322,7 +337,7 @@ async function mends(
   try {
     const { source } = await dryRun(doc, diskText, markdown);
     if (source.markdown === markdown) return false;
-    const after = await checkSource(diskText, source.markdown, keptAnswers(doc));
+    const after = await checkSource(id, diskText, source.markdown, keptAnswers(doc));
     return !after.problems.some((p) => p.code === code);
   } catch {
     // The text can't be applied as it is, and applying it says why.

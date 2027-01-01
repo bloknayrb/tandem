@@ -314,16 +314,18 @@ export async function layOutLive(
 
 /**
  * What stops the file `diskText` from having pages with `body` as its body
- * (the source view's text). Its time-outs are remembered like a
- * layout's, so text that takes too long is not laid out again and again.
+ * (the source view's text). Its time-outs are remembered for the open document
+ * `id`, not for the text: that is another at every pause in the typing, and each
+ * time-out takes the worker and its layouts with it.
  */
 export async function checkSource(
+  id: string,
   diskText: string,
   body: string,
   kept: readonly FormAnswer[],
 ): Promise<SourceCheck> {
   const reply = await timeLimited(
-    () => inputId("check", diskText, body, JSON.stringify(kept)),
+    () => inputId("check", id),
     () =>
       ask({ kind: "check", diskText, body, kept, maxBytes: MAX_FILE_SIZE }, LAYOUT_TIME_LIMIT_MS),
   );

@@ -335,17 +335,25 @@ async function settleText(): Promise<CommitOutcome> {
 
 /** Back to the document's own text: as it is now, or as it was last seen when that can't be read. */
 async function discard(): Promise<CommitOutcome> {
-  const dropped = currentMarkdown;
-  lockedMarkdown = dropped;
+  // Gone before the first wait: a save that waits for this, or a view of the
+  // document opened meanwhile, would apply text that is still here.
+  currentMarkdown = base?.markdown ?? "";
+  review = undefined;
+  kept = false;
+  onDraftChange(sourceDocumentId, null);
+  lockedMarkdown = currentMarkdown;
   saving = true;
   errorMessage = null;
   try {
     await waitForSync(provider, LOAD_SYNC_WAIT_MS);
-    base = await loadSource(sourceDocumentId, sourceFormat).catch(() => base);
-    currentMarkdown = base?.markdown ?? "";
-    review = undefined;
-    kept = false;
-    onDraftChange(sourceDocumentId, null, dropped);
+    const source = await loadSource(sourceDocumentId, sourceFormat);
+    base = source;
+    currentMarkdown = source.markdown;
+    return "applied";
+  } catch (err) {
+    const why = err instanceof Error ? err.message : "";
+    errorMessage =
+      `Your changes are discarded. This may not be the document's newest text, because Tandem couldn't read it again. ${why}`.trim();
     return "applied";
   } finally {
     saving = false;

@@ -164,21 +164,35 @@ describe("Discard changes", () => {
         TEXT,
       ),
     );
-    expect(props.onDraftChange).toHaveBeenLastCalledWith("doc", null, "Gone wrong.");
+    expect(props.onDraftChange).toHaveBeenLastCalledWith("doc", null);
     expect(asked.some((a) => a.method === "POST" && !a.path.endsWith("/check"))).toBe(false);
   });
 
   it("still puts back the text it had when the document can't be read, and the view goes on", async () => {
-    const { box, getByTestId, findByTestId, queryByTestId, props } = await view("pmd");
+    const { box, getByTestId, findByTestId, props } = await view("pmd");
     await fireEvent.input(box, { target: { value: "Gone wrong." } });
     vi.mocked(fetch).mockResolvedValueOnce(json({ error: "BUSY", message: "Busy." }, 503));
     await fireEvent.click(await findByTestId("source-view-discard-btn"));
     await waitFor(() => expect(box.value).toBe(TEXT));
     await waitFor(() => expect(document.activeElement).toBe(box));
     expect(box.readOnly).toBe(false);
-    expect(queryByTestId("source-view-error")).toBeNull();
+    expect(getByTestId("source-view-error").textContent).toMatch(/couldn't read it again\. Busy\./);
     await fireEvent.click(getByTestId("source-view-exit-btn"));
     await waitFor(() => expect(props.onExit).toHaveBeenCalled());
+  });
+
+  it("has dropped them before the document is read, for a save or a tab switch meanwhile", async () => {
+    const { box, findByTestId, props, unmount } = await view("pmd");
+    await fireEvent.input(box, { target: { value: "Gone wrong." } });
+    let answer: (r: Response) => void = () => {};
+    vi.mocked(fetch).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    await fireEvent.click(await findByTestId("source-view-discard-btn"));
+    await waitFor(() => expect(props.onDraftChange).toHaveBeenLastCalledWith("doc", null));
+    const saving = props.onCommandsChange.mock.calls[0][1].save("save");
+    unmount();
+    answer(json({ markdown: TEXT, revision: "r" }));
+    await saving;
+    expect(asked.some((a) => a.method === "POST" && !a.path.endsWith("/check"))).toBe(false);
   });
 
   it("keeps them when the user says no", async () => {
