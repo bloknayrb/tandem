@@ -15,6 +15,7 @@ import { blockKeys, ChangeLog, changedStarts, touchedRanges } from "./changed-bl
 import { type DecorationSpec, PE_BREAK } from "./decoration-specs.js";
 import {
   across,
+  columnTail,
   disturbersAcross,
   type Middle,
   middlePages,
@@ -359,6 +360,16 @@ function carried(
   if (paired !== before) placedMemo.set(paired, placed);
   const runs = nextRuns(tr, old, layout, flowing, placed, false);
   const starts = middleStarts(m, tr.doc);
+  const newTo = m.oldTo + m.delta;
+  const flowed =
+    [...old.flowing.values()].some((p) => p !== null && p >= m.from && p < m.oldTo) ||
+    [...flowing.values()].some((p) => p !== null && p >= m.from && p < newTo);
+  if (flowed) {
+    const hidden = new Set(collapsed);
+    const drawn = new Set(paired.map((b) => b.pos));
+    for (const p of flowing.values()) if (p !== null && !hidden.has(p)) drawn.add(p);
+    for (const pos of columnTail(m, tr.doc, drawn)) starts.add(pos);
+  }
   const set = old.decos.map(tr.mapping, tr.doc);
   const specs = layoutSpecs(tr.doc, layout.applied, flowing, collapsed, runs, paired, starts);
   const next: PageEditState = {

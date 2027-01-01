@@ -69,6 +69,7 @@ const SAMPLE_TESTS = [
 ]
   .map((f) => `samples: ${f} opens in the mode, places its words, and keeps typing in its block`)
   .concat(
+    "samples: a typed caption stays centred, and a first-column paragraph in its column",
     "samples: a click on a list opens the Text view with the caret in that list",
     "samples: a paragraph turned into a list opens the Text view with the caret in it",
   );

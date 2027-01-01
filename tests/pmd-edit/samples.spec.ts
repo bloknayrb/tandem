@@ -43,6 +43,64 @@ const SAMPLES: readonly { file: string; words: number }[] = [
   { file: "pmd/report.pmd", words: 43 },
 ];
 
+/**
+ * Where the block holding `marker` is drawn, in client px from the page's
+ * left: its text's left and right, its text's top and the bottom of the text
+ * of the nearest drawn block before it, and the body's left margin (the
+ * smallest start of a paired block's text). Run in the page.
+ */
+function typedPlace(marker: string) {
+  const root = document.querySelector(".pmd-pe-on");
+  if (!root) return null;
+  const box = root.getBoundingClientRect();
+  const kids = [...root.children];
+  const textRects = (el: Element) => {
+    const out: DOMRect[] = [];
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const r = document.createRange();
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      r.selectNodeContents(n);
+      for (const x of r.getClientRects()) if (x.width > 0 && x.height > 0) out.push(x);
+    }
+    return out;
+  };
+  const at = kids.findIndex((k) => k.textContent?.includes(marker));
+  if (at < 0) return null;
+  const own = textRects(kids[at]);
+  let prevBottom = Number.NEGATIVE_INFINITY;
+  for (let i = at - 1; i >= 0 && prevBottom === Number.NEGATIVE_INFINITY; i--) {
+    const rs = textRects(kids[i]);
+    if (rs.length > 0) prevBottom = Math.max(...rs.map((x) => x.bottom));
+  }
+  const paired = kids.filter(
+    (k) =>
+      k.querySelector(":scope > .pmd-pe-brk") &&
+      !k.classList.contains("pmd-pe-flow") &&
+      !k.classList.contains("pmd-pe-free"),
+  );
+  const bodyLeft = Math.min(...paired.flatMap((k) => textRects(k).map((x) => x.left - box.left)));
+  return {
+    left: Math.min(...own.map((x) => x.left)) - box.left,
+    right: Math.max(...own.map((x) => x.right)) - box.left,
+    top: Math.min(...own.map((x) => x.top)),
+    prevBottom,
+    bodyLeft,
+    width: box.width,
+    classes: kids[at].className,
+  };
+}
+
+/** Typed text stays inside the page's margins, and below the block before it (faults 1 and 2). */
+async function expectInPlace(page: import("@playwright/test").Page, marker: string) {
+  const p = await page.evaluate(typedPlace, marker);
+  expect(p, `a block holding ${marker}`).not.toBeNull();
+  const where = JSON.stringify(p);
+  expect(p!.left, where).toBeGreaterThanOrEqual(p!.bodyLeft - 2);
+  expect(p!.right, where).toBeLessThanOrEqual(p!.width - p!.bodyLeft + 2);
+  expect(p!.top, where).toBeGreaterThanOrEqual(p!.prevBottom - 2);
+  return p!;
+}
+
 let mcp: ReturnType<typeof newMcp>;
 let dir = "";
 
@@ -106,9 +164,51 @@ if (LEG === "msedge") {
         expect(blocks).toHaveLength(1);
         // Wherever End put the caret (a wrapped line's end), the rest is the block's own text.
         expect(blocks[0].replace(" zqx", "")).toBe(before);
+        await expectInPlace(page, "zqx");
+        // A paragraph made by Enter takes the column of the one before it (R18).
+        await page.keyboard.press("End");
+        await page.keyboard.press("Enter");
+        await page.keyboard.type("nqv");
+        await expectInPlace(page, "nqv");
+        // Taken back out, so the layout after is the one the typing alone makes.
+        for (let i = 0; i < 4; i++) await page.keyboard.press("Backspace");
         await settle(page, 30_000);
         await placed();
       });
+
+    test("samples: a typed caption stays centred, and a first-column paragraph in its column", async ({
+      page,
+    }) => {
+      test.setTimeout(90_000);
+      const copy = path.join(dir, "2-garden-newsletter.pmd");
+      fs.copyFileSync(path.join(FIXTURES, "pmd-samples/2-garden-newsletter.pmd"), copy);
+      await openSample(mcp, copy);
+      await page.goto("/");
+      await enterMode(page);
+      await settle(page, 30_000);
+      const typeAtEnd = async (starts: string, marker: string) => {
+        const block = page.locator(DRAWN_P).filter({ hasText: starts }).first();
+        await block.scrollIntoViewIfNeeded();
+        await block.click();
+        // The block's very end, not its line's: the editor's own command.
+        await page.evaluate(() => {
+          // biome-ignore lint/suspicious/noExplicitAny: the Tiptap editor on its own element
+          const ed = (document.querySelector(".ProseMirror") as any)?.editor;
+          const $h = ed.state.selection.$head;
+          ed.commands.setTextSelection($h.end()); // selection-ok: the test's caret at its block's end
+        });
+        await page.keyboard.type(marker);
+        await expect(page.locator(".pmd-pe-on")).toHaveCount(1);
+        return expectInPlace(page, marker.trim());
+      };
+      const caption = await typeAtEnd("What we picked in 2026", " zqc");
+      expect(caption.classes).toContain("pmd-pe-flow");
+      expect(Math.abs((caption.left + caption.right) / 2 - caption.width / 2)).toBeLessThanOrEqual(
+        3,
+      );
+      const column = await typeAtEnd("The spring was wet", " zqs");
+      expect(column.right, JSON.stringify(column)).toBeLessThanOrEqual(column.width / 2 + 2);
+    });
 
     test("samples: a click on a list opens the Text view with the caret in that list", async ({
       page,

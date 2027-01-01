@@ -24,6 +24,7 @@ import type { ModelBlock } from "../../../shared/pmd/page-model.js";
 import { readBack } from "../../../shared/pmd/page-readback.js";
 import { PE_MARK } from "./decoration-specs.js";
 import type { BlockDesc, DescState } from "./descs.js";
+import { bodyLeftOf, centredBlock, flowLengths } from "./flow-lengths.js";
 import { type BlockLengths, pageSheetText } from "./page-sheet.js";
 import { probeScale, probeWholePixel, WholePixelAdvances } from "./probes.js";
 import {
@@ -52,6 +53,8 @@ export interface PassGeometry {
   pageGap: number;
   /** The CSS zoom the lengths snap at (1 under a device pixel ratio). */
   snapZoom: number;
+  /** The page's width, CSS px: without it no block gets flow lengths (`flow-lengths.ts`). */
+  pageWidth?: number;
 }
 
 /** A block's lengths while a pass writes them, kept by the plugin between passes. */
@@ -334,6 +337,21 @@ export function runPass(
     return Math.max(w, Number.isNaN(miss) ? Number.POSITIVE_INFINITY : miss);
   }, 0);
   const stale = staleKept(read, blocks, fresh, scope.judgeKept, startMiss);
+  // Where each block measured here goes if it flows: read now, written with
+  // its page's rules below, so the keystroke that unpairs it writes no sheet.
+  const pageWidth = geo.pageWidth;
+  if (pageWidth !== undefined) {
+    const bodyLeft = bodyLeftOf(blocks.map((b) => b.model));
+    blocks.forEach((b, bi) => {
+      if (!fresh[bi]) return;
+      const rights = b.model.lines.map(
+        (l, li) => wordRect(bi, li, l.words.length - 1).right - content.left / scale,
+      );
+      const centred = centredBlock(b.desc?.el ?? view.nodeDOM(b.pos));
+      const flow = flowLengths(b.model, rights, bodyLeft, pageWidth, centred);
+      if (flow) lengths[bi].flow = flow;
+    });
+  }
   const baseline = (() => {
     const lines = vLines(read);
     const at = lines.map((l, i) => ({ ...l, pos: blocks[read[i].block].pos }));
@@ -345,9 +363,9 @@ export function runPass(
     lengths[i].wants = wantsOf(b.model);
   });
   const sheets = changed.size > 0 ? pageSheets() : new Map<number, string>();
-  if (scope.scratch && changed.size > 0) {
+  if (changed.size > 0) {
     write(sheets);
-    scope.scratch("");
+    scope.scratch?.("");
   }
   return {
     sheets,

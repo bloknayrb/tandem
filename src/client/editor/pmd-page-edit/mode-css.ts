@@ -5,15 +5,21 @@
 
 import { childSelector } from "../../../shared/pmd/page-css.js";
 import { PMD_PAGE_INK } from "../../utils/colors.js";
+import { PE_FLOW, PE_FREE } from "./decoration-specs.js";
 import { DRAWN as DRAWN_SEL, PAIRED as PAIRED_SEL, PE_ON } from "./page-sheet.js";
 
 /** The part after `.pmd-pe-on>` of a child selector. */
 const tail = (sel: Parameters<typeof childSelector>[1]) =>
   childSelector(PE_ON, sel).slice(PE_ON.length + 2);
 
-/** A paired or flowing top-level block; any other (free, collapsed, a widget); a paired one. */
+/**
+ * A paired or flowing top-level block; collapsed or a widget (neither drawn
+ * nor free); a paired one.
+ */
 export const DRAWN = tail(DRAWN_SEL);
-export const NOT_DRAWN = tail({ not: DRAWN_SEL.is });
+export const NOT_DRAWN = tail({
+  not: { classes: [...DRAWN_SEL.is.classes, PE_FREE], has: DRAWN_SEL.is.has },
+});
 export const PAIRED = tail(PAIRED_SEL);
 
 /**
@@ -44,12 +50,21 @@ export const MODE_CSS = `
 .${PE_ON} > .is-empty::before { content: none !important; }
 .${PE_ON} > ${NOT_DRAWN} { margin: 0 !important; padding: 0 !important; }
 .${PE_ON} > ${DRAWN} {
-  margin-left: 0 !important; margin-right: 0 !important; margin-bottom: 0 !important;
+  margin-right: 0 !important; margin-bottom: 0 !important;
   padding: 0 !important;
   /* The glyphs' own advances: no heading tracking from the editor or a theme
      (the gaps carry their own letter-spacing, on their own characters). */
   letter-spacing: 0 !important; word-spacing: normal !important;
 }
+.${PE_ON} > ${PAIRED} { margin-left: 0 !important; }
+/* A flowing block's column and a free block's come from the page sheets
+   (\`-f\`, \`-c\`, flow-lengths.ts), so their left margin is not forced; with
+   no such class they start at the page's left, as before. */
+.${PE_ON} > .${PE_FREE} {
+  margin-top: 0 !important; margin-right: 0 !important; margin-bottom: 0 !important;
+  padding: 0 !important;
+}
+.${PE_ON} > :where(.${PE_FLOW}, .${PE_FREE}) { margin-left: 0; }
 /* A paired block's first line is placed by its spacer, which cannot go below
    zero: the editor's own top margin (a heading's 1.8em) would push it down. */
 .${PE_ON} > ${PAIRED} { margin-top: 0 !important; }

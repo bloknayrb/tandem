@@ -132,6 +132,24 @@ export function middleStarts(m: Middle, doc: PmNode): Set<number> {
 }
 
 /**
+ * The free textblocks right after the middle, up to the next paired or
+ * flowing block (`drawn`, new starts): each takes its column from the drawn
+ * block before it (`layoutSpecs`), which may now be another when a flowing
+ * block in the middle was joined or split. The caller asks only when the
+ * middle held a flowing block, before or after.
+ */
+export function columnTail(m: Middle, doc: PmNode, drawn: ReadonlySet<number>): number[] {
+  const out: number[] = [];
+  let pos = m.oldTo + m.delta;
+  for (let i = m.newEnd; i < doc.childCount && !drawn.has(pos); i++) {
+    const node = doc.child(i);
+    if (node.isTextblock) out.push(pos);
+    pos += node.nodeSize;
+  }
+  return out;
+}
+
+/**
  * The page the middle's blocks lie on, old or new (none is paired, and the
  * paired blocks around them are the same): the last page of the paired block
  * before, or the first of the one after when none comes before, as

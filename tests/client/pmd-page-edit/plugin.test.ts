@@ -163,6 +163,8 @@ describe("pmdPageEditPlugin", () => {
     const kinds = {
       paired: block("", PE_BREAK),
       flow: block(PE_FLOW),
+      // A flowing block keeps line 0's spacer (faults 1 and 2): drawn, never paired.
+      flowSpaced: block(PE_FLOW, PE_BREAK),
       free: block(PE_FREE),
       collapsed: block(""),
       widget: block("ProseMirror-widget"),
@@ -175,9 +177,10 @@ describe("pmdPageEditPlugin", () => {
       Object.entries({ ...kinds, wrapped })
         .filter(([, el]) => el.matches(`.${PE_ON} > ${sel}`))
         .map(([k]) => k);
-    expect(reach(DRAWN)).toEqual(["paired", "flow", "wrapped"]);
+    expect(reach(DRAWN)).toEqual(["paired", "flow", "flowSpaced", "wrapped"]);
     expect(reach(PAIRED)).toEqual(["paired", "wrapped"]);
-    expect(reach(NOT_DRAWN)).toEqual(["free", "collapsed", "widget"]);
+    // A free block has resets of its own, with no left margin forced (R22).
+    expect(reach(NOT_DRAWN)).toEqual(["collapsed", "widget"]);
   });
 
   it("an edited block flows the browser's way; the other stays paired", () => {

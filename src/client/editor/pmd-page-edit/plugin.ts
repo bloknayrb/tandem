@@ -532,7 +532,12 @@ class PageEditView {
       layout.applied,
       `${scaleKey(snapZoom)}|${u.width}|${u.height}|${u.gap}`,
     );
-    const geo: PassGeometry = { pageHeight: u.height, pageGap: u.gap, snapZoom };
+    const geo: PassGeometry = {
+      pageHeight: u.height,
+      pageGap: u.gap,
+      snapZoom,
+      pageWidth: u.width,
+    };
     try {
       const paired = pairedBlocks(view.state.doc, layout.applied);
       const descs = blockDescs(view);

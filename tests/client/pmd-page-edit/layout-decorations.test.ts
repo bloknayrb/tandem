@@ -6,6 +6,7 @@ import { PE_FREE } from "../../../src/client/editor/pmd-page-edit/decoration-spe
 import {
   type AppliedLayout,
   layoutSpecs,
+  leadOf,
   mapRuns,
   modelsFor,
   PE_FLOW,
@@ -13,6 +14,7 @@ import {
   toDecorationSet,
   topBlocks,
 } from "../../../src/client/editor/pmd-page-edit/layout-decorations";
+import { columnClass, flowClass } from "../../../src/client/editor/pmd-page-edit/page-sheet";
 import { type PmNodeLike, type RunBlock, textOfNode } from "../../../src/client/utils/pmd-runs";
 
 const editors: Editor[] = [];
@@ -110,8 +112,9 @@ describe("layoutSpecs", () => {
     const applied = apply(e);
     const specs = layoutSpecs(e.state.doc, applied, new Map());
     const nodes = specs.filter((s) => s.type === "node");
+    // A new textblock takes the column of the paired block before it (R18).
     expect(nodes.map((n) => [n.from, n.classes])).toEqual([
-      [topBlocks(e.state.doc)[2].pos, [PE_FREE]],
+      [topBlocks(e.state.doc)[2].pos, [PE_FREE, columnClass(prefixOf(applied, 1) as string)]],
     ]);
     // Paired blocks still get their pieces.
     expect(specs.some((s) => s.type === "inline" && s.from < topBlocks(e.state.doc)[1].pos)).toBe(
@@ -131,12 +134,51 @@ describe("layoutSpecs", () => {
     ]);
     const specs = layoutSpecs(e.state.doc, applied, flowing);
     const atSecond = specs.filter((s) => (s.type === "widget" ? s.at : s.from) >= second);
-    expect(atSecond.some((s) => s.type === "node" && s.classes.includes(PE_FLOW))).toBe(true);
-    expect(atSecond.every((s) => s.kind === "run" || s.kind === "block")).toBe(true);
+    const prefix = prefixOf(applied, 1) as string;
+    expect(
+      atSecond.some(
+        (s) =>
+          s.type === "node" && s.classes.includes(PE_FLOW) && s.classes.includes(flowClass(prefix)),
+      ),
+    ).toBe(true);
+    expect(
+      atSecond.every((s) => s.kind === "run" || s.kind === "block" || s.kind === "break"),
+    ).toBe(true);
+    // Line 0's spacer only, kept at its height: the block stays where its first line was.
+    const breaks = atSecond.filter((s) => s.kind === "break");
+    expect(breaks.map((s) => s.type === "widget" && [s.key, s.at])).toEqual([
+      [`${prefix}-s0`, second + 1],
+    ]);
     // The first block is untouched and still fully drawn.
     expect(specs.some((s) => s.type === "inline" && s.kind === "gap" && s.from < second)).toBe(
       true,
     );
+  });
+
+  it("a joined block gets one spacer and one flow class, from the prefix placed first (R17)", () => {
+    const e = editor("<p>one two</p><p>three four</p>");
+    const applied = apply(e);
+    const a = prefixOf(applied, 0) as string;
+    const b = prefixOf(applied, 1) as string;
+    expect(leadOf(applied, [b, a])).toBe(a);
+    // Joined by Backspace: both prefixes now flow at the first block.
+    const second = topBlocks(e.state.doc)[1].pos;
+    e.commands.deleteRange({ from: second - 1, to: second + 1 });
+    const first = topBlocks(e.state.doc)[0].pos;
+    const specs = layoutSpecs(
+      e.state.doc,
+      applied,
+      new Map([
+        [a, first],
+        [b, first],
+      ]),
+    );
+    const breaks = specs.filter((s) => s.kind === "break");
+    expect(breaks.map((s) => s.type === "widget" && s.key)).toEqual([`${a}-s0`]);
+    const flowNodes = specs.filter(
+      (s) => s.type === "node" && s.classes.some((c) => c.endsWith("-f")),
+    );
+    expect(flowNodes.map((s) => s.type === "node" && s.classes)).toEqual([[PE_FLOW, flowClass(a)]]);
   });
 
   it("a collapsed block a flowing start mapped onto stays collapsed", () => {

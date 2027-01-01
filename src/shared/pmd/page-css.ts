@@ -34,7 +34,15 @@ export type CssKind =
   /** A block the applied layout could not place: its text collapsed, the drawing shows it. */
   | "collapsed"
   /** The editor's own box in the mode: the pages' width and their total height. */
-  | "frame";
+  | "frame"
+  /**
+   * A once-paired block in browser flow (`-f`), or a new block after it
+   * (`-c`, column only): its column, first-line indent and line pitch as it
+   * was last laid out, so typed text stays inside the page until the next
+   * layout. `margin-top` lifts the block by what its taller line box adds
+   * above the first baseline.
+   */
+  | "flow";
 
 export const CSS_ALLOWED: Readonly<Record<CssKind, readonly string[]>> = {
   run: [
@@ -56,6 +64,7 @@ export const CSS_ALLOWED: Readonly<Record<CssKind, readonly string[]>> = {
   mark: ["display", "width", "height"],
   collapsed: ["height", "overflow", "contain"],
   frame: ["width", "min-height"],
+  flow: ["margin-inline-start", "width", "text-indent", "line-height", "margin-top"],
 };
 
 /** Never allowed on any kind: each moves a box without moving its line. */
@@ -163,6 +172,37 @@ export function collapsedCss(): Declarations {
     ["height", "0"],
     ["overflow", "clip"],
     ["contain", "strict"],
+  ];
+}
+
+/** A flowing block's place in its column (`flow-lengths.ts` works the values out). */
+export interface FlowBox {
+  /** The column's left, CSS px from the page's left. */
+  left: number;
+  width: number;
+  /** Line 0's start less the column's left; 0 for a centred block. */
+  indent: number;
+  lineHeight: number;
+  /** How far the taller line box pushes line 0's baseline down: the block is lifted by it. */
+  lift: number;
+}
+
+/** The column alone, for a block made after a flowing or paired one. */
+export function columnCss(f: Pick<FlowBox, "left" | "width">): Declarations {
+  if (!(f.width > 0)) throw new RangeError("bad column");
+  return [
+    ["margin-inline-start", px(f.left)],
+    ["width", px(f.width)],
+  ];
+}
+
+export function flowCss(f: FlowBox): Declarations {
+  if (!(f.lineHeight > 0) || f.lift < 0) throw new RangeError("bad flow");
+  return [
+    ...columnCss(f),
+    ["text-indent", px(f.indent)],
+    ["line-height", px(f.lineHeight)],
+    ["margin-top", px(-f.lift)],
   ];
 }
 
