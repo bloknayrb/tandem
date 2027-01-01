@@ -141,6 +141,30 @@ describe("source that would leave the paragraph is joined to the line above", ()
   });
 });
 
+describe("Shift+Enter at the end of a wrapped line", () => {
+  it.each<[PhrasingContent[], string]>([
+    [[text("One"), BR, text("\ntwo.")], "One\\\n\\\ntwo.\n"],
+    [[text("One"), BR, text("\n"), source("<kbd>"), text("x")], "One\\\n\\\n<kbd>x\n"],
+    [[text("One"), BR, text("\n"), source("[^1]")], "One\\\n\\\n[^1]\n"],
+    [[text("One"), BR, text("\n"), bold(text("two"))], "One\\\n\\\n**two**\n"],
+    [[bold(text("One")), BR, bold(text("\ntwo"))], "**One\\\n\\\ntwo**\n"],
+    [[text("One"), BR, bold(text("\ntwo"))], "One\\\n\\\n**two**\n"],
+  ])("%j", (children, saved) => {
+    expect(written(treeOf(...children))).toBe(saved);
+    const [before, after] = [treeOf(...children), yDocToMdast(open(saved))].map((tree) => {
+      const doc = new Y.Doc();
+      mdastToYDoc(doc, tree);
+      return extractText(doc);
+    });
+    expect(after).toHaveLength(before.length);
+    expect(save(saved)).toBe(saved);
+  });
+
+  it("an empty line in plain text still comes back as two paragraphs", () => {
+    expect(written(treeOf(text("a\n\nb")))).toBe("a\n\nb\n");
+  });
+});
+
 describe("a hard break that cannot be one leaves a space, not a backslash", () => {
   it.each<[string, PhrasingContent[], string]>([
     ["at the end", [text("a"), BR], "a&#x20;\n"],

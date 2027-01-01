@@ -1166,10 +1166,21 @@ function deltaToPhrasingContent(el: Y.XmlElement, inCell = false): PhrasingConte
  * widening a mark across it would ADD formatting rather than preserve it.
  */
 function inheritBreakMarks(segments: Segment[]): Segment[] {
+  // In a row of breaks the neighbours are what stands around the row.
+  const bare = (seg: Segment): boolean => seg.text === null && seg.marks.size === 0;
+  const after: (Segment | undefined)[] = [];
+  let beside: Segment | undefined;
+  for (let i = segments.length - 1; i >= 0; i--) {
+    after[i] = beside;
+    if (!bare(segments[i])) beside = segments[i];
+  }
+  let prev: Segment | undefined;
   return segments.map((seg, i) => {
-    if (seg.text !== null || seg.marks.size > 0) return seg;
-    const prev = segments[i - 1];
-    const next = segments[i + 1];
+    if (!bare(seg)) {
+      prev = seg;
+      return seg;
+    }
+    const next = after[i];
     if (!prev || !next) return seg;
 
     const nextKeys = new Set([...next.marks].map(([n, v]) => markKey(n, v)));
