@@ -132,6 +132,17 @@ describe("update lock", () => {
     expect(ready.mock.calls).toEqual([[{ attempt: 2, synced: false }]]);
   });
 
+  it("answers on time when the window hung during the pause", async () => {
+    type();
+    stopping(15);
+    await vi.advanceTimersByTimeAsync(100);
+    vi.setSystemTime(Date.now() + 2000);
+    await vi.advanceTimersByTimeAsync(2300); // 4.4 s since the desktop side asked
+    expect(ready).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(ready.mock.calls).toEqual([[{ attempt: 15, synced: false }]]);
+  });
+
   it("stops keys and, after the settle, other input, until a failed install", async () => {
     expect(reaches(input("keydown"))).toBe(true);
     await stopped(3);

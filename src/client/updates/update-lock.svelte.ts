@@ -104,9 +104,11 @@ export function installUpdateLock(deps: UpdateLockDeps = {}): () => void {
 
   async function stop(attempt: number): Promise<void> {
     current = attempt;
+    const latest = Date.now() + GRACE_LIMIT_MS + SEND_LIMIT_MS;
     await pauseInTyping();
     if (current !== attempt) return;
-    const deadline = Date.now() + SEND_LIMIT_MS;
+    // A busy window can stretch the pause past its limit; the answer stays on time.
+    const deadline = Math.min(Date.now() + SEND_LIMIT_MS, latest);
     phase = "settling";
     await sleep(SETTLE_MS);
     if (current !== attempt) return;
