@@ -281,7 +281,8 @@ class Search {
         .map(({ filePath, shown, opens }) => ({ filePath, shown, opens })),
       folder: path.basename(root) || root,
       topOnly,
-      cut: this.cut || found.length > MAX_MATCHES,
+      cut: this.cut,
+      more: found.length > MAX_MATCHES,
       unread: this.#unread,
     };
   }

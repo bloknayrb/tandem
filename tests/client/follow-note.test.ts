@@ -12,7 +12,15 @@ const answers = (body: unknown) =>
 const note = (shown: string, opens = true) => ({ filePath: `/v/${shown}`, shown, opens });
 const found = (more: Partial<FoundNotes>) =>
   answers({
-    data: { matches: [], folder: "v", topOnly: false, cut: false, unread: false, ...more },
+    data: {
+      matches: [],
+      folder: "v",
+      topOnly: false,
+      cut: false,
+      more: false,
+      unread: false,
+      ...more,
+    },
   });
 const said = async () => {
   const r = await lookUpNote("d", " Plan #Top");
@@ -48,7 +56,7 @@ describe("lookUpNote", () => {
     answers({ error: "CANNOT_FIND", reason: "no-folder" });
     expect(await said()).toContain("Save this document in a folder");
     answers({ error: "CANNOT_FIND", reason: "busy" });
-    expect(await said()).toContain("still looking");
+    expect(await said()).toContain("still waiting");
     answers({ error: "FORBIDDEN", reason: "toString" });
     expect(await said()).toContain("couldn't look for the note");
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("down")));

@@ -81,6 +81,11 @@ describe("scanWikilinks", () => {
     (s) => expect(targets(s)).toEqual([]),
   );
 
+  it("takes a name only as long as one that can be looked up", () => {
+    expect(targets(`[[${"n".repeat(1024)}]]`)).toHaveLength(1);
+    expect(targets(`[[${"n".repeat(1025)}]]`)).toEqual([]);
+  });
+
   it("reads a long run of brackets once", () => {
     const started = performance.now();
     scanWikilinks("[[".repeat(200_000));
@@ -226,6 +231,16 @@ describe("following", () => {
     expect(editor.state.selection.from).toBe(2);
     // One press, one click.
     expect(wikilinkClicked(editor.view, click())).toBeNull();
+  });
+
+  it("leaves no caret in the link when words were selected before the click", () => {
+    const { editor, texts } = open([para("a [[Note]] b"), end]);
+    editor.commands.setTextSelection({ from: 1, to: 2 });
+    press(editor, ".wikilink");
+    editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 7)));
+    expect(wikilinkClicked(editor.view, click())).toBe("Note");
+    expect(editor.state.selection.empty && editor.state.selection.from).toBe(2);
+    expect(texts(".wikilink-source")).toEqual([]);
   });
 
   it("leaves a drag, a Shift+click, and a click elsewhere alone", () => {

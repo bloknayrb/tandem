@@ -159,7 +159,14 @@ describe("createDocumentModals", () => {
           }
           await gate;
           const matches = notes.map(note);
-          const data = { matches, folder: "v", topOnly: false, cut: false, unread: false };
+          const data = {
+            matches,
+            folder: "v",
+            topOnly: false,
+            cut: false,
+            more: false,
+            unread: false,
+          };
           return new Response(JSON.stringify({ data }), { status: 200 });
         }),
       );
@@ -181,6 +188,27 @@ describe("createDocumentModals", () => {
       serve([]);
       await modals.followNote("a", "Gone");
       expect(push.mock.calls.at(-1)?.[0].message).toContain("no note called “Gone”");
+    });
+
+    it("looks up a double-clicked link once, and lets another link take over", async () => {
+      const { modals, push } = setup();
+      let answer = () => {};
+      const opened = serve(["Note.md"], new Promise((r) => (answer = r)));
+      const lookups = () =>
+        vi
+          .mocked(fetch)
+          .mock.calls.filter(([url]) => String(url).endsWith("/find-note"))
+          .map(([, init]) => JSON.parse(String(init?.body)).target);
+      const follow = [modals.followNote("a", "One"), modals.followNote("a", "One")];
+      await vi.waitFor(() => expect(lookups()).toEqual(["One"]));
+      follow.push(modals.followNote("a", "Two"), modals.followNote("a", "Two"));
+      answer();
+      await Promise.all(follow);
+      expect(lookups()).toEqual(["One", "Two"]);
+      expect(opened).toEqual(["/v/Note.md"]);
+      await modals.followNote("a", "Two");
+      expect(lookups()).toEqual(["One", "Two", "Two"]);
+      expect(push).not.toHaveBeenCalled();
     });
 
     it("drops an answer that comes after the user went elsewhere", async () => {

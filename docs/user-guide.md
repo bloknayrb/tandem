@@ -128,7 +128,7 @@ Clicking a link to a web page opens it in your default browser. A relative link 
 In a Markdown file, `[[Note]]` is a link to the note called `Note.md`, as in Obsidian. `[[Note|other words]]` shows the other words, and `[[Folder/Note]]` says which folder. Click one to open the note in a tab. Move the caret into it with the arrow keys to edit its source; then `Ctrl+click` or `Alt+Enter` follows it.
 
 - Tandem looks in the folder that holds an `.obsidian` folder, if this document is somewhere inside one, and otherwise in the document's own folder and the folders inside it. It reads only the names of files, not what is in them, and only when you follow a link. It doesn't look in hidden folders, or through shortcuts and links to other folders.
-- If several notes have that name, Tandem asks which one. If none does, it says where it looked.
+- If several notes have that name, Tandem asks which one, unless one is exactly where the link says, counted from the top of the folder: with a `Note.md` at the top, `[[Note]]` means that one, as in Obsidian. If none does, it says where it looked.
 - In your home folder, or at the top of a drive, it looks only at the files directly there. A drive with an `.obsidian` folder at its top is searched.
 - `[[Note#Heading]]` opens the note at its top. `[[#Heading]]` and `![[embeds]]` are shown as text, and so are links in a note's properties.
 

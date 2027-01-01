@@ -59,6 +59,10 @@ export function createDocumentModals(deps: DocumentModalsDeps) {
     });
   }
 
+  /** The link being followed, and the lookup under way: the server does one per folder at a time. */
+  let following: string | null = null;
+  let looking: Promise<unknown> = Promise.resolve();
+
   async function openFound(note: NoteMatch): Promise<void> {
     const problem = await openNote(note);
     if (problem) say(`note-link:${note.filePath}`, "warning", problem);
@@ -163,15 +167,26 @@ export function createDocumentModals(deps: DocumentModalsDeps) {
 
     /**
      * Follow a `[[link]]` in the document on screen. An answer that comes after
-     * the user has gone to another document, or opened a window, is dropped.
+     * the user has gone to another document, or opened a window, is dropped. So
+     * is the second press of a double-click. Another link takes over from one
+     * still being looked up.
      */
     async followNote(documentId: string, target: string): Promise<void> {
-      if (unavailable()) return;
-      const answer = await lookUpNote(documentId, target);
-      if (unavailable() || documentId !== deps.getActiveTabId()) return;
-      if (answer.kind === "one") await openFound(answer.note);
-      else if (answer.kind === "none") say(`note-link:${target}`, "warning", answer.message);
-      else open = { kind: "note-choice", documentId, target, found: answer.found };
+      const link = JSON.stringify([documentId, target]);
+      if (unavailable() || following === link) return;
+      following = link;
+      await looking;
+      if (following !== link) return;
+      const lookup = lookUpNote(documentId, target);
+      looking = lookup;
+      const answer = await lookup;
+      if (following !== link) return;
+      if (!unavailable() && documentId === deps.getActiveTabId()) {
+        if (answer.kind === "one") await openFound(answer.note);
+        else if (answer.kind === "none") say(`note-link:${target}`, "warning", answer.message);
+        else open = { kind: "note-choice", documentId, target, found: answer.found };
+      }
+      if (following === link) following = null;
     },
 
     /** One of the notes offered. */

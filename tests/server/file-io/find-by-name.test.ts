@@ -269,7 +269,7 @@ describe("limits", () => {
     await put(...Array.from({ length: 21 }, (_, i) => `v/many/${i}/Same.md`));
     const many = await found("v/Me.md", "Same");
     expect(many.matches).toHaveLength(20);
-    expect(many.cut).toBe(true);
+    expect(many).toMatchObject({ cut: false, more: true });
   });
 
   it("answers in time from a drive that has gone, and holds up only so many", async () => {

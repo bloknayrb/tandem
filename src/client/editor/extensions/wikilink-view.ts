@@ -91,7 +91,7 @@ interface Press {
   x: number;
   y: number;
   doc: PmNode;
-  /** Where the caret was, when nothing was selected. */
+  /** Where the caret was, or the moving end of what was selected. */
   caret: number | null;
 }
 const presses = new WeakMap<EditorView, Press>();
@@ -191,8 +191,7 @@ export const WikilinkViewExtension = Extension.create<WikilinkViewOptions>({
                 x: e.clientX,
                 y: e.clientY,
                 doc,
-                caret:
-                  selection instanceof TextSelection && selection.empty ? selection.from : null,
+                caret: selection instanceof TextSelection ? selection.head : null,
               });
               return false;
             },

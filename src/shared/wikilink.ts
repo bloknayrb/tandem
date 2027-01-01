@@ -17,6 +17,9 @@ export interface WikilinkSpan {
   target: string;
 }
 
+/** The longest target that is a link. No path Windows, macOS, or Obsidian makes comes near it. */
+export const MAX_LINK_TARGET = 1024;
+
 /** Nothing in a name can be one of these, and leaving `[` out keeps a run of `[[[[` from being read over and over. */
 const LINK = /(!?)\[\[([^[\]\n|]+)(?:\|([^[\]\n]*))?\]\]/g;
 
@@ -30,6 +33,7 @@ export function scanWikilinks(text: string): WikilinkSpan[] {
   for (const m of text.matchAll(LINK)) {
     const [whole, bang, target, words] = m;
     if (bang || noteName(target) === "" || words?.trim() === "") continue;
+    if (target.length > MAX_LINK_TARGET) continue;
     const from = m.index;
     const to = from + whole.length;
     const targetFrom = from + 2;
@@ -54,9 +58,6 @@ export function noteName(target: string): string {
   return target.split("#", 1)[0].trim();
 }
 
-/** The longest target looked up. */
-export const MAX_LINK_TARGET = 1024;
-
 /** One file a link could mean. */
 export interface NoteMatch {
   filePath: string;
@@ -74,8 +75,10 @@ export interface FoundNotes {
   folder: string;
   /** Only files directly in it were looked at. */
   topOnly: boolean;
-  /** The search stopped early, or there are more matches than listed. */
+  /** The search stopped early. */
   cut: boolean;
+  /** More were found than are listed. */
+  more: boolean;
   /** Some folders could not be looked in. */
   unread: boolean;
 }

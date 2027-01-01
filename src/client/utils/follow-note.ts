@@ -25,7 +25,8 @@ const REFUSALS: Record<FindNoteRefusal, (name: string) => string> = {
   outside: (name) => `“${name}” isn't the name of a note in this document's folder.`,
   "no-folder": () =>
     "Save this document in a folder of your own first, so Tandem has somewhere to look.",
-  busy: () => "Tandem is still looking in this folder. Try again in a moment.",
+  busy: () =>
+    "Tandem is still waiting for a folder to answer an earlier search. Try again once it does.",
 };
 
 const NO_ANSWER = "Tandem couldn't look for the note just now. Try again.";

@@ -87,6 +87,8 @@ function onListKey(e: KeyboardEvent) {
     <p class="text" id="note-choice-why" data-testid="note-choice-why">
       {#if found.cut}
         Tandem stopped looking in {found.folder} early, so there may be more than these.
+      {:else if found.more}
+        {found.folder} has more notes with this name than these {found.matches.length}.
       {:else}
         {found.folder} has {found.matches.length} notes with this name.
       {/if}
