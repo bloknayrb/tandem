@@ -431,8 +431,10 @@ things that do change:
   become `-`; `_em_` becomes `*em*`; `1)` becomes `1.`; `~~~` fences become backtick
   fences; indented code becomes fenced; `***` becomes `---`; runs of blank lines collapse
   to one.
-- **Tables.** Column alignment (`:---`, `:-:`, `---:`) is preserved, but hand-aligned
-  cell padding is not — cells are written compactly rather than padded to the widest
+- **Tables.** The line under the header row (`|:---|:---:|`) stays as you wrote it, as long
+  as it has a pipe at each end. While the table has other columns or alignments than that
+  line says, a save writes a new one. Hand-aligned cell
+  padding is not kept: cells are written compactly rather than padded to the widest
   value in the column. That is deliberate: with padded cells, editing one word reflows
   every row of the table.
 - **Code spans.** Padding spaces inside a fence, and fences longer than they need to be,

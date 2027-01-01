@@ -73,7 +73,7 @@ describe("MarkdownAdapter — two-phase parse/apply", () => {
     // depends on the widest value in the column, so editing one cell stops
     // reflowing every other row.
     expect(output).toContain("| Name | Score |");
-    expect(output).toContain("| :- | -: |");
+    expect(output).toContain("| :--- | ---: |");
     expect(output).toContain("| Ada | **99** |");
     expect(output).toContain("| Empty | |");
   });

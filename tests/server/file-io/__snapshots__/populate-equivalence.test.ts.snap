@@ -147,10 +147,10 @@ exports[`populate goldens (#2610) > md adapter > autolink: table cell 1`] = `
 {
   "blockCount": 1,
   "blocksSha": "0f81012ec2a557d902ce7cd5543be5fc667110d3b0f0f2befe8ee2e17b0dff22",
-  "structure": "383108cabb51e1f2ce05bba8a9ea8c2e4a0394289ec4da5715e042b6b9be369e",
+  "structure": "ae6c5ee246d4a1cee9ee8b06b25970199680ef213759c41bd1881f1555cc001b",
   "textLength": 12,
   "textSha": "7c7c6025b252bc3177259992dd47fab6a7761fb93afa1829d5282997b5ca9cc2",
-  "update": "d502ebe9e9fcf7cf48f4e4f6f359381abdac29ec3db2f09ffbf122db332ea531",
+  "update": "0f8c0075bf7899dc2b13c5a01ab03f243699ef5f06a6b385c9900d1230ce8f99",
 }
 `;
 
@@ -323,10 +323,10 @@ exports[`populate goldens (#2610) > md adapter > corpus fixtures/markdown-fideli
 {
   "blockCount": 29,
   "blocksSha": "14d57ebf4cd140d93cc996ff035a30cc4bda77b80ca3950dfa8f0f597bdfaa09",
-  "structure": "d0a7a4f6b4aad379894a510016574067239dcacee207a6eed9e6e59c260c6784",
+  "structure": "048c9c7888fcab5e5b5d731ee90a6cc668e851213fa84127cf04d10b233cee47",
   "textLength": 1321,
   "textSha": "90625a527c0dda0997e05e90e318f3b19ce6e8d1c0deb9ca3e439b282292bdfb",
-  "update": "bf0d68602cf5ffabf374cdff9a03696c820f4726d1985085ca7b27bfff2956e2",
+  "update": "76777003a69a47f3236418252a8a3a2de9f23ab7be8c0975912a382826249756",
 }
 `;
 
@@ -433,10 +433,10 @@ exports[`populate goldens (#2610) > md adapter > corpus roundtrip/table-aligned.
 {
   "blockCount": 2,
   "blocksSha": "e61a790b022bc00e9402e2a3a00de6f4cdd0df0c4f8782f3b45ab058bc0dfe5b",
-  "structure": "9c943d036c5a53099b663c2913ddf5ce0007ef2162f494681548a12e5527d90d",
+  "structure": "0a5e7e371d1dae57eb68dfc2f20ae35c3cf11eacf53a3006d1bd0dd9a6c2e426",
   "textLength": 87,
   "textSha": "8c8710924a8aef3230041241ebf2294bdb1ccb4c3620aad9531c9b8f6fb7ce94",
-  "update": "9e45c4563b63f5af2a7ceb133e7eeb637128681406150c3846d1fa1561b33dd1",
+  "update": "c5f38807499a03ce2ea9e86ff71ebb58e42d7e618d37558811255f824eecbfe7",
 }
 `;
 
@@ -444,10 +444,10 @@ exports[`populate goldens (#2610) > md adapter > corpus roundtrip/table-compact.
 {
   "blockCount": 2,
   "blocksSha": "5735549c59498e5940b20077ea8a89d692e03a8b6bde927dc5b54c95ea78905a",
-  "structure": "08ec1b2c34d506792e2ee7f189e875cac8cf312a07bc20772a34357b05dd07ca",
+  "structure": "b4c31eac7285669de541089acca548f74e730d5cc57cee98643f813f28fed891",
   "textLength": 198,
   "textSha": "01b32a470a8562f3e14582a9feba7868eaf57737fd0d2aeae4cb387bae0f5773",
-  "update": "d1dcb167554d6bf3b86da591dab5fd3e2cc3516aa78e889b9b61ad9ce35a040b",
+  "update": "3d4a49015fcd9863b6c80b82c23d3db2f0a36eb8766da918d2f6ca649027523a",
 }
 `;
 
@@ -477,10 +477,10 @@ exports[`populate goldens (#2610) > md adapter > corpus sample/table-test.md 1`]
 {
   "blockCount": 2,
   "blocksSha": "85af00a62fba15f3a9caf8e69fd1b75e6f01c06d639882b0ac5e636d6f0409c8",
-  "structure": "f8099e8084f9c2e1b98c2b33ba5afd513a2899591f00fcd9415e2976109debb5",
+  "structure": "aafb2e77703e6e2e42aa8a9a6cdf772cd107eb29cf176f86d14f95a257bde231",
   "textLength": 179,
   "textSha": "c6a44c43692919b7dacb096bb1596df766bc7a35a2a24df76472d9781f3faffc",
-  "update": "966d16aff2e6f99bbd017e1bda7f7eebe03920843119b33a61001fe142f17991",
+  "update": "88f798e8e77e1426cb25b60ff7575cb17564a0f381e813b1eae5fe34eba9f755",
 }
 `;
 
@@ -708,10 +708,10 @@ exports[`populate goldens (#2610) > md adapter > table 1`] = `
 {
   "blockCount": 1,
   "blocksSha": "e39f525fd83ce6d9a2c6b0785d1e7d675b38e7b77347d7035d529f7ce6081b47",
-  "structure": "22da170dcf275b7e5fc748a2facbb2078bff0e89a46887173efb6e4370cd8adc",
+  "structure": "c7472c5f38ca1f5db9217978a40cf731b2dca04dcba83e12013fec0e4648fef1",
   "textLength": 3783,
   "textSha": "017e125ca784f0a8400c3f4507cc64ea589eb6cff2404377918debec25ceadf7",
-  "update": "830118ec30d09b9f4b35232aa381480edacb9dfac17f1477ed292ae05b333461",
+  "update": "90aea025395a40419f9faa58b8fd7dbd34669ffa4c20920be33f19e634997ae0",
 }
 `;
 

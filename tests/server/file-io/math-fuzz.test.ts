@@ -10,7 +10,10 @@ import {
   mdParser,
   saveMarkdown,
 } from "../../../src/server/file-io/markdown.js";
-import { stripPositionsAndMeasureDepth } from "../../../src/server/file-io/md-tree.js";
+import {
+  noteSeparators,
+  stripPositionsAndMeasureDepth,
+} from "../../../src/server/file-io/md-tree.js";
 import { extractText } from "../../../src/server/mcp/document-model.js";
 import { mulberry32 } from "../../helpers/prng.js";
 import { makeMarkdownDoc } from "../../helpers/ydoc-factory.js";
@@ -82,8 +85,10 @@ describe("math fuzz", () => {
           .replaceAll("\\$", "")
           .replace(/\$+/g, (r) => (r.length > 1 ? "$$$" : "$5"));
         if (/\$5[^$]*\$(?!5)/.test(source)) continue;
+        const before = plain.parse(source) as Root;
+        noteSeparators(before, source);
         expect(settled(mdParser.parse(source, { evenTables: false })), `seed ${seed}`).toBe(
-          settled(plain.parse(source) as Root),
+          settled(before),
         );
       }
     },
