@@ -292,10 +292,11 @@ export function runPass(
     }),
   );
   if (changed.size > 0) flush();
-  const read = verticalPages(refs, scope, changed, (sel) => {
+  const settle = (sel: readonly LineRef[]) => {
     for (let i = 0; i < 2; i++) setV(verticalPass(vLines(sel), geo.snapZoom), sel);
     return vLines(sel);
-  });
+  };
+  const read = verticalPages(refs, scope, changed, settle);
 
   // 3: the gaps.
   const flat = blocks.flatMap((b, bi) =>
@@ -359,11 +360,16 @@ export function runPass(
   // Where each block measured here goes if it flows: read now, written with
   // its page's rules below, so the keystroke that unpairs it writes no sheet.
   // A free block after a measured one takes its column (\`-c\`) at once, in
-  // the scratch sheet, so the vertical reads below see the width it keeps.
+  // the scratch sheet, and the lines read are placed again: it may wrap
+  // differently at that width, which moves the paired lines below it (PR
+  // 3010 review 6). The right edges need the gaps, so this can't come first.
   if (geo.pageWidth !== undefined) {
     const right = (bi: number, li: number, k: number) =>
       wordRect(bi, li, k).right - content.left / scale;
-    if (placeFlows(view, blocks, lengths, fresh, geo.pageWidth, right)) flush();
+    if (placeFlows(view, blocks, lengths, fresh, geo.pageWidth, right)) {
+      flush();
+      settle(read);
+    }
   }
   const baseline = (() => {
     const lines = vLines(read);
