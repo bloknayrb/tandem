@@ -7,6 +7,7 @@ import { type ThemePreference } from "../hooks/useTandemSettings.svelte";
 import { onOutsideEvent } from "../utils/dismiss-outside";
 import { focusMenuEntryPoint, handleMenuArrowKeys } from "../utils/menuKeys";
 import CollaborationControls from "./CollaborationControls.svelte";
+import { CONSOLE_COLORS, CONSOLE_COLORS_LABEL, consoleColors } from "./console-colors.svelte";
 import { brandMenuThemeOptions } from "./theme-options";
 import WindowControlGlyph from "./WindowControlGlyph.svelte";
 
@@ -284,6 +285,28 @@ function chooseHelp() {
               </button>
             {/each}
           </div>
+          {#if theme === "console"}
+            <div class="brand-menu-heading">Console colors</div>
+            <div class="brand-theme-grid" role="group" aria-label="Console colors">
+              {#each CONSOLE_COLORS as c (c)}
+                <button
+                  type="button"
+                  class={["brand-theme-sw", consoleColors.current === c && "on"]}
+                  data-testid="brand-menu-console-colors-{c}"
+                  data-console-swatch={c}
+                  role="menuitemradio"
+                  aria-checked={consoleColors.current === c}
+                  onclick={() => {
+                    consoleColors.set(c);
+                    closeBrandMenu();
+                  }}
+                >
+                  <span class="brand-theme-dot" aria-hidden="true"></span>
+                  <span class="brand-theme-label">{CONSOLE_COLORS_LABEL[c]}</span>
+                </button>
+              {/each}
+            </div>
+          {/if}
           {#if onOpenSettings || onOpenHelp}
             <div class="brand-menu-divider" role="separator"></div>
           {/if}
