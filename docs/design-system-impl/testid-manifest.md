@@ -98,7 +98,7 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   `editor-scroll-pill-thumb` too, so look for it inside this track
 - `title-bar`, `titlebar-brand-menu`, `titlebar-brand-menu-popover`,
   `titlebar-default-model`, `titlebar-update-available-dot`,
-  `brand-menu-{settings,shortcuts,theme-{*}}`
+  `brand-menu-{settings,shortcuts,theme-{*},console-colors-{classic,slate}}`
 - `formatting-bar-wrap` (the fixed, centred outer wrapper in
   `shell/FormattingBar.svelte`), `formatting-bar`, `formatting-bar-track` (#1302 — the control track that
   carries the `overflow-x: clip / overflow-y: visible` axis split; the

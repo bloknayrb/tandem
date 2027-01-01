@@ -25,7 +25,7 @@ export interface AliasLedgerEntry {
 
 /**
  * Per-document alias ledger. Dropped only when the document closes
- * (`dropAliasLedger`, from `closeDocumentById`), never in the sync cleanup's
+ * (`dropAliasLedger`, from `forgetOnClose`), never in the sync cleanup's
  * `"close"` phase, which `tandem_open force` also runs: a later
  * `mergeEnvelopeForward`, force-open or rename recovery may still read an
  * uncorrected envelope, for instance while the store is read-only.

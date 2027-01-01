@@ -5,7 +5,7 @@ import { sanitizeImageSrc } from "../../shared/image-src-safety.js";
 import { isBlank } from "../../shared/pmd/space.js";
 import { cellBlockText, codeToMdast, codeToYxml } from "./code-block.js";
 import { normalizeHardBreaks } from "./hardbreak-normalize.js";
-import { serializeMdastBlock, serializeMdastInline } from "./markdown.js";
+import { serializeMdastBlock, serializeMdastInline, withLabelsOf } from "./markdown.js";
 import { coalescePhrasing, hoistEdgeWhitespace } from "./phrasing-tidy.js";
 
 /** A pass-2 text population op: attach the Y.XmlText first, then run these. */
@@ -67,7 +67,7 @@ export function mdastToYDoc(doc: Y.Doc, tree: Root): void {
  * The caller is responsible for the origin-tagged transaction wrapper.
  */
 export function appendMdast(doc: Y.Doc, tree: Root): void {
-  insertBlocks(doc, tree, doc.getXmlFragment("default").length);
+  withLabelsOf(doc, tree, () => insertBlocks(doc, tree, doc.getXmlFragment("default").length));
 }
 
 /**
@@ -147,23 +147,20 @@ function buildListItem(item: ListItem, deferred: DeferredText[]): Y.XmlElement {
  *
  * Returns the items and the deferred text ops. The caller MUST attach the items
  * first and only then run `populateDeferredText` — a detached `Y.XmlText`
- * reverses segment order on attach (ADR-001).
+ * reverses segment order on attach (ADR-001). `doc` is the one they will go into.
  */
-export function buildListItemsFromTree(tree: Root): {
+export function buildListItemsFromTree(
+  doc: Y.Doc,
+  tree: Root,
+): {
   items: Y.XmlElement[];
   deferred: DeferredText[];
 } {
   const deferred: DeferredText[] = [];
-  const items: Y.XmlElement[] = [];
-  for (const node of tree.children) {
-    if (node.type === "list") {
-      for (const item of node.children) items.push(buildListItem(item, deferred));
-    } else {
-      items.push(
-        buildListItem({ type: "listItem", spread: false, children: [node] } as ListItem, deferred),
-      );
-    }
-  }
+  const inItem = (node: RootContent) =>
+    ({ type: "listItem", spread: false, children: [node] }) as ListItem;
+  const list = tree.children.flatMap((n) => (n.type === "list" ? n.children : [inItem(n)]));
+  const items = withLabelsOf(doc, tree, () => list.map((item) => buildListItem(item, deferred)));
   return { items, deferred };
 }
 

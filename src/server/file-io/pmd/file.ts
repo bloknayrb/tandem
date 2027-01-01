@@ -40,10 +40,12 @@ import {
   withoutStale,
   withSection,
 } from "./container.js";
+import { type FormAnswer, saveAnswers } from "./form-answers.js";
 import { openersAtTop, verifyWritten } from "./gate.js";
 import { pushAll } from "./push-all.js";
 import { mergeBody, PmdSaveError, type SaveBodyResult } from "./save.js";
 import { textSignature } from "./signature.js";
+import { strayClosers, withoutStrays } from "./stray-closers.js";
 
 export type PmdNotice =
   | StaleNotice
@@ -55,6 +57,10 @@ export type PmdNotice =
   | { kind: "html-closed"; count: number }
   /** Closers of nested directives whose opening line was deleted were removed. */
   | { kind: "directive-unwrapped"; count: number }
+  /** A closing line this edit left with nothing to close, which could not be taken out. */
+  | { kind: "stray-closer"; count: number }
+  | { kind: "answers-removed"; count: number }
+  | { kind: "answers-restored"; count: number }
   /**
    * This save made `count` ids declared more than once that were not before
    * (e.g. a heading pasted with its `{#id}`).
@@ -264,6 +270,35 @@ function dropOrphanClosers(
   if (textSignature(before) !== textSignature(after)) throw new PmdSaveError();
   const reshaped = before.map(keyOf).join("\n") !== after.map(keyOf).join("\n");
   return { lines: out, lineMap: kept, count: drop.length, reshaped };
+}
+
+/**
+ * Take out the closers this edit left with nothing to close
+ * (`stray-closers.ts`). `strays` counts those that had to stay, as the text
+ * would read differently without them. One that is not the file's own, left in
+ * the editor by an earlier save, is no news and not in `count`.
+ */
+function dropStrayClosers(from: Closed, diskBody: string): Closed & { strays: number } {
+  const body = from.lines.join("\n");
+  const strays = strayClosers(body, diskBody, from.lineMap);
+  if (strays.length === 0) return { ...from, strays: 0 };
+  const rel = relativeLines(body);
+  const { lines, movedTo } = withoutStrays(from.lines, strays, (line) =>
+    prefixTo(from.lines[line - 1], rel.get(line)?.col ?? 0).trimEnd(),
+  );
+  const gone = new Set(strays.map((s) => s.line));
+  const before = nodesWithout(parseBody(body).blocks, gone);
+  const after = parseBody(lines.join("\n")).blocks.map((b) => b.node) as RootContent[];
+  if (textSignature(before) !== textSignature(after)) return { ...from, strays: strays.length };
+  const lineMap = new Map<number, number>();
+  let count = from.count;
+  for (const [old, line] of from.lineMap) {
+    const at = movedTo(line);
+    if (gone.has(line)) count++;
+    else if (at !== undefined) lineMap.set(old, at);
+  }
+  const reshaped = from.reshaped || before.map(keyOf).join("\n") !== after.map(keyOf).join("\n");
+  return { lines, lineMap, count, reshaped, strays: 0 };
 }
 
 /**
@@ -502,7 +537,11 @@ export interface SavedPmd {
   text: string;
   changed: boolean;
   notices: PmdNotice[];
+  /** Form answers this save took out or put back, for the next one. Document text. */
+  answers: { removed: FormAnswer[]; restored: FormAnswer[] };
 }
+
+const NO_ANSWERS: SavedPmd["answers"] = { removed: [], restored: [] };
 
 function openForSave(diskText: string): PmdContainer {
   const parsed = parseContainer(diskText);
@@ -548,15 +587,39 @@ function lossNotices(saved: SaveBodyResult): PmdNotice[] {
   return out;
 }
 
+function splitBody(body: string): string[] {
+  const lines = body === "" ? [] : body.split("\n");
+  // The writer escapes a `%PMD:` line start in text and code. One left in raw
+  // text (a raw block or run) cannot be escaped without changing that text,
+  // which the read-back has already judged, so the save is refused.
+  if (lines.some((l) => l.startsWith("%PMD:"))) throw new PmdSaveError();
+  return lines;
+}
+
+/** The form section fitted to the new body (`form-answers.ts`), and what to say of it. */
+function answersFor(
+  container: PmdContainer,
+  bodies: { old: string; new: string },
+  kept: readonly FormAnswer[] | undefined,
+  notices: PmdNotice[],
+) {
+  const { container: next, removed, restored } = saveAnswers(container, bodies, kept);
+  if (removed.length > 0) notices.push({ kind: "answers-removed", count: removed.length });
+  if (restored.length > 0) notices.push({ kind: "answers-restored", count: restored.length });
+  return { container: next, answers: { removed, restored } };
+}
+
 /**
  * `merge` is `saveBody` (`locate.ts`) for a save the user is waiting on, which
  * also finds the place a refusal is about. That can take seconds, so the live
- * pages view, which has no use for it, leaves it out.
+ * pages view, which has no use for it, leaves it out. `kept` are form answers
+ * earlier saves took out, to go back with their fields.
  */
 export function savePmd(
   diskText: string,
   edited: Root,
   merge: typeof mergeBody = mergeBody,
+  kept?: readonly FormAnswer[],
 ): SavedPmd {
   let container = openForSave(diskText);
   const notices: PmdNotice[] = [];
@@ -569,15 +632,14 @@ export function savePmd(
     // a table closer put back.
     if (saved.rawClosed > 0) notices.push({ kind: "directive-closed", count: saved.rawClosed });
     pushAll(notices, lossNotices(saved));
-    return { text: diskText, changed: false, notices };
+    return { text: diskText, changed: false, notices, answers: NO_ANSWERS };
   }
-  const bodyLines = saved.body === "" ? [] : saved.body.split("\n");
-  // The writer escapes a `%PMD:` line start in text and code. One left in raw
-  // text (a raw block or run) cannot be escaped without changing that text,
-  // which the read-back has already judged, so the save is refused.
-  if (bodyLines.some((l) => l.startsWith("%PMD:"))) throw new PmdSaveError();
-  const unwrapped = dropOrphanClosers(bodyLines, diskBody, saved.lineMap);
+  const unwrapped = dropStrayClosers(
+    dropOrphanClosers(splitBody(saved.body), diskBody, saved.lineMap),
+    diskBody,
+  );
   if (unwrapped.count > 0) notices.push({ kind: "directive-unwrapped", count: unwrapped.count });
+  if (unwrapped.strays > 0) notices.push({ kind: "stray-closer", count: unwrapped.strays });
   const top = closeDirectives(unwrapped.lines, diskBody, unwrapped.lineMap);
   const closed = closeNestedDirectives(top.lines, diskBody, top.lineMap);
   const closedCount = saved.rawClosed + top.count + closed.count;
@@ -585,26 +647,23 @@ export function savePmd(
   // Putting a closer back can undo the whole edit: then nothing is written.
   // The closer notice stays: the editor still lacks the closer the file kept,
   // and it is the only word on why that deletion did not reach the file.
-  if (closed.lines.join("\n") === diskBody) {
+  const bodies = { old: diskBody, new: closed.lines.join("\n") };
+  if (bodies.new === diskBody) {
     pushAll(notices, lossNotices(saved));
-    return { text: diskText, changed: false, notices };
+    return { text: diskText, changed: false, notices, answers: NO_ANSWERS };
   }
   pushAll(notices, lossNotices(saved));
   if (saved.reshaped || unwrapped.reshaped) notices.push({ kind: "reshaped" });
   // Not refused: the user made the copy. Reported only for ids this save duplicated.
   const onDisk = duplicateIds(diskBody);
-  const added = [...duplicateIds(closed.lines.join("\n"))].filter((id) => !onDisk.has(id));
+  const added = [...duplicateIds(bodies.new)].filter((id) => !onDisk.has(id));
   if (added.length > 0) notices.push({ kind: "duplicate-ids", count: added.length });
   container = withSection(container, "body", closed.lines);
 
-  container = remapSection(
-    container,
-    { ...saved, lineMap: closed.lineMap },
-    { old: diskBody, new: closed.lines.join("\n") },
-    notices,
-  );
+  container = remapSection(container, { ...saved, lineMap: closed.lineMap }, bodies, notices);
 
-  const current = withoutStale(container);
+  const fitted = answersFor(container, bodies, kept, notices);
+  const current = withoutStale(fitted.container);
   container = current.container;
   pushAll(notices, current.notices);
 
@@ -621,5 +680,5 @@ export function savePmd(
     reads: saved.reads,
     reshaped: saved.reshaped || unwrapped.reshaped === true,
   });
-  return { text, changed: text !== diskText, notices };
+  return { text, changed: text !== diskText, notices, answers: fitted.answers };
 }

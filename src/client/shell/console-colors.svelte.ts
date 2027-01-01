@@ -10,6 +10,10 @@ const KEY = "tandem:console-colors";
 
 export type ConsoleColors = "classic" | "slate";
 export const CONSOLE_COLORS: readonly ConsoleColors[] = ["classic", "slate"];
+export const CONSOLE_COLORS_LABEL: Record<ConsoleColors, string> = {
+  classic: "Classic",
+  slate: "Slate",
+};
 
 function read(): ConsoleColors {
   try {

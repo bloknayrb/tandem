@@ -175,7 +175,10 @@ describe("Codex in setup", () => {
     });
 
     it("connects it, says what that allows, and leaves Claude alone", async () => {
-      expect(parseTargetArgs(["--target=codex"])).toEqual({ targets: ["codex"], unknown: [] });
+      expect(parseTargetArgs(["--target=codex"])).toMatchObject({
+        targets: ["codex"],
+        unknown: [],
+      });
       await runSetup({ apply: true, targets: ["codex"] });
       expect(fs.readFileSync(configPath, "utf8")).toBe(codexEntryLines(URL));
       expect(said.join("\n")).toContain("without asking");

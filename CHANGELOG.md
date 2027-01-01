@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Pick the Console theme's colors in the Tandem menu.** While Console is on, Classic and Slate are listed right under the color schemes. The choice in **Settings → Appearance** is still there.
+
 ### Changed
 
 - **The instructions Tandem gives Claude Code are 40% shorter.** Claude reads them at the start of a session that uses Tandem, so each one costs less of your plan. The rules that matter most now come first, so a long session that Claude Code compacts keeps them. If you set Tandem up with `tandem setup` or the desktop app, the new version arrives with the update. For the Claude Code plugin, run `claude plugin update tandem@tandem-editor`.
@@ -14,9 +18,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The "Restart to install" bar no longer goes missing.** Tandem looks for an update as soon as it starts, and could find one before its window was ready to hear about it. The bar then stayed away until the next start, or the next check eight hours later. The window now also asks, so the bar shows, and it comes back after the window reloads. If the update has been withdrawn by the time you click, Tandem says there is nothing newer and the bar goes away; before, the click did nothing.
+- **What you are typing when an update is about to install is kept.** The window stopped taking input the moment the download finished, even in the middle of a word. It now waits for a short pause in your typing first, for a second and a half at most.
+- **`tandem setup --apply --target codex` sets up only Codex.** With a space instead of `=`, the name was ignored and every app found was set up. Both forms work now. If `tandem setup` gets an argument it doesn't know, it says which one, changes nothing, and exits with code 1.
+- **Undoing everything in a new document and then redoing it no longer leaves an empty line at the top.**
+- **Saving a Markdown file no longer breaks `[[links]]` and `==highlights==`.** Obsidian and other note apps use both. In a file with a footnote or a link definition, or a paragraph with a formula, a save could turn `[[Note]]` into `\[[Note]]` and `![[picture.png]]` into `!\[[picture.png]]`, and `==text==` at the start of a line into `\==text==`, so the other app stopped seeing a link, a picture, or a highlight. Automatic saves did it too, as did Tandem's reading of footnotes. They are now saved as you wrote them, and the next save of a file an earlier version changed takes those backslashes out again. Two cases keep one: `[[Note]]` in a file that also defines `[Note]:` as a link, and a footnote in a file that had unsaved edits when you updated. That includes one you typed yourself to stop a link or a highlight, because Tandem can't tell the two apart. A bracket you escaped in a footnote also stays escaped when it would otherwise become a link to a definition elsewhere in the file, in a footnote Claude adds as well.
 - **A `.pmd` comment stays on its words after lines are added above it in another program.** The file keeps a comment's place as a line number, so after an outside edit added or removed lines above it, the comment landed on a different paragraph, with no word of warning. Now, when the paragraph at that line doesn't hold the quoted words and exactly one other place does, the comment goes there, and the next save that changes the file writes its new place into it. A comment you already have in the margin stays where it is until that save, then moves there too, so the margin and the file agree.
 - **The Pages view says a file is too large or complex when its layout runs out of time**, rather than that it couldn't be laid out, which read as a broken file. Once a file has run out of time twice, Tandem tries it again only after it changes or ten minutes have passed, not every time you come back to it. Each try held up the pages of your other `.pmd` files. A layout held up only because Tandem's page engine was slow to start is now tried again.
 - **Tandem's log names the limit that stopped a `.pmd` from saving**, such as the time it may take to read the file.
+- **Everything in the Console theme's bottom bar is drawn as part of the bar.** "Review Only", "Edit a copy", the zoom level, and the notices about saving, held comments, the folder, and your AI had kept the small pills and outlines of the other themes, and "isn't running" was hard to read. In a small window the bar no longer covers the Activity button, and when it needs more than two rows, the document and the message box move up to make room.
+- **The Solo and Tandem switch is square on both sides in the Console theme.** The side that was off had a rounded end.
+- **The Console frame's edge runs straight into its curve.** With Windows display scaling or a zoom other than 100%, the block above the outline could stick out by one pixel.
+- **Comment cards no longer glow in the Console theme.** The card's frame brightens under the mouse instead, and a selected card has a flat ring.
+- **Deleting a box or a form field from a `.pmd` no longer leaves a file with no pages.** Deleting only the first line of a box (`::: note`) left its closing `:::` behind, and deleting a form field left its answer behind. Either one saved without a word and the file then showed no pages. Save now takes out the closing line, or the answer, and says so. To bring an answer back, put its field back, with undo for example, and save again; a copy of the file from before is kept in Version history too.
 
 ## [1.6.0] - 2026-12-31
 

@@ -1,5 +1,6 @@
 import {
   acknowledgeVersion,
+  askForKnownUpdate,
   getAcknowledgedFor,
   getAvailableVersion,
   readDismissed,
@@ -98,6 +99,8 @@ export function createUpdaterBanner(): UpdaterBannerState {
       console.warn("[useUpdaterBanner] install_update failed:", err);
       clearWatchdog();
       installing = false;
+      // It may have been withdrawn: then the shell has said so, and the bar goes.
+      await askForKnownUpdate();
     }
   }
 

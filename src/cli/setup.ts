@@ -43,21 +43,42 @@ import { codexByHandHint, connectCodex } from "./setup-codex.js";
 /** The accepted `--target` values, for the messages about one that isn't. */
 export const TARGET_LIST = `${TARGET_KINDS.slice(0, -1).join(", ")} or ${TARGET_KINDS.at(-1)}`;
 
+const SETUP_FLAGS: ReadonlySet<string> = new Set([
+  "--apply",
+  "--force",
+  "--with-channel-shim",
+  "--without-channel-shim",
+  "--with-opencode-wake",
+  "--without-opencode-wake",
+]);
+
 /**
- * Parse repeatable `--target=<kind>` CLI args into valid target kinds plus the
- * unrecognized leftovers (so the caller can warn on typos). Only the
- * `--target=<value>` form is recognized — `--target foo` (space, no `=`) is
- * silently ignored, and `--target=` (empty value) lands in `unknown` and is
- * treated as a typo by the caller. Pure + side-effect-free for unit testing.
+ * Read what follows `tandem setup`: the clients named by `--target=<kind>` or
+ * `--target <kind>` (repeatable), the names that aren't clients (`unknown`, with
+ * a missing name as `""`), and every other argument setup doesn't know
+ * (`unexpected`). The caller must not write anything when `unexpected` is not
+ * empty: a filter that was misread leaves no filter, which means every client.
  */
 export function parseTargetArgs(args: string[]): {
   targets: TargetKind[];
   unknown: string[];
+  unexpected: string[];
 } {
-  const raw = args.filter((a) => a.startsWith("--target=")).map((a) => a.slice("--target=".length));
-  const targets = raw.filter(isTargetKind);
-  const unknown = raw.filter((t) => !isTargetKind(t));
-  return { targets, unknown };
+  const named: string[] = [];
+  const unexpected: string[] = [];
+  const rest = [...args];
+  for (let arg = rest.shift(); arg !== undefined; arg = rest.shift()) {
+    if (arg.startsWith("--target=")) named.push(arg.slice("--target=".length));
+    else if (arg === "--target") {
+      const nameless = rest.length === 0 || rest[0].startsWith("-");
+      named.push(nameless ? "" : (rest.shift() as string));
+    } else if (!SETUP_FLAGS.has(arg)) unexpected.push(arg);
+  }
+  return {
+    targets: named.filter(isTargetKind),
+    unknown: named.filter((t) => !isTargetKind(t)),
+    unexpected,
+  };
 }
 
 /**

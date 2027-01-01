@@ -35,10 +35,11 @@ async function run() {
 }
 </script>
 
-<span class="status-warning-pill">Review Only</span>
+<span class="status-warning-pill console-cell console-cell--warning">Review Only</span>
 {#if doc.editable}
   <button
     type="button"
+    class="console-cell console-cell--key"
     data-testid="make-editable-btn"
     aria-disabled={busy}
     title={doc.editable === "copy"
