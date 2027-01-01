@@ -326,4 +326,30 @@ describe("PmdPagesSession", () => {
       session.detach(viewer);
     });
   });
+
+  describe("a refused layout", () => {
+    const refusing = (status: number, body: string) =>
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => {
+          await wait(5);
+          pagesCalls++;
+          return new Response(body, { status });
+        }),
+      );
+
+    it.each([
+      [422, JSON.stringify({ error: "CANNOT_LAY_OUT", reason: "time" }), "too-complex"],
+      [422, JSON.stringify({ error: "CANNOT_LAY_OUT", reason: "trap" }), "cannot-lay-out"],
+      [422, "not json", "cannot-lay-out"],
+      [413, JSON.stringify({ error: "FILE_TOO_LARGE" }), "too-large"],
+    ])("%i %s reads as %s", async (status, body, want) => {
+      refusing(status, body);
+      const { session, viewer } = attachPmdPages(`r-${status}-${body.length}`, new Y.Doc());
+      session.need(viewer, "fast");
+      await wait(30);
+      expect(session.refusal).toBe(want);
+      session.detach(viewer);
+    });
+  });
 });

@@ -24,6 +24,7 @@ import {
 import { mirrorCommentChoice } from "../documents/pmd-comment-choice.js";
 import { syncFileComments } from "../documents/pmd-comments-in.js";
 import { countOutgoing, outgoingComments } from "../documents/pmd-comments-out.js";
+import { tellAnswersRemoved } from "../documents/pmd-kept-answers.js";
 import { type PmdSaveOutcome, PmdSaveRefusal, savePmdToDisk } from "../documents/pmd-save.js";
 import { endReadOnlyFileEpisode } from "../documents/read-only-file.js";
 import type { OpenDoc } from "../documents/registry.js";
@@ -163,6 +164,7 @@ export async function savePmdBranch(
     return { done: { status: "skipped", reason, skipCode: r.skipCode } };
   }
   r.notices.push(...hiddenNotice(doc, docState.filePath, r, source === "mcp"));
+  tellAnswersRemoved(source, docState.filePath, r.answersRemoved);
   // A comment whose place was not known while the text differed from the file's
   // has one again, and the save may have moved others.
   syncFileComments(id, docState.filePath);

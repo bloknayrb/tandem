@@ -537,7 +537,7 @@ function cycleWordMode() {
     style="display: inline-flex; align-items: center; gap: var(--tandem-space-3);"
   >
     <div style="display: flex; align-items: center; gap: var(--tandem-space-2);">
-      <span class="status-sync" style="display: inline-flex; align-items: center; gap: var(--tandem-space-2);">
+      <span class="status-sync console-cell" style="display: inline-flex; align-items: center; gap: var(--tandem-space-2);">
         <span
           class="status-dot"
           style="width: 7px; height: 7px; border-radius: 50%; background: {dotColor}; display: inline-block; animation: {connected && showReconnectedFlash ? 'tandem-conn-bloom 500ms var(--tandem-ease-out)' : isReconnecting ? 'tandem-conn-pulse 900ms ease-in-out infinite' : 'none'};"
@@ -548,7 +548,7 @@ function cycleWordMode() {
         <button
           type="button"
           data-testid="status-word-count"
-          onclick={cycleWordMode}
+          class="console-cell console-cell--words" onclick={cycleWordMode}
           title={`Click to cycle: ${modeLabel(nextMode(wordMode))}`}
           aria-label={`${wordCount} ${modeLabel(wordMode)} (click to change unit)`}
           style="background: none; border: none; padding: 0; margin: 0; cursor: pointer; color: var(--tandem-fg-subtle); font: inherit; font-family: var(--tandem-font-mono);"
@@ -558,14 +558,14 @@ function cycleWordMode() {
       {/if}
       {#if saving}
         <span
-          data-testid="save-indicator"
+          data-testid="save-indicator" class="console-cell"
           style="color: var(--tandem-accent);"
         >
           Saving...
         </span>
       {:else if savedLabel}
         <span
-          data-testid="saved-indicator"
+          data-testid="saved-indicator" class="console-cell"
           style="color: var(--tandem-success-fg-strong);"
         >
           {savedLabel}
@@ -583,7 +583,7 @@ function cycleWordMode() {
          (replies, pre-doc-switch items). Count comes from the persisted
          `heldInSolo` field, not live mode. -->
     <span
-      class="status-warning-pill"
+      class="status-warning-pill console-cell console-cell--warning"
       data-testid="status-held-count"
       style="white-space: nowrap;"
       title="Held while you're in Solo mode. Your AI will see {heldCount === 1 ? 'this' : 'these'} when you switch back to Tandem."
@@ -626,14 +626,14 @@ function cycleWordMode() {
 
              Beside Tandem's Claude (a `pulse` override) only a status named
              as the document's holder is appended (#2167, `statusSuffixText`). -->
-        {view.label}{#if view.sessionCount !== null}<span data-testid="status-ai-session-count">{` · ${sessionCountLabel(view.sessionCount)}`}</span>{/if}{#if statusSuffix}{statusSuffix}{#if view.tone === "solo"}{" (not your comments)"}{/if}{/if}
+        {view.label}{#if view.sessionCount !== null}<span data-testid="status-ai-session-count">{` · ${sessionCountLabel(view.sessionCount)}`}</span>{/if}{#if statusSuffix}<span class="console-as-written">{statusSuffix}</span>{#if view.tone === "solo"}{" (not your comments)"}{/if}{/if}
       </span>
   {/snippet}
   {#if aiView}
     {#if aiCta}
       <button
         type="button"
-        class="status-ai-indicator actionable"
+        class="status-ai-indicator actionable console-cell console-cell--ai"
         data-testid="status-ai-indicator"
         data-ai-state={aiView.dataState}
         data-ai-action={aiChip}
@@ -645,7 +645,7 @@ function cycleWordMode() {
       </button>
     {:else}
       <div
-        class="status-ai-indicator"
+        class="status-ai-indicator console-cell console-cell--ai"
         data-testid="status-ai-indicator"
         data-ai-state={aiView.dataState}
         title={aiView.title}
@@ -664,7 +664,7 @@ function cycleWordMode() {
     <span class="status-launcher-down">
       <button
         type="button"
-        class="status-ai-indicator actionable"
+        class="status-ai-indicator actionable console-cell console-cell--error"
         data-testid="status-tandem-claude-down"
         title={launcherDown.title}
         aria-label={launcherDown.title}
@@ -678,7 +678,7 @@ function cycleWordMode() {
       </button>
       <button
         type="button"
-        class="status-launcher-down-dismiss"
+        class="status-launcher-down-dismiss console-cell console-cell--error"
         data-testid="status-tandem-claude-down-dismiss"
         aria-label="Dismiss"
         title="Dismiss"
@@ -705,7 +705,7 @@ function cycleWordMode() {
   {#if workingText}
     <span
       data-testid="claude-working-indicator"
-      class="claude-working-pill"
+      class="claude-working-pill console-cell console-cell--working"
       role="status"
       aria-live="polite"
     >

@@ -1049,7 +1049,7 @@ export function registerDocumentTools(server: ToolHost): void {
               if (refused) return refused;
               // Built outside the transaction: a `blockToYxml` throw would strand the delete.
               const tree = withoutFrontmatter((parsedInsert as { tree: Root }).tree);
-              const { items, deferred } = buildListItemsFromTree(tree);
+              const { items, deferred } = buildListItemsFromTree(r.doc, tree);
               const unusable = itemsRefusal(r.doc, markdown as string, tree, items.length);
               if (unusable) return unusable;
 
