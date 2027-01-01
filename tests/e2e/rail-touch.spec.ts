@@ -137,6 +137,33 @@ for (const theme of ["light", "console"]) {
       expect(await scrolled()).toBeCloseTo(top + 120, 0);
     });
   }
+
+  test(`${theme}: a swipe that starts on the scroll bar scrolls the text`, async ({ page }) => {
+    writeFileSync(path.join(tmpDir, "sample.md"), "A paragraph of text.\n\n".repeat(120));
+    await open(page, { theme });
+    await setRailVisible(page, "right", true);
+    await useFinger(page);
+    await innerEdge(page, "right");
+    const scroller = page.getByTestId("editor-scroll-container");
+    const scrolled = () => scroller.evaluate((el) => el.scrollTop);
+    // It shows for a moment after the text scrolls.
+    await scroller.evaluate((el) => el.scrollTo({ top: 600, behavior: "instant" }));
+    const thumb = page.getByTestId("editor-scroll-pill-thumb");
+    await expect(thumb).toBeVisible();
+    const box = (await thumb.boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    const beneath = await page.evaluate(
+      ([px, py]) => document.elementsFromPoint(px, py)[1]?.getAttribute("data-testid"),
+      [x, y],
+    );
+
+    const cdp = await page.context().newCDPSession(page);
+    await touch(cdp, "touchStart", x, y);
+    for (const step of [5, 40, 120]) await touch(cdp, "touchMove", x, y - step);
+    await touch(cdp, "touchEnd");
+    expect(beneath).toBe("editor-scroll-pill-thumb");
+    expect(await scrolled()).toBeCloseTo(720, 0);
+  });
 }
 
 /** What a press would hit, this many pixels to the document's side of the panel's edge. */
