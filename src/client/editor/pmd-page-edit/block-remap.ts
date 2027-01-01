@@ -87,9 +87,11 @@ export function remapBlocks(before: PmNode, after: PmNode): BlockRemap {
   if (gone.length === added.length) gone.forEach((x, i) => to.set(x.pos, added[i].pos));
   // One block changed in place: its runs move through the change itself, so
   // those after the edit stay on their letters (PR 3025 review 3, finding 2).
-  // With more, the one range spans several blocks and would squeeze the
-  // runs inside it, so they move by their block's start.
-  if (step && gone.length === 1 && added.length === 1) byDiff.add(gone[0].pos);
+  // Only when the change lies inside both blocks' text: a change of the
+  // block's own markup (its level, its alignment) or one that runs past it
+  // would squeeze its runs, so they move by the block's start (review 4).
+  // With more, the one range spans several blocks, so the same.
+  if (step && loneWithin(step, gone, added)) byDiff.add(gone[0].pos);
   return { map: (pos) => to.get(pos) ?? null, step, byDiff };
 }
 
@@ -121,6 +123,32 @@ function placeByDiff(
     byDiff.add(x.pos);
   }
   return byDiff;
+}
+
+/** One changed block on each side, and the change inside both. */
+function loneWithin(
+  step: StepMap,
+  gone: readonly { node: PmNode; pos: number }[],
+  added: readonly { node: PmNode; pos: number }[],
+): boolean {
+  return gone.length === 1 && added.length === 1 && within(step, gone[0], added[0]);
+}
+
+/** Whether `step`'s one range lies inside `x`'s content before and `y`'s after. */
+function within(
+  step: StepMap,
+  x: { node: PmNode; pos: number },
+  y: { node: PmNode; pos: number },
+): boolean {
+  let out = false;
+  step.forEach((start, endA, startB, endB) => {
+    out =
+      start > x.pos &&
+      endA < x.pos + x.node.nodeSize &&
+      startB > y.pos &&
+      endB < y.pos + y.node.nodeSize;
+  });
+  return out;
 }
 
 /** The range where `before` and `after` differ, as one step; null when they are equal. */

@@ -72,19 +72,29 @@ function typedPlace(marker: string) {
     const rs = textRects(kids[i]);
     if (rs.length > 0) prevBottom = Math.max(...rs.map((x) => x.bottom));
   }
-  // How far its text boxes stand past its line boxes: at the page's pitch
-  // (`-t`, a paragraph made by Enter) a face's box can be taller than the
-  // line, as on the page itself, so its text meets the line above by that.
-  const lineHeight = Number.parseFloat(getComputedStyle(kids[at]).lineHeight);
-  const overhang = Number.isFinite(lineHeight)
-    ? Math.max(0, Math.max(...own.map((x) => x.height)) - lineHeight)
-    : 0;
   const paired = kids.filter(
     (k) =>
       k.querySelector(":scope > .pmd-pe-brk") &&
       !k.classList.contains("pmd-pe-flow") &&
       !k.classList.contains("pmd-pe-free"),
   );
+  // How far the page's own lines meet the line above them: a face's text box
+  // can be taller than its line, as on the page itself. A typed paragraph at
+  // the page's pitch (`-t`) may come that near, no nearer (PR 3025 review 4).
+  let overhang = 0;
+  for (const k of paired) {
+    // One line: the boxes whose middles fall within the line so far.
+    const sorted: { top: number; bottom: number }[] = [];
+    for (const x of textRects(k).sort((a, b) => a.top - b.top)) {
+      const l = sorted[sorted.length - 1];
+      if (l && (x.top + x.bottom) / 2 <= l.bottom) {
+        l.top = Math.min(l.top, x.top);
+        l.bottom = Math.max(l.bottom, x.bottom);
+      } else sorted.push({ top: x.top, bottom: x.bottom });
+    }
+    for (let i = 1; i < sorted.length; i++)
+      overhang = Math.max(overhang, sorted[i - 1].bottom - sorted[i].top);
+  }
   const bodyLeft = Math.min(...paired.flatMap((k) => textRects(k).map((x) => x.left - box.left)));
   return {
     left: Math.min(...own.map((x) => x.left)) - box.left,
@@ -106,7 +116,8 @@ async function expectInPlace(page: import("@playwright/test").Page, marker: stri
   expect(p!.left, where).toBeGreaterThanOrEqual(p!.bodyLeft - 2);
   expect(p!.right, where).toBeLessThanOrEqual(p!.width - p!.bodyLeft + 2);
   // A block with the page's face and pitch (`-t`) comes no nearer than the
-  // page's own lines come to each other; any other within 2 px, as before.
+  // page's own lines come to each other (measured on the page's paired
+  // blocks); any other within 2 px, as before.
   const paged = /(^| )pmd-pe-x\d+-t( |$)/.test(p!.classes);
   expect(p!.top, where).toBeGreaterThanOrEqual(
     p!.prevBottom - (paged ? Math.max(2, p!.overhang + 0.5) : 2),
