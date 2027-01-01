@@ -1,6 +1,7 @@
 import { isTauriRuntime } from "@client/tauri/runtime.js";
 import type { TandemNotification } from "@shared/types.js";
 import { untrack } from "svelte";
+import { devicePixelRatio } from "svelte/reactivity/window";
 import { consoleColors } from "../shell/console-colors.svelte.js";
 import {
   consoleUnlock,
@@ -189,6 +190,14 @@ export function createTheme(
   // `data-theme` on every run, which a color change has no need of.
   $effect(() => {
     document.documentElement.dataset.consoleColors = consoleColors.current;
+  });
+
+  // One pixel of the screen, for Console's frame: a stylesheet can round to it but
+  // can't read it. It follows a move to another display, and in Chromium the zoom;
+  // elsewhere the zoom may leave it, and the frame rounds to the display's own pixel.
+  $effect(() => {
+    const px = 1 / (devicePixelRatio.current || 1);
+    document.documentElement.style.setProperty("--console-screen-px", `${px}px`);
   });
 
   $effect(() => {

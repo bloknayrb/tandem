@@ -107,7 +107,7 @@ function choose(run: () => void, { unmounts = false }: { unmounts?: boolean } = 
   <button
     bind:this={triggerBtn}
     type="button"
-    class="drift-pill"
+    class="drift-pill console-cell console-cell--warning"
     data-testid="cwd-drift-pill"
     aria-haspopup="menu"
     aria-expanded={menuOpen}
@@ -120,7 +120,7 @@ function choose(run: () => void, { unmounts = false }: { unmounts?: boolean } = 
         <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
       </svg>
     </span>
-    {pill.label}
+    <span class="console-as-written">{pill.label}</span>
   </button>
 
   {#if menuOpen}
