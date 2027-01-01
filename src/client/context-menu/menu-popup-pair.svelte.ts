@@ -21,6 +21,8 @@ class MenuPopup {
   pressed = $state(false);
   /** Called when the system draws the menu instead: that one can't place the popup. */
   besideSystemMenu: ((x: number, y: number) => void) | null = null;
+  /** Called when a right-click brings no menu after all: its popup may appear then. */
+  unhold: (() => void) | null = null;
 
   release(): void {
     this.place = null;

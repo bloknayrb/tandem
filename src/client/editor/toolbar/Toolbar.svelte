@@ -246,8 +246,8 @@ let pointerSelecting = false;
 function showWithMenu(line: ClickedLine, x: number) {
   if (!editor) return;
   pair.settleSize(); // it moves in any case, and no key of it is being pressed
-  latchedAnchorX = x;
-  latchedAnchorY = line.bottom;
+  // One that shows already keeps its usual place, for when it can't go above the line.
+  if (!showPopup) [latchedAnchorX, latchedAnchorY] = [x, line.bottom];
   dwellSatisfied = true;
   updateSelectionAffordance(editor); // with nothing selected, this undoes the three above
   if (!hasSelection) annotateMode = false;

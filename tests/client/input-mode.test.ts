@@ -18,3 +18,17 @@ it("follows the last press, and counts a pen with the mouse", () => {
   press("pen");
   expect(lastPressWasTouch()).toBe(false);
 });
+
+it("a menu or a selection made with the keyboard is no finger's, and typing changes nothing", () => {
+  stop = installInputMode();
+  const body = document.body;
+  const key = (k: string) =>
+    body.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+  for (const k of ["ContextMenu", "F10", "ArrowRight", "PageDown"]) {
+    body.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "touch", bubbles: true }));
+    for (const typed of ["a", "Shift", "Enter"]) key(typed);
+    expect(lastPressWasTouch()).toBe(true);
+    key(k);
+    expect(lastPressWasTouch(), k).toBe(false);
+  }
+});

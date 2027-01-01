@@ -58,8 +58,11 @@ export function createPopupMenuPair(opts: {
   let placing = $state(false);
   /** The text it belongs to is scrolled out of sight. */
   let away = $state(false);
+  /** The text moved while the menu was open. The popup goes along once it closes. */
+  let owesFollow = false;
   const release = () => {
     away = false;
+    owesFollow = false;
     menuPopup.release();
   };
 
@@ -71,7 +74,9 @@ export function createPopupMenuPair(opts: {
   function follow() {
     const ed = opts.editor();
     const el = opts.popupEl();
+    if (themedMenu.current) owesFollow = true;
     if (!ed || ed.isDestroyed || !el || themedMenu.current) return;
+    owesFollow = false;
     const line = clickedLine(ed.view);
     // Hiding it would take the focus from someone who is typing in it.
     away = !line && !opts.popupHasFocus();
@@ -97,6 +102,7 @@ export function createPopupMenuPair(opts: {
       } else if (!menu) {
         if (!opts.hasSelection() && !menuPopup.pressed) release();
         opts.unhold(); // the row was out of sight, so the menu opened without it
+        if (owesFollow) followSoon();
       }
     });
   });
@@ -170,11 +176,13 @@ export function createPopupMenuPair(opts: {
       if (!own) followSoon();
     });
     menuPopup.besideSystemMenu = besideSystemMenu;
+    menuPopup.unhold = opts.unhold;
     dom.addEventListener("contextmenu", onContextMenu);
     window.addEventListener("resize", onResize);
     return () => {
       clearTimeout(wait);
       menuPopup.besideSystemMenu = null;
+      menuPopup.unhold = null;
       dom.removeEventListener("contextmenu", onContextMenu);
       window.removeEventListener("resize", onResize);
       stopListening();

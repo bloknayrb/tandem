@@ -52,9 +52,12 @@ const popup = (page: Page) => page.getByTestId("selection-popup");
 const annotateRow = (page: Page) => page.getByTestId("popup-annotate-row");
 const firstParagraph = (page: Page) => editor(page).locator("p").first();
 
-async function boot(page: Page, { desktop = true } = {}): Promise<void> {
+async function boot(
+  page: Page,
+  { desktop = true, items = EDITOR_CONTEXT_MENU_ITEMS as unknown[] } = {},
+): Promise<void> {
   if (desktop) {
-    await standInForDesktopShell(page, { context_menu_items: EDITOR_CONTEXT_MENU_ITEMS });
+    await standInForDesktopShell(page, { context_menu_items: items });
   }
   await page.goto("/");
   await expect(editor(page)).toContainText("first paragraph", { timeout: 15_000 });
@@ -329,6 +332,58 @@ test("the popup goes along when an edit from elsewhere moves the words", async (
   await popupByTheWord(page);
   await pushTheWordDown(page, 12);
   await expectByTheWord(page);
+});
+
+test("words that move while the menu is open have the popup by them when it closes", async ({
+  page,
+}) => {
+  await boot(page);
+  const at = await selectWord(page);
+  await page.mouse.click(at.x, at.y, { button: "right" });
+  await expectPair(page);
+  await pushTheWordDown(page, 12);
+  await nextFrames(page);
+  await page.keyboard.press("Escape");
+  await expect(menu(page)).toHaveCount(0);
+  await expectByTheWord(page);
+});
+
+/** A right-click some way into the first paragraph, sent without moving the mouse there. */
+async function rightClickAt(page: Page, fromLeft: number) {
+  await firstParagraph(page).evaluate((p, fromLeft) => {
+    const { left, top } = p.getBoundingClientRect();
+    const at = { clientX: left + fromLeft, clientY: top + 10 };
+    p.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, ...at }));
+  }, fromLeft);
+}
+
+test("a right-click that brings no menu still lets the popup appear", async ({ page }) => {
+  await boot(page, { items: [] });
+  await firstParagraph(page).click();
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Shift+End");
+  await rightClickAt(page, 20); // before the popup is there
+  await expect(popup(page)).toBeVisible();
+  await expect(menu(page)).toHaveCount(0);
+});
+
+test("a system menu near the top of the window leaves the popup where it was", async ({ page }) => {
+  await boot(page, { desktop: false });
+  await firstParagraph(page).click();
+  await page.keyboard.press("Home");
+  // A row with no room for the popup above it.
+  await firstParagraph(page).evaluate((p) => {
+    const text = p.closest(".tandem-editor")?.parentElement;
+    if (text) text.style.transform = `translateY(${70 - p.getBoundingClientRect().top}px)`;
+  });
+  await page.keyboard.press("Shift+End");
+  await expect(popup(page)).toBeVisible();
+  await popup(page).evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  await nextFrames(page);
+  const before = await box(popup(page));
+  await rightClickAt(page, 20);
+  await page.waitForTimeout(300);
+  expect(await box(popup(page))).toEqual(before);
 });
 
 test("a comment being written stays by its words and in a smaller window", async ({ page }) => {

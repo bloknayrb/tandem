@@ -15,7 +15,7 @@ import type { Selection } from "@tiptap/pm/state";
 import type { HighlightColor } from "../../../shared/types";
 import { menuPopup } from "../../context-menu/menu-popup-pair.svelte";
 import { showContextMenu } from "../../context-menu/show-menu";
-import { closeThemedMenuIn } from "../../context-menu/themed-menu.svelte";
+import { closeThemedMenuIn, themedMenu } from "../../context-menu/themed-menu.svelte";
 import { isTauriRuntime } from "../../tauri/runtime";
 import { isEditingFrozen } from "../../updates/update-lock.svelte";
 import { clickedLine } from "./clicked-line";
@@ -172,6 +172,7 @@ export function installContextMenu(editor: Editor, deps: ContextMenuHostDeps): (
         if (!editor.isDestroyed) editor.view.focus();
       },
     });
+    if (!themedMenu.current) menuPopup.unhold?.();
   };
 
   dom.addEventListener("contextmenu", onContextMenu);
