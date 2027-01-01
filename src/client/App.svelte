@@ -291,6 +291,7 @@ const railContent = createRailContentModel({
   getActiveTabId: () => yjsSync.activeTabId,
   getVisibleAnnotations: () => visibleAnnotations,
   getFirstReviewTarget: () => review.getReviewTargets()[0],
+  getLocalPeriodNow: () => chatAnswererView.localPeriodNow,
   onEscapeClose: () => railFloat.dropRight(),
 });
 const connectionBanner = createConnectionBanner(
@@ -729,13 +730,10 @@ function openLicenseSettings() {
 }
 
 function focusChat(): void {
-  // Command/native focus is intentionally context-free. Only the explicit
-  // Chat-tab selection capture path may attach an anchor to a message.
-  railContent.setCapturedAnchor(null);
+  // What is selected here is quoted when the composer takes the focus below.
+  railContent.dropForeignQuote();
   layoutModel.selectRailTab("chat");
-  // `openReveal` is a no-op over a pinned rail -- see the guard at its
-  // definition, which is where the "pinned rails simply switch to Chat" rule
-  // now lives.
+  // A no-op over a pinned rail, which simply switches to Chat: see its definition.
   railContent.openReveal();
   // #2014's other entry order. The reveal arm of `maybeHideFloat`
   // (`layout/rail-float.svelte.ts`) only stops the
@@ -1901,8 +1899,10 @@ const tutorial = createTutorial(
             activeDocId={yjsSync.activeTabId}
             {openDocs}
             capturedAnchor={railContent.capturedAnchor}
+            quoteDocumentId={railContent.quoteDocumentId}
             onCapturedAnchorChange={(a) => railContent.setCapturedAnchor(a)}
             onSend={sendChatMessage}
+            onComposerFocus={() => railContent.captureSelectionForChat()}
             onClear={() => chatState.clear()}
             onExport={() => exportChatToScratchpad(chatState.messages, chatState.documentFileNames)}
             onInsert={insertChatMessage}
@@ -2145,7 +2145,7 @@ const tutorial = createTutorial(
         }}
         onClearAnnotation={() => railContent.setActiveAnnotationId(null)}
         onSlashCommandMenuChange={(open) => (slashCommandMenuOpen = open)}
-        onFocusChat={focusChat}
+        onFocusChat={() => { railContent.captureSelectionForChat({ again: true }); focusChat(); }}
         onComposeAnnotation={requestAnnotationComposer}
         onNotify={(n) => notifications.push(n)}
         removeHighlights={highlightRemoverForTab(activeTab, notifications.push)}

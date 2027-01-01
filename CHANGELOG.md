@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Your AI gets all of the text you select.** With the chat already open, a question about a long selection reached most AIs with only the first 97 characters of it, and never with more than 200. Now the selection goes with your message, whole up to 10,000 characters (4,000 for a local model), and shows above the message box while you write. **Ask AI about selection…** attaches it too. In a table, a selection of several cells still sends only one of them.
 - **Holding a finger on a word no longer puts the menu over the popup and the word.** The popup now goes above the word and the menu below it.
 - **A comment you have started writing stays when you scroll.** The popup used to close with your text in it once you had clicked away from the text box.
 - **A private note you are writing stays private when you press Ctrl+Alt+M.** The shortcut used to switch the note to a comment for Claude, with your text in it.

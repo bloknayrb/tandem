@@ -494,6 +494,7 @@ describe("R1.2, R1.9, R1.10: a named poll of a document that is not the caller's
       cursor: null,
       lastEdit: null,
       selectedText: null,
+      selectionRange: null,
       selectionAt: null,
     });
     const named = await reader(A).poll(docB.id);

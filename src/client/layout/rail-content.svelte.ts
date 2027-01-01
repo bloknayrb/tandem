@@ -1,10 +1,10 @@
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import { untrack } from "svelte";
 import { toPmPos } from "../../shared/positions/types";
-import { SNAPSHOT_CAP } from "../../shared/snapshot";
+import { CHAT_QUOTE_CAP, cutQuote } from "../../shared/snapshot";
 import type { Annotation, CapturedAnchor } from "../../shared/types";
 import { isInThemedMenu } from "../context-menu/themed-menu.svelte";
-import { pmSelectionToFlat } from "../positions";
+import { flatTextForPmRange, pmSelectionToFlat } from "../positions";
 import { escapeIsClaimed } from "../utils/escape-owner";
 import type { RailTab } from "./model.svelte";
 
@@ -41,8 +41,8 @@ import type { RailTab } from "./model.svelte";
  * caller's effect root and tear down with the component.
  *
  * **Every injected read is a thunk, and that is not style.** Four of them break
- * silently as by-value captures: a frozen `activeRailTab` makes
- * `captureSelectionForChat` refuse always or never, a frozen
+ * silently as by-value captures: a frozen `activeTabId` gives a quote the wrong
+ * document, a frozen
  * `effectiveRightVisible` makes the reveal never or always open, a frozen
  * `findBarOpen` re-creates the exact stray-deselect bug its guard was written
  * for, and `editor` is `$state(null)` at mount — so a by-value capture is
@@ -64,6 +64,8 @@ export interface RailContentOptions {
   getVisibleAnnotations: () => Annotation[];
   /** First remaining review target, for `activeOrFirstPending`'s fallback branch. */
   getFirstReviewTarget: () => Annotation | undefined;
+  /** Is chat set to the local model? See the effect that reads it. */
+  getLocalPeriodNow?: () => boolean;
   /** Escape closed the reveal: let go of whatever else is holding the rail open. */
   onEscapeClose?: () => void;
 }
@@ -75,8 +77,16 @@ export interface RailContentModel {
   readonly capturedAnchor: CapturedAnchor | null;
   /** The annotation the review UI is focused on. */
   readonly activeAnnotationId: string | null;
+  /** `null` also settles the selection: it is not captured again until the user selects anew. */
   setCapturedAnchor(anchor: CapturedAnchor | null): void;
-  /** What a chat message sent now is about: the quote's own document, else the shown one. */
+  /** Let go of a quote from a document that is not the one on screen. */
+  dropForeignQuote(): void;
+  /** The document `capturedAnchor` is from, or null without one. */
+  readonly quoteDocumentId: string | null;
+  /**
+   * What a chat message sent now is about: the quote's own document, else the shown
+   * one. Takes what is selected first, in case the message was written before it.
+   */
   chatContext(): { documentId: string | null; anchor: CapturedAnchor | null };
   setActiveAnnotationId(id: string | null): void;
   /**
@@ -86,8 +96,11 @@ export interface RailContentModel {
   openReveal(returnFocusTo?: () => HTMLElement | null): void;
   /** Tear the reveal down. Idempotent. */
   closeReveal(): void;
-  /** Attach the editor's current selection to the next chat message. */
-  captureSelectionForChat(): void;
+  /**
+   * Attach the editor's current selection to the next chat message. A selection
+   * already sent, or taken off its message, is left alone unless `again`.
+   */
+  captureSelectionForChat(options?: { again?: boolean }): void;
   /** The focused annotation, or the first review target when nothing is focused. */
   activeOrFirstPending(): Annotation | undefined;
 }
@@ -114,6 +127,11 @@ export function createRailContentModel(opts: RailContentOptions): RailContentMod
   // Its positions mean nothing in another document, and one can open while a message
   // is being written.
   let capturedAnchorDocumentId: string | null = null;
+  // The selection on screen was sent, or the user took its quote off. It stays
+  // highlighted, and without this it would go along with every later message.
+  // Plain, not `$state`: a Tiptap handler writes it (see `src/client/CLAUDE.md`),
+  // and it is read only when something asks to capture.
+  let selectionSettled = false;
   let activeAnnotationId = $state<string | null>(null);
 
   function closeReveal(): void {
@@ -133,14 +151,17 @@ export function createRailContentModel(opts: RailContentOptions): RailContentMod
     chatReveal = true;
   }
 
-  function captureSelectionForChat(): void {
-    if (opts.getActiveRailTab() === "chat") return;
+  function captureSelectionForChat({ again = false }: { again?: boolean } = {}): void {
     const editor = opts.getEditor();
-    if (!editor) return;
+    if (!editor || (selectionSettled && !again)) return;
     const { from, to } = editor.state.selection;
     if (from === to) return;
     const range = pmSelectionToFlat(editor.state.doc, { from: toPmPos(from), to: toPmPos(to) });
-    const text = editor.state.doc.textBetween(from, to, "\n");
+    // The server's text at that range, not `textBetween`, which leaves out heading
+    // marks and joins the words around a line break: the AI can read the rest of a
+    // cut quote by its offsets, and the two have to agree.
+    const text = flatTextForPmRange(editor.state.doc, toPmPos(from), toPmPos(to));
+    if (!text.trim()) return;
     capturedAnchorDocumentId = opts.getActiveTabId();
     capturedAnchor = {
       ...range,
@@ -153,9 +174,39 @@ export function createRailContentModel(opts: RailContentOptions): RailContentMod
       // and a visible "there's more" is worth more to a reader than a flag.
       // `SnapshotBearing` requires an `id` specifically so this cannot be handed
       // to `isSnapshotTruncated` by mistake — see `shared/snapshot.ts`.
-      textSnapshot: text.length > SNAPSHOT_CAP ? `${text.slice(0, SNAPSHOT_CAP - 3)}...` : text,
+      textSnapshot: cutQuote(text, CHAT_QUOTE_CAP),
     };
   }
+
+  function setCapturedAnchor(anchor: CapturedAnchor | null): void {
+    capturedAnchorDocumentId = opts.getActiveTabId();
+    capturedAnchor = anchor;
+    if (!anchor) selectionSettled = true;
+  }
+
+  // A new selection is one the user made: an edit, theirs or a remote one, also
+  // moves the selection, and its transaction changes the document.
+  $effect(() => {
+    const editor = opts.getEditor();
+    if (!editor) return;
+    const onSelection = ({ transaction }: { transaction: { docChanged: boolean } }) => {
+      if (!transaction.docChanged) selectionSettled = false;
+    };
+    editor.on("selectionUpdate", onSelection);
+    return () => {
+      editor.off("selectionUpdate", onSelection);
+    };
+  });
+
+  // What the user selected while the local model answered chat is not handed to
+  // Claude afterwards (#1123, decision 11). The server withholds it from
+  // `activity` and from the push; a quote goes around both, so it ends here.
+  let wasLocalPeriod = false;
+  $effect(() => {
+    const local = opts.getLocalPeriodNow?.() ?? false;
+    if (wasLocalPeriod && !local) untrack(() => setCapturedAnchor(null));
+    wasLocalPeriod = local;
+  });
 
   // Reveal teardown: an outside click or an Escape closes it.
   //
@@ -285,11 +336,16 @@ export function createRailContentModel(opts: RailContentOptions): RailContentMod
     get activeAnnotationId() {
       return activeAnnotationId;
     },
-    setCapturedAnchor(anchor: CapturedAnchor | null) {
-      capturedAnchorDocumentId = opts.getActiveTabId();
-      capturedAnchor = anchor;
+    setCapturedAnchor,
+    dropForeignQuote() {
+      // Not `setCapturedAnchor(null)`: what is selected here now was never settled.
+      if (capturedAnchorDocumentId !== opts.getActiveTabId()) capturedAnchor = null;
+    },
+    get quoteDocumentId() {
+      return capturedAnchor ? capturedAnchorDocumentId : null;
     },
     chatContext() {
+      captureSelectionForChat();
       return capturedAnchor
         ? { documentId: capturedAnchorDocumentId, anchor: capturedAnchor }
         : { documentId: opts.getActiveTabId(), anchor: null };

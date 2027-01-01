@@ -2,10 +2,13 @@
 
 import * as Y from "yjs";
 import { Y_MAP_CHAT } from "../../../shared/constants.js";
+import type { ChatMessagePayload } from "../../../shared/events/types.js";
 import { shouldSkipChannel } from "../../../shared/origins.js";
+import { CHAT_QUOTE_CAP, cutQuote } from "../../../shared/snapshot.js";
 import type { ChatMessage, FlatOffset } from "../../../shared/types.js";
 import { chatClientWritesUndone } from "../../chat-client-writes.js";
 import { noteChatRowsDeleted } from "../../chat-row-deletions.js";
+import { extractText } from "../../mcp/document-model.js";
 import {
   classChatRowAdded,
   isLocalPeriodChat,
@@ -16,7 +19,7 @@ import {
 } from "../../models/local-period.js";
 import { describeRangeFailure, validateRange } from "../../positions.js";
 import { clientConnectionOf } from "../../yjs/client-origin.js";
-import { getOrCreateDocument } from "../../yjs/provider.js";
+import { getDocument, getOrCreateDocument } from "../../yjs/provider.js";
 import { noteChatMessageRowKey } from "../delivery-state.js";
 import type { BufferedSelection, TandemEvent } from "../types.js";
 import { generateEventId } from "../types.js";
@@ -26,6 +29,32 @@ import {
   dropPendingUpdates,
   planChatUndo,
 } from "./chat-client-undo.js";
+
+type PushedSelection = NonNullable<ChatMessagePayload["selection"]>;
+
+/**
+ * The quote the user attached to a chat message, as the event's `selection`, or
+ * `fallback` without one. A client wrote it, and the document may have changed
+ * since, so the offsets go along only while they still name the quoted text.
+ */
+function quotedSelection(
+  msg: ChatMessage,
+  fallback: PushedSelection | undefined,
+): PushedSelection | undefined {
+  const quote: Partial<NonNullable<ChatMessage["anchor"]>> | undefined = msg.anchor ?? undefined;
+  const selectedText = quote?.textSnapshot;
+  if (typeof selectedText !== "string" || selectedText === "") return fallback;
+  const { from, to } = quote ?? {};
+  const doc = msg.documentId ? getDocument(msg.documentId) : undefined;
+  if (!doc || typeof from !== "number" || typeof to !== "number") return { selectedText };
+  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0) return { selectedText };
+  const text = extractText(doc);
+  const there = to <= text.length ? text.slice(from, to) : "";
+  // The same cut the editor made, so a quote that only ends in "..." is not taken for one.
+  return cutQuote(there, CHAT_QUOTE_CAP) === selectedText
+    ? { from, to, selectedText }
+    : { selectedText };
+}
 
 export function makeCtrlChatObserver(deps: {
   ctrlDoc: Y.Doc;
@@ -106,10 +135,7 @@ export function makeCtrlChatObserver(deps: {
       if (!msg || msg.author !== "user") continue;
 
       // Attach buffered selection context if available for this document
-      let selection:
-        | { from: number; to: number; selectedText: string }
-        | { selectedText: string }
-        | undefined;
+      let selection: PushedSelection | undefined;
       if (msg.documentId) {
         const buffered = selectionBuffer.get(msg.documentId);
         // #1123 A2 (decision 11): the buffered selection is consumed either
@@ -167,6 +193,10 @@ export function makeCtrlChatObserver(deps: {
           }
         }
       }
+
+      // The quote the user saw above the message, over the buffered record: that
+      // one is cut at 200 characters, waits out the dwell, and is used only once.
+      selection = quotedSelection(msg, selection);
 
       const pushed: TandemEvent = {
         id: generateEventId(),

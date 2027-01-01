@@ -18,7 +18,17 @@
  *
  * Deliberately phrased without a count. A single predicate is the point: a
  * second copy of the rule is how consumers drift.
+ *
+ * The cap and cut of a chat quote are here too ({@link cutQuote}); nothing
+ * writes one back, so none of the above applies to it.
  */
+import { splitsSurrogatePair } from "./surrogates.js";
+
+/**
+ * The mark of a cut, written into the text itself: on annotations before #1486,
+ * and on a quote nothing writes back ({@link cutQuote}).
+ */
+const LEGACY_ELLIPSIS = "...";
 
 /**
  * Maximum stored `textSnapshot` length. Lives here rather than beside
@@ -28,8 +38,20 @@
  */
 export const SNAPSHOT_CAP = 200;
 
-/** The pre-#1486 truncation marker, written into the snapshot text itself. */
-const LEGACY_ELLIPSIS = "...";
+/**
+ * The longest quote a chat message carries of the text it is about, its cut
+ * mark included. Far above {@link SNAPSHOT_CAP}: an annotation's snapshot is
+ * kept to recognize text by, while this is the text the AI reads, so several
+ * paragraphs have to arrive whole.
+ */
+export const CHAT_QUOTE_CAP = 10_000;
+
+/** `text`, or as much of it as leaves room for a closing `...` within `cap`. */
+export function cutQuote(text: string, cap: number): string {
+  if (text.length <= cap) return text;
+  const end = cap - LEGACY_ELLIPSIS.length;
+  return text.slice(0, splitsSurrogatePair(text, end) ? end - 1 : end) + LEGACY_ELLIPSIS;
+}
 
 /**
  * What these functions accept: an annotation, or a record shaped like one.
