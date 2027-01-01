@@ -177,6 +177,25 @@ describe("undo of Enter (a y-sync replace)", () => {
     expect(runTexts(e, prefix)).toEqual(["Alpha beta ", "gamma Delta"]);
   });
 
+  it("moves a lone block's runs by its start when a y-sync change only adds a mark", () => {
+    // PR 3027 review 3, finding 1: a remote bold across the runs' boundary.
+    const e = setup("<p>top</p><p>alpha beta gamma delta</p><p>end</p>");
+    const st0 = pmdPageEditKey.getState(e.state)!;
+    const p1 = topBlocks(e.state.doc)[1].pos;
+    const prefix = [...st0.flowing].find(([, p]) => p === p1)![0];
+    const json = e.state.doc.toJSON();
+    json.content[1].content = [
+      { type: "text", text: "alpha " },
+      { type: "text", text: "beta gamma", marks: [{ type: "bold" }] },
+      { type: "text", text: " delta" },
+    ];
+    const next = e.schema.nodeFromJSON(json);
+    e.view.dispatch(
+      e.state.tr.replaceWith(0, e.state.doc.content.size, next.content).setMeta(ySyncPluginKey, {}),
+    );
+    expect(runTexts(e, prefix)).toEqual(["alpha beta ", "gamma delta"]);
+  });
+
   it("moves a lone block's runs by its start when the change runs past it", () => {
     // PR 3025 review 4, finding 1: top|A|end becomes top|end|A', so the one
     // changed range spans both blocks. Through it, A's runs would land on
