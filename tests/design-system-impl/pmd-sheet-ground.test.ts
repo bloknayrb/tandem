@@ -50,7 +50,7 @@ describe("the .pmd sheet's ground", () => {
   it("the backing's token is gone from the app", () => {
     // TypeScript too: inline styles are built there (underlay.ts's cssText).
     const scripts = (readdirSync(path.join(root, "src/client"), { recursive: true }) as string[])
-      .filter((f) => /\.ts$/.test(f))
+      .filter((f) => /\.(ts|svelte)$/.test(f))
       .map((f) => path.join(root, "src/client", f));
     expect(scripts.length).toBeGreaterThan(100);
     const files = [

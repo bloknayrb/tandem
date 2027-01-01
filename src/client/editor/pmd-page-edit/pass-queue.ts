@@ -79,10 +79,12 @@ export class PassQueue {
   private flush(): void {
     const scroll = this.scrollOwed;
     this.scrollOwed = false;
-    // Where the browser can't anchor, the queue holds the place. Where a page
-    // layer turned anchoring off (underlay.ts), nothing does, on purpose: the
-    // drawings stay put in the scroller and the pass puts the text back on
-    // them, so holding the first visible block would move the view off its page.
+    // Where the browser can't anchor (WebKit), the queue holds the place. Where
+    // a page layer turned the browser's anchoring off (underlay.ts), nothing
+    // does, on purpose: the drawings stay put in the scroller and the pass puts
+    // the text back on them, so holding the first visible block would move the
+    // view off its page. (WebKit under a layer still holds, as it always has:
+    // judged in the Mac step, which has no reliable check yet.)
     const keep = scroll || this.anchors ? null : anchorOf(this.view.dom, this.scroller());
     let moved = false;
     try {

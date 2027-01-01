@@ -785,8 +785,8 @@ body.tandem-reduce-motion .tandem-annotation-ping::before {
  * so it reads as the gap between two sheets. The variable is resolved once,
  * on `.editor-scroll`: a scope inside it that redefines `--tandem-bg` would
  * not reach the bands, so keep `--tandem-bg` overrides at theme level.
- * Leaving a revealed break fades it to the ground over the same 0.15s; that
- * is kept, so the band never snaps.
+ * Leaving a revealed break fades it to the ground over the same 0.15s, so
+ * the band doesn't snap back; entering one (the caret on it) changes at once.
  *
  * The gutter ::before anchors to its own paragraph/heading (made `position:
  * relative` above); since a block's left edge aligns with the sheet's content
