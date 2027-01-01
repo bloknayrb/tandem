@@ -42,6 +42,7 @@ import {
 } from "../../src/shared/constants.js";
 import { FILE_SYNC_ORIGIN, MCP_ORIGIN } from "../../src/shared/origins.js";
 import { CHAT_QUOTE_CAP, cutQuote } from "../../src/shared/snapshot.js";
+import type { ChatMessage } from "../../src/shared/types.js";
 import { setCtrlMode } from "../helpers/ctrl-mode.js";
 import { makeDoc } from "../helpers/ydoc-factory.js";
 
@@ -1647,7 +1648,7 @@ describe("chat attaches buffered selection", () => {
 
     /** Send a message quoting `anchor`, and return the selection its event carries. */
     let sentCount = 0;
-    function pushedWith(anchor: unknown) {
+    function pushedWith(anchor: unknown, fields: Partial<ChatMessage> = {}) {
       const { events, cleanup } = collectEvents();
       const id = `msg_quote_${++sentCount}`;
       _ctrlTestDoc.getMap(Y_MAP_CHAT).set(id, {
@@ -1658,6 +1659,7 @@ describe("chat attaches buffered selection", () => {
         documentId: "sel-chat-doc",
         anchor,
         read: false,
+        ...fields,
       });
       cleanup();
       const sent = events.filter((e) => e.type === "chat:message");
@@ -1718,6 +1720,12 @@ describe("chat attaches buffered selection", () => {
         selectedText: quote,
       });
       expect(pushedWith({ from: "1", to, textSnapshot: quote })).toEqual({ selectedText: quote });
+    });
+
+    it("sends no selection with a message the editor says has no quote", () => {
+      expect(pushedWith(undefined, { noQuote: true })).toBeUndefined();
+      // Nor does the record wait for the next message.
+      expect(pushedWith(undefined)).toBeUndefined();
     });
 
     it("falls back to the buffered selection for a malformed quote", () => {

@@ -58,14 +58,14 @@ export interface RailContentOptions {
   getEditor: () => TiptapEditor | null;
   /** The active document id, used to close a reveal that has outlived its document. */
   getActiveTabId: () => string | null;
-  /** The open documents' ids. A quote ends with the document it is from. */
-  getOpenDocumentIds: () => string[];
+  /** The open documents' ids, or null while they are not known. A quote ends with its document. */
+  getOpenDocumentIds: () => string[] | null;
   /** The annotations currently rendered. */
   getVisibleAnnotations: () => Annotation[];
   /** First remaining review target, for `activeOrFirstPending`'s fallback branch. */
   getFirstReviewTarget: () => Annotation | undefined;
-  /** Is chat set to the local model? See the effect that reads it. */
-  getLocalPeriodNow?: () => boolean;
+  /** Is chat set to the local model? Null while it is not known. See the effect that reads it. */
+  getLocalPeriodNow?: () => boolean | null;
   /** Escape closed the reveal: let go of whatever else is holding the rail open. */
   onEscapeClose?: () => void;
 }
@@ -77,10 +77,11 @@ export interface RailContentModel {
   readonly capturedAnchor: CapturedAnchor | null;
   /** The annotation the review UI is focused on. */
   readonly activeAnnotationId: string | null;
-  /** `null` also settles the selection: it is not captured again until the user selects anew. */
+  /**
+   * `null` when the quote went with a message or the user took it off. Its selection
+   * is then not captured again; one made after the quote was taken still can be.
+   */
   setCapturedAnchor(anchor: CapturedAnchor | null): void;
-  /** The quote went with a message. Text selected after it was taken has not, and can still be quoted. */
-  quoteSent(): void;
   /** Let go of a quote from a document that is not the one on screen. */
   dropForeignQuote(): void;
   /** The document `capturedAnchor` is from, or null without one. */
@@ -187,12 +188,7 @@ export function createRailContentModel(opts: RailContentOptions): RailContentMod
   function setCapturedAnchor(anchor: CapturedAnchor | null): void {
     capturedAnchorDocumentId = opts.getActiveTabId();
     capturedAnchor = anchor;
-    if (!anchor) selectionSettled = true;
-  }
-
-  function quoteSent(): void {
-    capturedAnchor = null;
-    if (!selectedSinceQuote) selectionSettled = true;
+    if (!anchor && !selectedSinceQuote) selectionSettled = true;
   }
 
   // A new selection is one the user made: an edit, theirs or a remote one, also
@@ -217,18 +213,23 @@ export function createRailContentModel(opts: RailContentOptions): RailContentMod
   // `activity` and from the push; a quote goes around both, so it ends here.
   let wasLocalPeriod = false;
   $effect(() => {
-    const local = opts.getLocalPeriodNow?.() ?? false;
-    if (wasLocalPeriod && !local) untrack(() => setCapturedAnchor(null));
+    const local = opts.getLocalPeriodNow?.() ?? null;
+    // An outage is not a switch back.
+    if (local === null) return;
+    if (wasLocalPeriod && !local) {
+      capturedAnchor = null;
+      selectionSettled = true;
+    }
     wasLocalPeriod = local;
   });
 
   // Nobody can open a quote's place once its document is closed, and the message
-  // would be filed under that document. An empty list says nothing: every tab goes
-  // for a moment when the server restarts, and the same ids come back.
+  // would be filed under that document. Not known says
+  // nothing: every tab goes when the server restarts, and the same ids come back.
   $effect(() => {
     if (!capturedAnchor || !capturedAnchorDocumentId) return;
     const open = opts.getOpenDocumentIds();
-    if (open.length > 0 && !open.includes(capturedAnchorDocumentId)) capturedAnchor = null;
+    if (open && !open.includes(capturedAnchorDocumentId)) capturedAnchor = null;
   });
 
   // Reveal teardown: an outside click or an Escape closes it.
@@ -360,7 +361,6 @@ export function createRailContentModel(opts: RailContentOptions): RailContentMod
       return activeAnnotationId;
     },
     setCapturedAnchor,
-    quoteSent,
     dropForeignQuote() {
       // Not `setCapturedAnchor(null)`: what is selected here now was never settled.
       if (capturedAnchorDocumentId !== opts.getActiveTabId()) capturedAnchor = null;

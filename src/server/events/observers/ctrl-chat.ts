@@ -34,17 +34,19 @@ type PushedSelection = NonNullable<ChatMessagePayload["selection"]>;
 
 /**
  * The quote the user attached to a chat message, as the event's `selection`, or
- * `fallback` without one. A client wrote it, and the document may have changed
- * since, so the offsets go along only while they still name the quoted text.
+ * `fallback` without one, unless the editor says there is none. A client wrote it,
+ * and the document may have changed since, so the offsets go along only while they
+ * still name the quoted text.
  */
 function quotedSelection(
   msg: ChatMessage,
   fallback: PushedSelection | undefined,
 ): PushedSelection | undefined {
+  if (msg.noQuote) return undefined;
   const quote: Partial<NonNullable<ChatMessage["anchor"]>> | undefined = msg.anchor ?? undefined;
   if (typeof quote?.textSnapshot !== "string" || quote.textSnapshot === "") return fallback;
   const selectedText = cutQuote(quote.textSnapshot, CHAT_QUOTE_CAP);
-  const { from, to } = quote ?? {};
+  const { from, to } = quote;
   const doc = msg.documentId ? getDocument(msg.documentId) : undefined;
   if (!doc || typeof from !== "number" || typeof to !== "number") return { selectedText };
   const text = extractText(doc);

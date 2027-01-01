@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import fs from "fs";
 import path from "path";
+import { E2E_MCP_PORT } from "../../scripts/test-ports";
 import {
   cleanupAllOpenDocuments,
   cleanupFixtureDir,
@@ -62,6 +63,29 @@ async function quotes(): Promise<Record<string, string | null>> {
   return seen;
 }
 
+/** What each message's pushed event says is selected, by message text. */
+async function collectPushed(page: Page): Promise<() => Promise<Record<string, string | null>>> {
+  await page.evaluate(
+    (url) =>
+      new Promise<void>((resolve) => {
+        const pushed: Record<string, string | null> = {};
+        (window as unknown as { __pushed: typeof pushed }).__pushed = pushed;
+        const source = new EventSource(url);
+        source.onopen = () => resolve();
+        source.onmessage = (e: MessageEvent) => {
+          const event = JSON.parse(e.data);
+          if (event.type !== "chat:message") return;
+          pushed[event.payload.text] = event.payload.selection?.selectedText ?? null;
+        };
+      }),
+    `http://127.0.0.1:${E2E_MCP_PORT}/api/events`,
+  );
+  return () =>
+    page.evaluate(
+      () => (window as unknown as { __pushed: Record<string, string | null> }).__pushed,
+    );
+}
+
 test("a long selection made with the chat open goes whole, with one message", async ({ page }) => {
   await page.getByTestId("chat-tab").click();
   await selectTextStable(page.locator(".tiptap p").nth(1));
@@ -79,6 +103,7 @@ test("a selection made after the message was written goes along; a removed quote
   page,
 }) => {
   await page.getByTestId("chat-tab").click();
+  const pushed = await collectPushed(page);
   await composer(page).fill("about this?");
   await selectTextStable(page.locator(".tiptap p").nth(0));
   await page.getByTestId("chat-send-btn").click();
@@ -86,9 +111,12 @@ test("a selection made after the message was written goes along; a removed quote
 
   await selectTextStable(page.locator(".tiptap p").nth(1));
   await composer(page).click();
+  // Long enough for the server to have noted the selection itself.
+  await page.waitForTimeout(1_500);
   await page.getByTestId("chat-quote-remove").click();
   await expect(page.getByTestId("chat-quote")).toHaveCount(0);
   await send(page, "never mind");
 
   await expect.poll(quotes).toEqual({ "about this?": "Short passage here.", "never mind": null });
+  expect(await pushed()).toEqual({ "about this?": "Short passage here.", "never mind": null });
 });

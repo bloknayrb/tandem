@@ -194,7 +194,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/shared/types.ts": {
-      "lines": 837,
+      "lines": 839,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     }
   }

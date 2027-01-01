@@ -277,18 +277,18 @@ const layoutModel = createLayoutModel({
   getAnnotations: () => visibleAnnotations,
 });
 // What the rail SHOWS, next to the model for whether it is shown (ADR-035 Unit
-// 10c). Neither references the other: a tab switch made from inside a chat
-// reveal is not a reason to tear the reveal down (#1719), and a selection is
-// quoted whichever tab is open.
+// 10c). Neither references the other: a tab switch inside a chat reveal does not
+// close it (#1719), and a selection is quoted whichever tab is open.
 const railContent = createRailContentModel({
   getEffectiveRightVisible: () => effectiveRightVisible,
   getFindBarOpen: () => findBarOpen,
   getEditor: () => editor,
   getActiveTabId: () => yjsSync.activeTabId,
-  getOpenDocumentIds: () => yjsSync.tabs.map((t) => t.id),
+  getOpenDocumentIds: () =>
+    yjsSync.ctrlInitialSyncComplete ? yjsSync.tabs.map((t) => t.id) : null,
   getVisibleAnnotations: () => visibleAnnotations,
   getFirstReviewTarget: () => review.getReviewTargets()[0],
-  getLocalPeriodNow: () => chatAnswererView.localPeriodNow,
+  getLocalPeriodNow: () => chatAnswererView.localPeriodKnown,
   onEscapeClose: () => railFloat.dropRight(),
 });
 const connectionBanner = createConnectionBanner(
@@ -1487,7 +1487,7 @@ function sendChatMessage(text: string): boolean {
   if (licenseStore.ui.aiOff) return false;
   const { documentId, anchor } = railContent.chatContext();
   if (!chatState.send(text, documentId ?? undefined, anchor)) return false;
-  railContent.quoteSent();
+  railContent.setCapturedAnchor(null);
   // Before the dispatch below, whose no-agent toast reads it (#2196).
   claudeControls.resume.noteSent();
   window.dispatchEvent(new CustomEvent("tandem:addressed-ai", { detail: { via: "chat" } }));

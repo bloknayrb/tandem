@@ -112,6 +112,10 @@ export function createChatAnswererView(deps: ChatAnswererViewDeps) {
     get localPeriodNow() {
       return localPeriodNow;
     },
+    /** The same, or null while nothing says: then `localPeriodNow` reads false. */
+    get localPeriodKnown(): boolean | null {
+      return chatAnswerer.known || localPeriodNow ? localPeriodNow : null;
+    },
     get localChatSetting() {
       return localChatSetting;
     },

@@ -42,7 +42,7 @@ afterEach(() => {
 
 /** `$state`-backed stand-ins for everything the model reads through a thunk. */
 function railStubs(overrides: Partial<RailContentOptions> = {}) {
-  let openDocuments = $state(["doc-1", "doc-2", "doc-3"]);
+  let openDocuments = $state<string[] | null>(["doc-1", "doc-2", "doc-3"]);
   let rightVisible = $state(false);
   let findBarOpen = $state(false);
   let activeTabId = $state<string | null>("doc-1");
@@ -62,7 +62,7 @@ function railStubs(overrides: Partial<RailContentOptions> = {}) {
 
   return {
     opts,
-    setOpenDocuments(...ids: string[]) {
+    setOpenDocuments(ids: string[] | null) {
       openDocuments = ids;
       flushSync();
     },
@@ -436,14 +436,14 @@ describe("createRailContentModel — captured anchor", () => {
   /** An editor in the model's hands, with its listener attached. */
   function withEditor(content: string) {
     const editor = new Editor({ extensions: buildSchemaExtensions(), content });
-    let localPeriod = $state(false);
+    let localPeriod = $state<boolean | null>(false);
     const h = mount({ getEditor: () => editor, getLocalPeriodNow: () => localPeriod });
     return {
       ...h,
       editor,
       select: (from: number, to: number) => editor.commands.setTextSelection({ from, to }),
       quote: () => h.model.capturedAnchor?.textSnapshot ?? null,
-      setLocalPeriod(next: boolean) {
+      setLocalPeriod(next: boolean | null) {
         localPeriod = next;
         flushSync();
       },
@@ -464,7 +464,7 @@ describe("createRailContentModel — captured anchor", () => {
     const h = withEditor("<p>hello world</p>");
     h.select(1, 6);
     h.model.captureSelectionForChat();
-    h.model.quoteSent();
+    h.model.setCapturedAnchor(null);
 
     h.model.captureSelectionForChat();
     expect(h.quote()).toBeNull();
@@ -500,12 +500,12 @@ describe("createRailContentModel — captured anchor", () => {
     h.select(1, 6);
     h.model.captureSelectionForChat();
     h.setActiveTabId("doc-2");
-    h.setOpenDocuments("doc-1", "doc-2");
+    h.setOpenDocuments(["doc-1", "doc-2"]);
     // A server restart takes every tab away for a moment.
-    h.setOpenDocuments();
+    h.setOpenDocuments(null);
     expect(h.quote()).toBe("hello");
 
-    h.setOpenDocuments("doc-2");
+    h.setOpenDocuments([]);
     expect(h.quote()).toBeNull();
     h.editor.destroy();
   });
@@ -517,10 +517,24 @@ describe("createRailContentModel — captured anchor", () => {
     h.select(7, 12);
     expect(h.model.chatContext().anchor?.textSnapshot).toBe("hello");
     // The new one has not gone yet, so the next message takes it, once.
-    h.model.quoteSent();
+    h.model.setCapturedAnchor(null);
     expect(h.model.chatContext().anchor?.textSnapshot).toBe("world");
-    h.model.quoteSent();
+    h.model.setCapturedAnchor(null);
     expect(h.model.chatContext().anchor).toBeNull();
+    h.editor.destroy();
+  });
+
+  it("a quote waits out an outage while the local model answers", () => {
+    const h = withEditor("<p>hello world</p>");
+    h.setLocalPeriod(true);
+    h.select(1, 6);
+    h.model.captureSelectionForChat();
+    h.setLocalPeriod(null);
+    h.setLocalPeriod(true);
+    expect(h.quote()).toBe("hello");
+    h.setLocalPeriod(null);
+    h.setLocalPeriod(false);
+    expect(h.quote()).toBeNull();
     h.editor.destroy();
   });
 
