@@ -1,9 +1,10 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { SLOW_LOG_MS, StepClock } from "../../src/server/file-io/pmd/slow-layout.js";
 
-function clockAt(times: number[]): StepClock {
+function clockAt(times: number[], source: "live" | "disk" = "live"): StepClock {
   const queue = [...times];
-  return new StepClock(0, () => queue.shift() ?? 0);
+  return new StepClock(0, source, () => queue.shift() ?? 0);
 }
 
 describe("StepClock", () => {
@@ -14,14 +15,33 @@ describe("StepClock", () => {
     expect(clock.line(SLOW_LOG_MS - 1, 1)).toBeNull();
   });
 
-  it("names each step's own time and which layout of the worker it was", () => {
-    const clock = clockAt([40, 1140, 1190, 1231]);
-    clock.mark("merge");
-    clock.mark("engine");
-    clock.mark("record");
-    clock.mark("runs");
+  it("names each step's own time, the source, and which layout of the worker it was", () => {
+    const clock = clockAt([40, 42, 60, 1140, 1170, 1190, 1215, 1231]);
+    for (const step of [
+      "merge",
+      "key",
+      "prepare",
+      "engine",
+      "parse",
+      "record",
+      "hits",
+      "runs",
+    ] as const)
+      clock.mark(step);
     expect(clock.line(1231, 1)).toBe(
-      "[pmd-pages] slow layout 1231 ms (layout 1 of this worker): merge 40, engine 1100, record 50, runs 41",
+      "[pmd-pages] slow live layout 1231 ms (layout 1 of this worker): " +
+        "merge 40, key 2, prepare 18, engine 1080, parse 30, record 20, hits 25, runs 16, rest 0",
+    );
+  });
+
+  // PR 3014 review: a step that did not run (no hits wanted, a record that
+  // threw) is missing, and the steps must still add up to the total.
+  it("prints what no mark closed as rest, so the steps add up", () => {
+    const clock = clockAt([5, 1100], "disk");
+    clock.mark("prepare");
+    clock.mark("engine");
+    expect(clock.line(1240, 3)).toBe(
+      "[pmd-pages] slow disk layout 1240 ms (layout 3 of this worker): prepare 5, engine 1095, rest 140",
     );
   });
 
@@ -33,12 +53,20 @@ describe("StepClock", () => {
     clock.logIfSlow(999, 1, (l) => lines.push(l));
     clock.logIfSlow(1300, 2, (l) => lines.push(l));
     expect(lines).toEqual([
-      "[pmd-pages] slow layout 1300 ms (layout 2 of this worker): merge 10, engine 1290",
+      "[pmd-pages] slow live layout 1300 ms (layout 2 of this worker): merge 10, engine 1290, rest 0",
     ]);
   });
 
   it("totals from the start it was given", () => {
-    const clock = new StepClock(100, () => 1331.4);
+    const clock = new StepClock(100, "live", () => 1331.4);
     expect(clock.total()).toBe(1231);
+  });
+
+  // Read as text: the client's mode.ts is not importable from a server test.
+  it("logs from the client's own limit (rule 7's MAX_LAYOUT_MS)", () => {
+    const mode = readFileSync("src/client/editor/pmd-page-edit/mode.ts", "utf8");
+    const limit = /export const MAX_LAYOUT_MS = (\d+);/.exec(mode);
+    expect(limit?.[1]).toBeDefined();
+    expect(Number(limit?.[1])).toBe(SLOW_LOG_MS);
   });
 });

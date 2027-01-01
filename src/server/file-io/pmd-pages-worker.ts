@@ -342,7 +342,7 @@ function liveReply(
   engine: WasmModule,
   message: Extract<PagesRequest, { kind: "live" }>,
 ): PagesReply {
-  const clock = new StepClock(performance.now());
+  const clock = new StepClock(performance.now(), "live");
   const merged = merge(message);
   clock.mark("merge");
   if (typeof merged !== "object") return { id, ok: false, failure: merged };
@@ -351,6 +351,7 @@ function liveReply(
   const want = hits ? message.runs : undefined;
   if (message.runs?.drop) keptRuns.delete(message.runs.drop);
   if (want) keptRuns.delete(want.token);
+  clock.mark("key");
   const reply = layOutText(id, engine, key, merged.text, hits, want && matchRuns(want, key), clock);
   // The record could not be read for hits: the runs are known to be none.
   if (want && reply.ok && !keptRuns.has(want.token))
@@ -542,22 +543,27 @@ function layOutText(
   text: string,
   wantHits: boolean,
   onRecord?: OnRecord,
-  clock = new StepClock(performance.now()),
+  clock = new StepClock(performance.now(), "disk"),
 ): PagesReply {
+  // Counted before any step, so a layout that throws still takes its number.
+  const nth = ++layoutsMade;
   const prepared = prepareForLayout(text);
+  clock.mark("prepare");
   if (!prepared.ok) return { id, ok: false, failure: "not-pmd" };
   const layout = new PmdLayout(engine, prepared.text);
   clock.mark("engine");
   const parsed = parseContainer(prepared.text);
   const paths = bodyPaths(parsed.ok ? bodyText(parsed.container) : "");
+  clock.mark("parse");
   let hits: HitRow[][] | null = null;
   let ranges: PageRanges | null = null;
   if (wantHits) {
     try {
       const record = layout.record();
+      clock.mark("record");
       hits = pageHits(record, paths);
       ranges = pageRanges(record, paths, layout.info.pages);
-      clock.mark("record");
+      clock.mark("hits");
       onRecord?.(record, paths);
       clock.mark("runs");
     } catch (err) {
@@ -566,8 +572,7 @@ function layOutText(
     }
   }
   const layoutMs = clock.total();
-  layoutsMade += 1;
-  clock.logIfSlow(layoutMs, layoutsMade);
+  clock.logIfSlow(layoutMs, nth);
   keep(key, { layout, hits, paths, ...(fontsWanted ? { fonts: readFonts(parsed) } : {}) });
   const { hadLayout, replacedImages } = prepared;
   const laidOut = {

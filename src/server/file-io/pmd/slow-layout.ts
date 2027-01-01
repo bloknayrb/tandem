@@ -8,11 +8,33 @@
  * Only times and counts are printed, never text from the document.
  */
 
-/** A layout at or above this is logged: the client's limit, so every refusal for time is explained. */
+/**
+ * A layout at or above this is logged: the client's limit, so every refusal
+ * for time is explained (`pmd-slow-layout.test.ts` reads mode.ts to hold the
+ * two equal). At most one line a second, as each layout logged took that long.
+ */
 export const SLOW_LOG_MS = 1000;
 
-/** The steps, in the order the worker passes them. */
-export type LayoutStep = "merge" | "engine" | "record" | "runs";
+/**
+ * The steps, in the order the worker passes them: the live text merged, its
+ * key found and old runs let go, the text prepared, the engine's layout, the
+ * container parsed again for the body's paths, the record read, its hits and
+ * page ranges, and the runs the client asked for. A step that did not run is
+ * left out, and whatever no mark closed is printed last as `rest`, so the
+ * steps always add up to the total.
+ */
+export type LayoutStep =
+  | "merge"
+  | "key"
+  | "prepare"
+  | "engine"
+  | "parse"
+  | "record"
+  | "hits"
+  | "runs";
+
+/** A layout of the live text (page editing's) or of the file on disk. */
+export type LayoutSource = "live" | "disk";
 
 export class StepClock {
   private readonly steps: [LayoutStep, number][] = [];
@@ -20,6 +42,7 @@ export class StepClock {
 
   constructor(
     private readonly startedAt: number,
+    private readonly source: LayoutSource,
     private readonly now: () => number = () => performance.now(),
   ) {
     this.last = startedAt;
@@ -35,8 +58,10 @@ export class StepClock {
   /** The stderr line for a layout of `totalMs`, or null when it was fast enough. */
   line(totalMs: number, nth: number): string | null {
     if (totalMs < SLOW_LOG_MS) return null;
-    const parts = this.steps.map(([s, ms]) => `${s} ${Math.round(ms)}`).join(", ");
-    return `[pmd-pages] slow layout ${totalMs} ms (layout ${nth} of this worker): ${parts}`;
+    const marked = this.steps.reduce((sum, [, ms]) => sum + ms, 0);
+    const rest = Math.max(0, Math.round(totalMs - marked));
+    const parts = [...this.steps.map(([s, ms]) => `${s} ${Math.round(ms)}`), `rest ${rest}`];
+    return `[pmd-pages] slow ${this.source} layout ${totalMs} ms (layout ${nth} of this worker): ${parts.join(", ")}`;
   }
 
   /** Print `line` to stderr (stdout is the MCP wire in stdio mode) when there is one. */
