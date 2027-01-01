@@ -313,12 +313,12 @@ const sendHintKbd = composerSendHint(isMacPlatform());
 const popupPlace = $derived(menuPopup.place ?? selectionPosition);
 const popupPositionStyle = $derived.by(() => {
   const p = popupPlace;
-  if (!p || pair.away) return "visibility: hidden;"; // until the menu under it says where
+  if (!p) return "visibility: hidden;"; // until the menu under it says where
   const vertical =
     p.placement === "above"
       ? `bottom: ${p.bottom}px; top: auto;`
       : `top: ${p.top}px; bottom: auto;`;
-  return `left: ${p.left}px; ${vertical}`;
+  return `left: ${p.left}px; ${vertical}${pair.away ? " visibility: hidden;" : ""}`;
 });
 
 let toolbarWidth = $state(0);
@@ -347,7 +347,7 @@ const pair = createPopupMenuPair({
   },
   show: showWithMenu,
   unhold: () => {
-    if (!hasSelection || dwellSatisfied) return;
+    if (!hasSelection || dwellSatisfied || pointerSelecting) return;
     armDwell(lastDwellFrom, lastDwellTo, pointerUpSinceDwellArm);
   },
   composing: () => composing,
@@ -621,7 +621,7 @@ $effect(() => {
       // Don't dismiss while the user is working in the popup. This is the guard
       // the draft-loss bug ran through — see popupHasFocus().
       if (popupHasFocus()) return;
-      if (annotationTextTrimmed) pair.follow();
+      if (composing && annotationTextTrimmed) pair.follow();
       else if (scrollDismissArmed) dismissPopup();
     },
   );

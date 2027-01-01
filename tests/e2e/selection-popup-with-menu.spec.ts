@@ -394,6 +394,7 @@ test("a comment being written stays by its words and in a smaller window", async
   await page.getByRole("menuitem", { name: "Private Note…" }).click();
   const draft = page.getByTestId("popup-annotation-input");
   await draft.fill("half a thought");
+  await expectByTheWord(page); // the menu had taken the room between them
   await page.setViewportSize({ width: 1240, height: 600 });
   await expectByTheWord(page);
   await expect(draft).toBeFocused();
@@ -420,10 +421,12 @@ test("a comment left half-written goes with its words as the text scrolls", asyn
   await page.evaluate(() => (document.activeElement as HTMLElement).blur());
   await scrollText(page, 30);
   await expectByTheWord(page);
+  const { x } = await box(popup(page));
   await scrollText(page, 2000);
   await expect(popup(page)).toBeHidden();
   await scrollText(page, -5000);
   await expect(draft).toBeVisible();
+  expect((await box(popup(page))).x).toBe(x);
   await expect(draft).toHaveValue("half a thought");
   await expectByTheWord(page);
 });
@@ -453,6 +456,26 @@ test("a half-written comment outlasts a resize and an Escape meant for something
   await expectByTheWord(page);
   await page.keyboard.press("Escape");
   await expect(popup(page)).toHaveCount(0);
+});
+
+test("a half-written comment goes to the words it is about when the selection changes", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await boot(page);
+  await selectWord(page);
+  await page.getByTestId("popup-annotate-btn").click();
+  const draft = page.getByTestId("popup-annotation-input");
+  await draft.fill("half a thought");
+  await nextFrames(page);
+  await editor(page).focus();
+  await scrollText(page, 60);
+  await expectByTheWord(page);
+  await page.keyboard.press("Shift+ArrowRight");
+  await expect.poll(() => page.evaluate(() => String(getSelection()))).toBe("first ");
+  await nextFrames(page);
+  await expectByTheWord(page);
+  await expect(draft).toHaveValue("half a thought");
 });
 
 test("a popup hidden with its words comes back for a right-click on others", async ({ page }) => {

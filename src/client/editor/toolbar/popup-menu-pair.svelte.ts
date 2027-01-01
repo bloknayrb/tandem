@@ -66,6 +66,15 @@ export function createPopupMenuPair(opts: {
     menuPopup.release();
   };
 
+  /** The document it was asked to follow in: by the next frame another can be open. */
+  let followIn: TiptapEditor | null = null;
+  /** A right-click stopped a popup that was about to appear, and nothing came instead yet. */
+  let held = false;
+  const unhold = () => {
+    if (held) opts.unhold();
+    held = false;
+  };
+
   /**
    * The text moved under it, so it goes along: above the row of the selection's moving
    * end, or under that row where there is no room. It keeps its side-to-side place
@@ -75,7 +84,7 @@ export function createPopupMenuPair(opts: {
     const ed = opts.editor();
     const el = opts.popupEl();
     if (themedMenu.current) owesFollow = true;
-    if (!ed || ed.isDestroyed || !el || themedMenu.current) return;
+    if (!ed || ed.isDestroyed || ed !== followIn || !el || themedMenu.current) return;
     owesFollow = false;
     const line = clickedLine(ed.view);
     // Hiding it would take the focus from someone who is typing in it.
@@ -91,17 +100,21 @@ export function createPopupMenuPair(opts: {
     menuPopup.place = pairPosition(line, x, size, noMenu, pairWindow()).popup;
   }
   // After layout, and after the menu has closed itself for the same resize.
-  const followSoon = createCoalescingTick(follow, requestAnimationFrame);
+  const followSoon = createCoalescingTick(follow, (then) => {
+    followIn = opts.editor();
+    requestAnimationFrame(then);
+  });
 
   $effect(() => {
     const menu = themedMenu.current;
     untrack(() => {
       if (menu?.line) {
+        held = false;
         away = false;
         opts.show(menu.line, menu.x);
       } else if (!menu) {
         if (!opts.hasSelection() && !menuPopup.pressed) release();
-        opts.unhold(); // the row was out of sight, so the menu opened without it
+        unhold(); // the row was out of sight, so the menu opened without it
         if (owesFollow) followSoon();
       }
     });
@@ -137,12 +150,14 @@ export function createPopupMenuPair(opts: {
     async function placeBesideSystemMenu(x: number, y: number) {
       if (!ed || ed.isDestroyed || ed.state.selection.empty) return;
       const line = clickedLine(ed.view, { x, y });
-      if (!line) return opts.unhold();
+      if (!line) return unhold();
       placing = true;
+      held = false;
       away = false;
       opts.show(line, x);
       await tick();
       placing = false;
+      if (ed.isDestroyed || ed !== opts.editor()) return;
       const popup = opts.popupEl()?.getBoundingClientRect();
       if (popup && window.innerHeight - line.bottom >= SYSTEM_MENU_PX) {
         menuPopup.place = placeAboveLine(line, x, popup, pairWindow());
@@ -155,6 +170,7 @@ export function createPopupMenuPair(opts: {
     };
     // In the desktop app, install.ts says when the system draws the menu.
     const onContextMenu = ({ clientX, clientY }: MouseEvent) => {
+      held = true;
       opts.hold();
       if (!isTauriRuntime()) besideSystemMenu(clientX, clientY);
     };
@@ -167,7 +183,10 @@ export function createPopupMenuPair(opts: {
     const releaseSoon = createCoalescingTick(release);
     const stopListening = attachSelectionToolbarListener(ed, ({ transaction }) => {
       if (!transaction.docChanged) {
-        if (!themedMenu.current) releaseSoon();
+        if (themedMenu.current) return;
+        // A comment begun in it goes to the words it is about now.
+        if (opts.composing() && !ed.state.selection.empty) followSoon();
+        else releaseSoon();
         return;
       }
       // An edit moves the selection's positions too. One made with the popup's own keys
@@ -181,12 +200,13 @@ export function createPopupMenuPair(opts: {
       if (!ed.isEditable && ed.state.selection.empty) releaseSoon();
     };
     menuPopup.besideSystemMenu = besideSystemMenu;
-    menuPopup.unhold = opts.unhold;
+    menuPopup.unhold = unhold;
     ed.on("update", onUpdate);
     dom.addEventListener("contextmenu", onContextMenu);
     window.addEventListener("resize", onResize);
     return () => {
       clearTimeout(wait);
+      held = false;
       menuPopup.besideSystemMenu = null;
       menuPopup.unhold = null;
       ed.off("update", onUpdate);
@@ -239,16 +259,9 @@ export function createPopupMenuPair(opts: {
     },
     release,
     follow: followSoon,
-    /** The composer opens in it. Give up the place if that is too tight for one. */
+    /** The composer opens in it. The place may be too tight, or have left room for a menu. */
     makeRoom() {
-      const at = menuPopup.place;
-      if (!at) return;
-      const { top, height } = pairWindow();
-      const fits =
-        at.placement === "above"
-          ? height - at.bottom - SELECTION_POPUP_HEIGHT_RESERVE >= top
-          : at.top + SELECTION_POPUP_HEIGHT_RESERVE <= height;
-      if (!fits) menuPopup.place = null;
+      if (menuPopup.place) followSoon();
     },
   };
 }

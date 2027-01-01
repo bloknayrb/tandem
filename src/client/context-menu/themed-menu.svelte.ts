@@ -92,7 +92,9 @@ export async function openThemedMenu(request: ThemedMenuRequest): Promise<boolea
   try {
     entries = await load();
   } catch {
-    return mine !== latest;
+    if (mine !== latest) return true;
+    latest = null;
+    return false;
   }
   // A later right-click, a tab switch or a teardown got in first.
   if (mine !== latest) return true;
