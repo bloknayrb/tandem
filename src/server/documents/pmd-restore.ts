@@ -12,6 +12,12 @@
  * The file changes only when the user presses Save, which merges the body
  * into the file as it is on disk.
  *
+ * One thing of the other sections comes along: the form's answers. A save takes
+ * an answer out of the file with its field, and points at Version history, so
+ * the field must not come back from there without it. The version's answers are
+ * kept (`pmd-kept-answers.ts`) for the next save to put in, each only where the
+ * file has no answer to that field: the file's own answer stays.
+ *
  * Two backup kinds reach here: a disk snapshot (a whole `.pmd`) and an
  * unsaved-edits backup (Markdown). Both are parsed in the worker.
  */
@@ -22,6 +28,7 @@ import { MAX_FILE_SIZE } from "../../shared/constants.js";
 import { acknowledgeKeptEdits } from "../file-io/doc-backup.js";
 import type { Prepared } from "../file-io/index.js";
 import { looksLikePmd } from "../file-io/pmd/container.js";
+import { answersIn, type FormAnswer } from "../file-io/pmd/form-answers.js";
 import { decodePmd } from "../file-io/pmd-adapter.js";
 import { resolveAppDataDir } from "../platform.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
@@ -36,6 +43,7 @@ import {
   reportKeptBackupOnFailure,
   unsavedEditsOf,
 } from "./keep-unsaved.js";
+import { keepThroughRestore } from "./pmd-kept-answers.js";
 import { getOpenDocs, type OpenDoc } from "./registry.js";
 import { assertReloadFits, assertSourceFits, fileTooLargeError } from "./sync-state-cap.js";
 import { acquireReloadGuard, releaseReloadGuard, swapContent } from "./watcher.js";
@@ -46,14 +54,17 @@ export async function replacePmdBody(
   content: string | Buffer,
   /** `ReplaceOptions`'s fields this reads (a type import would close a cycle). */
   opts: { keepUnsavedEdits: boolean; actor: KeepActor; protect?: string; acknowledge?: string },
-): Promise<{ diskKept: boolean; unsavedEditsKept?: KeptBackup }> {
+): Promise<{ diskKept: boolean; unsavedEditsKept?: KeptBackup; formAnswers?: boolean }> {
   const { actor, protect } = opts;
   const fileName = path.basename(existing.filePath);
   if (Buffer.byteLength(content) > MAX_FILE_SIZE) throw fileTooLargeError(fileName);
   const text = decodePmd(content);
   const doc = getOrCreateDocument(id);
   // A whole `.pmd` (a disk snapshot) or Markdown (an unsaved-edits backup).
-  const prepared = await assertSourceFits(doc, looksLikePmd(text) ? "pmd" : "md", text, fileName);
+  const whole = looksLikePmd(text);
+  const prepared = await assertSourceFits(doc, whole ? "pmd" : "md", text, fileName);
+  const answers = whole ? answersIn(text) : undefined;
+  const done = { diskKept: false, formAnswers: answers !== undefined && answers.length > 0 };
 
   const editsBefore = opts.keepUnsavedEdits ? unsavedEditsOf(id, doc, existing) : null;
   const keptBefore =
@@ -63,7 +74,7 @@ export async function replacePmdBody(
   const swap = opts.keepUnsavedEdits ? captureAtSwap(id, existing) : undefined;
 
   try {
-    swapBody(id, existing, doc, prepared, { atSwap: swap?.capture });
+    swapBody(id, existing, doc, { prepared, answers }, { atSwap: swap?.capture });
   } catch (err) {
     // The edits were already kept: a failed restore says where (ADR-057).
     throw reportKeptBackupOnFailure(err, id, existing.filePath, "restore", keptBefore, { actor });
@@ -73,24 +84,24 @@ export async function replacePmdBody(
       (err: unknown) => console.error("[Restore] could not mark a backup as seen:", err),
     );
   }
-  if (!opts.keepUnsavedEdits) return { diskKept: false };
+  if (!opts.keepUnsavedEdits) return done;
   const unsavedEditsKept = await keptAfterSwap(existing.filePath, swap, editsBefore, keptBefore, {
     incoming: text,
     protect,
     actor,
   });
-  return unsavedEditsKept ? { diskKept: false, unsavedEditsKept } : { diskKept: false };
+  return unsavedEditsKept ? { ...done, unsavedEditsKept } : done;
 }
 
 /**
- * Swap `prepared` in as the document's body, under the reload guard, if the
+ * Swap the backup in as the document's body, under the reload guard, if the
  * document is still the one the restore began on.
  */
 function swapBody(
   id: string,
   existing: OpenDoc,
   doc: Y.Doc,
-  prepared: Prepared,
+  backup: { prepared: Prepared; answers: FormAnswer[] | undefined },
   swapOpts: Parameters<typeof swapContent>[4],
 ): void {
   const fileName = path.basename(existing.filePath);
@@ -109,8 +120,11 @@ function swapBody(
     // edits typed since land in the headroom under the frame cap, as for a
     // restore's reload. No `rebaseline`: the file is untouched, so the body
     // is now unsaved work and the document stays dirty.
-    assertReloadFits(doc, prepared, fileName);
-    notifyDetached(id, doc, swapContent(id, doc, existing.filePath, prepared, swapOpts));
+    assertReloadFits(doc, backup.prepared, fileName);
+    const remap = keepThroughRestore(doc, backup.answers, () =>
+      swapContent(id, doc, existing.filePath, backup.prepared, swapOpts),
+    );
+    notifyDetached(id, doc, remap);
   } finally {
     settle(existing.filePath);
     releaseReloadGuard(id);

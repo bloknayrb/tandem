@@ -10,12 +10,37 @@
 import { attrValue, parseAttrBlock } from "../../../shared/pmd/attrs.js";
 import { parseInlines } from "../../../shared/pmd/inlines.js";
 import { scanRawRun } from "../../../shared/pmd/view.js";
+import { MAX_FORM_ENTRIES } from "../../../shared/pmd/view-data.js";
 import { type LeafBlock, type PmdBlock, parseBody } from "./blocks.js";
-import { getSection, type PmdContainer, withSection } from "./container.js";
+import { getSection, type PmdContainer, sectionSpan, withSection } from "./container.js";
 import { readEntry } from "./view-data.js";
 
 /** One line of the form section. Document text: never in a log or a notice. */
 export type FormAnswer = [name: string, value: string];
+
+/**
+ * The answers in a whole `.pmd` that was read before, a version being restored:
+ * the first to each name, as the pages show, and as many as they show. Line by
+ * line on the main thread, as the section can be megabytes.
+ */
+export function answersIn(file: string): FormAnswer[] {
+  // A lone CR is no line end (`parseContainer`), and one written into a file
+  // would make it one Tandem refuses to save.
+  const text = file.includes("\r") ? file.replaceAll("\r\n", "\n").replaceAll("\r", " ") : file;
+  const span = sectionSpan(text, "form");
+  // What follows the end marker is no part of the file.
+  const end = text.indexOf("\n%PMD:end");
+  if (!span || (end !== -1 && end < span.from - 1)) return [];
+  const answers = new Map<string, string>();
+  let at = text.indexOf("\n", span.from) + 1;
+  while (at < span.to && answers.size < MAX_FORM_ENTRIES) {
+    const next = text.indexOf("\n", at);
+    const entry = readEntry(text.slice(at, next));
+    if (entry && !answers.has(entry[0])) answers.set(entry[0], entry[1]);
+    at = next + 1;
+  }
+  return [...answers];
+}
 
 interface Fields {
   text: Set<string>;

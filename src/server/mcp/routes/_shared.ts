@@ -167,6 +167,8 @@ const API_ERRORS: Readonly<Record<string, { status: number; label?: string }>> =
   COMMENTS_UNREAD: { status: 409 },
   RELOAD_IN_PROGRESS: { status: 409, label: "RELOAD_IN_PROGRESS" },
   EXTERNAL_CONFLICT: { status: 409, label: "EXTERNAL_CONFLICT" },
+  // `POST /api/document/reload` answers it itself, with the text to merge.
+  DOCUMENT_CHANGED: { status: 409, label: "DOCUMENT_CHANGED" },
   // `firstFree` (new-file-beside.ts) exhausted its numbered-suffix budget.
   // Its own label, not folded onto EXTERNAL_CONFLICT: the two are different
   // conditions ("the file changed under us" vs. "every candidate name was
@@ -283,6 +285,7 @@ export const GENERIC_ERROR_MESSAGE: Record<string, string> = {
   READ_ONLY: "The document is read-only.",
   RELOAD_IN_PROGRESS: "A reload is already in progress.",
   EXTERNAL_CONFLICT: "The file was modified outside Tandem.",
+  DOCUMENT_CHANGED: "The document changed meanwhile.",
   ANNOTATION_RESOLVED: "The annotation is already resolved.",
   FILE_TOO_LARGE: "The file is too large.",
   FILE_LOCKED: "File is locked by another program.",

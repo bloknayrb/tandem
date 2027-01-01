@@ -110,7 +110,7 @@ export async function replaceContentAndReload(
   existing: OpenDoc,
   content: string | Buffer,
   opts: ReplaceOptions,
-): Promise<{ diskKept: boolean; unsavedEditsKept?: KeptBackup }> {
+): Promise<{ diskKept: boolean; unsavedEditsKept?: KeptBackup; formAnswers?: boolean }> {
   // A `.pmd` restore replaces the body only and never writes the file.
   if (existing.format === "pmd") return replacePmdBody(id, existing, content, opts);
   // Only a `.pmd` is read as bytes; every other format's backup is text.
