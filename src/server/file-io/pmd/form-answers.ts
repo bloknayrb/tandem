@@ -34,7 +34,7 @@ export function answersIn(file: string): FormAnswer[] {
   while (at < span.to && answers.size < MAX_FORM_ENTRIES) {
     const next = text.indexOf("\n", at);
     const entry = readEntry(text.slice(at, next));
-    if (entry && !answers.has(entry[0])) answers.set(...entry);
+    if (entry && !answers.has(entry[0])) answers.set(entry[0], entry[1]);
     at = next + 1;
   }
   return [...answers];
