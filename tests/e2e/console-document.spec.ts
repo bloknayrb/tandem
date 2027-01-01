@@ -310,11 +310,11 @@ for (const colors of COLOR_SETS) {
         const list = panel.querySelector(".chat-head-row ~ div:not(.chat-owner-line)");
         return [
           box(name).right > box(row).right + 0.5 && "name past the edge",
-          box(name).bottom > box(bars[1]).top + 0.5 && "name on a bar",
+          box(name).bottom > box(bars[2]).top + 0.5 && "name on a bar",
           ...keys.flatMap((key) => [
             box(key).left < stem && "key on the stem",
             box(key).right > box(row).right + 0.5 && "key past the edge",
-            box(key).top < box(bars[5]).bottom && "key on a bar",
+            box(key).top < box(bars[7]).bottom && "key on a bar",
             list && box(key).bottom > box(list).top && "key on the messages",
           ]),
         ].filter(Boolean);

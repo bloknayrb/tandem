@@ -9,6 +9,6 @@ const name = $derived(answererName(line));
 
 <div class="console-chat-head" aria-hidden="true" hidden>
   <p title={name}>Chat{#if name}: <span>{name}</span>{/if}</p>
-  <i></i><i></i><i></i>
-  <i></i><i></i><i></i>
+  <i></i><i></i><i></i><i></i>
+  <i></i><i></i><i></i><i></i>
 </div>
