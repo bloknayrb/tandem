@@ -19,6 +19,12 @@
  * itself. The two `legacy*` oracles below are what keep proving equivalence
  * after a refresh for an unrelated reason, because they carry the old code.
  *
+ * Three `update` hashes were refreshed when a paragraph's runs came to be written in
+ * whole passes instead of one insert each (`mcp/delta-segments.ts`): text where runs
+ * with different marks touch now holds fewer leftover format items. No `structure`,
+ * `text` or `blocks` line changed, and `tests/server/delta-segments.test.ts` compares
+ * the two writers directly.
+ *
  * The corpus is frozen under `tests/fixtures/populate-equivalence/` rather than
  * read live from `sample/` and the e2e fixtures, so an edit to those does not
  * churn these goldens.
@@ -35,12 +41,12 @@ import { getAdapter } from "../../../src/server/file-io/index.js";
 import {
   extractText,
   getElementText,
-  insertDeltaSegments,
   isHardBreakElement,
   populateYDoc,
 } from "../../../src/server/mcp/document-model.js";
 import { withInternal } from "../../../src/shared/origins.js";
 import { getHeadingPrefixLength } from "../../../src/shared/positions/ydoc.js";
+import { insertPerRun } from "../../helpers/per-run-writer.js";
 
 const CORPUS_DIR = fileURLToPath(new URL("../../fixtures/populate-equivalence/", import.meta.url));
 
@@ -350,7 +356,7 @@ function legacyNormalizeElement(element: Y.XmlElement): void {
       } else {
         const text = new Y.XmlText();
         element.insert(insertAt, [text]);
-        insertDeltaSegments(text, piece.segments);
+        insertPerRun(text, piece.segments);
       }
       insertAt += 1;
     }

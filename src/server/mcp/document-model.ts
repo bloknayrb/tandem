@@ -10,6 +10,7 @@ import {
   TEXTBLOCK_NODES,
 } from "../../shared/positions/ydoc.js";
 import { saveMarkdown } from "../file-io/markdown.js";
+import { type DeltaSegment, insertDeltaSegments, sameMarkValue } from "./delta-segments.js";
 
 // Moved to `populate-lines.ts` (#2610) to keep this file under its size ceiling;
 // re-exported because callers and tests import it from here.
@@ -563,33 +564,6 @@ export function findXmlText(element: Y.XmlElement): Y.XmlText | null {
   return null;
 }
 
-type DeltaSegment = { insert: string | object; attributes?: Record<string, unknown> };
-
-/**
- * Insert delta `segments` into an attached Y.XmlText starting at `pos`, preserving
- * inline formatting and cloning XmlElement embeds (e.g. hardBreak) so attached nodes
- * aren't moved out of their source. Pass {} (not undefined) for attributes — Y.js
- * `insert(pos, str, undefined)` inherits formatting from the preceding character,
- * while `insert(pos, str, {})` terminates it. `insertPlainTextAtOffset` keeps the same
- * invariant with resolved marks (#1823).
- */
-export function insertDeltaSegments(
-  target: Y.XmlText,
-  segments: Iterable<DeltaSegment>,
-  pos = 0,
-): void {
-  for (const seg of segments) {
-    if (typeof seg.insert === "string") {
-      target.insert(pos, seg.insert, seg.attributes ?? {});
-      pos += seg.insert.length;
-    } else {
-      const embed = seg.insert instanceof Y.XmlElement ? seg.insert.clone() : { ...seg.insert };
-      target.insertEmbed(pos, embed, seg.attributes ?? {});
-      pos += 1;
-    }
-  }
-}
-
 /**
  * Merge all delta segments from `source` into `target` at `offset`,
  * preserving inline formatting and embeds.
@@ -681,21 +655,6 @@ function marksOfCharAt(element: Y.XmlElement, offset: number): InlineMarks | nul
     return {};
   }
   return null;
-}
-
-/**
- * Shallow value equality, as yjs `equalFlat`. Only NON_INCLUSIVE_MARKS values are
- * compared — `rawMarkdown`'s per-run `{}`.
- */
-function sameMarkValue(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return false;
-  const ka = Object.keys(a);
-  const kb = Object.keys(b);
-  return (
-    ka.length === kb.length &&
-    ka.every((k) => (a as Record<string, unknown>)[k] === (b as Record<string, unknown>)[k])
-  );
 }
 
 /** `marks` minus each non-inclusive mark that `other` does not carry with an equal value. */

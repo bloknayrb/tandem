@@ -1,5 +1,6 @@
 import * as Y from "yjs";
-import { insertDeltaSegments, isHardBreakElement } from "../mcp/document-model.js";
+import { insertDeltaSegments } from "../mcp/delta-segments.js";
+import { isHardBreakElement } from "../mcp/document-model.js";
 
 /**
  * Rewrite every `hardBreak` embed that lives INSIDE a Y.XmlText into a standalone

@@ -40,7 +40,6 @@ import {
   collectXmlTexts,
   extractText,
   getElementText,
-  insertDeltaSegments,
   isHardBreakElement,
   TEXTBLOCK_NODES,
 } from "../../src/server/mcp/document-model.js";
@@ -68,6 +67,7 @@ import {
   resolveToElement,
 } from "../../src/shared/positions/ydoc.js";
 import type { AuthorshipRange } from "../../src/shared/types.js";
+import { insertPerRun } from "../helpers/per-run-writer.js";
 import { expectWithinMs } from "../helpers/timing.js";
 import { makeAnnotation, makeMarkdownDoc } from "../helpers/ydoc-factory.js";
 
@@ -403,12 +403,12 @@ function oldFlattenPlaintextBreaks(doc: Y.Doc): boolean {
       const text = new Y.XmlText();
       el.insert(0, [text]);
       if (!collapse) {
-        insertDeltaSegments(text, lines[b]);
+        insertPerRun(text, lines[b]);
         continue;
       }
       for (const [i, segments] of lines.entries()) {
         if (i > 0) text.insert(text.length, " ", {});
-        insertDeltaSegments(text, segments, text.length);
+        insertPerRun(text, segments, text.length);
       }
     }
   }

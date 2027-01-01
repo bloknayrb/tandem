@@ -1,10 +1,8 @@
 import * as Y from "yjs";
 import { childrenOf } from "../../shared/positions/ydoc.js";
-import { insertDeltaSegments, isHardBreakElement, TEXTBLOCK_NODES } from "../mcp/document-model.js";
+import { type DeltaSegment, insertDeltaSegments } from "../mcp/delta-segments.js";
+import { isHardBreakElement, TEXTBLOCK_NODES } from "../mcp/document-model.js";
 import { FRONTMATTER_ATTR, MARKDOWN_HTML_ATTR, MARKDOWN_RAW_ATTR } from "./mdast-ydoc.js";
-
-/** One delta op, matching `insertDeltaSegments`' input shape. */
-type Segment = { insert: string | object; attributes?: Record<string, unknown> };
 
 /**
  * Attributes deliberately NOT carried onto the blocks a flatten produces.
@@ -77,7 +75,7 @@ export function flattenPlaintextBreaks(doc: Y.Doc): boolean {
   const work: Array<{
     node: Y.XmlElement;
     attrs: Record<string, unknown>;
-    lines: Segment[][];
+    lines: DeltaSegment[][];
   }> = [];
   const unfixable: string[] = [];
   // `childrenOf`, never `fragment.get(i)`: the body keeps no search marker, so
@@ -125,7 +123,7 @@ function rewriteFlattenedBlock(
   fragment: Y.XmlFragment,
   node: Y.XmlElement,
   attrs: Record<string, unknown>,
-  lines: Segment[][],
+  lines: DeltaSegment[][],
 ): void {
   const name = node.nodeName;
   node.delete(0, node.length);
@@ -177,17 +175,12 @@ function rewriteFlattenedBlock(
   for (const [b, el] of created.entries()) {
     const text = new Y.XmlText();
     el.insert(0, [text]);
-    if (!collapse) {
-      insertDeltaSegments(text, lines[b]);
-      continue;
-    }
-    for (const [i, segments] of lines.entries()) {
-      // `{}` not `undefined` for the separator: Y.js inherits the preceding
-      // character's formatting when attributes are omitted, so the joining
-      // space would arrive bold after bold text.
-      if (i > 0) text.insert(text.length, " ", {});
-      insertDeltaSegments(text, segments, text.length);
-    }
+    // Called once per text: the separator is a run of its own, without marks, so
+    // the joining space does not arrive bold after bold text.
+    const runs = collapse
+      ? lines.flatMap((l, i) => (i > 0 ? [{ insert: " " }, ...l] : l))
+      : lines[b];
+    insertDeltaSegments(text, runs);
   }
 }
 
@@ -236,7 +229,7 @@ function holdsBreak(node: Y.XmlElement): boolean {
     if (isHardBreakElement(child)) return true;
     if (child instanceof Y.XmlElement && holdsBreak(child)) return true;
     if (!(child instanceof Y.XmlText)) continue;
-    for (const op of child.toDelta() as Segment[]) {
+    for (const op of child.toDelta() as DeltaSegment[]) {
       if (typeof op.insert === "string") {
         if (LINE_BREAK.test(op.insert)) return true;
       } else if (op.insert instanceof Y.XmlElement && isHardBreakElement(op.insert)) {
@@ -247,10 +240,10 @@ function holdsBreak(node: Y.XmlElement): boolean {
   return false;
 }
 
-function textblockLines(node: Y.XmlElement): Segment[][] | null {
+function textblockLines(node: Y.XmlElement): DeltaSegment[][] | null {
   if (!TEXTBLOCK_NODES.has(node.nodeName)) return null;
 
-  const lines: Segment[][] = [[]];
+  const lines: DeltaSegment[][] = [[]];
   let sawBreak = false;
   const startLine = () => {
     sawBreak = true;
@@ -264,7 +257,7 @@ function textblockLines(node: Y.XmlElement): Segment[][] | null {
     }
     if (!(child instanceof Y.XmlText)) return null; // nested container
 
-    for (const op of child.toDelta() as Segment[]) {
+    for (const op of child.toDelta() as DeltaSegment[]) {
       if (typeof op.insert !== "string") {
         // An embed. A hardBreak embed is a line break; any other embed (an
         // image, say) is content that has to ride on the current line.
