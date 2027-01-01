@@ -1535,9 +1535,9 @@ $effect(() => noteTabs(yjsSync.tabs, yjsSync.ctrlInitialSyncComplete));
 // The debounce is load-bearing, not cosmetic: on initial connect `connected`
 // flips true before the server's `openDocuments` list syncs, so `tabs` is
 // briefly empty. Firing at once would open a stray scratchpad ahead of the startup
-// doc (welcome.md / CHANGELOG.md), which re-runs this effect and clears the timer.
-// It also rides out the transient `activeTab === null` during a Y.Doc swap
-// (reload-from-disk), and never fires while disconnected.
+// doc (welcome.md / CHANGELOG.md, opened server-side before HTTP bind). That doc's
+// arrival re-runs this effect, which clears the timer. It also rides out the transient
+// `activeTab === null` during a reload from disk, and never fires while disconnected.
 $effect(() => {
   if (
     !shouldAutoOpenScratchpad({
