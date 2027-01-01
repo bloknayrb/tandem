@@ -54,7 +54,7 @@ export function noRoomForItems(doc: Y.Doc, markdown: string, tree: Root): McpToo
   return noRoomForMarkdown(doc, markdown, (scratch) => {
     const list = new Y.XmlElement("bulletList");
     scratch.getXmlFragment("default").insert(0, [list]);
-    const { items, deferred } = buildListItemsFromTree(tree);
+    const { items, deferred } = buildListItemsFromTree(scratch, tree);
     attachItems(list, 0, items, deferred);
   });
 }

@@ -102,13 +102,32 @@ export function loadMarkdownTree(
   { as = "now" }: { as?: Writer } = {},
 ): void {
   stripAndRecordBom(doc, normalizeAndRecordLineEnding(doc, markdown));
-  writer = as;
-  fileRefDefs = as === "1.2.1" ? NO_LABELS : treeRefDefs(tree);
   try {
+    writer = as;
+    fileRefDefs = as === "1.2.1" ? NO_LABELS : treeRefDefs(tree);
     mdastToYDoc(doc, tree);
   } finally {
     fileRefDefs = NO_LABELS;
     writer = "now";
+  }
+}
+
+/**
+ * Run `add`, which puts `tree` into `doc`, with the labels both define in sight:
+ * a footnote added to an open file is kept as its source too, and `\[a]` in it is
+ * a link if the file defines `[a]:`. Read only when the tree holds such a bracket.
+ */
+export function withLabelsOf<T>(doc: Y.Doc, tree: Root, add: () => T): T {
+  let bracket = false;
+  visit(tree, "text", (node) => {
+    bracket ||= node.value.includes("[");
+  });
+  if (!bracket) return add();
+  try {
+    fileRefDefs = new Set([...treeRefDefs(yDocToMdast(doc)), ...treeRefDefs(tree)]);
+    return add();
+  } finally {
+    fileRefDefs = NO_LABELS;
   }
 }
 
@@ -151,10 +170,10 @@ function guardFirstLine(doc: Y.Doc, tree: Root, markdown: string): string {
  */
 let activeRefDefs = new Set<string>();
 /**
- * The labels defined in the Markdown file being loaded, set and safe on the same
- * terms. A construct kept as its source (a footnote's text) is serialized by
+ * The labels defined in the Markdown file being loaded or added to, set and safe
+ * on the same terms. A construct kept as its source (a footnote's text) is serialized by
  * itself on load, and `\[a]` in it is a link if `[a]:` stands elsewhere in the
- * file. Empty outside a load: what is appended, and a `.pmd`, sees only its own.
+ * file. Empty for a `.pmd`, which sees only its own.
  */
 const NO_LABELS: ReadonlySet<string> = new Set();
 let fileRefDefs = NO_LABELS;
@@ -183,8 +202,15 @@ let shield: typeof shieldMath = shieldMath;
  * an escape, never strip one.
  */
 const RAW_REF_DEF = /\[((?:\\[^\n]|[^\\[\]\n]){1,999})\]:/g;
+/** As 1.3 to 1.6.0 read one: no label with a backslash (the `1.6.0` writer). */
+const RAW_REF_DEF_16 = /\[([^\\[\]\n]{1,999})\]:/g;
 /** Where 1.2.1 looked for one: at the start of a line (the `1.2.1` writer). */
-const OLDER_RAW_REF_DEF = /^ {0,3}\[([^\\[\]\n]{1,999})\]:/gm;
+const RAW_REF_DEF_12 = /^ {0,3}\[([^\\[\]\n]{1,999})\]:/gm;
+const RAW_REF_DEFS: Record<Writer, RegExp> = {
+  now: RAW_REF_DEF,
+  "1.6.0": RAW_REF_DEF_16,
+  "1.2.1": RAW_REF_DEF_12,
+};
 
 /**
  * The project's configured markdown stringifier, frozen once (mirrors the
@@ -443,9 +469,7 @@ function treeRefDefs(tree: Root): Set<string> {
   // suite is green on it. The `definition` visit stays: a tree built by
   // `appendMdast` from pasted markdown can still carry real definition nodes.
   visit(tree, "html", (node) => {
-    for (const m of node.value.matchAll(writer === "1.2.1" ? OLDER_RAW_REF_DEF : RAW_REF_DEF)) {
-      labels.add(normalizeLabel(m[1]));
-    }
+    for (const m of node.value.matchAll(RAW_REF_DEFS[writer])) labels.add(normalizeLabel(m[1]));
   });
   return labels;
 }

@@ -16,6 +16,7 @@ import {
   saveMarkdown,
   type Writer,
 } from "../../../src/server/file-io/markdown.js";
+import { appendMdast } from "../../../src/server/file-io/mdast-ydoc.js";
 import { RAW_MARKDOWN_MARK } from "../../../src/shared/constants.js";
 
 const open = (source: string): Y.Doc => {
@@ -139,6 +140,24 @@ describe("a backslash that is needed stays", () => {
     ["[a&amp;b]: /u", "\\[a&b]"],
   ])("a label is compared as its definition will be written: %j", (definition, text) => {
     save(`x[^1]\n\n[^1]: see ${text}\n\n${definition}\n`);
+  });
+
+  it.each([
+    ["[a]: /u", "\\[[a]]"],
+    ["[a]: /u", "\\[a]"],
+    ["y[^2]\n\n[^2]: n\n\n    [a]: /u", "\\[[a]]"],
+  ])("a footnote added to an open file sees its definitions: %j", (definition, text) => {
+    const doc = open(`x\n\n${definition}\n`);
+    appendMdast(doc, mdParser.parse(`z[^1]\n\n[^1]: see ${text}\n`) as MarkdownRoot);
+    const saved = saveMarkdown(doc);
+    expect(saved).toContain("[^1]: see \\[");
+    expect(content(open(saved))).toBe(content(doc));
+  });
+
+  it("a footnote added to an open file keeps the links to notes in it", () => {
+    const doc = open("x\n\n[a]: /u\n");
+    appendMdast(doc, mdParser.parse("z[^1]\n\n[^1]: see [[Note]]\n") as MarkdownRoot);
+    expect(saveMarkdown(doc)).toContain("[^1]: see [[Note]]");
   });
 
   it("an equals sign before raw source that may go on with the line", () => {

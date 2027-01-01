@@ -196,11 +196,13 @@ function waysToRead(text: string): { math: boolean; evenTables: boolean; as?: Wr
   const table = mayHoldTable(text);
   // A definition, or an image in a sentence, was kept with other backslashes.
   const keptAsSource = text.includes("]:") || text.includes("![");
-  // `[[`, `\[[` or `\[\[`, and any `=`: more than can differ, which costs one reading.
-  const wrote16 = keptAsSource && /=|\[\\?\[/.test(text);
   return [
-    ...(wrote16 ? [{ math: true, evenTables: true, as: "1.6.0" as const }] : []),
-    ...(keptAsSource ? [{ math: true, evenTables: true }] : []),
+    ...(keptAsSource
+      ? [
+          { math: true, evenTables: true, as: "1.6.0" as const },
+          { math: true, evenTables: true },
+        ]
+      : []),
     ...(table ? [{ math: true, evenTables: false }] : []),
     ...(math ? [{ math: false, evenTables: true }] : []),
     ...(math && table ? [{ math: false, evenTables: false }] : []),
@@ -213,7 +215,8 @@ function waysToRead(text: string): { math: boolean; evenTables: boolean; as?: Wr
 /**
  * The file as older versions read it, newest first, or nothing where it holds
  * nothing they read differently. Those are the versions before revisions 9 (what
- * is kept as source had backslashes in `[[a]]` and `==a==`), 7 (short table rows,
+ * is kept as source had backslashes in `[[a]]` and `==a==`, and lacked one in a
+ * `\[a&b]` whose definition is spelled `[a&amp;b]:`), 7 (short table rows,
  * more backslashes in what is kept as source), and 6 (math). Before 7 a table was
  * stored even or not, depending on whether an editor had shown it, so math is
  * tried with both. All but the first keep source as 1.2.1 did: 6 and 7 came out

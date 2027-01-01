@@ -1007,6 +1007,11 @@ describe("corrupt ydocState quarantine (#1800)", () => {
       ["a note link", "x[^1]\n\n[^1]: a&b [[N]]", "x[^1]\n[^1]: a&b \\[[N]]"],
       ["an escaped one", "x[^1]\n\n[^1]: a&b \\[\\[N]]", "x[^1]\n[^1]: a&b \\[[N]]"],
       ["a highlight", "x[^1]\n\n[^1]: ==a&b==", "x[^1]\n[^1]: \\==a&b=="],
+      [
+        "a label its definition spells another way",
+        "x[^1]\n\n[^1]: see \\[a&b] c\n\n[a&amp;b]: /u",
+        "x[^1]\n[^1]: see [a&b] c\n[a&b]: /u",
+      ],
       ["a highlight in a picture", "A ![a&b\n==h==](u) c.", "A ![a&b\n\\==h==](u) c."],
     ])("in a closed file with %s", async (name, source, before) => {
       const { resolved } = await writeDocFile(
