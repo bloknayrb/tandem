@@ -2,6 +2,7 @@ import { Editor } from "@tiptap/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensions";
 import { blockRemap, syncStepMap } from "../../../src/client/editor/pmd-page-edit/block-remap";
+import { docLeaves } from "../../../src/client/editor/pmd-page-edit/leaves";
 
 const editors: Editor[] = [];
 afterEach(() => {
@@ -123,5 +124,20 @@ describe("blockRemap across one changed range (Windows fault 1)", () => {
     const a = doc("<p>a</p><p>b</p>");
     const b = doc("<p>a</p><p>b</p>");
     expect(starts(a).map(blockRemap(a, b))).toEqual(starts(b));
+  });
+});
+
+describe("blockRemap and syncStepMap across a wrap (PR 3027 review 1, finding 2)", () => {
+  it("maps a leaf wrapped into a quote, and the leaf after it, to their new places", () => {
+    const a = doc("<p>one</p><p>two</p><p>three</p>");
+    const b = doc("<p>one</p><blockquote><p>two</p></blockquote><p>three</p>");
+    const [p1, p2, p3] = docLeaves(a).map((l) => l.pos);
+    const n = docLeaves(b).map((l) => l.pos);
+    const m = blockRemap(a, b);
+    expect(m(p1)).toBe(n[0]);
+    expect(m(p2)).toBe(n[1]);
+    expect(m(p3)).toBe(n[2]);
+    // The step covers the wrap: the last leaf moves by the two new tokens.
+    expect(syncStepMap(a, b).map(p3)).toBe(n[2]);
   });
 });

@@ -153,15 +153,6 @@ export function leafAt($pos: ResolvedPos): { pos: number; end: number; node: PmN
   return d === 0 ? null : { pos: $pos.before(d), end: $pos.after(d), node: $pos.node(d) };
 }
 
-/**
- * The index among `docLeaves(doc)` of the leaf holding `$pos`, or of the last
- * one before it when it is in none (as `$pos.index(0)` answers for a position
- * between top-level blocks).
- */
-export function leafIndex(doc: PmNode, $pos: ResolvedPos): number {
-  return Math.max(0, lastLeafFrom(docLeaves(doc), $pos.pos));
-}
-
 /** The index of the last leaf starting at or before `pos`, or -1. */
 export function lastLeafFrom(leaves: readonly DocLeaf[], pos: number): number {
   let lo = 0;
@@ -189,6 +180,33 @@ export function leafElement(el: Element | null, root: Element): Element | null {
   const chain: Element[] = [];
   for (let at: Element | null = el; at && at !== root; at = at.parentElement) chain.push(at);
   for (let i = chain.length - 1; i >= 0; i--) if (!isContainerEl(chain[i])) return chain[i];
+  return null;
+}
+
+/**
+ * The leaf element after `leaf` in document order: its next sibling, or, at
+ * the end of an item or quote, the first leaf of the next one, going up
+ * through containers and down into them (PR 3027 review 1, finding 5). A
+ * widget the editor does not edit (a task item's checkbox) is passed over.
+ */
+export function nextLeafElement(leaf: Element, root: Element): Element | null {
+  for (let at: Element | null = leaf; at && at !== root; at = at.parentElement) {
+    for (let next = at.nextElementSibling; next; next = next.nextElementSibling) {
+      const first = firstLeafIn(next);
+      if (first) return first;
+    }
+    if (!at.parentElement || !isContainerEl(at.parentElement)) return null;
+  }
+  return null;
+}
+
+function firstLeafIn(el: Element): Element | null {
+  if (el.getAttribute("contenteditable") === "false") return null;
+  if (!isContainerEl(el)) return el;
+  for (let c = el.firstElementChild; c; c = c.nextElementSibling) {
+    const first = firstLeafIn(c);
+    if (first) return first;
+  }
   return null;
 }
 

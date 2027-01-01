@@ -237,16 +237,20 @@ export function onlyCollapsed(
   to: number,
 ): boolean {
   // Every leaf between the two is collapsed, whole: only containers' own
-  // edges lie between them (lists-and-quotes plan, C5).
+  // edges lie between them (lists-and-quotes plan, C5). None at all is not
+  // "only collapsed": a gap of containers' edges alone (PR 3027 review 1,
+  // finding 8).
   const leaves = docLeaves(doc);
+  let seen = false;
   for (let i = Math.max(0, lastLeafFrom(leaves, from)); i < leaves.length; i++) {
     const { pos, node } = leaves[i];
     const end = pos + node.nodeSize;
     if (end <= from) continue;
     if (pos >= to) break;
     if (pos < from || end > to || !collapsed.includes(pos)) return false;
+    seen = true;
   }
-  return true;
+  return seen;
 }
 
 /** A paired block with a hidden tail, read before a transaction. */

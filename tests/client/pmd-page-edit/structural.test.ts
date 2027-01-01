@@ -7,7 +7,7 @@ import { Editor } from "@tiptap/core";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensions";
-import { isStructural } from "../../../src/client/editor/pmd-page-edit/structural";
+import { isStructural, syncStructural } from "../../../src/client/editor/pmd-page-edit/structural";
 
 const editors: Editor[] = [];
 afterEach(() => {
@@ -146,5 +146,30 @@ describe("not a structural edit", () => {
   it("is a transaction that changes nothing", () => {
     const { e } = setup(LIST, "one");
     expect(isStructural(e.state.tr)).toBe(false);
+  });
+});
+
+describe("a y-sync change, judged by its leaves (PR 3027 review 1, finding 3)", () => {
+  const docOf = (html: string) => setup(html, html.includes("one") ? "one" : "a").e.state.doc;
+  it("is structural when an undo takes an item out of a list", () => {
+    const three = "<ul><li><p>one</p></li><li><p>two</p></li><li><p>three</p></li></ul>";
+    expect(syncStructural(docOf(three), docOf(LIST))).toBe(true);
+  });
+  it("is structural when an undo lifts an item out of a quote", () => {
+    expect(
+      syncStructural(
+        docOf("<blockquote><p>one</p></blockquote><p>two</p>"),
+        docOf("<p>one</p><p>two</p>"),
+      ),
+    ).toBe(true);
+  });
+  it("is not when only an item's text changes", () => {
+    const edited = "<ul><li><p>one</p></li><li><p>twoX</p></li></ul>";
+    expect(syncStructural(docOf(LIST), docOf(edited))).toBe(false);
+  });
+  it("is not when paragraphs outside lists and quotes split or join", () => {
+    expect(
+      syncStructural(docOf("<p>one two</p><p>a</p>"), docOf("<p>one</p><p> two</p><p>a</p>")),
+    ).toBe(false);
   });
 });

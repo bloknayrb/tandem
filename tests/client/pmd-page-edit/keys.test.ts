@@ -1,6 +1,8 @@
+import { getSchema } from "@tiptap/core";
 import { Schema } from "@tiptap/pm/model";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
+import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensions";
 import {
   deletesTail,
   deletesUndrawn,
@@ -149,6 +151,17 @@ describe("page-editing keys", () => {
     expect(verticalTarget(two, 1 + 7, 1, 0, xAt, () => true)).toBe(21);
     expect(onlyCollapsed(doc, [5], 5, 10)).toBe(true);
     expect(onlyCollapsed(doc, [5], 0, 10)).toBe(false);
+    // No leaf between (only containers' edges, or nothing): not "only collapsed"
+    // (PR 3027 review 1, finding 8).
+    expect(onlyCollapsed(doc, [5], 5, 5)).toBe(false);
+    const full = getSchema(buildSchemaExtensions());
+    const item = (t: string) =>
+      full.node("bulletList", null, [
+        full.node("listItem", null, [full.node("paragraph", null, [full.text(t)])]),
+      ]);
+    const lists = full.node("doc", null, [item("one"), item("two")]);
+    // From the end of "one"'s paragraph to the start of "two"'s: edges only.
+    expect(onlyCollapsed(lists, [], 7, 11)).toBe(false);
   });
 });
 

@@ -26,7 +26,7 @@ import {
 import { blockMap, fetchPmdPages, type PmdPages } from "../../utils/pmd-pages.js";
 import { loadRuns, type RunsReply } from "../../utils/pmd-runs.js";
 import { type AppliedLayout, collapsesAt, modelsFor, pairedModels } from "./layout-decorations.js";
-import { leafAt, leafIndex, leafLayoutKeys, tooDeep } from "./leaves.js";
+import { leafAt, leafLayoutKeys, tooDeep } from "./leaves.js";
 import {
   blockPages,
   joinWindows,
@@ -323,8 +323,10 @@ async function loadWindow(
   located: ReadonlyMap<number, readonly number[]> | null,
 ): Promise<Reason | null> {
   const count = images.count;
-  // The leaf the caret is in, by its index (`blockPages` counts leaves).
-  const top = leafIndex(editor.state.doc, editor.state.selection.$head);
+  // The top-level block the caret is in, by its index: `blockPages` keys by
+  // the top-level index, as `state.ts` reads it with `leaves[i].top`
+  // (PR 3027 review 1, finding 1).
+  const top = editor.state.selection.$head.index(0);
   const caretPage = located?.get(top)?.[0] ?? 0;
   const caret = pageWindow(caretPage, caretPage, count, 0);
   const inView = (): PageWindow | null => {

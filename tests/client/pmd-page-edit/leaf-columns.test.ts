@@ -92,4 +92,18 @@ describe("a new item's column", () => {
     const [, between] = pairedBlocks(d, a);
     expect(columnOfFree(d, a, 2)).toBe(`${between.prefix}-c`);
   });
+
+  it("takes the face only from the leaf it takes the column from (PR 3027 review 1, finding 6)", () => {
+    const d = doc(
+      "<ul><li><p>outer</p><h3>a heading</h3><ul><li><p>inner one</p></li></ul></li><li><p>typed</p></li></ul>",
+    );
+    const a = layout(d, [0, 1, 2]);
+    const [, heading] = pairedBlocks(d, a);
+    const pos = docLeaves(d)[3].pos;
+    const spec = layoutSpecs(d, a, new Map()).find((s) => s.type === "node" && s.from === pos);
+    const classes = spec?.type === "node" ? spec.classes : [];
+    // Its column is the heading's, of another kind: so not its face.
+    expect(classes).toContain(`${heading.prefix}-c`);
+    expect(classes.some((k) => k.endsWith("-t"))).toBe(false);
+  });
 });

@@ -16,6 +16,7 @@ import {
   leafAt,
   leafDepth,
   leafElement,
+  nextLeafElement,
   tooDeep,
   WINDOW_CONTAINERS,
 } from "../../../src/client/editor/pmd-page-edit/leaves";
@@ -94,6 +95,19 @@ describe("the window's leaves", () => {
     expect(leafElement(root, root)).toBeNull();
     expect(leafElement(outside, root)).toBeNull();
     expect(leafElement(null, root)).toBeNull();
+  });
+
+  it("finds the next leaf in document order, into and out of items (PR 3027 review 1, finding 5)", () => {
+    const root = document.createElement("div");
+    root.innerHTML =
+      '<p id="a">a</p><ul><li><p id="b">b</p></li><li><label contenteditable="false">x</label><p id="c">c</p>' +
+      '<ul><li><p id="d">d</p></li></ul></li></ul><span class="ProseMirror-widget" contenteditable="false"></span><p id="e">e</p>';
+    const el = (id: string) => root.querySelector(`#${id}`) as Element;
+    expect(nextLeafElement(el("a"), root)).toBe(el("b"));
+    expect(nextLeafElement(el("b"), root)).toBe(el("c"));
+    expect(nextLeafElement(el("c"), root)).toBe(el("d"));
+    expect(nextLeafElement(el("d"), root)).toBe(el("e"));
+    expect(nextLeafElement(el("e"), root)).toBeNull();
   });
 
   it("knows a document nested past the depth cap, which the mode refuses", () => {

@@ -15,7 +15,9 @@
 import type { Node as PmNode, ResolvedPos } from "@tiptap/pm/model";
 import type { Transaction } from "@tiptap/pm/state";
 import { AttrStep, ReplaceAroundStep, ReplaceStep, type Step } from "@tiptap/pm/transform";
-import { WINDOW_CONTAINERS } from "./leaves.js";
+import { ySyncPluginKey } from "@tiptap/y-tiptap";
+import { syncStepMap } from "./block-remap.js";
+import { docLeaves, WINDOW_CONTAINERS } from "./leaves.js";
 
 function inContainer($pos: ResolvedPos): boolean {
   for (let d = $pos.depth; d > 0; d--)
@@ -70,6 +72,7 @@ function maybeStructural(step: Step, doc: PmNode): boolean {
 /** True when the transaction changes which leaves there are or any leaf's containers. */
 export function isStructural(tr: Transaction): boolean {
   if (!tr.docChanged || WINDOW_CONTAINERS.size === 0) return false;
+  if (tr.getMeta(ySyncPluginKey) !== undefined) return syncStructural(tr.before, tr.doc);
   for (let i = 0; i < tr.steps.length; i++) {
     const step = tr.steps[i];
     const before = tr.docs[i];
@@ -88,4 +91,29 @@ function stepRange(step: Step): { from: number; to: number } | null {
     return { from: step.from, to: step.to };
   if (step instanceof AttrStep) return { from: step.pos, to: step.pos + 1 };
   return null;
+}
+
+/**
+ * A y-sync transaction (an undo or redo, a remote or Claude's edit) replaces
+ * the whole document in one step, whose ends sit at depth 0: judged instead
+ * by its leaves, when their number or any one's containers changed and the
+ * changed range (`syncStepMap`) touches a container (PR 3027 review 1,
+ * finding 3: undo of Enter in a list).
+ */
+export function syncStructural(before: PmNode, after: PmNode): boolean {
+  const a = docLeaves(before);
+  const b = docLeaves(after);
+  const same =
+    a.length === b.length &&
+    a.every((x, i) => {
+      const y = b[i].context;
+      return x.context.length === y.length && x.context.every((k, j) => k === y[j]);
+    });
+  if (same) return false;
+  const map = syncStepMap(before, after);
+  let touches = false;
+  map.forEach((from, to) => {
+    touches = touchesContainer(before, after, from, to, (p) => map.map(p));
+  });
+  return touches;
 }

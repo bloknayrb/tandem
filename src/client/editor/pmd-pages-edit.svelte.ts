@@ -22,6 +22,7 @@ import type { PmdViewMode } from "../utils/pmd-pages-mode.svelte.js";
 import { setPmdPagesMode } from "../utils/pmd-pages-mode.svelte.js";
 import { pagesProblem } from "../utils/pmd-pages-problem.js";
 import type { PmdPagesSession } from "../utils/pmd-pages-session.svelte.js";
+import { tooDeep } from "./pmd-page-edit/leaves.js";
 import { cssZoom, editWhyNot, startPageEdit, waitClears } from "./pmd-page-edit/mode.js";
 import { editEndNote, editWhyNote } from "./pmd-page-edit/why-note.js";
 
@@ -99,8 +100,14 @@ export function pageEditView(inputs: PageEditInputs) {
   $effect(() => {
     if (inputs.mode !== "edit") timeJudgedFor = null;
   });
+  // Read when a layout arrives (it follows each edit), not on every keystroke.
+  const deep = $derived.by(() => {
+    void known;
+    const doc = untrack(() => inputs.editor?.state.doc);
+    return doc ? tooDeep(doc) : false;
+  });
   const editWhy = $derived(
-    editWhyNot(known, engine, scale, timeJudgedFor !== inputs.documentId, conflicted),
+    editWhyNot(known, engine, scale, timeJudgedFor !== inputs.documentId, conflicted, deep),
   );
   const canEdit = $derived(editWhy === null);
   let editNote = $state("");

@@ -154,6 +154,18 @@ describe("the mode and its page drawings", () => {
     seen.opts?.onCollapsed?.(7);
     await vi.advanceTimersByTimeAsync(50);
     expect(c.e.state.selection.head).toBe(7);
+    // The same text rendered again as new nodes before the frame (y-sync's
+    // rebuilt view does so): still the text the place was read in (PR 3027
+    // review 1, finding 4).
+    const d = await started();
+    d.e.commands.setContent("<p>one</p><p>two</p>");
+    d.e.commands.setTextSelection(2);
+    seen.opts?.onCollapsed?.(7);
+    await vi.advanceTimersByTimeAsync(0);
+    d.e.commands.setContent("<p>one</p><p>two</p>");
+    d.e.commands.setTextSelection(2);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(d.e.state.selection.head).toBe(7);
   });
 
   // PR 3009 review: the place is kept in step with the edits made while the

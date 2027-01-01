@@ -87,6 +87,14 @@ describe("editWhyNote", () => {
     expect(editWhyNot({ ...base, hits: false }, "msedge", 1, true, false)).toBe("no-hits");
   });
 
+  // PR 3027 review 1, finding 7: no button for a mode that ends at once.
+  it("offers no editing for text nested too deeply, with the note the mode would end on", () => {
+    const why = editWhyNot(base, "msedge", 1, true, false, true);
+    expect(why).toBe("too-deep");
+    expect(editWhyNote(why!)).toBe(editEndNote({ kind: "refused", reason: "too-deep" }));
+    expect(editWhyNot(base, "msedge", 1, true, false, false)).toBeNull();
+  });
+
   it("names the file's problem when no pages are because of one", () => {
     const why = editWhyNot({ ...base, pages: 0 }, "msedge", 1);
     expect(editWhyNote(why!, true)).toBe(PROBLEM_NOTE);

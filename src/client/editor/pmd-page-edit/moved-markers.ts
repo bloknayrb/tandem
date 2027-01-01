@@ -15,7 +15,9 @@
  */
 import type { Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
+import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import type { RunBlock } from "../../utils/pmd-runs.js";
+import { syncStepMap } from "./block-remap.js";
 import { touchedRanges } from "./changed-blocks.js";
 import { type AppliedLayout, pairedBlocks } from "./layout-decorations.js";
 import { layerOf, type PageCover } from "./underlay.js";
@@ -27,10 +29,9 @@ export const COVER_PAD = 1;
 
 /** The covers for the markers `tr` moved away from their items, in CSS px per page. */
 export function movedMarkers(tr: Transaction, applied: AppliedLayout): PageCover[] {
-  const ranges = touchedRanges(tr.mapping, tr.steps);
-  if (ranges.length === 0) return [];
-  const from = Math.min(...ranges.map(([a]) => a));
-  const fromBefore = tr.mapping.invert().map(from, -1);
+  const first = firstChange(tr);
+  if (first === null) return [];
+  const [fromBefore, from] = first;
   // The leaves after the change as they stand now, and as they stood: an item
   // the edit itself moved (Tab) is no longer paired, and its marker moved too.
   const moved = new Map<number, number>();
@@ -45,6 +46,25 @@ export function movedMarkers(tr: Transaction, applied: AppliedLayout): PageCover
   for (const ordinal of moved.keys())
     for (const box of markersOf(byOrdinal.get(ordinal))) if (box.page === page) out.push(box);
   return out;
+}
+
+/**
+ * Where `tr` first changes the document, before it and after it. A y-sync
+ * transaction's one step spans the whole document, so its change is read
+ * from the leaves it left alike (`syncStepMap`) instead.
+ */
+function firstChange(tr: Transaction): [number, number] | null {
+  if (tr.getMeta(ySyncPluginKey) !== undefined) {
+    let out: [number, number] | null = null;
+    syncStepMap(tr.before, tr.doc).forEach((fromA, _toA, fromB) => {
+      out ??= [fromA, fromB];
+    });
+    return out;
+  }
+  const ranges = touchedRanges(tr.mapping, tr.steps);
+  if (ranges.length === 0) return null;
+  const from = Math.min(...ranges.map(([a]) => a));
+  return [tr.mapping.invert().map(from, -1), from];
 }
 
 function markersOf(block: RunBlock | undefined): PageCover[] {

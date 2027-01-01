@@ -101,7 +101,9 @@ export type EditWhy =
   | `scale ${number}`
   | "no :has"
   /** Live, no hits, under an external conflict: final, as the mode's own refusal is. */
-  | "conflict";
+  | "conflict"
+  /** Lists or quotes nested past `MAX_LEAF_DEPTH`, which apply refuses (`tooDeep`). */
+  | "too-deep";
 
 /**
  * Why the mode may not be offered, or `null` when it may: the first condition
@@ -121,12 +123,18 @@ export function editWhyNot(
   judgeTime = true,
   /** The document's external-conflict flag: no hits under it are the conflict's. */
   conflict = false,
+  /**
+   * Whether the editor's text nests past the depth cap (`tooDeep`): there is
+   * then no button for a mode that ends at once (PR 3027 review 1, finding 7).
+   */
+  deep = false,
 ): EditWhy | null {
   if (!pages) return "no-layout";
   if (engine === null) return "no-engine";
   if (!offeredTo(pages, engine)) return "not-offered";
   const text = notTheText(pages, conflict);
   if (text) return text;
+  if (deep) return "too-deep";
   if (!pageCountOffered(pages)) return `pages ${pages.pages}`;
   if (judgeTime && !layoutTimeOffered(pages)) return `slow ${pages.layoutMs ?? "unknown"} ms`;
   if (!editScaleChecked(engine, scale)) return `scale ${scale}`;
@@ -274,14 +282,17 @@ export function startPageEdit(
    * `onEnd`, then a collapsed end's caret move, a frame later so the Text view
    * the caller shows is there to scroll. Only if the caller took the end, and
    * only onto the text the place was read in: no longer tracked, it would be
-   * a place in whatever the editor holds by then (PR 3009 review 4).
+   * a place in whatever the editor holds by then (PR 3009 review 4). By equal
+   * content, not the same node: leaving the plugin rebuilds y-sync's view,
+   * which renders the same text again as new nodes before the frame (PR 3027
+   * review 1, finding 4).
    */
   const afterEnd = (why: EditEnd, caret: number | undefined) => {
     if (onEnd(why) === false || why.kind !== "collapsed") return;
     const pos = caret ?? why.pos;
     const doc = editor.state.doc;
     requestAnimationFrame(() => {
-      if (!editor.isDestroyed && editor.state.doc === doc) caretTo(editor, pos);
+      if (!editor.isDestroyed && editor.state.doc.eq(doc)) caretTo(editor, pos);
     });
   };
   /**

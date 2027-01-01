@@ -33,15 +33,16 @@ export function remapBlocks(before: PmNode, after: PmNode): BlockRemap {
   const b = starts(after);
   const to = new Map<number, number>();
   let head = 0;
-  while (head < a.length && head < b.length && a[head].node.eq(b[head].node)) {
+  while (head < a.length && head < b.length && sameAt(a[head], b[head], 0)) {
     to.set(a[head].pos, b[head].pos);
     head++;
   }
+  const shift = after.content.size - before.content.size;
   let tail = 0;
   while (
     tail < a.length - head &&
     tail < b.length - head &&
-    a[a.length - 1 - tail].node.eq(b[b.length - 1 - tail].node)
+    sameAt(a[a.length - 1 - tail], b[b.length - 1 - tail], shift)
   ) {
     to.set(a[a.length - 1 - tail].pos, b[b.length - 1 - tail].pos);
     tail++;
@@ -151,6 +152,18 @@ function joined(x: { node: PmNode; pos: number }, there: PmNode, step: StepMap):
 }
 
 /** The leaves the mode places (`leaves.ts`), by start. */
+/**
+ * Whether two leaves are one left in place by a change at one end: equal
+ * content, the same containers, and moved by exactly `shift` (0 before the
+ * change, the size change after it). Equal content alone is not enough: a
+ * wrap, lift or sink of a list item or quote keeps every leaf equal while
+ * moving it (PR 3027 review 1, finding 2).
+ */
+function sameAt(x: DocLeaf, y: DocLeaf, shift: number): boolean {
+  if (x.pos + shift !== y.pos || !x.node.eq(y.node)) return false;
+  return x.context.length === y.context.length && x.context.every((k, i) => k === y.context[i]);
+}
+
 function starts(doc: PmNode): readonly DocLeaf[] {
   return docLeaves(doc);
 }
@@ -164,12 +177,13 @@ export function syncStepMap(before: PmNode, after: PmNode): StepMap {
   const a = starts(before);
   const b = starts(after);
   let head = 0;
-  while (head < a.length && head < b.length && a[head].node.eq(b[head].node)) head++;
+  while (head < a.length && head < b.length && sameAt(a[head], b[head], 0)) head++;
+  const shift = after.content.size - before.content.size;
   let tail = 0;
   while (
     tail < a.length - head &&
     tail < b.length - head &&
-    a[a.length - 1 - tail].node.eq(b[b.length - 1 - tail].node)
+    sameAt(a[a.length - 1 - tail], b[b.length - 1 - tail], shift)
   )
     tail++;
   const from = head < a.length ? a[head].pos : before.content.size;

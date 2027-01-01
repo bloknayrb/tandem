@@ -330,8 +330,9 @@ export function columnWalk(
     const prefixes = flowsAt.get(leaf.pos) ?? [];
     const lead = leadOf(applied, prefixes);
     if (lead !== null) columns.drawn(leaf, lead);
-    const column = columns.for(leaf);
-    visit({ leaf, prefixes, lead, column, sameKind: columns.sameKind(leaf.node) });
+    const from = columns.for(leaf);
+    const sameKind = from !== null && from.kind === kindOf(leaf.node);
+    visit({ leaf, prefixes, lead, column: from?.prefix ?? null, sameKind });
   }
 }
 
@@ -346,29 +347,27 @@ class Columns {
   private last: { prefix: string; page: number | null; kind: string } | null = null;
   private readonly byContext = new Map<
     string,
-    { prefix: string; top: number; page: number | null }
+    { prefix: string; top: number; page: number | null; kind: string }
   >();
   constructor(private readonly applied: AppliedLayout) {}
 
   drawn(leaf: DocLeaf, prefix: string, model?: ModelBlock): void {
     const page = lastPage(model ?? this.modelOf(prefix));
-    this.last = { prefix, page, kind: kindOf(leaf.node) };
-    this.byContext.set(leaf.context.join("/"), { prefix, top: leaf.top, page });
-  }
-
-  for(leaf: DocLeaf): string | null {
-    if (!this.last) return null;
-    const same = this.byContext.get(leaf.context.join("/"));
-    const near = same && same.top === leaf.top && same.page === this.last.page;
-    return near ? same.prefix : this.last.prefix;
+    const kind = kindOf(leaf.node);
+    this.last = { prefix, page, kind };
+    this.byContext.set(leaf.context.join("/"), { prefix, top: leaf.top, page, kind });
   }
 
   /**
-   * Whether `node` is of the last drawn leaf's kind, so it takes the face
-   * too (`textClass`): the same leaf `blockKeys` keys a free block by.
+   * The drawn leaf whose column `leaf` takes, with its kind: a free leaf
+   * takes the face only from the very leaf it takes the column from (PR 3027
+   * review 1, finding 6).
    */
-  sameKind(node: PmNode): boolean {
-    return this.last !== null && this.last.kind === kindOf(node);
+  for(leaf: DocLeaf): { prefix: string; kind: string } | null {
+    if (!this.last) return null;
+    const same = this.byContext.get(leaf.context.join("/"));
+    const near = same && same.top === leaf.top && same.page === this.last.page;
+    return near ? same : this.last;
   }
 
   private modelOf(prefix: string): ModelBlock | undefined {
