@@ -20,8 +20,8 @@ export const SLOW_LOG_MS = 1000;
  * key found and old runs let go, the text prepared, the engine's layout, the
  * container parsed again for the body's paths, the record read, its hits and
  * page ranges, and the runs the client asked for. A step that did not run is
- * left out, and whatever no mark closed is printed last as `rest`, so the
- * steps always add up to the total.
+ * left out, and whatever no mark closed is printed last as `rest`. Each is
+ * the difference of whole-ms marks, so the steps add up to the total.
  */
 export type LayoutStep =
   | "merge"
@@ -37,36 +37,46 @@ export type LayoutStep =
 export type LayoutSource = "live" | "disk";
 
 export class StepClock {
+  /** Each step with its end, in whole ms from the start: printed as differences, so they add up. */
   private readonly steps: [LayoutStep, number][] = [];
-  private last: number;
 
   constructor(
     private readonly startedAt: number,
     private readonly source: LayoutSource,
     private readonly now: () => number = () => performance.now(),
-  ) {
-    this.last = startedAt;
-  }
+  ) {}
 
   /** Close the step that ran since the last mark (or since the start). */
   mark(step: LayoutStep): void {
-    const at = this.now();
-    this.steps.push([step, at - this.last]);
-    this.last = at;
+    this.steps.push([step, this.total()]);
   }
 
-  /** The stderr line for a layout of `totalMs`, or null when it was fast enough. */
-  line(totalMs: number, nth: number): string | null {
+  /**
+   * The stderr line for a layout of `totalMs`, or null when it was fast
+   * enough. `engines` is how many engine instances this worker had built by
+   * then (a layout's own included), so 1 is a cold first one.
+   */
+  line(totalMs: number, engines: number, failed = false): string | null {
     if (totalMs < SLOW_LOG_MS) return null;
-    const marked = this.steps.reduce((sum, [, ms]) => sum + ms, 0);
-    const rest = Math.max(0, Math.round(totalMs - marked));
-    const parts = [...this.steps.map(([s, ms]) => `${s} ${Math.round(ms)}`), `rest ${rest}`];
-    return `[pmd-pages] slow ${this.source} layout ${totalMs} ms (layout ${nth} of this worker): ${parts.join(", ")}`;
+    let at = 0;
+    const parts = this.steps.map(([s, end]) => {
+      const ms = end - at;
+      at = end;
+      return `${s} ${ms}`;
+    });
+    parts.push(`rest ${Math.max(0, totalMs - at)}`);
+    const what = `slow ${this.source} layout ${totalMs} ms${failed ? ", failed" : ""}`;
+    return `[pmd-pages] ${what} (${engines} engines built by this worker): ${parts.join(", ")}`;
   }
 
   /** Print `line` to stderr (stdout is the MCP wire in stdio mode) when there is one. */
-  logIfSlow(totalMs: number, nth: number, log: (line: string) => void = console.error): void {
-    const text = this.line(totalMs, nth);
+  logIfSlow(
+    totalMs: number,
+    engines: number,
+    failed = false,
+    log: (line: string) => void = console.error,
+  ): void {
+    const text = this.line(totalMs, engines, failed);
     if (text) log(text);
   }
 

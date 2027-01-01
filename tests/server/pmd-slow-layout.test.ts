@@ -29,7 +29,7 @@ describe("StepClock", () => {
     ] as const)
       clock.mark(step);
     expect(clock.line(1231, 1)).toBe(
-      "[pmd-pages] slow live layout 1231 ms (layout 1 of this worker): " +
+      "[pmd-pages] slow live layout 1231 ms (1 engines built by this worker): " +
         "merge 40, key 2, prepare 18, engine 1080, parse 30, record 20, hits 25, runs 16, rest 0",
     );
   });
@@ -41,7 +41,7 @@ describe("StepClock", () => {
     clock.mark("prepare");
     clock.mark("engine");
     expect(clock.line(1240, 3)).toBe(
-      "[pmd-pages] slow disk layout 1240 ms (layout 3 of this worker): prepare 5, engine 1095, rest 140",
+      "[pmd-pages] slow disk layout 1240 ms (3 engines built by this worker): prepare 5, engine 1095, rest 140",
     );
   });
 
@@ -50,11 +50,39 @@ describe("StepClock", () => {
     const clock = clockAt([10, 1300]);
     clock.mark("merge");
     clock.mark("engine");
-    clock.logIfSlow(999, 1, (l) => lines.push(l));
-    clock.logIfSlow(1300, 2, (l) => lines.push(l));
+    clock.logIfSlow(999, 1, false, (l) => lines.push(l));
+    clock.logIfSlow(1300, 2, false, (l) => lines.push(l));
     expect(lines).toEqual([
-      "[pmd-pages] slow live layout 1300 ms (layout 2 of this worker): merge 10, engine 1290, rest 0",
+      "[pmd-pages] slow live layout 1300 ms (2 engines built by this worker): merge 10, engine 1290, rest 0",
     ]);
+  });
+
+  // PR 3014 review 2: each step rounded on its own let the line add up to
+  // more than its total; marks are whole ms from the start, printed as differences.
+  it("adds up to its total however the steps round", () => {
+    const clock = clockAt([125.5, 251, 376.5, 502, 627.5, 753, 878.5, 1004], "disk");
+    for (const step of [
+      "prepare",
+      "engine",
+      "parse",
+      "record",
+      "hits",
+      "runs",
+      "merge",
+      "key",
+    ] as const)
+      clock.mark(step);
+    const text = clock.line(1004, 1) ?? "";
+    const sum = [...text.split(": ")[1].matchAll(/ (\d+)/g)].reduce((t, m) => t + Number(m[1]), 0);
+    expect(sum).toBe(1004);
+  });
+
+  it("says when the slow layout failed", () => {
+    const clock = clockAt([1200]);
+    clock.mark("merge");
+    expect(clock.line(1250, 0, true)).toBe(
+      "[pmd-pages] slow live layout 1250 ms, failed (0 engines built by this worker): merge 1200, rest 50",
+    );
   });
 
   it("totals from the start it was given", () => {
