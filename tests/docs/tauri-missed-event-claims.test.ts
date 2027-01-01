@@ -36,6 +36,9 @@ const EVENTS: Record<
 
 const sources = rustSources().map(({ code }) => code);
 
+/** The `_to` forms take whom to tell first, and then the event. */
+const EMIT = /\.emit(?:_str)?(?:_to\(\s*[^,]+,|(?:_filter)?\()\s*([^,]+),/g;
+
 /** The name in each `.emit(…)`: a literal, or a constant of any Rust file. */
 function emitted(): { names: Set<string>; unread: string[] } {
   const constants = new Map(
@@ -46,7 +49,7 @@ function emitted(): { names: Set<string>; unread: string[] } {
   const names = new Set<string>();
   const unread: string[] = [];
   for (const text of sources) {
-    for (const [call, argument] of text.matchAll(/\.emit(?:_to|_filter|_str)?\(\s*([^,]+),/g)) {
+    for (const [call, argument] of text.matchAll(EMIT)) {
       const name = argument.match(/^"([^"]+)"$/)?.[1] ?? constants.get(argument.trim());
       if (name) names.add(name);
       else unread.push(call);
@@ -54,6 +57,17 @@ function emitted(): { names: Set<string>; unread: string[] } {
   }
   return { names, unread };
 }
+
+it("reads the event, not whom it is for", () => {
+  const calls = [
+    'a.emit("e", 1)',
+    'a.emit_to("main", "e", 1)',
+    'a.emit_str_to(EventTarget::any(), "e", s)',
+    'a.emit_str("e", s)',
+    'a.emit_filter(\n  "e", 1, f)',
+  ];
+  expect(calls.map((call) => [...call.matchAll(EMIT)][0]?.[1])).toEqual(calls.map(() => '"e"'));
+});
 
 describe("an event sent before the window listens", () => {
   it("is listed here, with what makes up for it", () => {

@@ -30,9 +30,13 @@ fn announce_with<R>(version: &str, tell: impl FnOnce() -> R) -> R {
     tell()
 }
 
-/// Tell the window that `version` can be installed. The only place that does.
-/// False when the event could not be sent: show the update some other way.
-pub(crate) fn announce(app: &tauri::AppHandle, version: &str) -> bool {
+/// Keep `version`, and tell the window that it can be installed. The only place
+/// that does. False when the window was not told: show the update some other way.
+/// That is so for a check the user asked for (`manual`), which gets a dialog.
+pub(crate) fn announce(app: &tauri::AppHandle, version: &str, manual: bool) -> bool {
+    if manual {
+        return announce_with(version, || false);
+    }
     let sent = announce_with(version, || {
         app.emit(UPDATE_AVAILABLE_EVENT, serde_json::json!({ "version": version }))
     });
@@ -48,9 +52,12 @@ pub(crate) fn forget() {
     *found() = None;
 }
 
-/// The error for "Restart to install" when the update has been withdrawn.
-pub(crate) fn not_there_any_more() -> String {
+/// "Restart to install" for an update that has been withdrawn. The dialog is for
+/// the user, as the bar's own catch shows nothing; the error tells the window,
+/// which then asks again and drops its bar.
+pub(crate) fn not_there_any_more(app: &tauri::AppHandle, local_window_ended: bool) -> String {
     forget();
+    crate::update_dialogs::show_nothing_newer_dialog(app, local_window_ended);
     "No update available".to_string()
 }
 

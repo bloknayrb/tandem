@@ -18,6 +18,8 @@ const shell = vi.hoisted(() => ({
   /** What happens while the window waits for its answer. */
   meanwhile: () => {},
   asked: [] as string[],
+  /** What "Restart to install" runs into. */
+  install: () => {},
 }));
 
 vi.mock("@tauri-apps/api/event", () => ({
@@ -29,6 +31,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: async (command: string) => {
+    if (command === "install_update") return shell.install();
     shell.asked.push(`${command} listeners=${shell.listeners.size}`);
     const answer = shell.known;
     shell.meanwhile();
@@ -59,6 +62,7 @@ describe("an update announced before the window listened", () => {
     window.localStorage.clear();
     (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
     Object.assign(shell, { known: null, listenFails: false, meanwhile: () => {}, asked: [] });
+    shell.install = () => {};
     shell.listeners.clear();
     __resetUpdaterChannelForTests();
   });
@@ -115,6 +119,47 @@ describe("an update announced before the window listened", () => {
     const second = render(UpdaterBannerHarness);
     await settle();
     expect(bar(second)).toBe("9.9.9");
+  });
+
+  const press = async ({ container }: { container: Element }) => {
+    container.querySelector<HTMLButtonElement>("[data-testid='harness-banner-install']")?.click();
+    await settle();
+  };
+
+  it("takes the bar down when the update has been withdrawn", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    announce("9.9.9");
+    const view = render(UpdaterBannerHarness);
+    await settle();
+    shell.install = () => {
+      shell.known = null; // `available_update::not_there_any_more`
+      throw new Error("No update available");
+    };
+    await press(view);
+    expect(bar(view)).toBeNull();
+  });
+
+  it("keeps the bar when the install failed for another reason", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    announce("9.9.9");
+    const view = render(UpdaterBannerHarness);
+    await settle();
+    shell.install = () => {
+      throw new Error("UPDATE_WITHHELD:status-unavailable");
+    };
+    await press(view);
+    expect(bar(view)).toBe("9.9.9");
+  });
+
+  it("drops an update the shell forgot while nothing listened", async () => {
+    announce("9.9.9");
+    const first = render(UpdaterBannerHarness);
+    await settle();
+    first.unmount();
+    shell.known = null;
+    const second = render(UpdaterBannerHarness);
+    await settle();
+    expect(bar(second)).toBeNull();
   });
 
   it("asks even when it can't listen", async () => {

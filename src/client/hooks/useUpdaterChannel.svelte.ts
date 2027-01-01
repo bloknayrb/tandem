@@ -85,6 +85,8 @@ let cancelled = false;
 // current `pending`. `__resetUpdaterChannelForTests` resets this counter to
 // keep the module-singleton clean across tests.
 let pending = 0;
+// Counts the events, so that an answer asked for before one does not undo it.
+let heard = 0;
 
 function offer(next: string | null | undefined): void {
   if (!next) return;
@@ -93,6 +95,23 @@ function offer(next: string | null | undefined): void {
   // per-version dismissals (localStorage) are still checked by the
   // consumer-side `showDot`/`showBanner` getters.
   if (acknowledgedFor !== next) acknowledgedFor = null;
+}
+
+/**
+ * Asks the shell which update it knows of. Nothing takes the bar down: the update
+ * has been withdrawn, or is not for this device. Never throws.
+ */
+export async function askForKnownUpdate(gone: () => boolean = () => false): Promise<void> {
+  const before = heard;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    const known = await invoke<string | null>(GET_COMMAND);
+    if (gone() || heard !== before) return;
+    if (known === null) version = null;
+    else offer(known);
+  } catch (err) {
+    console.warn("[useUpdaterChannel] could not ask for a known update:", err);
+  }
 }
 
 /** Reads `refCount` through a function indirection so TypeScript does not
@@ -138,8 +157,6 @@ export function subscribeToUpdaterChannel(): () => void {
   if (refCount === 1 && isTauriRuntime()) {
     cancelled = false;
     const myToken = ++pending;
-    // What the event said is newer than an answer asked for before it.
-    let told = false;
     // A later subscribe superseded us, full teardown cancelled us, or the
     // ref-count dropped to 0 via test reset. Read through `getRefCount()` to
     // defeat TS narrowing of `refCount` from the outer `=== 1` check.
@@ -149,7 +166,7 @@ export function subscribeToUpdaterChannel(): () => void {
         const { listen } = await import("@tauri-apps/api/event");
         if (gone()) return;
         const off = await listen<{ version: string }>(UPDATE_AVAILABLE_EVENT, (event) => {
-          told = true;
+          heard += 1;
           offer(event.payload?.version);
         });
         // Re-check after listen() resolves: a later subscribe may have
@@ -165,13 +182,7 @@ export function subscribeToUpdaterChannel(): () => void {
       }
       // After the listener, not beside it: an update found between the two
       // would be missed by both. Also when it failed, as this is then all there is.
-      try {
-        const { invoke } = await import("@tauri-apps/api/core");
-        const known = await invoke<string | null>(GET_COMMAND);
-        if (!gone() && !told) offer(known);
-      } catch (err) {
-        console.warn("[useUpdaterChannel] could not ask for a known update:", err);
-      }
+      await askForKnownUpdate(gone);
     })();
   }
   let unsubscribed = false;

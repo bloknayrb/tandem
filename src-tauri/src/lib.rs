@@ -51,8 +51,8 @@ mod quit_guard;
 use port_holder::{port_holders_for_dialog, reported_holders, server_error_message, PortHolder};
 mod update_dialogs;
 use update_dialogs::{
-    install_failure_text, show_up_to_date_dialog, show_update_available_dialog,
-    show_update_error_dialog, show_update_window_ended_dialog, show_update_withheld_dialog,
+    install_failure_text, show_nothing_newer_dialog, show_update_available_dialog,
+    show_update_error_dialog, show_update_withheld_dialog,
 };
 mod update_window;
 pub mod keychain;
@@ -2541,17 +2541,7 @@ async fn check_for_update(app: &tauri::AppHandle, manual: bool) {
             log::info!("No update available");
             available_update::forget();
             if manual {
-                // A lapsed entitlement arrives here as `Ok(None)`: the Worker
-                // answers 204 and the updater reports "nothing newer". Telling
-                // that user "You're running the latest version" is the same
-                // silent-starvation lie #1786 detects Worker-side, reached by a
-                // different route -- so the LOCAL view names itself instead
-                // (#1819). Everyone else sees byte-identical copy.
-                if local_window_ended {
-                    show_update_window_ended_dialog(app);
-                } else {
-                    show_up_to_date_dialog(app);
-                }
+                show_nothing_newer_dialog(app, local_window_ended);
             }
             return;
         }
@@ -2580,7 +2570,7 @@ async fn check_for_update(app: &tauri::AppHandle, manual: bool) {
     // The "Restart to install" CTA invokes `install_update` to kick off the
     // download+install flow below. Manual checks (tray menu) keep the dialog so
     // the user gets immediate feedback on their explicit action.
-    if !manual && available_update::announce(app, &version) {
+    if available_update::announce(app, &version, manual) {
         return;
     }
     // A manual check, or the window could not be told: a known update must not
@@ -2599,11 +2589,11 @@ async fn check_for_update(app: &tauri::AppHandle, manual: bool) {
 /// release the server advertises) and dispatches the install flow.
 #[tauri::command]
 async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
-    let updater = match build_updater(&app)
+    let (updater, local_window_ended) = match build_updater(&app)
         .await
         .map_err(|e| format!("Updater not configured: {e}"))?
     {
-        UpdateOutcome::Serve { updater, .. } => updater,
+        UpdateOutcome::Serve { updater, local_window_ended } => (updater, local_window_ended),
         UpdateOutcome::Withheld(reason) => {
             // The dialog is fired HERE, not left to the caller. The only caller
             // is `useUpdaterBanner.svelte.ts`'s `install()`, whose catch does
@@ -2630,7 +2620,7 @@ async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
         .check()
         .await
         .map_err(|e| format!("Update check failed: {e}"))?
-        .ok_or_else(available_update::not_there_any_more)?;
+        .ok_or_else(|| available_update::not_there_any_more(&app, local_window_ended))?;
     // The banner was raised by an earlier check, but this is a fresh `Update`,
     // so the guard runs again on the one actually installed (#2687). The
     // dialog fires here for the same reason as `UpdateOutcome::Withheld`'s:
