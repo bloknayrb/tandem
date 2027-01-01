@@ -30,7 +30,7 @@ function reset(e: MouseEvent & { currentTarget: HTMLElement }) {
 {#if zoomed && zoom !== null}
   <button
     type="button"
-    class="status-zoom"
+    class="status-zoom console-cell console-cell--key"
     data-testid="status-zoom-reset"
     title={`Reset zoom to 100% (${resetKeys})`}
     aria-label={`Zoom ${zoomLabel(zoom)}. Reset to 100%`}

@@ -8,13 +8,6 @@
   --console-keys-space: 116px;
   --tandem-fmtbar-top: calc(max(56px, var(--tandem-banner-stack-bottom, 0px)) + 8px);
 }
-:root[data-theme="console"][data-console-keys] [data-tandem-mode] {
-  --console-col: min(
-    var(--console-width, 200px),
-    calc(42vw - 40px),
-    max(200px, 100vw - 670px - var(--console-keys-space))
-  );
-}
 /* Margin, not padding: the row clips at its padding edge, so a panel sliding
    in would show between the keys. */
 :root[data-theme="console"][data-console-keys] [data-tandem-mode] > div:has(> .editor-column-wrap) {

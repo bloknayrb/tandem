@@ -60,6 +60,39 @@ test("seven brand-mark clicks unlock Console, and choosing it applies the theme"
   await expect(page.locator(CONSOLE_SWATCH)).toHaveAttribute("aria-checked", "true");
 });
 
+test("the Tandem menu offers Console's color sets while Console is on", async ({ page }) => {
+  await boot(page);
+  await page.evaluate(() => localStorage.setItem("tandem:console-unlocked", "1"));
+  await page.reload();
+  const slate = page.getByTestId("brand-menu-console-colors-slate");
+  const classic = page.getByTestId("brand-menu-console-colors-classic");
+
+  await page.locator(BRAND).click();
+  await page.getByTestId("brand-menu-theme-dark").click();
+  await page.locator(BRAND).click();
+  await expect(page.locator(CONSOLE_SWATCH)).toBeVisible();
+  await expect(slate).toHaveCount(0);
+  await page.locator(CONSOLE_SWATCH).click();
+
+  await page.locator(BRAND).click();
+  await expect(classic).toHaveAttribute("aria-checked", "true");
+  await slate.press("Enter");
+  await expect(page.locator("html")).toHaveAttribute("data-console-colors", "slate");
+  await expect(page.getByTestId("titlebar-brand-menu-popover")).toBeHidden();
+  await expect(page.locator(BRAND)).toBeFocused();
+
+  await page.reload();
+  await page.locator(BRAND).click();
+  await expect(slate).toHaveAttribute("aria-checked", "true");
+  await expect(classic).toHaveAttribute("aria-checked", "false");
+  await page.getByTestId("brand-menu-settings").click();
+  await page.getByTestId("settings-modal-tab-appearance").click();
+  await expect(page.getByTestId("console-colors-slate-btn")).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+});
+
 test("Console moves existing controls and keeps the outline actions and selection operable", async ({
   page,
 }) => {
@@ -191,6 +224,10 @@ test("Console moves existing controls and keeps the outline actions and selectio
     await expect(menu.getByTestId("brand-menu-shortcuts")).toBeFocused();
     await page.keyboard.press("ArrowUp");
     await expect(menu.getByTestId("brand-menu-settings")).toBeFocused();
+    for (const colors of ["slate", "classic"]) {
+      await page.keyboard.press("ArrowUp");
+      await expect(menu.getByTestId(`brand-menu-console-colors-${colors}`)).toBeFocused();
+    }
     await page.keyboard.press("ArrowUp");
     await expect(menu.locator(CONSOLE_SWATCH)).toBeFocused();
     await page.keyboard.press("Escape");

@@ -2,6 +2,7 @@
 import { isTauriRuntime } from "@client/tauri/runtime.js";
 import type { TandemMode } from "../../shared/types";
 import ModeToggle from "../editor/toolbar/ModeToggle.svelte";
+import { consoleBarHeight } from "./console-bar-height";
 
 let {
   tandemMode,
@@ -20,20 +21,20 @@ let {
 
 {#if footer}
   <!-- Keep the painted elbow out of the controls' contrast background. -->
-  <span class="console-elbow" aria-hidden="true"></span>
+  <span class="console-elbow" aria-hidden="true" use:consoleBarHeight></span>
 {/if}
 <div class="title-bar-actions">
   {#if defaultModelLabel && onOpenModelsSettings}
     <button
       type="button"
-      class="model-chip"
+      class={["model-chip", footer && "console-cell console-cell--ai"]}
       data-testid="titlebar-default-model"
       aria-label={`Chat is set to your local model: ${defaultModelLabel}. Open Settings → Models & chat.`}
       title={`Chat is set to your local model: ${defaultModelLabel}`}
       onclick={onOpenModelsSettings}
     >
       <span class="model-chip-dot" aria-hidden="true"></span>
-      <span class="model-chip-label">{defaultModelLabel}</span>
+      <span class="model-chip-label console-as-written">{defaultModelLabel}</span>
     </button>
   {/if}
 </div>

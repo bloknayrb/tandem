@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Pick the Console theme's colors in the Tandem menu.** While Console is on, Classic and Slate are listed right under the color schemes. The choice in **Settings → Appearance** is still there.
+
 ### Changed
 
 - **"Start typing…" shows only in a blank document.** It appeared on every empty line you put the cursor on. Now it is only on the first line of a blank file or scratchpad.
@@ -17,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A `.pmd` comment stays on its words after lines are added above it in another program.** The file keeps a comment's place as a line number, so after an outside edit added or removed lines above it, the comment landed on a different paragraph, with no word of warning. Now, when the paragraph at that line doesn't hold the quoted words and exactly one other place does, the comment goes there, and the next save that changes the file writes its new place into it. A comment you already have in the margin stays where it is until that save, then moves there too, so the margin and the file agree.
 - **The Pages view says a file is too large or complex when its layout runs out of time**, rather than that it couldn't be laid out, which read as a broken file. Once a file has run out of time twice, Tandem tries it again only after it changes or ten minutes have passed, not every time you come back to it. Each try held up the pages of your other `.pmd` files. A layout held up only because Tandem's page engine was slow to start is now tried again.
 - **Tandem's log names the limit that stopped a `.pmd` from saving**, such as the time it may take to read the file.
+- **Everything in the Console theme's bottom bar is drawn as part of the bar.** "Review Only", "Edit a copy", the zoom level, and the notices about saving, held comments, the folder, and your AI had kept the small pills and outlines of the other themes, and "isn't running" was hard to read. In a small window the bar no longer covers the Activity button, and when it needs more than two rows, the document and the message box move up to make room.
+- **The Solo and Tandem switch is square on both sides in the Console theme.** The side that was off had a rounded end.
+- **The Console frame's edge runs straight into its curve.** With Windows display scaling or a zoom other than 100%, the block above the outline could stick out by one pixel.
+- **Comment cards no longer glow in the Console theme.** The card's frame brightens under the mouse instead, and a selected card has a flat ring.
 - **Deleting a box or a form field from a `.pmd` no longer leaves a file with no pages.** Deleting only the first line of a box (`::: note`) left its closing `:::` behind, and deleting a form field left its answer behind. Either one saved without a word and the file then showed no pages. Save now takes out the closing line, or the answer, and says so. To bring an answer back, put its field back, with undo for example, and save again; a copy of the file from before is kept in Version history too.
 
 ## [1.6.0] - 2026-12-31
