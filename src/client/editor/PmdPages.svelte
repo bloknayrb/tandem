@@ -165,13 +165,14 @@ const PASSING_NOTE_MS = 3000;
 function endNote(why: EditEnd): string {
   if (why.kind === "display")
     return "Editing on the page isn't available on this display: it draws letters at whole-pixel widths, so words can't be placed exactly.";
-  if (why.kind === "refused" && why.reason === "not-live") return NOT_LIVE_NOTE;
-  if (why.kind === "refused" && why.reason === "no-hits") return NO_HITS_NOTE;
-  if (why.kind === "refused" && why.reason === "not-offered") return NOT_AVAILABLE_NOTE;
-  if (why.kind === "refused" && why.reason === "too-long") return TOO_LONG_NOTE;
-  if (why.kind === "refused" && why.reason === "too-many-words")
-    return "This document has too many words for editing on the page.";
-  if (why.kind === "pages-unavailable") return "Pages aren't available right now.";
+  const r = why.kind === "refused" ? why.reason : null;
+  if (r === "not-live" || r === "conflict") return NOT_LIVE_NOTE;
+  if (r === "no-hits") return NO_HITS_NOTE;
+  if (r === "not-offered") return NOT_AVAILABLE_NOTE;
+  if (r === "too-long") return TOO_LONG_NOTE;
+  if (r === "too-many-words") return "This document has too many words for editing on the page.";
+  if (why.kind === "pages-unavailable" || r === "no-pages" || r === "behind")
+    return "Pages aren't available right now.";
   return "This page couldn't be drawn exactly for editing, so it's back in the Text view.";
 }
 
