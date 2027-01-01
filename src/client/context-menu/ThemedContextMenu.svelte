@@ -200,7 +200,8 @@ function giveWayToPopup() {
 /** The popup above the menu is out of the arrow keys' reach. */
 function tabToPopup() {
   const first = menuPopup.el && focusablesWithin(menuPopup.el)[0];
-  if (!first) return;
+  // Not placed yet, it can't take the focus.
+  if (!first || first.checkVisibility?.({ visibilityProperty: true }) === false) return;
   giveWayToPopup();
   first.focus({ preventScroll: true });
 }

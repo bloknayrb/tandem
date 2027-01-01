@@ -614,7 +614,7 @@ $effect(() => {
     () => toolbarEl,
     ["scroll"],
     (event) => {
-      if (!scrollDismissArmed || pair.paired) return; // a scroll that matters closes the menu
+      if (pair.paired) return; // a scroll that matters closes the menu
       // A sibling panel scrolling (the chat panel's auto-scroll) does not move
       // the selection, so it must not dismiss — see scrollMovesSelection().
       if (!scrollMovesSelection(event.target, editorDom)) return;
@@ -622,7 +622,7 @@ $effect(() => {
       // the draft-loss bug ran through — see popupHasFocus().
       if (popupHasFocus()) return;
       if (annotationTextTrimmed) pair.follow();
-      else dismissPopup();
+      else if (scrollDismissArmed) dismissPopup();
     },
   );
   return () => {

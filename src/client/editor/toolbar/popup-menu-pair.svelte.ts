@@ -72,7 +72,7 @@ export function createPopupMenuPair(opts: {
     const ed = opts.editor();
     const el = opts.popupEl();
     if (!ed || ed.isDestroyed || !el || themedMenu.current) return;
-    const line = clickedLine(ed.view, -1, -1); // no such point, so the selection's end
+    const line = clickedLine(ed.view);
     // Hiding it would take the focus from someone who is typing in it.
     away = !line && !opts.popupHasFocus();
     if (!line) return;
@@ -91,8 +91,10 @@ export function createPopupMenuPair(opts: {
   $effect(() => {
     const menu = themedMenu.current;
     untrack(() => {
-      if (menu?.line) opts.show(menu.line, menu.x);
-      else if (!menu) {
+      if (menu?.line) {
+        away = false;
+        opts.show(menu.line, menu.x);
+      } else if (!menu) {
         if (!opts.hasSelection() && !menuPopup.pressed) release();
         opts.unhold(); // the row was out of sight, so the menu opened without it
       }
@@ -113,7 +115,10 @@ export function createPopupMenuPair(opts: {
   let hadSelection = false;
   $effect(() => {
     const has = opts.hasSelection();
-    if (hadSelection && !has && !untrack(() => themedMenu.current)) release();
+    if (hadSelection && !has) {
+      menuPopup.pressed = false; // that press was for the selection
+      if (!untrack(() => themedMenu.current)) release();
+    }
     hadSelection = has;
   });
 
@@ -125,9 +130,10 @@ export function createPopupMenuPair(opts: {
 
     async function placeBesideSystemMenu(x: number, y: number) {
       if (!ed || ed.isDestroyed || ed.state.selection.empty) return;
-      const line = clickedLine(ed.view, x, y);
+      const line = clickedLine(ed.view, { x, y });
       if (!line) return opts.unhold();
       placing = true;
+      away = false;
       opts.show(line, x);
       await tick();
       placing = false;

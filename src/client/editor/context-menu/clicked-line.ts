@@ -5,21 +5,25 @@ import { SELECTION_TOOLBAR_MIN_TOP } from "../toolbar/selection-toolbar";
 
 /**
  * The row of text under a right-click, and how far the selection reaches in it, for
- * something placed around it. Null when that row isn't on screen, as when the menu
- * key is pressed with the selection scrolled away.
+ * something placed around it. With no click, the row of the selection's moving end. Null
+ * when that row isn't on screen, as when the menu key is pressed with the selection
+ * scrolled away.
  */
-export function clickedLine(view: EditorView, x: number, y: number): ClickedLine | null {
+export function clickedLine(
+  view: EditorView,
+  click?: { x: number; y: number },
+): ClickedLine | null {
   const { selection, doc } = view.state;
-  const hit = view.posAtCoords({ left: x, top: y })?.pos ?? selection.head;
+  const hit = click && view.posAtCoords({ left: click.x, top: click.y })?.pos;
   // A press in the space beside or between the selected lines counts as on them.
-  const pos = Math.max(selection.from, Math.min(hit, selection.to));
+  const pos = Math.max(selection.from, Math.min(hit ?? selection.head, selection.to));
   let row: DrawnBox;
   try {
     row = drawnBox(view, pos);
     // Where a line wraps, one position is the end of a row and the start of the next.
-    if (y < row.top || y > row.bottom) {
+    if (click && (click.y < row.top || click.y > row.bottom)) {
       const before = view.coordsAtPos(pos, -1);
-      if (y >= before.top && y <= before.bottom) row = before;
+      if (click.y >= before.top && click.y <= before.bottom) row = before;
     }
   } catch {
     return null; // not laid out yet

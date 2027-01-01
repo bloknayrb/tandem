@@ -162,7 +162,8 @@ export function installContextMenu(editor: Editor, deps: ContextMenuHostDeps): (
       event: e,
       run: (id) => runAction(id, target),
       onNative,
-      line: () => (editor.isDestroyed ? null : clickedLine(editor.view, e.clientX, e.clientY)),
+      line: () =>
+        editor.isDestroyed ? null : clickedLine(editor.view, { x: e.clientX, y: e.clientY }),
       edit: {
         enabled: (command) => canRunEditCommand(command, editor),
         run: (command) => void runEditCommand(command, editor, () => deps.onPasteBlocked?.()),

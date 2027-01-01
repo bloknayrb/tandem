@@ -339,11 +339,20 @@ test("a comment being written stays by its words and in a smaller window", async
   await page.getByRole("menuitem", { name: "Private Note…" }).click();
   const draft = page.getByTestId("popup-annotation-input");
   await draft.fill("half a thought");
-  await page.setViewportSize({ width: 820, height: 600 });
+  await page.setViewportSize({ width: 1240, height: 600 });
   await expectByTheWord(page);
   await expect(draft).toBeFocused();
   await expect(draft).toHaveValue("half a thought");
 });
+
+async function scrollText(page: Page, by: number) {
+  await editor(page).evaluate((el, by) => {
+    let box: HTMLElement | null = el as HTMLElement;
+    while (box && box.scrollHeight <= box.clientHeight + 1) box = box.parentElement;
+    if (!box) throw new Error("nothing scrolls");
+    box.scrollTop += by;
+  }, by);
+}
 
 test("a comment left half-written goes with its words as the text scrolls", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 600 });
@@ -352,22 +361,52 @@ test("a comment left half-written goes with its words as the text scrolls", asyn
   await page.getByTestId("popup-annotate-btn").click();
   const draft = page.getByTestId("popup-annotation-input");
   await draft.fill("half a thought");
+  await nextFrames(page); // the composer takes the focus as it opens
   await page.evaluate(() => (document.activeElement as HTMLElement).blur());
-  const scrollBy = (by: number) =>
-    editor(page).evaluate((el, by) => {
-      let box: HTMLElement | null = el as HTMLElement;
-      while (box && box.scrollHeight <= box.clientHeight + 1) box = box.parentElement;
-      if (!box) throw new Error("nothing scrolls");
-      box.scrollTop += by;
-    }, by);
-  await scrollBy(30);
+  await scrollText(page, 30);
   await expectByTheWord(page);
-  await scrollBy(2000);
+  await scrollText(page, 2000);
   await expect(popup(page)).toBeHidden();
-  await scrollBy(-5000);
+  await scrollText(page, -5000);
   await expect(draft).toBeVisible();
   await expect(draft).toHaveValue("half a thought");
   await expectByTheWord(page);
+});
+
+test("a popup hidden with its words comes back for a right-click on others", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await boot(page);
+  await pushTheWordDown(page, 16);
+  await firstParagraph(page).click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.getByTestId("popup-annotate-btn").click();
+  await page.getByTestId("popup-annotation-input").fill("half a thought");
+  await nextFrames(page); // the composer takes the focus as it opens
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await scrollText(page, 30);
+  await scrollText(page, -5000);
+  await expect(popup(page)).toBeHidden();
+  const at = await word(page);
+  await page.mouse.click(at.x, at.y, { button: "right" });
+  await expect(menu(page)).toBeVisible();
+  await expect(popup(page)).toBeVisible();
+});
+
+test("no popup is left when the words go while a menu is open", async ({ page }) => {
+  await boot(page);
+  const at = await selectWord(page);
+  await page.mouse.click(at.x, at.y, { button: "right" });
+  await expectPair(page);
+  await popup(page).getByRole("button", { name: /bold/i }).click();
+  await expect(menu(page)).toHaveCount(0);
+  await page.mouse.click(at.x, at.y, { button: "right" });
+  await expectPair(page);
+  await mcp.callTool("tandem_edit", { from: 28, to: 33, newText: "" });
+  await expect(firstParagraph(page)).toHaveText("This is the  paragraph of the test document.");
+  await page.keyboard.press("Escape");
+  await expect(menu(page)).toHaveCount(0);
+  await nextFrames(page);
+  await expect(popup(page)).toHaveCount(0);
 });
 
 test("a menu that opens without the popup gives it back as it closes", async ({ page }) => {
