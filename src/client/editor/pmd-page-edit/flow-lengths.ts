@@ -9,6 +9,7 @@
  * Pure: the pass hands in the record's lines and the right end it read of
  * each line's last word.
  */
+import { CONTAINER_ELEMENTS } from "../../../shared/pmd/containers.js";
 import type { FlowBox } from "../../../shared/pmd/page-css.js";
 import { type ModelBlock, PX_PER_PT } from "../../../shared/pmd/page-model.js";
 
@@ -178,8 +179,10 @@ export function centredBlock(el: Node | null | undefined): boolean {
   return own !== "" && own !== "left" && own !== "start" && own !== "justify";
 }
 
+const CONTAINER_TAG_SET: ReadonlySet<string> = new Set(Object.values(CONTAINER_ELEMENTS));
+
 /** A leaf inside a list, item or quote: its element's parent is one (`leaves.ts`). */
 export function nestedBlock(el: Node | null | undefined): boolean {
   const up = el instanceof Element ? el.parentElement : null;
-  return !!up && /^(UL|OL|LI|BLOCKQUOTE)$/.test(up.tagName);
+  return !!up && CONTAINER_TAG_SET.has(up.tagName);
 }

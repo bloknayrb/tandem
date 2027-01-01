@@ -26,6 +26,9 @@ import { tooDeep } from "./pmd-page-edit/leaves.js";
 import { cssZoom, editWhyNot, startPageEdit, waitClears } from "./pmd-page-edit/mode.js";
 import { editEndNote, editWhyNote } from "./pmd-page-edit/why-note.js";
 
+/** How long after the last edit the depth check (`tooDeep`) is read again. */
+const DEEP_SETTLE_MS = 500;
+
 /** How long a passing note (a deletion refused on a page still loading) stays. */
 const PASSING_NOTE_MS = 3000;
 
@@ -100,10 +103,29 @@ export function pageEditView(inputs: PageEditInputs) {
   $effect(() => {
     if (inputs.mode !== "edit") timeJudgedFor = null;
   });
-  // Read when a layout arrives (it follows each edit), not on every keystroke.
+  // Read again when a layout arrives (it follows each edit), when the editor
+  // or document changes, and after an edit settles: not on every keystroke
+  // (PR 3027 review 2, finding 4).
+  let settled = $state(0);
+  $effect(() => {
+    const editor = inputs.editor;
+    if (!editor) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const onUpdate = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => settled++, DEEP_SETTLE_MS);
+    };
+    editor.on("update", onUpdate);
+    return () => {
+      editor.off("update", onUpdate);
+      if (timer) clearTimeout(timer);
+    };
+  });
   const deep = $derived.by(() => {
     void known;
-    const doc = untrack(() => inputs.editor?.state.doc);
+    void settled;
+    void inputs.documentId;
+    const doc = inputs.editor?.state.doc;
     return doc ? tooDeep(doc) : false;
   });
   const editWhy = $derived(

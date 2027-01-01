@@ -9,6 +9,7 @@
  * and `content` appear nowhere. Lengths are CSS px, written to 1/64 px or
  * finer so the read-back's snapped values survive serialisation.
  */
+import { CONTAINER_ELEMENTS } from "./containers.js";
 import { PMD_FACE_FAMILY } from "./edit-on-pages.js";
 import type { ModelRun } from "./page-model.js";
 
@@ -300,7 +301,9 @@ function selectorList(sel: ChildSelector): string {
  * draws them: their children are leaves as the root's are (lists-and-quotes
  * plan L2b). Not inside a table cell, whose contents the page draws.
  */
-export const CONTAINER_TAGS = "ul,ol,li,blockquote";
+export const CONTAINER_TAGS = Object.values(CONTAINER_ELEMENTS)
+  .map((t) => t.toLowerCase())
+  .join(",");
 
 /**
  * The elements whose children are leaves: the mode's root, and every

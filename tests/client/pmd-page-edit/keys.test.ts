@@ -67,6 +67,19 @@ describe("page-editing keys", () => {
     expect(joinsHidden(at(4), [hiddenAt], false)).toBe(true); // end of "one"
     expect(joinsHidden(at(12), [hiddenAt], true)).toBe(false); // mid-word
     expect(joinsHidden(at(11), [], true)).toBe(false);
+    // A quote ending in a collapsed leaf, then a paragraph: Backspace at its
+    // start reaches that leaf, not the quote (PR 3027 review 2, finding 5).
+    const full = getSchema(buildSchemaExtensions());
+    const para = (t: string) => full.node("paragraph", null, [full.text(t)]);
+    const quoted = full.node("doc", null, [
+      full.node("blockquote", null, [para("one"), para("two")]),
+      para("six"),
+    ]);
+    // quote 0; "one" 1..6; "two" 6..11 (hidden at 6); quote ends 12; "six" 12, text at 13.
+    const inQuoted = (pos: number) =>
+      EditorState.create({ doc: quoted, selection: TextSelection.create(quoted, pos) });
+    expect(joinsHidden(inQuoted(13), [6], true)).toBe(true);
+    expect(joinsHidden(inQuoted(13), [1], true)).toBe(false);
   });
 
   it("lets Backspace through inside a nested block or in an empty one", () => {
@@ -151,9 +164,9 @@ describe("page-editing keys", () => {
     expect(verticalTarget(two, 1 + 7, 1, 0, xAt, () => true)).toBe(21);
     expect(onlyCollapsed(doc, [5], 5, 10)).toBe(true);
     expect(onlyCollapsed(doc, [5], 0, 10)).toBe(false);
-    // No leaf between (only containers' edges, or nothing): not "only collapsed"
-    // (PR 3027 review 1, finding 8).
-    expect(onlyCollapsed(doc, [5], 5, 5)).toBe(false);
+    // No leaf between (nothing, or only containers' edges): adjacent, as
+    // `verticalTarget` reads it (PR 3027 review 2, finding 1).
+    expect(onlyCollapsed(doc, [5], 5, 5)).toBe(true);
     const full = getSchema(buildSchemaExtensions());
     const item = (t: string) =>
       full.node("bulletList", null, [
@@ -161,7 +174,7 @@ describe("page-editing keys", () => {
       ]);
     const lists = full.node("doc", null, [item("one"), item("two")]);
     // From the end of "one"'s paragraph to the start of "two"'s: edges only.
-    expect(onlyCollapsed(lists, [], 7, 11)).toBe(false);
+    expect(onlyCollapsed(lists, [], 7, 11)).toBe(true);
   });
 });
 

@@ -8,6 +8,7 @@
  * `WINDOW_CONTAINERS` is the set walked into: lists, items and quotes (L2b).
  */
 import type { Node as PmNode, ResolvedPos } from "@tiptap/pm/model";
+import { CONTAINER_ELEMENTS } from "../../../shared/pmd/containers.js";
 import {
   CONTAINERS,
   type LeafAccess,
@@ -71,18 +72,29 @@ function offsetOf(node: PmNode, path: readonly number[]): number {
   let pos = 0;
   let cur = node;
   for (const k of path) {
-    let seen = -1;
-    let found: { child: PmNode; offset: number } | null = null;
-    cur.forEach((child, offset) => {
-      if (found || child.isText) return;
-      if (++seen === k) found = { child, offset };
-    });
+    const found = elementChildren(cur)[k];
     if (!found) return pos;
-    const { child, offset } = found as { child: PmNode; offset: number };
-    pos += 1 + offset;
-    cur = child;
+    pos += 1 + found.offset;
+    cur = found.child;
   }
   return pos;
+}
+
+/**
+ * A node's element children with their offsets, worked out once per node: a
+ * list's leaves each look up their item here, so a long list costs one pass,
+ * not one per leaf (PR 3027 review 2, finding 2).
+ */
+const childrenMemo = new WeakMap<PmNode, readonly { child: PmNode; offset: number }[]>();
+function elementChildren(node: PmNode): readonly { child: PmNode; offset: number }[] {
+  let out = childrenMemo.get(node);
+  if (out) return out;
+  const list: { child: PmNode; offset: number }[] = [];
+  node.forEach((child, offset) => {
+    if (!child.isText) list.push({ child, offset });
+  });
+  childrenMemo.set(node, (out = list));
+  return out;
 }
 
 /**
@@ -210,16 +222,8 @@ function firstLeafIn(el: Element): Element | null {
   return null;
 }
 
-/** The container tags the window walks into, as their elements' tag names. */
-const CONTAINER_TAGS: Readonly<Record<string, string>> = {
-  bulletList: "UL",
-  orderedList: "OL",
-  listItem: "LI",
-  blockquote: "BLOCKQUOTE",
-};
-
 function isContainerEl(el: Element): boolean {
-  for (const name of WINDOW_CONTAINERS) if (CONTAINER_TAGS[name] === el.tagName) return true;
+  for (const name of WINDOW_CONTAINERS) if (CONTAINER_ELEMENTS[name] === el.tagName) return true;
   return false;
 }
 

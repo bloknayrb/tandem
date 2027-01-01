@@ -211,6 +211,7 @@ const PAGES_REACHABLE = [
   "src/shared/pmd/block-map.ts",
   "src/shared/pmd/block-starts.ts",
   "src/shared/pmd/columns.ts",
+  "src/shared/pmd/containers.ts",
   "src/shared/pmd/entities.ts",
   "src/shared/pmd/hidden.ts",
   "src/shared/pmd/html.ts",
@@ -270,6 +271,7 @@ describe("pages worker import graph", () => {
       "src/server/file-io/pmd/slow-layout.ts",
       "src/shared/pmd/block-digest.ts",
       "src/shared/pmd/block-map.ts",
+      "src/shared/pmd/containers.ts",
       "src/shared/pmd/leaf-walk.ts",
     ]);
   });

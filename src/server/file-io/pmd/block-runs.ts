@@ -311,7 +311,7 @@ function groupByBlock(
   if (words > maxWords) return null;
   for (const [key, g] of out) if (skipped.has(g.path[0])) out.delete(key);
   for (const g of out.values()) {
-    if (g.path.length < 2 || g.markers.length > 0) continue;
+    if (g.markers.length > 0 || !itemFirst(g.path, nested)) continue;
     const box = drawnMarker(g, read.pages[g.runs[0]?.page ?? -1]?.marks ?? null);
     if (box) g.drawn = box;
   }
@@ -346,6 +346,18 @@ function drawnMarker(g: Grouped, marks: RecordMark[] | null): MarkerBox | null {
       : [first.page, m.x, m.x + m.w, m.y, m.y + m.h];
   }
   return box;
+}
+
+/**
+ * Whether the leaf at `path` is a list item's first child: the only leaf a
+ * checkbox is drawn for. Not a quote's paragraph, whose rule bar would be
+ * taken for a marker, nor an item's second paragraph (PR 3027 review 2,
+ * finding 3).
+ */
+function itemFirst(path: readonly number[], nested: ReadonlyMap<string, readonly string[]>) {
+  if (path.length < 2 || path[path.length - 1] !== 0) return false;
+  const kinds = nested.get(pathKey(path.slice(0, -2)));
+  return kinds?.[path[path.length - 2]] === "listItem";
 }
 
 /** Leaf kinds the matcher can hold text for. */

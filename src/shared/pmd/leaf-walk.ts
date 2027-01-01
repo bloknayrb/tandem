@@ -15,14 +15,10 @@
 
 import { digestOf } from "./block-digest.js";
 import { type TopBlock, topBlockMap } from "./block-map.js";
+import { CONTAINER_ELEMENTS } from "./containers.js";
 
 /** The editor node kinds a leaf may sit in. */
-export const CONTAINERS: ReadonlySet<string> = new Set([
-  "bulletList",
-  "orderedList",
-  "listItem",
-  "blockquote",
-]);
+export const CONTAINERS: ReadonlySet<string> = new Set(Object.keys(CONTAINER_ELEMENTS));
 
 /**
  * The deepest path walked (a list and its item each count one level, as the

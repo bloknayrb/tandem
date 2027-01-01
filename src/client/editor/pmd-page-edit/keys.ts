@@ -20,7 +20,7 @@ import type { Node as PmNode } from "@tiptap/pm/model";
 import { type EditorState, Selection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { charEnd, type ModelBlock } from "../../../shared/pmd/page-model.js";
 import { type AppliedLayout, pairedBlocks } from "./layout-decorations.js";
-import { docLeaves, lastLeafFrom, leafAt, leafDepth } from "./leaves.js";
+import { docLeaves, lastLeafFrom, leafAt, leafDepth, WINDOW_CONTAINERS } from "./leaves.js";
 
 export interface KeyBlock {
   pos: number;
@@ -96,8 +96,22 @@ export function joinsHidden(
     ? state.doc.resolve(boundary).nodeBefore
     : state.doc.resolve(boundary).nodeAfter;
   if (!neighbour) return false;
-  const at = back ? boundary - neighbour.nodeSize : boundary;
+  // A list or quote next door: the leaf the join reaches is inside it, its
+  // last (Backspace) or first (Delete), going down (PR 3027 review 2, finding 5).
+  const at = edgeLeafStart(neighbour, back ? boundary - neighbour.nodeSize : boundary, back);
   return collapsed.includes(at);
+}
+
+/** Where `node` (at `at`) reaches its last or first leaf, through containers. */
+function edgeLeafStart(node: PmNode, at: number, last: boolean): number {
+  let cur = node;
+  let pos = at;
+  while (WINDOW_CONTAINERS.has(cur.type.name) && cur.childCount > 0) {
+    const child = (last ? cur.lastChild : cur.firstChild) as PmNode;
+    pos += last ? cur.nodeSize - 1 - child.nodeSize : 1;
+    cur = child;
+  }
+  return pos;
 }
 
 /**
@@ -237,20 +251,18 @@ export function onlyCollapsed(
   to: number,
 ): boolean {
   // Every leaf between the two is collapsed, whole: only containers' own
-  // edges lie between them (lists-and-quotes plan, C5). None at all is not
-  // "only collapsed": a gap of containers' edges alone (PR 3027 review 1,
-  // finding 8).
+  // edges lie between them (lists-and-quotes plan, C5). None at all counts:
+  // two neighbours, or two items with only their containers' edges between
+  // (`verticalTarget` reads that as adjacent; PR 3027 review 2, finding 1).
   const leaves = docLeaves(doc);
-  let seen = false;
   for (let i = Math.max(0, lastLeafFrom(leaves, from)); i < leaves.length; i++) {
     const { pos, node } = leaves[i];
     const end = pos + node.nodeSize;
     if (end <= from) continue;
     if (pos >= to) break;
     if (pos < from || end > to || !collapsed.includes(pos)) return false;
-    seen = true;
   }
-  return seen;
+  return true;
 }
 
 /** A paired block with a hidden tail, read before a transaction. */
