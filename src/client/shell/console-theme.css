@@ -2019,6 +2019,7 @@
     .ach-row,
     .console-annotation-rail,
     .console-annotation-foot,
+    .console-card-tabs,
     .aca-row,
     .aca-undo-row,
     .aca-standalone
@@ -2304,6 +2305,7 @@
       .ach-row,
       .console-annotation-rail,
       .console-annotation-foot,
+      .console-card-tabs,
       .aca-row,
       .aca-undo-row,
       .aca-standalone
@@ -2315,6 +2317,120 @@
   :root[data-theme="console"] .console-card > .art-root > .art-reply {
     grid-row: 10 / 11;
     margin-top: 6px !important;
+  }
+}
+/* Tabs in the card's spine: held, edited, how many replies. They echo marks the
+   card has anyway, which then only a screen reader needs, and where the thread
+   shows, its own toggle is the last tab. A card too narrow for them keeps the
+   marks where they were. */
+@media (forced-colors: none) {
+  @container console-card (width >= 220px) {
+    :root[data-theme="console"] .console-card > .console-card-tabs {
+      --tab-gap: 3px;
+      display: flex;
+      flex-direction: column;
+      gap: var(--tab-gap);
+      grid-area: 2 / 1 / 11 / 2;
+      place-self: start;
+      margin-bottom: 4px;
+    }
+    :root[data-theme="console"] .console-card .console-card-tab,
+    :root[data-theme="console"] .console-card > .art-root > .art-toggle {
+      position: relative;
+      z-index: 1;
+      box-sizing: border-box;
+      width: 62px;
+      min-height: 20px;
+      margin: 0;
+      padding: 1px 6px 1px 2px;
+      background: var(--tandem-lcars-tan);
+      /* The black between a tab and the spine it cuts. */
+      box-shadow:
+        0 -3px 0 var(--tandem-lcars-ink),
+        0 3px 0 var(--tandem-lcars-ink);
+      color: var(--tandem-lcars-ink);
+      font: 500 13px / 18px var(--tandem-font-sans);
+      text-align: right;
+      text-transform: uppercase;
+    }
+    :root[data-theme="console"] .console-card .console-card-tab[data-kind="mark"] {
+      background: var(--tandem-lcars-warning);
+    }
+    :root[data-theme="console"] .console-card .console-card-tab[data-kind="replies"],
+    :root[data-theme="console"] .console-card > .art-root > .art-toggle {
+      background: var(--tandem-lcars-blue);
+    }
+    :root[data-theme="console"] .console-card > .art-root > .art-toggle {
+      grid-area: 2 / 1 / 11 / 2;
+      place-self: start;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 0 3px;
+      margin: calc(var(--tabs) * 23px) 0 4px;
+    }
+    :root[data-theme="console"] .console-card > .art-root > .art-toggle:is(:hover, :focus-visible) {
+      background: var(--tandem-lcars-orange);
+    }
+    :root[data-theme="console"] .console-card > .art-root > .art-toggle .art-new {
+      color: inherit;
+    }
+    /* The words start clear of them. */
+    :root[data-theme="console"]
+      .console-card[data-console-tabs]
+      > :not(
+        .tandem-annotation-pick,
+        .ach-row,
+        .console-annotation-rail,
+        .console-annotation-foot,
+        .console-card-tabs,
+        .aca-row,
+        .aca-undo-row,
+        .aca-standalone,
+        .art-root
+      ),
+    :root[data-theme="console"]
+      .console-card[data-console-tabs]
+      > div
+      > div
+      > .ach-row
+      ~ :not(.ach-row) {
+      margin-left: 46px !important;
+    }
+    :root[data-theme="console"]
+      .console-card[data-console-tabs]
+      .ach-row
+      :is(.ach-held-pill, .ach-edited) {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  }
+  /* The words need more than the keys and the tabs would leave them. */
+  @container console-card (220px <= width < 316px) {
+    :root[data-theme="console"]
+      .tandem-annotation-card.console-card[data-console-tabs]
+      > :not(
+        .tandem-annotation-pick,
+        .ach-row,
+        .console-annotation-rail,
+        .console-annotation-foot,
+        .console-card-tabs,
+        .aca-row,
+        .aca-undo-row,
+        .aca-standalone
+      ) {
+      grid-column: 2 / 4;
+      margin-right: var(--words-end, 10px) !important;
+    }
+    :root[data-theme="console"]
+      .console-card[data-console-tabs]
+      > :is(.aca-row, .aca-undo-row, .aca-standalone),
+    :root[data-theme="console"] .console-card[data-console-tabs] > .art-root > .art-reply {
+      grid-row: 10 / 11;
+      margin-top: 6px !important;
+    }
   }
 }
 /* `:where()`, or the reply selector's weight would carry over to the action keys
