@@ -3,6 +3,18 @@ import type { ClickedLine } from "../../context-menu/menu-position";
 import { type DrawnBox, drawnBox, firstRowSpan } from "../drawn-box";
 import { SELECTION_TOOLBAR_MIN_TOP } from "../toolbar/selection-toolbar";
 
+/** The row `pos` is drawn in: where a line wraps there are two, and `y` says which. */
+function rowOf(view: EditorView, pos: number, y?: number): DrawnBox | null {
+  try {
+    const row = drawnBox(view, pos);
+    if (y === undefined || (y >= row.top && y <= row.bottom)) return row;
+    const before = view.coordsAtPos(pos, -1);
+    return y >= before.top && y <= before.bottom ? before : row;
+  } catch {
+    return null; // not laid out yet
+  }
+}
+
 /**
  * The row of text under a right-click, and how far the selection reaches in it, for
  * something placed around it. With no click, the row of the selection's moving end. Null
@@ -17,18 +29,8 @@ export function clickedLine(
   const hit = click && view.posAtCoords({ left: click.x, top: click.y })?.pos;
   // A press in the space beside or between the selected lines counts as on them.
   const pos = Math.max(selection.from, Math.min(hit ?? selection.head, selection.to));
-  let row: DrawnBox;
-  try {
-    row = drawnBox(view, pos);
-    // Where a line wraps, one position is the end of a row and the start of the next.
-    if (click && (click.y < row.top || click.y > row.bottom)) {
-      const before = view.coordsAtPos(pos, -1);
-      if (click.y >= before.top && click.y <= before.bottom) row = before;
-    }
-  } catch {
-    return null; // not laid out yet
-  }
-  if (row.bottom < SELECTION_TOOLBAR_MIN_TOP || row.top > window.innerHeight) return null;
+  const row = rowOf(view, pos, click?.y);
+  if (!row || row.bottom < SELECTION_TOOLBAR_MIN_TOP || row.top > window.innerHeight) return null;
 
   let left = row.left;
   let right = row.left;
