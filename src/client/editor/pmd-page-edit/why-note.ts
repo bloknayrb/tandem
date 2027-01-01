@@ -16,7 +16,15 @@ export const WINDOW_NOTE = "This window can't run editing on the page.";
 export const NO_HITS_NOTE =
   "This document's text can't be matched to its pages right now, so it's back in the Text view.";
 export const NOT_LIVE_NOTE =
-  "Your edits can't be laid out on the page yet (unsaved changes from elsewhere, or a conflict), so it's back in the Text view.";
+  "Your edits can't be laid out on the page yet (unsaved changes from elsewhere), so it's back in the Text view.";
+/** A conflict, or edits too large to merge: final, so no "yet" (PR 3005 review 7). */
+export const CONFLICT_NOTE =
+  "Your edits can't be merged with the file as saved (a conflicting change, or too many edits to merge), so it's back in the Text view.";
+
+/** The note for a layout not of the editor's own text: passing, or final for a conflict. */
+export function liveNote(reason: "not-live" | "conflict"): string {
+  return reason === "conflict" ? CONFLICT_NOTE : NOT_LIVE_NOTE;
+}
 
 type Head = EditWhy extends infer W
   ? W extends "no :has"
@@ -42,8 +50,9 @@ export function editWhyNote(why: EditWhy): string {
     case "not-offered":
       return NOT_AVAILABLE_NOTE;
     case "not-live":
-    case "unmerged":
       return NOT_LIVE_NOTE;
+    case "unmerged":
+      return CONFLICT_NOTE;
     case "no-hits":
       return NO_HITS_NOTE;
     case "pages":

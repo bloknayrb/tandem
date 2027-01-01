@@ -193,9 +193,10 @@ export function startPageEdit(
   // which keeps its last good answer meanwhile, is not left holding it
   // (PR 3005 review 5). Debounced with the edits' own re-layout.
   // Only the conflict flag: a save's dirty and saved-at writes are no reason.
+  // At once, not after the quiet time, which a person typing keeps pushing back.
   const meta = ydoc.getMap(Y_MAP_DOCUMENT_META);
   const onMeta = (event: Y.YMapEvent<unknown>) => {
-    if (event.keysChanged.has(Y_MAP_EXTERNAL_CONFLICT)) onUpdate();
+    if (event.keysChanged.has(Y_MAP_EXTERNAL_CONFLICT)) apply();
   };
   const end = (why: EditEnd | null) => {
     if (!live) return;

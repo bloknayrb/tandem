@@ -35,9 +35,9 @@ import {
 } from "./pmd-page-edit/mode.js";
 import {
   editWhyNote,
+  liveNote,
   NO_HITS_NOTE,
   NOT_AVAILABLE_NOTE,
-  NOT_LIVE_NOTE,
   TOO_LONG_NOTE,
 } from "./pmd-page-edit/why-note.js";
 import ScrollPill from "./ScrollPill.svelte";
@@ -166,7 +166,7 @@ function endNote(why: EditEnd): string {
   if (why.kind === "display")
     return "Editing on the page isn't available on this display: it draws letters at whole-pixel widths, so words can't be placed exactly.";
   const r = why.kind === "refused" ? why.reason : null;
-  if (r === "not-live" || r === "conflict") return NOT_LIVE_NOTE;
+  if (r === "not-live" || r === "conflict") return liveNote(r);
   if (r === "no-hits") return NO_HITS_NOTE;
   if (r === "not-offered") return NOT_AVAILABLE_NOTE;
   if (r === "too-long") return TOO_LONG_NOTE;
