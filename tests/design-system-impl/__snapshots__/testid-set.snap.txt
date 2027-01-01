@@ -298,6 +298,7 @@ formatting-bar-track
 formatting-bar-wrap
 harness-acknowledge
 harness-banner-dismiss
+harness-banner-install
 harness-banner-version
 harness-version
 heading-chevron
