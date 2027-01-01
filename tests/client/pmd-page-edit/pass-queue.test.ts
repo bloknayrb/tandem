@@ -42,7 +42,12 @@ import {
   pmdPageEditKey,
   pmdPageEditPlugin,
 } from "../../../src/client/editor/pmd-page-edit/plugin";
-import type { Underlay } from "../../../src/client/editor/pmd-page-edit/underlay";
+import {
+  holdAnchor,
+  NO_ANCHOR,
+  releaseAnchor,
+  type Underlay,
+} from "../../../src/client/editor/pmd-page-edit/underlay";
 import { type PmNodeLike, type RunBlock, textOfNode } from "../../../src/client/utils/pmd-runs";
 
 const editors: Editor[] = [];
@@ -294,5 +299,18 @@ describe("PassQueue", () => {
       typeof (EditorView.prototype as unknown as Record<string, unknown>).scrollToSelection,
     ).toBe("function");
     expect(scrollToSelection).toBeTypeOf("function");
+  });
+});
+
+describe("the page layers' hold on scroll anchoring", () => {
+  it("turns anchoring back on only when the last layer in a scroller leaves", () => {
+    const scroller = document.createElement("div");
+    holdAnchor(scroller);
+    holdAnchor(scroller);
+    expect(scroller.hasAttribute(NO_ANCHOR)).toBe(true);
+    releaseAnchor(scroller);
+    expect(scroller.hasAttribute(NO_ANCHOR)).toBe(true);
+    releaseAnchor(scroller);
+    expect(scroller.hasAttribute(NO_ANCHOR)).toBe(false);
   });
 });
