@@ -47,13 +47,20 @@ export function openersAtTop(body: string): number[] {
     .map((i) => i.line);
 }
 
-/** The nodes with every directive closer taken out, at any depth. */
+/**
+ * The nodes with every directive closer taken out, at any depth. A quote or
+ * list item that held nothing else reads back with an empty paragraph.
+ */
 function withoutClosers(nodes: RootContent[]): RootContent[] {
+  const inside = (children: RootContent[]) => {
+    const left = withoutClosers(children);
+    return left.length > 0 ? left : [{ type: "paragraph", children: [] }];
+  };
   return nodes
     .filter((n) => !(n.type === "html" && isCloserLine(n.value)))
     .map((n) =>
       "children" in n && (n.type === "blockquote" || n.type === "list" || n.type === "listItem")
-        ? ({ ...n, children: withoutClosers(n.children as RootContent[]) } as RootContent)
+        ? ({ ...n, children: inside(n.children as RootContent[]) } as RootContent)
         : n,
     );
 }
