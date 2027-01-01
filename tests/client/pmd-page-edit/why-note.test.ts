@@ -8,6 +8,7 @@ import {
   NOT_LIVE_NOTE,
   SLOW_NOTE,
   TOO_LONG_NOTE,
+  WINDOW_NOTE,
 } from "../../../src/client/editor/pmd-page-edit/why-note";
 import type { PmdPages } from "../../../src/client/utils/pmd-pages";
 
@@ -33,7 +34,7 @@ const ZOOM_NOTE = "Editing on the page isn't available at this zoom.";
 describe("editWhyNote", () => {
   it("gives each reason editWhyNot finds its own note, the zoom note for scale only", () => {
     const cases: [PmdPages, "msedge" | null, number, string][] = [
-      [base, null, 1, NOT_AVAILABLE_NOTE],
+      [base, null, 1, WINDOW_NOTE],
       [{ ...base, editOnPages: [] }, "msedge", 1, NOT_AVAILABLE_NOTE],
       [{ ...base, live: false }, "msedge", 1, NOT_LIVE_NOTE],
       [{ ...base, unmerged: true }, "msedge", 1, NOT_LIVE_NOTE],
@@ -74,6 +75,11 @@ describe("editWhyNote", () => {
       expect(waitClears(why)).toBe(true);
     for (const why of ["pages 80", "slow 1200 ms", "scale 1.5", "no :has", "not-offered"] as const)
       expect(waitClears(why)).toBe(false);
+  });
+
+  it("blames the window, not the document, for a window that can't run the mode", () => {
+    expect(editWhyNote("no-engine")).toBe(WINDOW_NOTE);
+    expect(editWhyNote("no :has")).toBe(WINDOW_NOTE);
   });
 
   it("gives a reason it doesn't know a note all the same", () => {

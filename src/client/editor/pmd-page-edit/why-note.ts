@@ -10,6 +10,8 @@ import type { EditWhy } from "./mode.js";
 export const TOO_LONG_NOTE = `Editing on the page is available for documents of up to ${MAX_EDIT_PAGES} pages.`;
 export const SLOW_NOTE = "This file takes too long to lay out for editing on the page.";
 export const NOT_AVAILABLE_NOTE = "Editing on the page isn't available for this document now.";
+/** The window, not the document: no engine the mode supports, or no `:has()`. */
+export const WINDOW_NOTE = "This window can't run editing on the page.";
 /** No hits: also after a conflict, an unmerged answer or an unreadable record, not only the person's edits. */
 export const NO_HITS_NOTE =
   "This document's text can't be matched to its pages right now, so it's back in the Text view.";
@@ -33,8 +35,10 @@ function headOf(why: EditWhy): Head {
 export function editWhyNote(why: EditWhy): string {
   const head = headOf(why);
   switch (head) {
-    case "no-layout":
     case "no-engine":
+    case "no :has":
+      return WINDOW_NOTE;
+    case "no-layout":
     case "not-offered":
       return NOT_AVAILABLE_NOTE;
     case "not-live":
@@ -49,8 +53,6 @@ export function editWhyNote(why: EditWhy): string {
       return SLOW_NOTE;
     case "scale":
       return "Editing on the page isn't available at this zoom.";
-    case "no :has":
-      return "This window can't run editing on the page.";
     default: {
       // A reason the typecheck didn't see (a cast): a note all the same.
       const never: never = head;
