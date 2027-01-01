@@ -15,6 +15,14 @@ export interface SourceDraft {
   base: MarkdownSource;
   /** Set while the text is a merge the user has not applied yet. */
   review?: SourceReview;
+  /** Set when it could not be applied until a question about the file was answered. */
+  kept?: boolean;
+}
+
+/** Whose drafts hold something the document doesn't. A merge under review need not. */
+export function unappliedDrafts(drafts: ReadonlyMap<string, SourceDraft>): Set<string> {
+  const differs = ({ text, base }: SourceDraft): boolean => text !== base.markdown;
+  return new Set([...drafts].filter(([, draft]) => differs(draft)).map(([id]) => id));
 }
 
 /** A merge put in the box for the user to look at, rather than applied unseen. */

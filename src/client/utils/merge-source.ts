@@ -21,7 +21,8 @@ export interface SourceMerge {
   clashes: Clash[];
   /**
    * Whether a side changed a line that decides how the lines after it read: a
-   * code fence, a formula block, HTML, a front matter fence. Each side's own
+   * code fence, a formula block, HTML, a front matter fence; or the definition
+   * of a label the other side's changes have too. Each side's own
    * text is sound; the two together may not be, so someone should look.
    */
   reshapes: boolean;
@@ -113,7 +114,7 @@ function sideText(base: string[], hunks: Hunk[], start: number, end: number): st
 
 /** A line that opens or closes something, past any quote marks, indent, or list marker. */
 const DELIMITER =
-  /```|~~~|\$\$|<!--|--!?>|^[\s>]*(?:(?:[-*+]|\d+[.)])\s+)*(?:<|:::|(?:-{3,}|\+{3,}|\.{3,})\s*$)/;
+  /```|~~~|\$\$|<!--|--!?>|^[\s>]*(?:(?:[-*+]|\d+[.)])\s+)*(?:<(?:[!?]|\/?[a-z][\w-]*(?:[\s/>]|$))|:::|(?:-{3,}|\+{3,}|\.{3,})\s*$)/i;
 
 function changesDelimiter(base: string[], hunks: Hunk[]): boolean {
   return hunks.some((hunk) => {
@@ -123,6 +124,19 @@ function changesDelimiter(base: string[], hunks: Hunk[]): boolean {
       hunk.lines.filter((line) => DELIMITER.test(line)),
     );
   });
+}
+
+/** A link, picture, or footnote definition: every `[label]` in the document reads by it. */
+const DEFINITION = /^[\s>]*(\[[^\]]+\]):/;
+
+/** Whether `side` adds or removes the definition of a label that stands in lines `other` changed. */
+function changesMeaning(base: string[], side: Hunk[], other: Hunk[]): boolean {
+  const changed = (hunks: Hunk[]) =>
+    hunks.flatMap((hunk) => [...base.slice(hunk.start, hunk.end), ...hunk.lines]);
+  const labels = changed(side).flatMap((line) => DEFINITION.exec(line)?.[1]?.toLowerCase() ?? []);
+  if (labels.length === 0) return false;
+  const text = changed(other).join("\n").toLowerCase();
+  return labels.some((label) => text.includes(label));
 }
 
 /** The changes, of either side's, that reach into one another, and the lines they cover. */
@@ -165,7 +179,11 @@ export function mergeSource(base: string, mine: string, theirs: string): SourceM
   const left = hunksOf(baseLines, splitLines(mine));
   const right = hunksOf(baseLines, splitLines(theirs));
   const bothChanged = left.length > 0 && right.length > 0;
-  const reshapes = bothChanged && [left, right].some((side) => changesDelimiter(baseLines, side));
+  const reshapes =
+    bothChanged &&
+    ([left, right].some((side) => changesDelimiter(baseLines, side)) ||
+      changesMeaning(baseLines, left, right) ||
+      changesMeaning(baseLines, right, left));
 
   const out: Record<"mine" | "theirs", string[]> = { mine: [], theirs: [] };
   const clashes: Clash[] = [];

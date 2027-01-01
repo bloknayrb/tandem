@@ -616,6 +616,40 @@ describe("SourceView exact-document commands", () => {
       expect(onDraftChange).not.toHaveBeenCalled();
     });
 
+    it("says when it opens with edits kept from before the file changed, and can discard them", async () => {
+      const { commands, onExit, onDraftChange, fetchMock, findByTestId, queryByTestId } = mount(
+        { ...draftOf(MINE), kept: true },
+        jsonResponse(source("# From the file\n")),
+      );
+      expect((await findByTestId("source-view-kept")).textContent).toContain("aren't applied yet");
+
+      await fireEvent.click(await findByTestId("source-view-discard-btn"));
+      await waitFor(async () =>
+        expect(((await findByTestId("source-view-textarea")) as HTMLTextAreaElement).value).toBe(
+          "# From the file\n",
+        ),
+      );
+      expect(onDraftChange).toHaveBeenCalledWith("draft-doc", null);
+      expect(queryByTestId("source-view-kept")).toBeNull();
+
+      await commands.current!.exit();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(onExit).toHaveBeenCalledWith("draft-doc");
+    });
+
+    it("goes on offering to discard kept edits while they are typed in, until applied", async () => {
+      const { commands, onDraftChange, findByTestId, queryByTestId } = mount(
+        { ...draftOf(MINE), kept: true },
+        appliedAs(`${MINE}more`),
+      );
+      await fireEvent.input(await findByTestId("source-view-textarea"), {
+        target: { value: `${MINE}more` },
+      });
+      expect(onDraftChange.mock.lastCall?.[1]).toMatchObject({ text: `${MINE}more`, kept: true });
+      await expect(commands.current!.save("save")).resolves.toBe(true);
+      expect(queryByTestId("source-view-kept")).toBeNull();
+    });
+
     it("waits for this window's own edits, and applies nothing if they don't get there", async () => {
       vi.useFakeTimers();
       try {

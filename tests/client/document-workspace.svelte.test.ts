@@ -455,10 +455,24 @@ describe("createDocumentWorkspace — source view reactivity", () => {
     flushSync();
 
     expect(h.ws.isTabInSourceView("a")).toBe(false);
-    expect(h.ws.sourceDrafts.get("a")?.text).toBe("half-typed");
+    expect(h.ws.sourceDrafts.get("a")).toMatchObject({ text: "half-typed", kept: true });
     // Still warned about on close and quit.
     expect(h.ws.sourceDirtyTabs.has("a")).toBe(true);
     expect(h.calls.notifications.at(-1)?.message).toContain("your text is kept");
+    h.dispose();
+  });
+
+  it("warns about a merge under review only while its text is not the document's", () => {
+    const h = harness();
+    const review = { clashes: [], prefer: "mine" as const, merged: { mine: "", theirs: "" } };
+    h.ws.updateSourceDraft("a", { ...draftOf("# Was\n"), review });
+    flushSync();
+    expect(h.ws.sourceDrafts.has("a")).toBe(true);
+    expect(h.ws.sourceDirtyTabs.has("a")).toBe(false);
+
+    h.ws.updateSourceDraft("a", { ...draftOf("# Mine\n"), review });
+    flushSync();
+    expect(h.ws.sourceDirtyTabs.has("a")).toBe(true);
     h.dispose();
   });
 

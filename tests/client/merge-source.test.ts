@@ -111,6 +111,25 @@ describe("mergeSource", () => {
     expect(mergeSource(BASE, `${line}\n${BASE}`, BASE).reshapes).toBe(false);
   });
 
+  it.each(["<https://example.com>", "<me@example.com> wrote", "a < b"])(
+    "sees nothing of the kind in %s",
+    (line) => {
+      const theirs = `${BASE}\nTheirs.\n`;
+      expect(mergeSource(BASE, `${line}\n${BASE}`, theirs).reshapes).toBe(false);
+    },
+  );
+
+  it("says when one side defines a label that the other side's changes have", () => {
+    const defined = `${BASE}\n[Ref]: https://example.com\n`;
+    const literal = `See [ref].\n\n${BASE}`;
+    expect(mergeSource(BASE, defined, literal).reshapes).toBe(true);
+    expect(mergeSource(BASE, literal, defined).reshapes).toBe(true);
+    expect(mergeSource(BASE, defined, `See [other].\n\n${BASE}`).reshapes).toBe(false);
+    // Two footnotes with one number: the second would be lost.
+    const note = (text: string) => `${BASE}\n[^1]: ${text}\n`;
+    expect(mergeSource(BASE, note("Mine."), note("Theirs.")).reshapes).toBe(true);
+  });
+
   it("merges an emptied document", () => {
     expect(mergeSource(BASE, "", BASE).mine).toBe("");
     expect(mergeSource("", "Mine.\n", "").mine).toBe("Mine.\n");

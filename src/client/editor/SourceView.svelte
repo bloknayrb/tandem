@@ -91,6 +91,8 @@ let base = $state.raw<MarkdownSource | null>(draftAtMount?.base ?? null);
 let currentMarkdown = $state(draftAtMount?.text ?? "");
 /** A merge in the box that the user has not applied yet. */
 let review = $state.raw<SourceReview | undefined>(draftAtMount?.review);
+/** The edits waited out a question about the file, so the document may be another one by now. */
+let kept = $state(draftAtMount?.kept ?? false);
 let loading = $state(draftAtMount === undefined);
 /** The source never arrived: the box is not the document. */
 let nothingToEdit = $state(false);
@@ -166,11 +168,14 @@ $effect(() => {
   };
 });
 
+/** Short: an answer without the last of the typing is merged, a blank view is just a wait. */
+const LOAD_SYNC_WAIT_MS = 1000;
+
 async function load(id: string): Promise<void> {
   try {
     // Text typed right before this view opened may still be on its way. After
     // the wait, show what there is: a later arrival is merged like any change.
-    await waitForSync(provider);
+    await waitForSync(provider, LOAD_SYNC_WAIT_MS);
     const source = await loadSource(id);
     if (gone) return;
     base = source;
@@ -244,7 +249,7 @@ async function sendMarkdown(): Promise<CommitOutcome> {
 type CommitOutcome = "applied" | "review" | "blocked" | "failed";
 
 function currentDraft(): SourceDraft | null {
-  return base && { text: currentMarkdown, base, review };
+  return base && { text: currentMarkdown, base, review, kept: kept || undefined };
 }
 
 /** The document's text as it is after an apply, with the caret beside the same words. */
@@ -255,6 +260,7 @@ async function showApplied(source: MarkdownSource): Promise<void> {
   base = source;
   currentMarkdown = source.markdown;
   review = undefined;
+  kept = false;
   if (!textarea || !caret || before === source.markdown) return;
   await tick();
   const [from, to] = caret.map((at) => moveCaret(before, source.markdown, at));
@@ -267,6 +273,7 @@ async function showDraft(draft: SourceDraft): Promise<void> {
   base = draft.base;
   currentMarkdown = draft.text;
   review = draft.review;
+  kept = false;
   onDraftChange(sourceDocumentId, draft);
   await tick();
   reviewPanel?.focus();
@@ -280,6 +287,18 @@ function handleSwitchSide(): void {
     review = next.review;
     onDraftChange(sourceDocumentId, next);
   }
+}
+
+/** Let go of edits kept from before a question about the file, and show the document. */
+async function handleDiscard(): Promise<void> {
+  onDraftChange(sourceDocumentId, null);
+  review = undefined;
+  kept = false;
+  base = null;
+  loading = true;
+  await load(sourceDocumentId);
+  await tick();
+  textarea?.focus();
 }
 
 /** Report a textarea edit up to App for cross-switch preservation + close/quit warning. */
@@ -429,6 +448,28 @@ async function copyToClipboard(): Promise<void> {
     </div>
   {/if}
 
+  {#if kept}
+    <section
+      class="source-view-review"
+      data-testid="source-view-kept"
+      aria-label="Edits not applied yet"
+    >
+      <p>
+        These are your edits from before the file changed. They aren't applied yet. Save or go back
+        to the formatted editor to apply them to the document as it is now.
+      </p>
+      <button
+        type="button"
+        class="source-view-btn"
+        data-testid="source-view-discard-btn"
+        disabled={saving}
+        onclick={handleDiscard}
+      >
+        Discard these edits
+      </button>
+    </section>
+  {/if}
+
   {#if review}
     <!-- Focused when it appears, which is what reads it out. -->
     <section
@@ -445,7 +486,8 @@ async function copyToClipboard(): Promise<void> {
           In {places} you both changed the same lines, and the box has
           <strong>{review.prefer === "mine" ? "your text" : "the document's text"}</strong> there.
         {:else}
-          One of them added or removed a marker that affects the lines after it, such as a code fence.
+          One of them added or removed something that affects how other lines read, such as a
+          code fence or the address of a link.
         {/if}
         Check the text, then save or go back to the formatted editor to apply it.
       </p>

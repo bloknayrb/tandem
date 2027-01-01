@@ -59,7 +59,7 @@ import { crossBasename } from "../../shared/cross-basename.js";
 import { isScratchpadPath, isUploadPath, scratchpadUuidFromPath } from "../../shared/paths";
 import { generateNotificationId } from "../../shared/utils";
 import { exportMarkdownCopy } from "../actions/pmd-actions.js";
-import type { SourceDraft } from "../editor/source-draft.js";
+import { type SourceDraft, unappliedDrafts } from "../editor/source-draft.js";
 import {
   tabIdsToCloseLeft,
   tabIdsToCloseOthers,
@@ -234,7 +234,7 @@ export function createDocumentWorkspace(opts: CreateDocumentWorkspaceOpts): Docu
   // Unapplied source text by tab ID (a tab with none has no entry), held here so that it survives
   // a tab switch, which unmounts SourceView, and so that a close or quit can warn (#1021).
   let sourceDrafts = $state(new Map<string, SourceDraft>());
-  const sourceDirtyTabs = $derived(new Set(sourceDrafts.keys()));
+  const sourceDirtyTabs = $derived(unappliedDrafts(sourceDrafts));
   let sourceViewCommands = $state(new Map<string, SourceViewCommands>());
 
   // Reopen dedup. Plain Set, deliberately not `$state`: nothing renders it, and
@@ -384,10 +384,10 @@ export function createDocumentWorkspace(opts: CreateDocumentWorkspaceOpts): Docu
     const next = new Set(sourceViewTabs);
     next.delete(id);
     sourceViewTabs = next;
-    // Returning to WYSIWYG discards any in-progress draft (a dirty exit commits
-    // first via SourceView.handleExit, which already cleared it), unless a question
-    // about the file has to be answered before it can be applied.
-    if (draft !== "keep-draft") return clearSourceDraft(id);
+    // A dirty exit has applied its draft (`handleExit`), unless the file's question comes first.
+    const kept = draft === "keep-draft" && sourceDrafts.get(id);
+    if (!kept) return clearSourceDraft(id);
+    updateSourceDraft(id, { ...kept, kept: true });
     pushWorkspaceNotification(
       "warning",
       "Your Markdown source edits aren't applied yet. Choose what to do about the changed file, then open the Markdown source again: your text is kept there.",
