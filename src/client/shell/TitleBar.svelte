@@ -3,6 +3,7 @@ import { isTauriRuntime } from "@client/tauri/runtime.js";
 import type { Window as TauriWindow } from "@tauri-apps/api/window";
 import { onDestroy, onMount, type Snippet } from "svelte";
 import type { TandemMode } from "../../shared/types";
+import { fingerRows } from "../actions/finger-rows";
 import { type ThemePreference } from "../hooks/useTandemSettings.svelte";
 import { onOutsideEvent } from "../utils/dismiss-outside";
 import { focusMenuEntryPoint, handleMenuArrowKeys } from "../utils/menuKeys";
@@ -258,6 +259,7 @@ function chooseHelp() {
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
         bind:this={brandMenuEl}
+        use:fingerRows
         class="brand-menu tandem-floating-pill"
         data-testid="titlebar-brand-menu-popover"
         data-tauri-drag-region="false"

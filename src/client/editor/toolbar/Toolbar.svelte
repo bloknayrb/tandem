@@ -50,7 +50,6 @@ import { createPopupMenuPair } from "./popup-menu-pair.svelte";
 import { createSelectionProximityFade } from "./selection-proximity.svelte";
 import {
   attachSelectionToolbarListener,
-  computeSelectionToolbarPosition,
   SELECTION_POPUP_HEIGHT_RESERVE,
   type SelectionToolbarPlacement,
   scrollMovesSelection,
@@ -425,17 +424,14 @@ function updateSelectionAffordance(ed: TiptapEditor, tr?: Transaction) {
     const headBox = drawnBox(ed.view, ed.state.selection.head);
     caretAnchorX = headBox.left;
     caretAnchorY = headBox.bottom;
-    const nextPosition = computeSelectionToolbarPosition({
+    const args = {
       // Cursor-origin unroll (#798): anchor at the latched cursor point once the
       // entrance has begun; before that the popup is hidden, so the live caret
       // coords are a harmless placeholder.
       anchorX: latchedAnchorX ?? caretAnchorX,
       anchorY: latchedAnchorY ?? caretAnchorY,
-      // A26 morph (#798): decide placement with a CONSTANT height-reserve, not
-      // the live (animating) `toolbarHeight`. Keeps above/below stable across
-      // the morph and lets the height-independent edge-anchor grow the popup.
-      //
-      // HEIGHT is height-independent; WIDTH is not, and the morph is no longer
+      // A26 morph (#798): a CONSTANT height-reserve, not the live (animating)
+      // height, keeps above/below stable across the morph. WIDTH is no longer
       // width-neutral — since `.morph-block:not(.is-active)` stopped the
       // collapsed block contributing width, the format and annotate states
       // measure ~452px and ~278px. `maxLeft` below is derived from
@@ -461,7 +457,9 @@ function updateSelectionAffordance(ed: TiptapEditor, tr?: Transaction) {
       viewportHeight,
       viewportWidth: viewportWidth - untrack(keyColumnReserve),
       previousPlacement: lastPlacement,
-    });
+    };
+    const withComposer = untrack(() => annotateMode);
+    const nextPosition = pair.position(ed.view, args, withComposer);
     lastPlacement = nextPosition.placement;
     affordanceRetryCount = 0;
     if (
@@ -749,6 +747,7 @@ function openRequestedComposer(kind: "comment" | "note"): void {
   forcedComposer = true;
   dwellSatisfied = true;
   beginEntrance();
+  updateSelectionAffordance(editor); // a composer needs more room
   void focusComposer(() => textareaEl, popupHasFocus);
 }
 
@@ -983,6 +982,7 @@ function openAnnotateMode(intent: AnnotationComposerIntent = null) {
   annotationIntent = intent;
   pair.makeRoom();
   annotateMode = true;
+  if (editor) updateSelectionAffordance(editor); // a composer needs more room
   void focusComposer(() => textareaEl, popupHasFocus);
 }
 

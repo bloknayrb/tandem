@@ -11,6 +11,7 @@
  */
 
 import type { Editor as TiptapEditor } from "@tiptap/core";
+import type { EditorView } from "@tiptap/pm/view";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { tick, untrack } from "svelte";
 import { menuPopup, pairWindow } from "../../context-menu/menu-popup-pair.svelte";
@@ -27,9 +28,14 @@ import { isTauriRuntime } from "../../tauri/runtime";
 import { createCoalescingTick } from "../../utils/coalescing-tick";
 import { onOutsideEvent } from "../../utils/dismiss-outside";
 import { clickedLine } from "../context-menu/clicked-line";
+import { drawnBox } from "../drawn-box";
 import {
   attachSelectionToolbarListener,
+  computeSelectionToolbarPosition,
+  computeTouchToolbarPosition,
   SELECTION_POPUP_HEIGHT_RESERVE,
+  SELECTION_POPUP_TOUCH_FORMAT_HEIGHT,
+  type SelectionToolbarPositionArgs,
   scrollMovesSelection,
 } from "./selection-toolbar";
 import "./selection-popup-touch.css";
@@ -74,6 +80,8 @@ export function createPopupMenuPair(opts: {
   );
   let touch = $state(false);
   let placing = $state(false);
+  // The selected rows a finger-sized popup stands clear of.
+  let rows: { top: number; bottom: number } | null = null;
   /** The text it belongs to is scrolled out of sight. */
   let away = $state(false);
   /** The text moved while the menu was open. The popup goes along once it closes. */
@@ -293,6 +301,18 @@ export function createPopupMenuPair(opts: {
     },
     settleSize() {
       touch = lastPressWasTouch();
+      rows = null;
+    },
+    /** Its usual place, for the selection in `view`. */
+    position(view: EditorView, args: SelectionToolbarPositionArgs, composing: boolean) {
+      if (!untrack(() => touch)) return computeSelectionToolbarPosition(args);
+      // A composer keeps its place while the text under it scrolls or is edited.
+      if (!composing || !rows) {
+        const { from, to } = view.state.selection;
+        rows = { top: drawnBox(view, from, to).top, bottom: drawnBox(view, to).bottom };
+      }
+      const toolbarHeight = composing ? args.toolbarHeight : SELECTION_POPUP_TOUCH_FORMAT_HEIGHT;
+      return computeTouchToolbarPosition({ ...args, toolbarHeight }, rows, pairWindow().top);
     },
     /** What it stands by is out of sight, so it is too. */
     get away() {

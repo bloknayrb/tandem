@@ -113,6 +113,15 @@ describe("rail hover-float: enter and leave", () => {
     expect(float.closing.right).toBe(false);
   });
 
+  it("a click within the enter delay pins the rail and no float follows", () => {
+    const { float } = setup();
+    float.enter("right");
+    vi.advanceTimersByTime(ENTER - 20);
+    float.pinFrom("right");
+    vi.advanceTimersByTime(1000);
+    expect(float.floating.right).toBe(false);
+  });
+
   it("re-entering before the leave delay keeps the float", () => {
     const { float } = setup();
     floatSide(float, "right");

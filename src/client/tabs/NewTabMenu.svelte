@@ -1,4 +1,5 @@
 <script lang="ts">
+import { fingerRows } from "../actions/finger-rows";
 import type { ClosedTabRecord } from "../hooks/useClosedTabStack.svelte.js";
 import type { RecentFileEntry } from "../utils/recentFiles.js";
 import { searchRows, toLauncherRow } from "./newTabLauncher.js";
@@ -113,6 +114,7 @@ $effect(() => {
   aria-label="New tab"
   onkeydown={handleKeyDown}
   tabindex="-1"
+  use:fingerRows
   class="new-tab-menu"
 >
   <div class="ntl-search">
