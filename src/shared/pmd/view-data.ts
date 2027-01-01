@@ -116,6 +116,10 @@ export interface PmdViewData {
   numbers?: NumberRule[];
   /** `name: value` entries of the form section (SPEC 2.3). */
   form: Record<string, string>;
+  /** Names of answers a save took out with their fields and would put back: no new field takes one. */
+  kept?: string[];
+  /** The style gives a `note` no border and no background, so a box shows no edge on the pages. */
+  plainNote?: boolean;
   /** The meta section's `lang`, when it has the shape of a language tag. */
   lang?: string;
   /** The file's image assets that passed the server's checks (`GET /api/pmd/asset`). */

@@ -30,7 +30,7 @@ import {
   startsBlock,
   unindented,
 } from "../../../shared/pmd/block-starts.js";
-import { matchEntity } from "../../../shared/pmd/entities.js";
+import { type EscapeCtx, escapeText, startsEntity } from "../../../shared/pmd/escape.js";
 import { htmlBlockEnds, htmlBlockStart } from "../../../shared/pmd/html.js";
 import { parseInlines } from "../../../shared/pmd/inlines.js";
 import { NO_REFS, type RefMap } from "../../../shared/pmd/refs.js";
@@ -67,11 +67,9 @@ export interface WriteReport {
   refs: RefMap;
 }
 
-interface Ctx {
+interface Ctx extends EscapeCtx {
   report: WriteReport;
   inTable: boolean;
-  /** In heading text a `{` could start an attribute block (SPEC 3.2). */
-  inHeading?: boolean;
   /** In a paragraph: a raw run's line ends are written as this marker (`rawBreakFor`). */
   rawBreak?: string;
   /** Bullets or delimiters of the lists beside the next list, which it must not reuse. */
@@ -93,49 +91,6 @@ function rawBreakFor(children: PhrasingContent[]): string {
   // Every BMP character in one paragraph: no marker left,
   // so raw runs are written as-is (a later line may then be escaped).
   return "\n";
-}
-
-/**
- * Every `~` too: a tilde left bare where it reads as text alone (a run of
- * three) can still meet one beside it, or lose one to a line-start escape,
- * and become struck text (SPEC 3.3).
- */
-const ALWAYS_ESCAPE = /[\\*`[\]~]/;
-
-/** A letter or digit: a `_` between two of these can neither open nor close emphasis. */
-const WORD_CHAR = /^[\p{L}\p{N}]$/u;
-
-/** Would a `&` here be read as a character written by name or number? */
-function startsEntity(value: string, i: number): boolean {
-  return value[i] === "&" && matchEntity(value, i) !== null;
-}
-
-function escapeChar(value: string, i: number, ctx: Ctx): boolean {
-  const c = value[i];
-  if (ALWAYS_ESCAPE.test(c)) return true;
-  // Inside a word (`snake_case`) a `_` stays bare; at a node's edge the
-  // character beyond is unknown, so it is escaped.
-  if (c === "_") return !(WORD_CHAR.test(value[i - 1] ?? "") && WORD_CHAR.test(value[i + 1] ?? ""));
-  if (c === "&") return startsEntity(value, i);
-  // A `<` before anything but whitespace could start an address or HTML.
-  if (c === "<") return !/^[ \t\n]?$/.test(value[i + 1] ?? "");
-  if (c === "|") return ctx.inTable;
-  if (c === "{") return ctx.inHeading === true;
-  if (c === ":") {
-    // An inline directive starts at a colon not preceded by a letter, digit
-    // or colon and followed by a lowercase name (SPEC 3.3).
-    const prev = i === 0 ? "" : value[i - 1];
-    return !/[A-Za-z0-9:]/.test(prev) && /[a-z]/.test(value[i + 1] ?? "");
-  }
-  return false;
-}
-
-function escapeText(value: string, ctx: Ctx): string {
-  let out = "";
-  for (let i = 0; i < value.length; i++) {
-    out += escapeChar(value, i, ctx) ? `\\${value[i]}` : value[i];
-  }
-  return out;
 }
 
 function codeSpan(value: string): string {
@@ -189,7 +144,7 @@ function titleSource(title: string | null | undefined, inTable: boolean): string
 
 /** An image as PMD source; the reader keeps it as this exact raw run. */
 export function imageSource(node: Image, inTable = false): string {
-  const alt = escapeText(node.alt ?? "", { report: newReport(), inTable });
+  const alt = escapeText(node.alt ?? "", { inTable });
   const url = inTable ? escapeUrl(node.url).replace(/\|/g, "%7C") : escapeUrl(node.url);
   return `![${alt}](${url})`;
 }

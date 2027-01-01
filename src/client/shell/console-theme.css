@@ -397,6 +397,19 @@
   background: var(--tandem-lcars-tan);
   color: var(--tandem-lcars-ink);
 }
+/* As in console-windows.css: a key that can't be used is an outline. */
+:root[data-theme="console"] .dm-item[aria-disabled="true"],
+:root[data-theme="console"] .dm-item[aria-disabled="true"]:hover {
+  background: var(--tandem-lcars-ink);
+  border: 1px solid var(--tandem-border);
+  color: var(--tandem-fg-muted);
+}
+:root[data-theme="console"] .dm-item[aria-disabled="true"]:focus-visible {
+  outline-color: var(--tandem-lcars-orange);
+}
+:root[data-theme="console"] .dm-item .im-why {
+  color: inherit;
+}
 :root[data-theme="console"] :is(.dm-item, .menu-wrap .mi)[aria-checked="true"],
 :root[data-theme="console"] .settings-modal-nav-btn[aria-current="page"] {
   background: var(--tandem-lcars-orange);
@@ -1906,6 +1919,9 @@
   .tandem-fmtbar-wrap
   :is(.dm-trigger, .half-main, .half-caret, .fmtbar-source) {
   --key-fill: var(--tandem-lcars-blue);
+}
+:root[data-theme="console"] .tandem-fmtbar-wrap .im-trigger {
+  --key-fill: var(--tandem-lcars-lilac);
 }
 :root[data-theme="console"] .tandem-fmtbar-wrap .half-caret {
   min-width: 20px;

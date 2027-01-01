@@ -131,6 +131,7 @@ h1 { font-size: 22pt; }
 pre, code { font-family: ${code}; font-size: 0.9em; }
 pre { background-color: #f4f4f2; padding: 6pt 8pt; line-height: 1.35; }
 blockquote { border-inline-start: 2pt solid #bbb; padding-inline-start: 10pt; color: #444; }
+note { border-inline-start: 2pt solid #1a4f8b; padding: 6pt 10pt; background-color: #f4f4f2; }
 a { color: #1a4f8b; }
 th { border-bottom: 0.75pt solid #888; }
 th, td { padding: 3pt 6pt; }`.split("\n");

@@ -66,7 +66,12 @@ describe("slash command parsing", () => {
 
 describe("slash command filtering", () => {
   it("returns every command for an empty query", () => {
-    expect(filterSlashCommands("", "md")).toHaveLength(SLASH_COMMANDS.length);
+    const ids = (format: string) => filterSlashCommands("", format).map((c) => c.id);
+    // Each row is in one of the two, and none of them is in every format.
+    expect(new Set([...ids("md"), ...ids("pmd")])).toEqual(
+      new Set(SLASH_COMMANDS.map((c) => c.id)),
+    );
+    expect(ids("md").filter((id) => id.startsWith("pmd-"))).toEqual([]);
   });
 
   it("matches labels and aliases", () => {

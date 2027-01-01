@@ -43,6 +43,7 @@ import { MathInputExtension } from "./extensions/math-input";
 import { MathViewExtension } from "./extensions/math-view";
 import { PlaintextBreaksExtension } from "./extensions/plaintext-breaks";
 import { PmdMarksExtension } from "./extensions/pmd-marks";
+import { PmdPairsExtension } from "./extensions/pmd-pairs";
 import {
   EMPTY_VIEW_DATA,
   NO_IMAGES,
@@ -268,6 +269,7 @@ $effect(() => {
       // Marks a .pmd body cannot hold (underline, sup/sub, highlight):
       // the same live getter, for the same reason.
       PmdMarksExtension.configure({ getFormat: liveFormat }),
+      PmdPairsExtension.configure({ getFormat: liveFormat }),
       // Nothing changes the text once an update is installing.
       UpdateFreezeExtension,
       // An edit at a note's front matter leaves it front matter, or removes it whole.

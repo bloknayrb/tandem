@@ -443,6 +443,9 @@ const FAN_IN = [
   "server/mcp/routes/pmd-source.ts -> server/documents/markdown-source.ts (value) x1",
   "server/mcp/routes/pmd-source.ts -> server/documents/pmd-source.ts (value) x1",
   "server/mcp/routes/pmd-source.ts -> server/documents/registry.ts (value) x1",
+  // The names of form answers waiting for a field to come back, so that a new
+  // field does not take one of them.
+  "server/mcp/routes/pmd-view.ts -> server/documents/pmd-kept-answers.ts (value) x1",
   "server/mcp/routes/pmd-view.ts -> server/documents/registry.ts (value) x1",
   // Replay tutorial opens welcome.md the way `POST /api/open` does (#2605).
   "server/mcp/routes/replay-tutorial.ts -> server/documents/open.ts (value) x1",

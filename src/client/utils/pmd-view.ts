@@ -28,6 +28,10 @@ export async function fetchPmdView(documentId: string): Promise<PmdViewData | nu
       form: data.form,
       ...(Array.isArray(data.numbers) ? { numbers: data.numbers.filter(isNumberRule) } : {}),
       ...(typeof data.lang === "string" ? { lang: data.lang } : {}),
+      ...(Array.isArray(data.kept)
+        ? { kept: data.kept.filter((n): n is string => typeof n === "string") }
+        : {}),
+      ...(data.plainNote === true ? { plainNote: true } : {}),
       assets: Array.isArray(data.assets) ? data.assets.filter(isAsset) : [],
     };
   } catch {

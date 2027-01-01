@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { consoleBarHeight } from "../../src/client/shell/console-bar-height.js";
 import {
+  INSERT_KEY_HEIGHT,
   KEY_COLUMN_MIN_HEIGHT,
   keyColumn,
   keyColumnFits,
@@ -21,6 +22,12 @@ describe("keyColumnFits", () => {
   it("needs the height for every key", () => {
     expect(keyColumnFits({ ...space, height: LIMIT }, false)).toBe(true);
     expect(keyColumnFits({ ...space, height: LIMIT - 1 }, false)).toBe(false);
+  });
+
+  it("needs one key more in a .pmd", () => {
+    const tall = { ...space, height: LIMIT + INSERT_KEY_HEIGHT };
+    expect(keyColumnFits(tall, false, true)).toBe(true);
+    expect(keyColumnFits({ ...tall, height: tall.height - 1 }, false, true)).toBe(false);
   });
 
   it("counts banners and density, which a media query cannot see", () => {

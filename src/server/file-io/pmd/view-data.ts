@@ -324,6 +324,20 @@ export function readNumberRules(css: string): NumberRule[] {
   return rules;
 }
 
+/** Whether a rule for `note` itself gives it a border or a background. */
+export function drawsNote(css: string): boolean {
+  let found = false;
+  eachRule(css, (head, block) => {
+    found =
+      parseSelectors(head).some((chain) => chain.length === 1 && isNote(chain[0])) &&
+      splitDecls(block).some((d) => /^(?:border|background)/.test(d.trimStart().toLowerCase()));
+    return !found;
+  });
+  return found;
+}
+
+const isNote = (c: Compound) => c.type === "note" && c.id === undefined && c.classes.length === 0;
+
 /** `key: value` lines (SPEC 2.1, 2.3), first entry of a name kept, even an empty one. */
 function entries(lines: readonly string[], max: number): Map<string, string> {
   const out = new Map<string, string>();
@@ -344,6 +358,7 @@ export function pmdViewData(c: PmdContainer): PmdViewData {
     breaks: readBreakRules(style),
     numbers: readNumberRules(style),
     form: Object.fromEntries(form),
+    ...(drawsNote(style) ? {} : { plainNote: true }),
     ...(lang !== undefined && LANG_TAG.test(lang) ? { lang } : {}),
   };
 }

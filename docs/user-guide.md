@@ -84,7 +84,7 @@ If you'd rather not see the popup at all, turn off **Settings → Editor → Sho
 
 ### Slash Menu
 
-Type `/` at the start of a line (or after a space) to open a block menu: Paragraph, Heading 1, Heading 2, Heading 3, Bullet list, Numbered list, Task list, Quote, Code block, Math block, Horizontal rule, a 3×3 Table with a header row, and Property. Keep typing to filter by name. The menu also shows each command's short alias (`p`, `h1`, `h2`, `h3`, `ul`, `ol`, `todo`, `q`, `code`, `$$`, `hr`, `3x3`, `prop`) beside it. Most aliases filter too, but `$$` and `3x3` do not: type "math" or "table". Math block and Property are offered in Markdown files only.
+Type `/` at the start of a line (or after a space) to open a block menu: Paragraph, Heading 1, Heading 2, Heading 3, Bullet list, Numbered list, Task list, Quote, Code block, Math block, Horizontal rule, a 3×3 Table with a header row, Property, Page break, Box, Figure, Text field, Check box, and Choice. Keep typing to filter by name. The menu also shows each command's short alias (`p`, `h1`, `h2`, `h3`, `ul`, `ol`, `todo`, `q`, `code`, `$$`, `hr`, `3x3`, `prop`, `page`, `box`, `fig`, `field`, `tick`, `pick`) beside it. Most aliases filter too, but `$$` and `3x3` do not: type "math" or "table". Math block and Property are offered in Markdown files only, and the last six in `.pmd` files only (see [Add boxes, page breaks, and form fields](#add-boxes-page-breaks-and-form-fields)).
 
 **Paragraph** is a reset rather than an insert: it turns the current block back into plain body text, lifting it out of a list or a quote. It is first in the list, so `/p` reaches it directly and pressing `Enter` on the unfiltered menu does nothing rather than inserting a heading you didn't ask for.
 
@@ -318,10 +318,12 @@ file. Tandem opens the document's text for editing; everything else stays in the
   source. If you had unsaved edits from the formatted editor before it, Tandem keeps a copy of the document as it was in
   Version history, which holds the last three such copies. In a paragraph or box you change, Tandem may write the same thing another way, such as `*word*` for
   `_word_`, or a blank line beside a `:::`.
+- **Adding a box, a page break, or a form field.** Use the **+** button in the formatting bar, or `/`. See
+  [Add boxes, page breaks, and form fields](#add-boxes-page-breaks-and-form-fields).
 - **Formatting.** Strikethrough and checklists work in a `.pmd` as in any Markdown document
   (saved as `~~text~~` and `- [ ]` / `- [x]`). Portable Markdown 0.1 has no way to write
-  underline, superscript, subscript or highlight, so a `.pmd` doesn't offer them: their shortcuts
-  do nothing, and pasted text loses those marks.
+  underline, superscript, subscript or a colored highlight, so a `.pmd` doesn't offer them: their shortcuts
+  do nothing, and pasted text loses those marks. **Page highlight** in the **+** menu is the format's own.
 - **Closing with unsaved edits.** Tandem asks first. If you close anyway, your edits are kept in
   Version history, where you can bring them back after reopening the file. If Tandem was still
   asking whether to keep them or reload the file, or the file is read-only, they come back by
@@ -353,6 +355,25 @@ file. Tandem opens the document's text for editing; everything else stays in the
   some languages need are fine.
 - **Opening.** Use the file dialog or ask Claude to open it. Double-clicking a `.pmd` doesn't open
   Tandem: Adobe PageMaker uses the same extension, so Tandem doesn't register it.
+
+#### Add boxes, page breaks, and form fields
+
+The **+** button in the formatting bar of a `.pmd` puts in what only this format holds. All but the page
+highlight are in the slash menu too. An entry that can't be used where the cursor is says why.
+
+- **Page break** starts a new page at the cursor. In a list, a quote, a table, or code it goes after the whole of it.
+- **Box** puts a box around the paragraph the cursor is in, or around everything you select. The file's own
+  style decides how it looks; in some files that is no outline at all, and the menu says so.
+- **Figure** is a box for a picture and its caption. It doesn't add the picture.
+- **Text field**, **Check box**, and **Choice** are for a form. Each gets a name no other field has. A choice comes as two
+  options; add it again beside them for a third. You can change the names and the options' text in the source
+  (`Ctrl+Shift+E`). Tandem shows a form's answers but doesn't fill them in.
+- **Page highlight** marks the selected words on the page, for everyone who opens the file. It needs whole words in one paragraph,
+  with no other formatting and no comment on them. It is in the **+** menu only, so show the formatting bar if you have hidden it.
+
+A box begins with a line such as `::: note` and ends with `:::`. Delete either one and the other goes too; what was in
+the box stays. To take a box out with what is in it, select all of it. A copy you paste gets field names and link
+targets of its own, because a file with two fields of one name has no pages.
 
 #### Pages of a `.pmd`
 

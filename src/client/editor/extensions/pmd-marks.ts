@@ -58,6 +58,9 @@ const MARK_SHORTCUTS = ["Mod-u", "Mod-U", "Mod-.", "Mod-Shift-h"];
 /** The typed form the Highlight input rule acts on. */
 const TYPED_SYNTAX = [/(?:^|\s)(==(?!\s+==)((?:[^=]+))==(?!\s+==))$/];
 
+/** On a paste into source shown as text, which has no `paste` meta: that would wake Link's paste rule. */
+export const pastedSource = "pmdPastedSource";
+
 const pmdMarksKey = new PluginKey("pmdMarks");
 
 /** Marks a raw block's text would lose: it saves as plain text. */
@@ -67,7 +70,7 @@ const RAW_LOST_MARKS = ["bold", "italic", "strike", "code", "link", ...PMD_UNSUP
  * The ranges, in the last transaction's document, that local transactions
  * changed or marked (a mark step maps nothing, so its own range counts).
  */
-function touchedRanges(trs: readonly Transaction[]): [number, number][] {
+export function touchedRanges(trs: readonly Transaction[]): [number, number][] {
   const out: [number, number][] = [];
   trs.forEach((tr, t) => {
     if (tr.getMeta(ySyncPluginKey)) return;
@@ -183,7 +186,8 @@ export const PmdMarksExtension = Extension.create<PmdMarksOptions>({
             if (!isRaw($from.parent) || $from.parent !== $to.parent) return false;
             const text = event.clipboardData?.getData("text/plain")?.replace(/\r\n?/g, "\n");
             if (!text) return false;
-            view.dispatch(view.state.tr.insertText(text, $from.pos, $to.pos).scrollIntoView());
+            const tr = view.state.tr.insertText(text, $from.pos, $to.pos);
+            view.dispatch(tr.setMeta(pastedSource, true).scrollIntoView());
             return true;
           },
         },

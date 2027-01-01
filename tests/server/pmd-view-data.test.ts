@@ -293,6 +293,7 @@ describe("pmdViewData", () => {
       numbers: [],
       form: { name: "Ada", terms: "yes" },
       lang: "pt-BR",
+      plainNote: true,
     });
   });
 

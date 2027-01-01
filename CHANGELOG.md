@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Edit the source of a Portable Markdown (`.pmd`) file.** `Ctrl+Shift+E` and the `</>` button now work in a `.pmd`, so you can add a box, a page break, or a form field by typing it. You see the file's text, not its styles or pictures. Your changes go into the document when you leave the source, and into the file when you save. If something you typed would leave the file with no pages, a line below the text says what it is and takes you there.
+- **Add boxes, page breaks, and form fields to a `.pmd`.** The new **+** button in the formatting bar puts in a page break, a box, a figure, a text field, a check box, or a choice, and highlights words on the page. All but the highlight are in the `/` menu too. Each field gets a name of its own, and so does a pasted copy, because a file with two fields of one name has no pages.
 - **Discard changes** in the source view drops what you typed there and shows the document's text again.
 
 ### Fixed
