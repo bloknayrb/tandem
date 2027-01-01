@@ -90,6 +90,13 @@ describe("blockRemap across one changed range (Windows fault 1)", () => {
     expect(pa.map(blockRemap(a, b))).toEqual([pb[0], pb[1], null, null, pb[2]]);
   });
 
+  it("keeps a list's start when one undo takes out two Enters after its last item", () => {
+    // PR 3025 review 6, finding 2: the list's own breaks stay in both texts.
+    const a = doc("<ul><li><p>x</p></li><li><p>abc</p></li></ul><p> def</p><p> ghi</p><p>end</p>");
+    const b = doc("<ul><li><p>x</p></li><li><p>abc def ghi</p></li></ul><p>end</p>");
+    expect(blockRemap(a, b)(starts(a)[0])).toBe(starts(b)[0]);
+  });
+
   it("keeps it too when the undo also takes out the text typed before the Enter", () => {
     // One undo step: " zqx", Enter and "nqv" were typed together.
     const a = doc("<p>top</p><p>Revenue grew zqx</p><p>nqv query is here</p><p>end</p>");

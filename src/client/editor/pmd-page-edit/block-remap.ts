@@ -66,10 +66,10 @@ export function remapBlocks(before: PmNode, after: PmNode): BlockRemap {
   }
   // A changed block joined to what followed it keeps its start (`joined`;
   // Windows fault 1, 2027-01-01): undo of Enter, with the text typed just
-  // before it in the same undo step, turns two changed blocks into one. When
-  // a change deletes a block and edits the next, and the two begin alike,
-  // the next takes the first's place: where its text now starts in the
-  // browser's flow, until the next layout (plan rev 4). No "after" twin: a
+  // before it in the same undo step, turns two changed blocks into one: the
+  // new block's text is the old one's before the change plus the rest of the
+  // block the change ends in (`joinsText`). A change that deletes a block and
+  // edits the next is no join: both map to nothing (review 3). No "after" twin: a
   // block after the range whose content is unchanged is unchanged, since
   // `findDiffEnd` stops at a node whose markup differs.
   const step = changeStep(before, after);
@@ -218,13 +218,17 @@ function joinsText(
   endA: number,
 ): boolean {
   const $end = before.resolve(endA);
-  if (!$end.parent.isTextblock) return false;
+  // The change ends in a textblock, or between top-level blocks (a list
+  // before the joined text differs in markup, so the diff stops there).
+  if (!$end.parent.isTextblock && $end.depth > 0) return false;
+  const tail = $end.parent.isTextblock ? $end.end() : endA;
   const text = (d: PmNode, from: number, to: number) => d.textBetween(from, to, "\n", "\ufffc");
   const now = text(after, pos + 1, pos + there.nodeSize - 1);
-  const kept = text(before, pos + 1, start) + text(before, endA, $end.end());
+  const kept = text(before, pos + 1, start) + text(before, endA, tail);
   // Or every block the change covers, whole and in order, joined with no
-  // break between them: an undo of several Enters (PR 3025 review 5).
-  const all = before.textBetween(pos + 1, $end.end(), "", "\ufffc");
+  // break between them inside the change: an undo of several Enters (PR
+  // 3025 reviews 5 and 6; breaks before the change, inside a list, stay).
+  const all = text(before, pos + 1, start) + before.textBetween(start, tail, "", "\ufffc");
   return kept === now || all === now;
 }
 

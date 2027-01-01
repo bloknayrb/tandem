@@ -97,14 +97,13 @@ export function mainRun(model: {
   runs: readonly Pick<ModelRun, "face" | "size" | "features">[];
   lines: readonly { words: readonly { from: number; to: number; run: number }[] }[];
 }): number {
-  const faceOf = (run: number) => {
-    const r = model.runs[run];
-    return r ? `${r.face}|${r.size}|${JSON.stringify(r.features)}` : `?${run}`;
-  };
   const count = new Map<string, { n: number; first: number }>();
   for (const l of model.lines)
     for (const w of l.words) {
-      const key = faceOf(w.run);
+      // A word whose run the model lacks names no face (PR 3025 review 6).
+      const r = model.runs[w.run];
+      if (!r) continue;
+      const key = `${r.face}|${r.size}|${JSON.stringify(r.features)}`;
       const c = count.get(key);
       if (c) {
         c.n += w.to - w.from;
