@@ -6,7 +6,7 @@
 
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import type { Nodes, Root } from "mdast";
+import type { Nodes, Root, Table } from "mdast";
 import { beforeAll, describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { mdastToYDoc, yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js";
@@ -220,9 +220,25 @@ describe("control characters", () => {
   });
 });
 
+describe("a cell of bars and backslashes", () => {
+  // Each bar gets a backslash of its own and the reader takes one off each, so the
+  // backslashes that are text need none for that.
+  it("reads back as it was typed, whatever their order", () => {
+    const disk = file("| a | b |\n|---|---|\n| x | y |");
+    for (let n = 1; n < 4 ** 4; n++) {
+      const typed = `a${n.toString(4).replace(/./g, (d) => "|\\`b"[Number(d)])}c`;
+      const tree = editorTree(disk);
+      const row = (tree.children[0] as Table).children[1];
+      row.children[0].children = [{ type: "text", value: typed }];
+      const back = (editorTree(savePmd(disk, tree).text).children[0] as Table).children[1];
+      expect(back.children).toHaveLength(2);
+      expect(back.children[0].children).toEqual([{ type: "text", value: typed }]);
+    }
+  });
+});
+
 describe("a file's sections", () => {
-  const asset = (marker: string, lines: string) =>
-    file("x", `%PMD:asset ${marker}\n${lines}\n`).replace(/%PMD:body\nx\n/, "%PMD:body\nx\n");
+  const asset = (marker: string, lines: string) => file("x", `%PMD:asset ${marker}\n${lines}\n`);
   const container = (text: string) => {
     const parsed = parseContainer(text);
     if (!parsed.ok) throw new Error(JSON.stringify(parsed.error));
