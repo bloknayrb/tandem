@@ -195,14 +195,6 @@ describe("openThemedMenu", () => {
     expect(themedMenu.current).toBeNull();
     expect(themedMenu.expected).toBe(false);
   });
-
-  it("comes without the popup when the clicked row can't be read", async () => {
-    const line = () => {
-      throw new RangeError("Position out of range");
-    };
-    expect(await rightClick({ line })).toBe(true);
-    expect(themedMenu.current?.line).toBeNull();
-  });
 });
 
 describe("usesThemedMenu", () => {

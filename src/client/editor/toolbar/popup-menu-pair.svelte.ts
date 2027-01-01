@@ -181,7 +181,8 @@ export function createPopupMenuPair(opts: {
     let wait: ReturnType<typeof setTimeout> | undefined;
 
     async function placeBesideSystemMenu(x: number, y: number) {
-      if (!ed || ed.isDestroyed || ed.state.selection.empty) return;
+      if (!ed || ed.isDestroyed) return;
+      if (ed.state.selection.empty) return unhold();
       const line = clickedLine(ed.view, { x, y });
       // Firefox keeps the selection for a right-click on other text. That menu is there.
       if (!line || !isOn(line, x, y)) return unhold();
@@ -200,7 +201,10 @@ export function createPopupMenuPair(opts: {
     // A moment later: the press may still be selecting the word under it.
     const besideSystemMenu = (x: number, y: number) => {
       clearTimeout(wait);
-      wait = setTimeout(() => void placeBesideSystemMenu(x, y));
+      wait = setTimeout(() => {
+        wait = undefined;
+        void placeBesideSystemMenu(x, y);
+      });
     };
     // In the desktop app, install.ts says when the system draws the menu.
     const onContextMenu = ({ clientX, clientY }: MouseEvent) => {
@@ -234,7 +238,10 @@ export function createPopupMenuPair(opts: {
       if (!ed.isEditable && ed.state.selection.empty) releaseSoon();
     };
     menuPopup.besideSystemMenu = besideSystemMenu;
-    menuPopup.unhold = unhold;
+    // On Linux the system's menu can return before that moment is over.
+    menuPopup.unhold = () => {
+      if (wait === undefined) unhold();
+    };
     ed.on("update", onUpdate);
     dom.addEventListener("contextmenu", onContextMenu);
     window.addEventListener("resize", onResize);

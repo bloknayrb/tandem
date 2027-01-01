@@ -3,6 +3,11 @@ import type { ClickedLine } from "../../context-menu/menu-position";
 import { type DrawnBox, drawnBox, firstRowSpan } from "../drawn-box";
 import { SELECTION_TOOLBAR_MIN_TOP } from "../toolbar/selection-toolbar";
 
+interface Click {
+  x: number;
+  y: number;
+}
+
 /** The row `pos` is drawn in: where a line wraps there are two, and `y` says which. */
 function rowOf(view: EditorView, pos: number, y?: number): DrawnBox | null {
   try {
@@ -19,12 +24,17 @@ function rowOf(view: EditorView, pos: number, y?: number): DrawnBox | null {
  * The row of text under a right-click, and how far the selection reaches in it, for
  * something placed around it. With no click, the row of the selection's moving end. Null
  * when that row isn't on screen, as when the menu key is pressed with the selection
- * scrolled away.
+ * scrolled away, or can't be read because the text is being redrawn.
  */
-export function clickedLine(
-  view: EditorView,
-  click?: { x: number; y: number },
-): ClickedLine | null {
+export function clickedLine(view: EditorView, click?: Click): ClickedLine | null {
+  try {
+    return readLine(view, click);
+  } catch {
+    return null;
+  }
+}
+
+function readLine(view: EditorView, click?: Click): ClickedLine | null {
   const { selection, doc } = view.state;
   const hit = click && view.posAtCoords({ left: click.x, top: click.y })?.pos;
   // A press in the space beside or between the selected lines counts as on them.
