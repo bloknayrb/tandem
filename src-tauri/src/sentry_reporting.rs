@@ -21,9 +21,9 @@
 //!
 //! ## No global-subscriber collision
 //!
-//! The Sentry Rust SDK's default feature set does **not** install a global
-//! `tracing` subscriber (only the optional `sentry-tracing` integration does,
-//! and we don't enable it). `tauri-plugin-log` and the `devtools` feature each
+//! The Sentry features in Cargo.toml do **not** install a global `tracing`
+//! subscriber (only the optional `sentry-tracing` integration does, and we
+//! don't enable it). `tauri-plugin-log` and the `devtools` feature each
 //! own the global `tracing` subscriber; Sentry coexists with whichever is
 //! active. See CLAUDE.md "devtools is mutually exclusive with tauri-plugin-log".
 //!
@@ -128,15 +128,25 @@ pub fn init() -> Option<SentryGuard> {
         return None;
     };
 
+    let http = match https_client() {
+        Ok(http) => http,
+        Err(err) => {
+            // Not `log::`: the log plugin isn't set up yet.
+            eprintln!("[sentry] crash reporting stays off, reports can't be sent: {err:?}");
+            return None;
+        }
+    };
+
     // NB: do NOT log the DSN — it can embed a public key. Log only that we
     // enabled, not the value.
     log::info!("[sentry] crash reporting enabled (DSN configured via {SENTRY_DSN_ENV})");
 
     let mut options = base_options();
+    options.transport = Some(Arc::new(HttpsTransport(http)));
 
     // Out-of-process native crash handler (minidumps). Since
     // tauri-plugin-sentry 0.7 this is `sentry`'s own `minidump` integration
-    // (enabled through the plugin's default `minidump` feature), registered on
+    // (turned on by the plugin's `minidump` feature in Cargo.toml), registered on
     // the options rather than started after `sentry::init`. It must be added
     // BEFORE `sentry::init`: the crash-reporter process re-executes this binary
     // and diverges inside `sentry::init` (it never returns there), so
@@ -170,7 +180,7 @@ pub fn init() -> Option<SentryGuard> {
 fn base_options() -> sentry::ClientOptions {
     // sentry 0.49 marks `ClientOptions` `#[non_exhaustive]`, so the struct
     // literal no longer compiles from outside the crate — build via
-    // `Default` and assign the same four fields as before.
+    // `Default` and assign the fields.
     let mut options = sentry::ClientOptions::default();
     options.release = sentry::release_name!();
     // Crash events only — no session/usage telemetry. Even though the
@@ -185,6 +195,35 @@ fn base_options() -> sentry::ClientOptions {
     // Belt-and-braces: ask the SDK not to attach IP / identifying data.
     options.send_default_pii = false;
     options
+}
+
+/// Sends events with the client from [`https_client`].
+///
+/// Sentry's own factory builds the client itself and ends the process when it
+/// can't, which on Linux takes no more than a system without CA certificates, or
+/// a stale `SSL_CERT_FILE`. [`init`] leaves crash reporting off instead.
+struct HttpsTransport(sentry_reqwest::Client);
+
+impl sentry::TransportFactory for HttpsTransport {
+    fn create_transport_with_options(
+        &self,
+        options: sentry::TransportOptions,
+    ) -> Arc<dyn sentry::Transport> {
+        Arc::new(
+            sentry::transports::ReqwestHttpTransportOptions::from(options)
+                .with_client(self.0.clone())
+                .build(),
+        )
+    }
+}
+
+/// rustls with the system's certificates. `HTTP_PROXY` and `HTTPS_PROXY` apply:
+/// reqwest reads them itself.
+fn https_client() -> Result<sentry_reqwest::Client, sentry_reqwest::Error> {
+    // reqwest panics without a process-wide provider. `Err` means that one is
+    // already set, by the updater for example, and any will do.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    sentry_reqwest::Client::builder().build()
 }
 
 /// Mutate an outgoing Sentry event in place to strip personally-identifying
@@ -715,5 +754,39 @@ mod tests {
         for path in images.iter().flat_map(debug_image_paths) {
             assert!(!path.contains(PATH_SEPARATORS), "image path kept its directory: {path}");
         }
+    }
+
+    #[test]
+    fn a_working_system_gets_an_https_client() {
+        https_client().expect("rustls provider, certificates and client");
+    }
+
+    /// In a child process, because the environment is what the test changes.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_system_without_certificates_still_starts() {
+        use crate::bounded_command::{output_with_timeout, BoundedOutcome};
+
+        const CHILD: &str = "TANDEM_TEST_NO_CERTIFICATES";
+        if std::env::var_os(CHILD).is_some() {
+            assert!(init().is_none());
+            assert!(!SENTRY_ENABLED.load(Ordering::Acquire));
+            return;
+        }
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child
+            .args(["--exact", "--nocapture"])
+            .arg("sentry_reporting::tests::a_system_without_certificates_still_starts")
+            .env(CHILD, "1")
+            .env(SENTRY_DSN_ENV, "https://public@127.0.0.1:9/1")
+            .env("SSL_CERT_FILE", "/nonexistent/tandem-test.pem")
+            .env_remove("SSL_CERT_DIR");
+        let outcome = output_with_timeout(child, std::time::Duration::from_secs(30)).unwrap();
+        let BoundedOutcome::Completed(output) = outcome else {
+            panic!("the child didn't finish: {outcome:?}");
+        };
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "{stdout}{}", String::from_utf8_lossy(&output.stderr));
+        assert!(stdout.contains("1 passed"), "the child ran no test: {stdout}");
     }
 }

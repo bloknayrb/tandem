@@ -3,7 +3,7 @@
  * Free of value imports so the worker bundle stays the parser alone.
  */
 
-import type { Root, Table } from "mdast";
+import type { Nodes, Root, Table } from "mdast";
 
 interface TreeNode {
   position?: unknown;
@@ -26,6 +26,33 @@ export function stripPositionsAndMeasureDepth(root: TreeNode): number {
     for (const child of node.children ?? []) stack.push([child, depth + 1]);
   }
   return max;
+}
+
+/**
+ * Note on each table of `root` how `text` spells its separator line, for a save to write
+ * again (`table-separator.ts`). Only one with a pipe at each end: a save gives every other
+ * row both. In a quote a `>` stands before it. Needs the positions.
+ */
+export function noteSeparators(root: Root, text: string): void {
+  const stack: Nodes[] = [root];
+  for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
+    if (node.type === "table") {
+      const line = lineAfter(text, node.children[0]?.position?.end.offset);
+      const separator = /^[ \t>]*(\|[ \t|:-]*\|)[ \t]*$/.exec(line)?.[1];
+      if (separator) node.data = { ...node.data, separator };
+    } else if ("children" in node) {
+      for (const child of node.children) stack.push(child);
+    }
+  }
+}
+
+/** The line under the one `offset` is in. Not by splitting the text, once for every table. */
+function lineAfter(text: string, offset: number | undefined): string {
+  if (offset === undefined) return "";
+  const from = text.indexOf("\n", offset) + 1;
+  if (from === 0) return "";
+  const end = text.indexOf("\n", from);
+  return text.slice(from, end === -1 ? undefined : end).replace(/\r$/, "");
 }
 
 /**

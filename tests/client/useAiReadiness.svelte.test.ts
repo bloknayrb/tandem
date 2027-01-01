@@ -401,6 +401,52 @@ describe("createAiReadiness", () => {
     expectDemoted(h);
   });
 
+  it("knows nothing of the local-model hold until the launcher answers again after an outage", async () => {
+    const held = () => mkResponse({ available: true, running: false, heldForLocalModel: true });
+    let launcher: () => FetchResponse = held;
+    let dead = false;
+    globalThis.fetch = routedFetch({
+      launcher: whenAlive(
+        () => dead,
+        () => launcher(),
+      ),
+      health: whenAlive(
+        () => dead,
+        () => mkResponse({ status: "ok", hasSession: false }),
+      ),
+    });
+    const h = mount();
+    await settle();
+    expect(h.get().launcherHeldForLocalModel).toBe(true);
+    expect(h.get().launcherHeldKnown).toBe(true);
+
+    dead = true;
+    for (let i = 0; i < 2; i++) {
+      h.get().refresh();
+      await settle();
+    }
+    expect(h.get().launcherHeldKnown).toBe(false);
+
+    // `/health` is back first: "not held" would read as a switch back to Claude.
+    dead = false;
+    launcher = () => new Promise(() => {}) as unknown as FetchResponse;
+    h.get().refresh();
+    await settle();
+    expect(h.get().serverUnreachable).toBe(false);
+    expect(h.get().launcherHeldKnown).toBe(false);
+  });
+
+  it("knows nothing of the local-model hold where there is no launcher to hold", async () => {
+    globalThis.fetch = routedFetch({
+      launcher: () => mkResponse({ available: false }),
+      health: () => mkResponse({ status: "ok", hasSession: false }),
+    });
+    const h = mount();
+    await settle();
+    expect(h.get().launcherHeldForLocalModel).toBe(false);
+    expect(h.get().launcherHeldKnown).toBe(false);
+  });
+
   it("a success between two dead reads resets the count", async () => {
     let mode: "ok" | "dead" = "ok";
     const isDead = () => mode === "dead";

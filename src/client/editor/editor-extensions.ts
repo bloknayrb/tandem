@@ -300,6 +300,15 @@ const TableWithAlignment = Table.extend({
         renderHTML: (attrs: Record<string, unknown>) =>
           attrs.align ? { "data-align": String(attrs.align) } : {},
       },
+      // How the file spells its `|---|---|` line, which a save writes again. It can
+      // be forged as `align` can: the save takes nothing but such a line from it
+      // (`src/server/file-io/table-separator.ts`).
+      separator: {
+        default: null,
+        parseHTML: (element: HTMLElement) => element.getAttribute("data-separator"),
+        renderHTML: (attrs: Record<string, unknown>) =>
+          attrs.separator ? { "data-separator": String(attrs.separator) } : {},
+      },
     };
   },
 

@@ -442,8 +442,10 @@ things that do change:
   become `-`; `_em_` becomes `*em*`; `1)` becomes `1.`; `~~~` fences become backtick
   fences; indented code becomes fenced; `***` becomes `---`; runs of blank lines collapse
   to one.
-- **Tables.** Column alignment (`:---`, `:-:`, `---:`) is preserved, but hand-aligned
-  cell padding is not — cells are written compactly rather than padded to the widest
+- **Tables.** The line under the header row (`|:---|:---:|`) stays as you wrote it, as long
+  as it has a pipe at each end. While the table has other columns or alignments than that
+  line says, a save writes a new one. Hand-aligned cell
+  padding is not kept: cells are written compactly rather than padded to the widest
   value in the column. That is deliberate: with padded cells, editing one word reflows
   every row of the table.
 - **Code spans.** Padding spaces inside a fence, and fences longer than they need to be,
@@ -711,7 +713,7 @@ The first time Tandem's Claude starts on a new install, it says hello in the cha
 
 ### Text Anchors
 
-If you have text selected in the editor when you send a message, the selection is attached as a clickable anchor. The anchor quote shows a preview that expands on hover to reveal the full text. Clicking the anchor scrolls the editor back to that passage.
+If you have text selected in the editor when you send a message, the selection is attached as a clickable anchor, whether the chat was already open or not. It shows above the message box while you write, and the × beside it takes it off the message. (Your AI can still look up what is selected in the document, until you click somewhere else in it.) A quote goes with one message: select again to attach it to another. Up to 10,000 characters go along as they are, 4,000 for a local model; your AI can read the rest of a longer one in the document. In the chat, the anchor quote shows a preview that expands on hover to reveal the full text. Clicking the anchor scrolls the editor back to that passage.
 
 ### Responses
 

@@ -249,7 +249,8 @@ export const SESSION_MAX_AGE = 30 * 24 * 60 * 60 * 1000; // 30 days
  *       image kept as source; an older session holds one and would save it. And one
  *       in a `\[a&b]` there whose definition is spelled `[a&amp;b]:`, which had none.
  *  10 — the same for an address in a `[[a@b.example]]` there, and for a few rarer
- *       backslashes; an older session also holds that address as a link.
+ *       backslashes; an older session also holds that address as a link. And a
+ *       table carries its file's separator line, which an older one would lose.
  */
 export const DOCUMENT_MODEL_REVISION = 10;
 export const TYPING_DEBOUNCE = 3000; // 3 seconds

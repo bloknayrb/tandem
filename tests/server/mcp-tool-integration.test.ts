@@ -1514,6 +1514,7 @@ describe("MCP tool integration — awareness tools", () => {
       cursor: null,
       lastEdit: null,
       selectedText: null,
+      selectionRange: null,
       selectionAt: null,
     });
     // Stamped read, so the next poll does not deliver it twice.
@@ -2075,8 +2076,40 @@ describe("MCP tool integration — awareness tools", () => {
   async function inboxActivity() {
     const parsed = parseResult(await client.callTool({ name: "tandem_checkInbox", arguments: {} }));
     expect(parsed.error, "the whole inbox response must still validate").toBe(false);
-    return parsed.data.activity as { selectedText: string | null; selectionAt: number | null };
+    return parsed.data.activity as {
+      selectedText: string | null;
+      selectionRange: { from: number; to: number } | null;
+      selectionAt: number | null;
+    };
   }
+
+  it("tandem_checkInbox returns several selected paragraphs whole, and where a longer one is", async () => {
+    const whole = "w".repeat(3_500);
+    const long = "l".repeat(5_000);
+    const ydoc = setupDoc("mcp-inbox-selection-long", `${whole}\n${long}`);
+    const select = (from: number, to: number, text: string) =>
+      recordSelection(ydoc, {
+        from,
+        to,
+        timestamp: 1_700_000_000_111,
+        textFingerprint: selectionFingerprint(text),
+      });
+
+    select(0, 3_500, whole);
+    expect((await inboxActivity()).selectedText).toBe(whole);
+
+    select(3_501, 8_501, long);
+    const activity = await inboxActivity();
+    expect(activity.selectedText).toBe(`${"l".repeat(3_997)}...`);
+    expect(activity.selectionRange).toEqual({ from: 3_501, to: 8_501 });
+    const context = parseResult(
+      await client.callTool({
+        name: "tandem_getContext",
+        arguments: { ...activity.selectionRange },
+      }),
+    );
+    expect(context.data.selection).toBe(long);
+  });
 
   it("tandem_checkInbox nulls a selection whose text an edit moved out from under it (#1997)", async () => {
     // The issue's scenario: the user selected "world", then left the tab, so no

@@ -41,7 +41,10 @@ import {
   Y_MAP_USER_AWARENESS,
 } from "../../src/shared/constants.js";
 import { FILE_SYNC_ORIGIN, MCP_ORIGIN } from "../../src/shared/origins.js";
+import { CHAT_QUOTE_CAP, cutQuote } from "../../src/shared/snapshot.js";
+import type { ChatMessage } from "../../src/shared/types.js";
 import { setCtrlMode } from "../helpers/ctrl-mode.js";
+import { makeDoc } from "../helpers/ydoc-factory.js";
 
 // Both push-path Solo holds fail CLOSED: they test for mode === "tandem", so an
 // ABSENT mode key ("indeterminate") withholds. Stand in for the connected client
@@ -1465,6 +1468,8 @@ describe("reattachObservers — file-sync context rebind", () => {
 // a module-scoped variable that beforeEach can reassign before each test.
 
 let _ctrlTestDoc: Y.Doc = new Y.Doc();
+/** The document a quoting chat message is about. */
+let _quotedDoc: Y.Doc | undefined;
 
 // NOTE: vi.mock() is hoisted to file scope by Vitest. These mocks affect ALL tests
 // in this file. This is currently safe because only attachCtrlObservers() calls
@@ -1475,8 +1480,8 @@ vi.mock(import("../../src/server/yjs/provider.js"), () => ({
   // #1447: registerDirtyObserver publishes its mirror through getDocument, which
   // resolves the LIVE room doc rather than the one it was handed. These tests
   // pass Y.Docs directly and never register them as rooms, so "no live doc" is
-  // the truthful answer and the publish no-ops.
-  getDocument: () => undefined,
+  // the truthful answer and the publish no-ops. Only the quoted-text tests set one.
+  getDocument: () => _quotedDoc,
   // Read at module load by the window-copy route's body parser (#2837).
   MAX_SYNC_PAYLOAD_BYTES: 64 * 1024 * 1024,
 }));
@@ -1633,6 +1638,99 @@ describe("chat attaches buffered selection", () => {
     });
 
     cleanup();
+  });
+
+  describe("with a quote attached to the message", () => {
+    const text = "First paragraph.\nSecond paragraph, the one selected.";
+    const quote = "Second paragraph, the one selected.";
+    const from = text.indexOf(quote);
+    const to = from + quote.length;
+
+    /** Send a message quoting `anchor`, and return the selection its event carries. */
+    let sentCount = 0;
+    function pushedWith(anchor: unknown, fields: Partial<ChatMessage> = {}) {
+      const { events, cleanup } = collectEvents();
+      const id = `msg_quote_${++sentCount}`;
+      _ctrlTestDoc.getMap(Y_MAP_CHAT).set(id, {
+        id,
+        author: "user",
+        text: "What about this?",
+        timestamp: Date.now(),
+        documentId: "sel-chat-doc",
+        anchor,
+        read: false,
+        ...fields,
+      });
+      cleanup();
+      const sent = events.filter((e) => e.type === "chat:message");
+      expect(sent).toHaveLength(1);
+      return sent[0].payload.selection;
+    }
+
+    beforeEach(() => {
+      _quotedDoc = makeDoc(text);
+      // The record the quote has to win over.
+      selDoc
+        .getMap(Y_MAP_USER_AWARENESS)
+        .set("selection", { from: 0, to: 5, selectedText: "First" });
+      vi.advanceTimersByTime(SELECTION_DWELL_DEFAULT_MS);
+    });
+    afterEach(() => {
+      _quotedDoc = undefined;
+    });
+
+    it("carries the quote, not the buffered selection", () => {
+      expect(pushedWith({ from, to, textSnapshot: quote })).toEqual({
+        from,
+        to,
+        selectedText: quote,
+      });
+    });
+
+    it("keeps the offsets of a quote that was cut", () => {
+      const long = "l".repeat(CHAT_QUOTE_CAP + 50);
+      _quotedDoc = makeDoc(long);
+      const cut = cutQuote(long, CHAT_QUOTE_CAP);
+      expect(pushedWith({ from: 0, to: long.length, textSnapshot: cut })).toEqual({
+        from: 0,
+        to: long.length,
+        selectedText: cut,
+      });
+    });
+
+    it("does not take a quote that only ends in dots for a cut one", () => {
+      _quotedDoc = makeDoc("Wait for it");
+      expect(pushedWith({ from: 0, to: 7, textSnapshot: "Wait..." })).toEqual({
+        selectedText: "Wait...",
+      });
+      expect(pushedWith({ from: 0, to: 99, textSnapshot: "Wait for it" })).toEqual({
+        selectedText: "Wait for it",
+      });
+    });
+
+    it("cuts a quote longer than the editor would send", () => {
+      const long = "l".repeat(CHAT_QUOTE_CAP * 2);
+      expect(pushedWith({ from: 0, to: long.length, textSnapshot: long })).toEqual({
+        selectedText: cutQuote(long, CHAT_QUOTE_CAP),
+      });
+    });
+
+    it("drops offsets that no longer name the quoted text", () => {
+      expect(pushedWith({ from: from - 3, to: to - 3, textSnapshot: quote })).toEqual({
+        selectedText: quote,
+      });
+      expect(pushedWith({ from: "1", to, textSnapshot: quote })).toEqual({ selectedText: quote });
+    });
+
+    it("sends no selection with a message the editor says has no quote", () => {
+      expect(pushedWith(undefined, { noQuote: true })).toBeUndefined();
+      // Nor does the record wait for the next message.
+      expect(pushedWith(undefined)).toBeUndefined();
+    });
+
+    it("falls back to the buffered selection for a malformed quote", () => {
+      expect(pushedWith({ from, to })).toMatchObject({ selectedText: "First" });
+    });
   });
 
   it("consumes the buffer: second chat message has no selection", () => {
