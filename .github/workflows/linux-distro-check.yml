@@ -22,7 +22,7 @@ permissions:
 jobs:
   try:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 100
     outputs:
       tag: ${{ steps.packages.outputs.tag }}
       results: ${{ steps.distros.outputs.results }}
@@ -76,10 +76,13 @@ jobs:
             exit 0
           fi
           body="The Linux packages of $TAG don't install or start on:"$'\n\n'"$failed"$'\n\n'"[The run]($RUN_URL) has the full output. The list of distributions is \`scripts/smoke/linux-distros.txt\`."
-          open=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&labels=linux-distro-check&creator=github-actions%5Bbot%5D" --jq '.[0].number // empty')
+          # Found by its title: a label that isn't set for any reason would mean a new issue every week.
+          title="The Linux packages don't start on every distribution"
+          open=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100&creator=github-actions%5Bbot%5D" \
+            --jq "map(select(.title == \"$title\"))[0].number // empty")
           if [ -n "$open" ]; then
             gh api "repos/$GITHUB_REPOSITORY/issues/$open/comments" -f body="$body" --silent
           else
-            gh api "repos/$GITHUB_REPOSITORY/issues" -f title="The Linux packages don't start on every distribution" \
+            gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$title" \
               -f body="$body" -f 'labels[]=linux-distro-check' --silent
           fi

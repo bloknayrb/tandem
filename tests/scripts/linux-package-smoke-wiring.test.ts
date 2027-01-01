@@ -331,7 +331,7 @@ describe("linux-distros.sh and the workflows that run it", () => {
 
     it("names the missing libraries, and tells a broken package from a broken network", () => {
       const docker = `case "$*" in
-        *new:1*) printf '\\tlibssl.so.3 => not found\\n\\tlibm.so.6 => /lib/libm.so.6\\n::error::x\\n'; exit 1 ;;
+        *new:1*) printf '\\tlibssl.so.3 => not found\\n\\tlibm.so.6 => /lib/libm.so.6\\n::error::x\\n  ::error::y\\na ##[error]b ##[error]c\\n'; exit 1 ;;
         *down:1*) exit 3 ;;
         *flaky:1*) [ -e "$(dirname "$0")/tried" ] || { touch "$(dirname "$0")/tried"; exit 1; } ;;
       esac`;
@@ -353,8 +353,10 @@ describe("linux-distros.sh and the workflows that run it", () => {
           "unchecked deb down:1 moving",
           "ok deb flaky:1 fixed",
         ]);
-        // A container can't hand the runner a command.
-        expect(r.stdout).not.toMatch(/^::error::/m);
+        // A container can't hand the runner a command: it skips spaces before `::`, and
+        // finds `##[` anywhere.
+        expect(r.stdout).toContain("::error::y");
+        expect(r.stdout).not.toMatch(/^\s*::error::|##\[/m);
       });
     });
 

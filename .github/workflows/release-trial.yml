@@ -172,8 +172,11 @@ jobs:
   # that a mirror that is down costs another try of this and not another build.
   linux-distros:
     needs: build
+    # Also when the Windows build failed, which says nothing about these packages.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # Three rounds of four, each at most two tries of 15 minutes.
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

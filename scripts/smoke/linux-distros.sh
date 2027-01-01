@@ -27,7 +27,7 @@ check() {
   local mode="$1" image="$2" kind="$3" log="$4" rc missing
   for attempt in 1 2; do
     rc=0
-    timeout -k 30 1200 docker run --rm --init --network host \
+    timeout -k 30 900 docker run --rm --init --network host \
       -v "$SMOKE:/smoke:ro" -v "$ART:/art:ro" \
       "$image" bash /smoke/linux-package-smoke.sh "$mode" > "$log.out" 2>&1 || rc=$?
     case "$rc" in 0 | 2 | 124) break ;; esac
@@ -56,8 +56,9 @@ wait
 
 for log in "$LOGS"/*.out; do
   echo "::group::$(cat "${log%.out}.result")"
-  # A container must not be able to give the runner commands.
-  sed 's/^::/ ::/; s/##\[/# [/' "$log"
+  # A container must not be able to give the runner commands. The runner skips spaces
+  # before `::`, and finds `##[` anywhere in a line.
+  sed 's/^/| /; s/##\[/# [/g' "$log"
   echo "::endgroup::"
 done
 cat "$LOGS"/*.result | tee "$RESULTS"
