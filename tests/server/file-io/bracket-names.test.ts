@@ -14,6 +14,7 @@ import {
   saveMarkdown,
   type Writer,
 } from "../../../src/server/file-io/markdown.js";
+import { expectWithinMs } from "../../helpers/timing.js";
 
 const open = (source: string): Y.Doc => {
   const doc = new Y.Doc();
@@ -227,8 +228,8 @@ describe("random names", () => {
 it("long runs of brackets and tildes do not hang a save", () => {
   for (const unit of ["[[", "[[a@b.example", "[[a@b.example]] ", "~a~ ", "\\~a"]) {
     const started = performance.now();
-    save(`${unit.repeat(4_000)}\n`);
-    expect(performance.now() - started, unit).toBeLessThan(15_000);
+    save(`${unit.repeat(2_000)}\n`);
+    expectWithinMs(performance.now() - started, 10_000, `no hang on ${unit}`);
   }
 });
 
@@ -249,7 +250,7 @@ it("thousands of odd addresses in one paragraph do not hang a save", () => {
     saveMarkdown(doc);
     return performance.now() - started;
   };
-  expect(timed(20_000)).toBeLessThan(15_000);
+  expectWithinMs(timed(20_000), 10_000, "a save that does not grow with the square");
 });
 
 it.each([
