@@ -774,17 +774,19 @@ body.tandem-reduce-motion .tandem-annotation-ping::before {
  * Paged layout — applied when the editor root carries `.tandem-paged`
  * (set conditionally for .pmd files via `isPaged` $derived in Editor.svelte).
  *
- * Layout model: the editor root becomes a gray canvas with vertical/horizontal
- * padding; the inner `.tandem-editor` (Tiptap's content DOM) renders as a
- * centered white sheet at 8.5×11in (816×1056px @ 96dpi). No DOM injection —
- * purely a CSS class on existing Tiptap nodes.
+ * Layout model: the editor root keeps vertical/horizontal padding and no
+ * background of its own, so the sheet sits straight on the editor's ground
+ * (`--tandem-bg`, the `.editor-scroll` behind it); the inner `.tandem-editor`
+ * (Tiptap's content DOM) renders as a centered sheet at 8.5×11in
+ * (816×1056px @ 96dpi). No DOM injection — purely a CSS class on existing
+ * Tiptap nodes. A page break band paints `--tandem-bg` across the sheet, so it
+ * reads as the gap between two sheets.
  *
  * The gutter ::before anchors to its own paragraph/heading (made `position:
  * relative` above); since a block's left edge aligns with the sheet's content
  * box, the gutter's `left: -14px` still lands inside the sheet's left padding.
  * ------------------------------------------------------------------------- */
 .tandem-paged {
-  background: var(--tandem-page-bg);
   padding: var(--tandem-space-6) var(--tandem-space-4);
   min-height: 100%;
   box-sizing: border-box;
@@ -1040,7 +1042,7 @@ body.tandem-reduce-motion .tandem-editor .tandem-heading-chevron {
   border-top: 0;
   margin: var(--tandem-space-7) calc(-1 * var(--tandem-space-6));
   padding: var(--tandem-space-2) 0;
-  background: var(--tandem-page-bg);
+  background: var(--tandem-bg);
   box-shadow:
     inset 0 8px 8px -8px rgba(0, 0, 0, 0.18),
     inset 0 -8px 8px -8px rgba(0, 0, 0, 0.18);
@@ -1161,7 +1163,7 @@ body.tandem-reduce-motion .tandem-editor .pmd-id-tag {
   border-top: 0;
   height: var(--tandem-space-6);
   margin: var(--tandem-space-7) calc(-1 * var(--tandem-space-6));
-  background: var(--tandem-page-bg);
+  background: var(--tandem-bg);
   box-shadow:
     inset 0 8px 8px -8px rgba(0, 0, 0, 0.18),
     inset 0 -8px 8px -8px rgba(0, 0, 0, 0.18);

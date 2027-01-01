@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **A `.pmd` file's sheet sits straight on the editor's background.** The text side drew a second, lighter backing behind the sheet, which in the dark theme read as a gray box behind a dark page. It is gone. A page break still shows as a gap between two sheets, now in the editor's own background colour, and the pages of the page-editing mode keep the theme's page edge.
+
 ### Fixed
 
 - **A `.pmd` comment stays on its words after lines are added above it in another program.** The file keeps a comment's place as a line number, so after an outside edit added or removed lines above it, the comment landed on a different paragraph, with no word of warning. Now, when the paragraph at that line doesn't hold the quoted words and exactly one other place does, the comment goes there, and the next save that changes the file writes its new place into it. A comment you already have in the margin stays where it is until that save, then moves there too, so the margin and the file agree.

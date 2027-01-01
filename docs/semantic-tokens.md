@@ -24,7 +24,7 @@ Each family exposes `--tandem-{name}`, `-fg-strong`, `-bg` and `-border`; every 
 ## Neutrals and surfaces
 
 - **Neutral ladder:** `--tandem-bg`, `--tandem-surface`, `--tandem-surface-muted`, `--tandem-surface-sunk`, `--tandem-fg`, `--tandem-fg-muted`, `--tandem-fg-subtle`, `--tandem-fg-faint`, `--tandem-border`, `--tandem-border-strong`. These are what the warm theme re-tints.
-- **Page:** `--tandem-page-bg`, `--tandem-page-paper`, `--tandem-page-shadow` (the editor sheet).
+- **Page:** `--tandem-page-paper`, `--tandem-page-shadow` (the editor sheet, which sits straight on `--tandem-bg`).
 - **Scrollbar:** `--tandem-scrollbar-track`, `--tandem-scrollbar-thumb`.
 - **Selection:** `--tandem-selection-blurred-bg` (the editor selection while focus is elsewhere).
 - **Theme-picker swatches:** `--tandem-swatch-light|dark|warm` — `:root` only, never overridden per theme, because they preview each scheme.

@@ -271,13 +271,9 @@ const TEXT_GROUNDS: Ground[] = [
  * NON-TEXT, 3:1 (SC 1.4.11). Card-header dot and note ring and the reply's dot
  * (on the card tints, covered above at 4.5 already); peek-strip dot (rail,
  * `--tandem-surface-muted`); margin leader and decoration underline (the page:
- * `--tandem-page-paper`, and `--tandem-page-bg` around it).
+ * `--tandem-page-paper`, and `--tandem-bg` around it, a text ground above).
  */
-const NON_TEXT_GROUNDS: Ground[] = [
-  plain("--tandem-surface-muted"),
-  plain("--tandem-page-paper"),
-  plain("--tandem-page-bg"),
-];
+const NON_TEXT_GROUNDS: Ground[] = [plain("--tandem-surface-muted"), plain("--tandem-page-paper")];
 
 const THEME_NAMES: Theme[] = ["light", "warm", "dark", "console", "slate"];
 

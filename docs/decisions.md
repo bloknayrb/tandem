@@ -1890,7 +1890,7 @@ His picks, each picked from options (label, then the option's description exactl
   | Reply byline, `CommentThread.svelte` `.ct-author` | text | the annotation card, tinted by its root author (`getCardTint`): `--tandem-author-claude-bg`, `-user-bg` or `-import-bg`, or `--tandem-accent-bg` while it is the review target |
   | Card-header dot and note ring, `AnnotationCardHeader.svelte`; the reply's dot | non-text | the same card tints |
   | Peek-strip dot, `PeekStrip.svelte` | non-text | the rail, `--tandem-surface-muted` |
-  | Margin leader, `marginLeaderGeometry.ts`; decoration underline, `extensions/annotation.ts` | non-text | the page, `--tandem-page-paper` (and `--tandem-page-bg` around it) |
+  | Margin leader, `marginLeaderGeometry.ts`; decoration underline, `extensions/annotation.ts` | non-text | the page, `--tandem-page-paper` (and `--tandem-bg` around it) |
 
   `--tandem-surface` and `--tandem-bg` are measured as text grounds too, as a margin for a later consumer on a plain panel.
 - **What changed.** In `index.html`'s `:root` only: `--tandem-agent-local-ollama` from `oklch(0.58 0.11 200)` to `oklch(0.49 0.10 200)`, and `--tandem-agent-local-llamacpp` from `oklch(0.58 0.15 330)` to `oklch(0.52 0.15 330)`. Hues kept; Ollama's chroma 0.11 to 0.10. The dark literals are unchanged, because every dark pair already passed. High contrast does not override the tokens, and forced colours still map both to `CanvasText`.

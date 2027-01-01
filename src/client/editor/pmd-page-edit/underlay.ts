@@ -122,7 +122,9 @@ export class UnderlayLayer {
         box.style.cssText =
           `position:absolute;left:0;top:${n * (u.height + u.gap)}px;` +
           `width:${u.width}px;height:${u.height}px;background:${PMD_PAGE_PAPER};` +
-          "forced-color-adjust:none;overflow:hidden";
+          // The edge is the theme's chrome, not the file's ink: the page sits
+          // straight on the editor's ground, which may be near white.
+          "box-shadow:var(--tandem-page-shadow);forced-color-adjust:none;overflow:hidden";
         el.append(box);
         this.boxes.push(box);
       }
