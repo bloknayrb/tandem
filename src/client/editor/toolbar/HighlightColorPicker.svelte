@@ -1,6 +1,7 @@
 <script lang="ts">
 import { HIGHLIGHT_COLOR_VARS } from "../../../shared/constants";
 import type { HighlightColor } from "../../../shared/types";
+import { fingerRows } from "../../actions/finger-rows";
 import { onOutsideEvent } from "../../utils/dismiss-outside";
 import { ESCAPE_OWNER_ATTR } from "../../utils/escape-owner";
 import { onKeyActivate } from "./handlers.js";
@@ -136,6 +137,7 @@ function handleColorSelect(color: HighlightColor) {
          identical shape. -->
     <div
       bind:this={colorPickerEl}
+      use:fingerRows
       class="highlight-picker-popover console-menu"
       role="menu"
       aria-label="Highlight color"

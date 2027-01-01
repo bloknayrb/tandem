@@ -149,6 +149,9 @@ test("dismissing the pop leaves the tray entry; dismissing the row removes it", 
   await expect(row).toBeVisible();
 
   // Dismiss the tray row — now it is gone and the pill is empty.
+  // Seen without hovering: a finger can't.
+  await page.mouse.move(0, 0);
+  await expect(page.locator("[data-testid='activity-dismiss-err-1']")).toHaveCSS("opacity", "1");
   await page.locator("[data-testid='activity-dismiss-err-1']").click();
   await expect(row).toHaveCount(0);
   await expect(page.locator("[data-testid='activity-empty']")).toBeVisible();

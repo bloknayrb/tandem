@@ -6,6 +6,7 @@ import Root from "./Root.svelte";
 import { initCrashReporting } from "./sentry";
 import { installUpdateLock } from "./updates/update-lock.svelte";
 import "./actions/scroll-fade.css";
+import "./finger-areas.css";
 import "./shell/console-theme.css";
 import "./shell/console-document.css";
 import "./shell/console-slate.css";

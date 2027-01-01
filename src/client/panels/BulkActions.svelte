@@ -66,6 +66,7 @@ const offWhenEmpty = $derived(selectedCount === 0 ? "opacity: 0.5; cursor: defau
 
 {#if pendingCount > 1 || selection.active}
   <div
+    class="bulk-row"
     in:barIn={{ reduceMotion }}
     out:barOut={{ reduceMotion, exitMs: 180 }}
     style="padding: 6px var(--tandem-space-4); border-bottom: 1px solid var(--tandem-border); display: flex; flex-wrap: wrap; gap: 4px; align-items: center;"

@@ -5,6 +5,7 @@ import {
   Y_MAP_DOCUMENT_META,
   Y_MAP_SAVED_AT_VERSION,
 } from "../../shared/constants.js";
+import { lastPressWasTouch } from "../input-mode.js";
 import { ownerGlyph } from "../ownership/owner-glyph.js";
 import type { BadgeView } from "../ownership/owner-view.js";
 import { isRenamable, type OpenTab } from "../types.js";
@@ -78,6 +79,8 @@ const {
 // read-only docs — the changelog, and since #1798 every .html — can't be
 // renamed. Mirrors the server gate.
 const canRename = $derived(isRenamable(tab));
+/** The last press on this tab was on its ×. */
+let pressedClose = false;
 
 // ---- useTabDirty logic inlined (hooks can't be imported into Svelte) ----
 let dirty = $state(false);
@@ -237,7 +240,8 @@ const tabStyle = $derived(
           : "0 1px 3px rgba(0, 0, 0, 0.08)"
     }`,
     "user-select: none",
-    "touch-action: none",
+    // A swipe scrolls the strip; a hold lifts the tab (tab-press.ts).
+    "touch-action: pan-x",
     "white-space: nowrap",
     // The target state owns the transition (the A29 convention): picking up
     // runs at --a30-lift, putting down at --a30-settle. Reduced motion zeroes
@@ -308,7 +312,10 @@ const tagPrefix = $derived(ownerBadge && ownerTag ? `${ownerTag} ` : "");
   aria-label={`${tagPrefix}${tab.fileName}${ownerBadge ? `, ${ownerBadge.text}` : ""}${tab.readOnly ? ", read-only" : ""}${dirty ? ", unsaved changes" : ""}`}
   style={tabStyle}
   onclick={() => onswitch(tab.id)}
-  onpointerdown={(e) => onpointerdown(e, tab.id)}
+  onpointerdown={(e) => {
+    pressedClose = false;
+    onpointerdown(e, tab.id);
+  }}
   onkeydown={(e) => onkeydown(e, tab.id)}
   ondblclick={handleDblClick}
 >
@@ -429,10 +436,20 @@ const tagPrefix = $derived(ownerBadge && ownerTag ? `${ownerTag} ` : "");
     type="button"
     class="tab-close"
     onclick={(e) => {
+      // A tap makes its tab hovered first, which uncovers this under the finger. Or it
+      // was beside this (below).
+      if (e.detail > 0 && lastPressWasTouch() && !pressedClose) return;
       e.stopPropagation();
       onclose(tab.id);
     }}
-    onpointerdown={(e) => e.stopPropagation()}
+    onpointerdown={(e) => {
+      // The browser moves a tap to the nearest small button, and the end of the name is
+      // near. Where the finger really is: on this, or on the tab, which takes it then.
+      const beside = document.elementFromPoint(e.clientX, e.clientY) !== e.currentTarget;
+      if (lastPressWasTouch() && beside) return;
+      e.stopPropagation();
+      pressedClose = true;
+    }}
     title="Close document"
     aria-label={`Close ${tab.fileName}`}
   >
@@ -567,7 +584,8 @@ const tagPrefix = $derived(ownerBadge && ownerTag ? `${ownerTag} ` : "");
     --tab-close-events: auto;
   }
   /* No hover to reveal it with (touch): the close shows all the time, and the
-     unsaved dot moves beside it, over the fade, rather than being hidden. */
+     unsaved dot moves beside it, over the fade, rather than being hidden. The
+     same rules twice, as a media query and a selector can't share one. */
   @media (hover: none) {
     .tab-pill:not([data-lifted="true"], [data-renaming="true"]) {
       --tab-reveal: 1;
@@ -579,6 +597,15 @@ const tagPrefix = $derived(ownerBadge && ownerTag ? `${ownerTag} ` : "");
       z-index: 1;
       opacity: 1;
     }
+  }
+  :global(html[data-finger]) .tab-pill:not([data-lifted="true"], [data-renaming="true"]) {
+    --tab-reveal: 1;
+    --tab-close-events: auto;
+  }
+  :global(html[data-finger]) .tab-pill .save-indicator {
+    right: 23px;
+    z-index: 1;
+    opacity: 1;
   }
   .tab-close,
   .tab-close-fade,
