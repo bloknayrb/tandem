@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Downloading an update no longer sends your license ID to GitHub.** If you have a license, Tandem sends its ID to Tandem's own update service to ask for a new version. From 1.0 to 1.6.1, the ID also went to GitHub with the download itself. It is a random number, without your name or email address. Your installed version does the downloading, so updating from 1.6.1 or earlier sends it one last time.
 - **Holding a finger on a word no longer puts the menu over the popup and the word.** The popup now goes above the word and the menu below it.
 - **A comment you have started writing stays when you scroll.** The popup used to close with your text in it once you had clicked away from the text box.
 - **A private note you are writing stays private when you press Ctrl+Alt+M.** The shortcut used to switch the note to a comment for Claude, with your text in it.
