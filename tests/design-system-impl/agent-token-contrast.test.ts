@@ -390,8 +390,10 @@ describe("agent colour consumers (ADR-039 item 20 inventory)", () => {
       "src/client/panels/AnnotationCardHeader.svelte", // dot + note ring (non-text, card)
       "src/client/panels/ChatPanel.svelte", // author label (text, bubble)
       "src/client/panels/CommentThread.svelte", // reply byline (text, card) + dot
-      "src/client/panels/PeekStrip.svelte", // dot (non-text, rail)
       "src/client/panels/marginLeaderGeometry.ts", // leader (non-text, page)
+      // The peek strip's dot (non-text, rail) and the mark on Console's scale
+      // (non-text; an edge of --tandem-lcars-ink, the page's black, is its ground).
+      "src/client/panels/peek-preview.ts",
     ]);
     const direct = files
       .filter((f) => readFileSync(f, "utf-8").includes("--tandem-agent-local-"))
