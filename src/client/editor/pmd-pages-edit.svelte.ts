@@ -210,7 +210,9 @@ export function pageEditView(inputs: PageEditInputs) {
       // may have nested past the cap, so the button checks it itself (PR 3027
       // review 12, finding 3).
       const doc = inputs.editor?.state.doc;
-      if (next === "edit" && doc && tooDeep(doc)) {
+      // Not while already editing: the running mode refuses it itself
+      // (review 16, finding 4).
+      if (next === "edit" && inputs.mode !== "edit" && doc && tooDeep(doc)) {
         settled++;
         editNote = editWhyNote("too-deep", false);
         return;

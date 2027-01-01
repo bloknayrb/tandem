@@ -232,6 +232,12 @@ describe("a y-sync change, judged by its leaves (PR 3027 review 1, finding 3)", 
     // An item added in the list beside it still is.
     const three = "<ul><li><p>one</p></li><li><p>two</p></li><li><p>three</p></li></ul>";
     expect(syncStructural(docOf(`${three}<p>a</p>`), docOf(`${LIST}<p>a</p>`))).toBe(true);
+    // The paragraph between two lists gone (an undo of their split): they
+    // merge, renumbering the second (PR 3027 review 16, finding 1).
+    const split = "<ol><li><p>one</p></li></ol><p></p><ol><li><p>b</p></li></ol>";
+    expect(
+      syncStructural(docOf(split), docOf("<ol><li><p>one</p></li><li><p>b</p></li></ol>")),
+    ).toBe(true);
   });
   it("is not when paragraphs outside lists and quotes split or join", () => {
     expect(

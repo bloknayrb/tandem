@@ -124,7 +124,7 @@ export function syncStructural(before: PmNode, after: PmNode): boolean {
   const contextsSame = a.length === b.length && a.every((x, i) => sameContext(x, b[i]));
   // A container's attributes (a task ticked, a list's start) are drawn too,
   // as a local change to them counts (PR 3027 review 14, finding 1).
-  if (contextsSame) return !sameContainerAttrs(before, after);
+  if (contextsSame) return !sameContainers(before, after);
   let head = 0;
   while (head < a.length && head < b.length && same(a[head], b[head])) head++;
   let tail = 0;
@@ -135,38 +135,50 @@ export function syncStructural(before: PmNode, after: PmNode): boolean {
   )
     tail++;
   const inside = (l: DocLeaf) => l.context.length > 0;
-  return a.slice(head, a.length - tail).some(inside) || b.slice(head, b.length - tail).some(inside);
+  if (a.slice(head, a.length - tail).some(inside) || b.slice(head, b.length - tail).some(inside))
+    return true;
+  // A top-level paragraph gone from between two lists merges them, which
+  // renumbers the second (PR 3027 review 16, finding 1).
+  return !sameContainers(before, after);
 }
 
 /**
- * Whether every list, item or quote keeps its attributes, in order. A
- * top-level block y-sync left as it was is the same node object, so only
- * the changed ones are walked (PR 3027 review 15, finding 5).
+ * Whether every list, item or quote keeps its kind, attributes and number of
+ * children, in order (a task ticked, a list's start, two lists merged; PR
+ * 3027 review 14, finding 1, and review 16, finding 1). A top-level block
+ * y-sync left as it was is the same node object, so when the top level keeps
+ * its length only the changed blocks are walked (review 15, finding 5).
  */
-function sameContainerAttrs(before: PmNode, after: PmNode): boolean {
-  if (before.childCount !== after.childCount) return false;
+function sameContainers(before: PmNode, after: PmNode): boolean {
+  if (before.childCount !== after.childCount) return sameShape(shapeOf(before), shapeOf(after));
   for (let i = 0; i < before.childCount; i++) {
     const x = before.child(i);
     const y = after.child(i);
-    if (x !== y && !sameAttrsIn(x, y)) return false;
+    if (x !== y && !sameShape(shapeOf(x), shapeOf(y))) return false;
   }
   return true;
 }
 
-function sameAttrsIn(before: PmNode, after: PmNode): boolean {
-  const attrs = (top: PmNode) => {
-    const out: PmNode["attrs"][] = [];
-    const walk = (n: PmNode) => {
-      if (!WINDOW_CONTAINERS.has(n.type.name)) return;
-      out.push(n.attrs);
-      n.forEach(walk);
-    };
-    walk(top);
-    return out;
+/** The lists, items and quotes at or under `top`, in order, with their attributes and sizes. */
+function shapeOf(top: PmNode): { name: string; attrs: PmNode["attrs"]; n: number }[] {
+  const out: { name: string; attrs: PmNode["attrs"]; n: number }[] = [];
+  const walk = (n: PmNode) => {
+    if (!WINDOW_CONTAINERS.has(n.type.name)) {
+      if (n === top && n.type.name === "doc") n.forEach(walk);
+      return;
+    }
+    out.push({ name: n.type.name, attrs: n.attrs, n: n.childCount });
+    n.forEach(walk);
   };
-  const x = attrs(before);
-  const y = attrs(after);
-  return x.length === y.length && x.every((v, i) => sameAttrs(v, y[i]));
+  walk(top);
+  return out;
+}
+
+function sameShape(x: ReturnType<typeof shapeOf>, y: ReturnType<typeof shapeOf>): boolean {
+  return (
+    x.length === y.length &&
+    x.every((v, i) => v.name === y[i].name && v.n === y[i].n && sameAttrs(v.attrs, y[i].attrs))
+  );
 }
 
 function sameAttrs(a: PmNode["attrs"], b: PmNode["attrs"]): boolean {

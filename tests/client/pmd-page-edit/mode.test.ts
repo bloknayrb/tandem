@@ -401,6 +401,17 @@ describe("the mode and its page drawings", () => {
     before = calls();
     await hear(built(wrapInList(state.schema.nodes.bulletList), tail));
     expect(calls()).toBe(before + 1);
+    // A new item made by another plugin's appended transaction counts too
+    // (PR 3027 review 15, finding 3).
+    await vi.advanceTimersByTimeAsync(RELAYOUT_AFTER_MS * 2);
+    before = calls();
+    a.e.emit("update", {
+      editor: a.e,
+      transaction: state.tr.insertText("w", 4),
+      appendedTransactions: [enter],
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls()).toBe(before + 1);
     // The same Enter from elsewhere (y-sync: another window, Claude) waits.
     before = calls();
     await hear(enter.setMeta(ySyncPluginKey, {}));

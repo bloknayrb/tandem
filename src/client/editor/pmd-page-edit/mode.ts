@@ -478,15 +478,20 @@ export function startPageEdit(
     // The person's own change to the leaves (a new item, an indent) lays out
     // soon, not at the typing pause; a remote or Claude's edit keeps the pause.
     // Another plugin's appended change counts too (PR 3027 review 15, finding 3).
-    const structural = isStructural(transaction) || appendedTransactions.some(isStructural);
+    const all = [transaction, ...appendedTransactions];
+    const changes = all.map(isStructural);
+    const structural = changes.includes(true);
     // The items any structural change moved, a remote or Claude's included,
     // lose their drawn markers until the page catches up (option C; PR 3027
     // review 5, finding 4).
     if (structural) {
       const st = pmdPageEditKey.getState(editor.state);
       const applied = st?.layout?.applied;
+      // Each structural one against its own document (review 16, finding 2).
       if (applied)
-        coverMovedMarkers(editor.view, transaction, applied, st.flowing, appendedTransactions);
+        all.forEach((t, i) => {
+          if (changes[i]) coverMovedMarkers(editor.view, t, applied, st.flowing, all.slice(i + 1));
+        });
       // Typing would put the next layout off for as long as it goes on (an
       // own edit's soon layout is refused as stale while the new item is
       // typed): it comes at the quiet time after the edit at the latest.
