@@ -445,7 +445,8 @@ const tagPrefix = $derived(ownerBadge && ownerTag ? `${ownerTag} ` : "");
     onpointerdown={(e) => {
       // The browser moves a tap to the nearest small button, and the end of the name is
       // near. Where the finger really is: on this, or on the tab, which takes it then.
-      if (document.elementFromPoint(e.clientX, e.clientY) !== e.currentTarget) return;
+      const beside = document.elementFromPoint(e.clientX, e.clientY) !== e.currentTarget;
+      if (lastPressWasTouch() && beside) return;
       e.stopPropagation();
       pressedClose = true;
     }}
