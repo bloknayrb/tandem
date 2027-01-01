@@ -110,3 +110,20 @@ describe.runIf(process.platform === "linux")("tandem --uninstall-scrub", () => {
     expect(existsSync(plugin)).toBe(false);
   }, 60_000);
 });
+
+describe("tandem setup with an argument it doesn't know", () => {
+  it("names it and writes nothing", () => {
+    expect(tandem("setup", "--apply", "--targets=codex")).toMatchObject({
+      code: 1,
+      out: expect.stringContaining('"--targets=codex"'),
+    });
+    expect(readFileSync(config, "utf-8")).toBe("{}");
+  }, 60_000);
+
+  it("but takes the client's name after a space, and sets up only that one", () => {
+    mkdirSync(path.join(home, ".claude"));
+    expect(tandem("setup", "--apply", "--target", "opencode").code).toBe(0);
+    expect(entry()).toBeDefined();
+    expect(existsSync(path.join(home, ".claude.json"))).toBe(false);
+  }, 60_000);
+});

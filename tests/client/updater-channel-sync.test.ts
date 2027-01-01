@@ -29,6 +29,8 @@ vi.mock("@tauri-apps/api/event", () => ({
   }),
 }));
 
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null) }));
+
 import { __resetUpdaterChannelForTests } from "../../src/client/hooks/useUpdaterChannel.svelte";
 import UpdateAvailableHarness from "../../src/client/svelte-harness/UpdateAvailableHarness.svelte";
 import UpdaterBannerHarness from "../../src/client/svelte-harness/UpdaterBannerHarness.svelte";
