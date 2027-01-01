@@ -157,15 +157,10 @@ export function buildListItemsFromTree(
   deferred: DeferredText[];
 } {
   const deferred: DeferredText[] = [];
-  const items = withLabelsOf(doc, tree, () =>
-    tree.children
-      .flatMap((node) =>
-        node.type === "list"
-          ? node.children
-          : [{ type: "listItem", spread: false, children: [node] } as ListItem],
-      )
-      .map((item) => buildListItem(item, deferred)),
-  );
+  const inItem = (node: RootContent) =>
+    ({ type: "listItem", spread: false, children: [node] }) as ListItem;
+  const list = tree.children.flatMap((n) => (n.type === "list" ? n.children : [inItem(n)]));
+  const items = withLabelsOf(doc, tree, () => list.map((item) => buildListItem(item, deferred)));
   return { items, deferred };
 }
 
