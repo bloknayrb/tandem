@@ -14,7 +14,10 @@ import * as Y from "yjs";
 import { readPendingConflict } from "../../src/server/documents/conflict.js";
 import { resetForTesting as resetDirtyState } from "../../src/server/documents/dirty.js";
 import { openFromDisk, openScratchpad } from "../../src/server/documents/open.js";
-import { resolveExternalConflict } from "../../src/server/documents/reload-family.js";
+import {
+  reloadDocumentFromMarkdown,
+  resolveExternalConflict,
+} from "../../src/server/documents/reload-family.js";
 import { reloadFromDisk } from "../../src/server/documents/watcher.js";
 import { getAdapter } from "../../src/server/file-io/index.js";
 import { unwatchFile } from "../../src/server/file-watcher.js";
@@ -303,6 +306,67 @@ describe("another program's edit is never taken for one", () => {
   });
 });
 
+describe("an event whose file is still being read", () => {
+  /** Holds the watcher's look at the file until the returned function is called. */
+  function holdLook(): () => void {
+    let go = () => {};
+    const held = new Promise<void>((resolve) => (go = resolve));
+    const real = fs.open.bind(fs) as (...args: unknown[]) => Promise<unknown>;
+    vi.spyOn(fs, "open").mockImplementation((async (...args: unknown[]) => {
+      if (String(args[0]) === file && typeof args[1] === "number") await held;
+      return real(...args);
+    }) as never);
+    return go;
+  }
+
+  it("holds a save, which would otherwise overwrite an edit made right after the last one", async () => {
+    const { id, doc } = await open();
+    type(doc, "Mine.");
+    await saveDocumentToDisk(id, "manual");
+    await fs.writeFile(file, "Theirs.\n");
+    type(doc, "More.");
+    const go = holdLook();
+    await wait(700);
+    const saving = saveDocumentToDisk(id, "manual");
+    await wait(50);
+    go();
+    expect(await saving).toMatchObject({ skipCode: "EXTERNAL_CONFLICT" });
+    expect(await fs.readFile(file, "utf-8")).toBe("Theirs.\n");
+  });
+
+  it.each([
+    ["is no conflict for a source-view commit when only an attribute changed", false],
+    ["is a conflict for a source-view commit when the text changed", true],
+  ])("%s", async (_what, edited) => {
+    const { id, doc } = await open();
+    let go = () => {};
+    duringNextParse(async () => {
+      if (edited) await fs.writeFile(file, "Theirs.\n");
+      else await fs.chmod(file, 0o600);
+      go = holdLook();
+      await wait(700);
+    });
+    setTimeout(() => go(), 900);
+    await reloadDocumentFromMarkdown(id, "Committed.\n");
+    expect(readPendingConflict(doc) !== undefined).toBe(edited);
+    expect(await fs.readFile(file, "utf-8")).toBe(edited ? "Theirs.\n" : "Committed.\n");
+  });
+});
+
+describe("a reload that ends before its swap", () => {
+  it.each([
+    ["a reload", (id: string) => reloadFromDisk(id, file, "md")],
+    ["a forced open", () => openFromDisk(file, { force: true })],
+  ])("leaves the document on its version: %s", async (_what, reload) => {
+    const { id, doc } = await open();
+    type(doc, "Mine.");
+    vi.spyOn(getAdapter("md"), "parse").mockRejectedValueOnce(new Error("refused"));
+    await expect(reload(id)).rejects.toThrow("refused");
+    await changeAttributes();
+    expect(readPendingConflict(doc)).toBeUndefined();
+  });
+});
+
 describe("an edit made while the file is being opened", () => {
   it("is loaded", async () => {
     duringNextParse(() => fs.writeFile(file, "Theirs.\n"));
@@ -330,6 +394,22 @@ describe("an edit made while the file is being opened", () => {
     });
     expect(await renameDocument(id, "renamed.md")).toMatchObject({ status: "renamed" });
     expect(extractText(doc)).toBe("Theirs.");
+    unwatchFile(renamed);
+  });
+
+  it("is seen after a rename right after a save, when it looks no newer than the save", async () => {
+    const { id, doc } = await open();
+    type(doc, "Mine.");
+    await saveDocumentToDisk(id, "manual");
+    type(doc, "More.");
+    const renamed = path.join(dir, "renamed.md");
+    const real = fs.rename.bind(fs);
+    vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+      await real(from, to);
+      if (String(to) === renamed) await fs.writeFile(renamed, "Theirs.\n");
+    });
+    expect(await renameDocument(id, "renamed.md")).toMatchObject({ status: "renamed" });
+    expect(readPendingConflict(doc)).toBeDefined();
     unwatchFile(renamed);
   });
 

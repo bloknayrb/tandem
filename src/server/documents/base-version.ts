@@ -8,9 +8,9 @@
  *
  * Set only where the document and the bytes are known to belong together, and
  * NEVER from a look at the disk: a version that was seen but not loaded would
- * hide another program's edit from the next event. So a reload forgets it when
- * it starts reading and sets it again in the swap; one that fails, or that is
- * refused, leaves none. With none, every event counts as an edit.
+ * hide another program's edit from the next event. So a reload suspends it when
+ * it starts reading and sets the new one in the swap; one that ends before its
+ * swap puts the old one back. With none, every event counts as an edit.
  *
  * By document id, not path: two open documents can share a path (Save As onto
  * an open file), and each stands on its own version. A session carries it over
@@ -26,6 +26,8 @@ import { Y_MAP_DOCUMENT_META } from "../../shared/constants.js";
 import { readWithin } from "../file-io/regular-file.js";
 
 const bases = new Map<string, string>();
+/** The bases of documents being reloaded. */
+const suspended = new Map<string, string>();
 
 /** Hex SHA-256; text is hashed as the UTF-8 it is written as. */
 export function hashVersion(content: string | Buffer): string {
@@ -35,20 +37,47 @@ export function hashVersion(content: string | Buffer): string {
 /** The document and the file hold `hash` together from now on. */
 export function setBase(id: string, hash: string): void {
   bases.set(id, hash);
+  suspended.delete(id);
 }
 
 export function forgetBase(id: string): void {
   bases.delete(id);
+  suspended.delete(id);
+}
+
+/**
+ * Forget it until a reload's swap: a file put back to the old version while the
+ * new one is being parsed must not pass for the version the document stands on.
+ */
+export function suspendBase(id: string): void {
+  const base = bases.get(id);
+  forgetBase(id);
+  if (base !== undefined) suspended.set(id, base);
+}
+
+/**
+ * The reload ended. Without a swap the text is still the old version's, unless
+ * the base was set or forgotten since (a conflict asked about, a close).
+ */
+export function resumeBase(id: string): void {
+  const base = suspended.get(id);
+  if (base !== undefined) setBase(id, base);
 }
 
 /** A session's record of it. Any other value, or none (an older session), leaves the document without. */
 export function restoreBase(id: string, stored: unknown): void {
-  if (typeof stored === "string" && /^[0-9a-f]{64}$/.test(stored)) bases.set(id, stored);
-  else bases.delete(id);
+  if (typeof stored === "string" && /^[0-9a-f]{64}$/.test(stored)) setBase(id, stored);
+  else forgetBase(id);
 }
 
 export function standsOn(id: string, hash: string): boolean {
   return bases.get(id) === hash;
+}
+
+/** Does it stand on some other version than `hash`? False when it has none to compare. */
+export function standsOnAnother(id: string, hash: string): boolean {
+  const base = bases.get(id);
+  return base !== undefined && base !== hash;
 }
 
 /**
@@ -79,4 +108,27 @@ export async function readVersion(filePath: string): Promise<DiskVersion | null>
   } catch {
     return null;
   }
+}
+
+/** Each document's watcher events whose file is still being read. */
+const beingRead = new Map<string, Promise<unknown>>();
+
+/** `readVersion` for a watcher event. Its caller goes on before `eventsRead` does. */
+export function readVersionForEvent(id: string, filePath: string): Promise<DiskVersion | null> {
+  const version = readVersion(filePath);
+  const all: Promise<unknown> = Promise.all([beingRead.get(id), version]).then(() => {
+    if (beingRead.get(id) === all) beingRead.delete(id);
+  });
+  beingRead.set(id, all);
+  return version;
+}
+
+/**
+ * Wait until every event that has arrived is judged. Until then no conflict is
+ * flagged, and a write within a second of the last save passes the modified-time
+ * guard, so a save that didn't wait could overwrite it.
+ */
+export async function eventsRead(id: string): Promise<void> {
+  const reading = beingRead.get(id);
+  if (reading) await reading;
 }

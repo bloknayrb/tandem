@@ -32,7 +32,7 @@ import { getAdapter, type LoadIssue, type Prepared } from "../file-io/index.js";
 import { pushNotification } from "../notifications.js";
 import { deleteSession } from "../session/manager.js";
 import { applyAfterSwap, captureForSwap } from "./attribution.js";
-import { hashVersion, setBase } from "./base-version.js";
+import { forgetBase, hashVersion, setBase } from "./base-version.js";
 import { bumpContentGeneration } from "./content-generation.js";
 import { markClean } from "./dirty.js";
 import { hiddenTextIsNews, toldInWindow } from "./hidden-text-told.js";
@@ -419,6 +419,7 @@ async function replaceFromSource(
         console.error("[Tandem] clearAndReload: annotation capture failed for %s:", id, err);
       }
       opts?.atSwap?.(doc);
+      if (opts?.diskHash !== undefined) forgetBase(id); // Set below, unless this fails half way.
       // #2070: a parked local-model turn that captured the old generation sees
       // the replacement through this, since the Y.Doc instance is unchanged.
       bumpContentGeneration(doc);

@@ -26,7 +26,7 @@ import { closeStore, createStore } from "../annotations/store.js";
 import { migrateTombstoneLedger, persistSnapshot } from "../annotations/sync.js";
 import { carryThreadFieldsTrustOnRename } from "../annotations/thread-answers-trust.js";
 import { closeAnnotationStore, wireAnnotationStore } from "../documents/annotation-wiring.js";
-import { forgetBase, hashVersion, setBase } from "../documents/base-version.js";
+import { eventsRead, forgetBase, hashVersion, setBase } from "../documents/base-version.js";
 import { forgetClosed, rememberOnClose } from "../documents/closed-attribution.js";
 import {
   baselineAfterRename,
@@ -69,7 +69,7 @@ import {
   previousActiveId,
   readPreviousTabs,
 } from "../documents/tab-order.js";
-import { checkAgainIfModified, forgetWatcher, wireFileWatcher } from "../documents/watcher.js";
+import { checkAgainAfterRename, forgetWatcher, wireFileWatcher } from "../documents/watcher.js";
 import { dropDocumentDeliveryRound } from "../events/delivery-state.js";
 import { dropPendingUpdates } from "../events/observers/chat-client-undo.js";
 import { notifyDocumentPromoted } from "../events/observers/ctrl-meta.js";
@@ -303,6 +303,7 @@ export async function saveDocumentToDisk(
 
   savingDocs.add(safeDocId);
   try {
+    await eventsRead(safeDocId); // One may be about to raise the conflict read below.
     // An unresolved external conflict blocks every writer whose disk copy has
     // actually diverged, whatever the mtime heuristic below concludes (#1238).
     // That heuristic compares against a Date.now() stamp with a 1-second
@@ -351,7 +352,6 @@ export async function saveDocumentToDisk(
     // An alert here is a false positive; dismiss per issue #1042.
     try {
       const stat = await fs.stat(docState.filePath);
-      // Compare to the session's mtime — if the file changed externally, skip
       const meta = getOrCreateDocument(safeDocId).getMap(Y_MAP_DOCUMENT_META);
       if (changedOnDiskSince(stat.mtimeMs, meta.get(Y_MAP_SAVED_AT_VERSION))) {
         return {
@@ -1444,7 +1444,7 @@ export async function renameDocument(docId: string, newName: string): Promise<Re
           }
         },
       );
-      await checkAgainIfModified(docId, newPath, baseline);
+      await checkAgainAfterRename(docId, newPath, baseline);
     } catch (err) {
       console.error("[Rename] post-commit bookkeeping failed for %s:", docId, err);
     }

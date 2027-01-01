@@ -21,9 +21,10 @@
  *
  * Three `update` hashes were refreshed when a paragraph's runs came to be written in
  * whole passes instead of one insert each (`mcp/delta-segments.ts`): text where runs
- * with different marks touch now holds fewer leftover format items. No `structure`,
- * `text` or `blocks` line changed, and `tests/server/delta-segments.test.ts` compares
- * the two writers directly.
+ * with different marks touch now holds fewer leftover format items. No `text` or `blocks`
+ * line changed. One `structure` line did, `roundtrip/nested-marks.md`, and only because
+ * marks are now listed in order of their names (`sortKeys`): with that sort the old writer
+ * gives the same hash. `tests/server/delta-segments.test.ts` compares the two writers.
  *
  * The corpus is frozen under `tests/fixtures/populate-equivalence/` rather than
  * read live from `sample/` and the e2e fixtures, so an edit to those does not

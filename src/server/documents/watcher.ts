@@ -49,8 +49,12 @@ import {
   forgetBase,
   hashVersion,
   readVersion,
+  readVersionForEvent,
+  resumeBase,
   setBase,
   standsOn,
+  standsOnAnother,
+  suspendBase,
 } from "./base-version.js";
 import { changedOnDiskSince, flagExternalConflict, readPendingConflict } from "./conflict.js";
 import { bumpContentGeneration } from "./content-generation.js";
@@ -95,7 +99,7 @@ export function acquireReloadGuard(id: string): boolean {
   return true;
 }
 
-/** When each document's watcher last delivered another program's change (self-writes filtered). */
+/** When each document's watcher last found another program's change (self-writes and attributes filtered). */
 const externalChangeAt = new Map<string, number>();
 
 /** Each document's watcher callback, for a change that no event is going to report. */
@@ -120,14 +124,29 @@ export async function checkAgainIfModified(
   if (now !== null && now !== before) await checkFileAgain(id);
 }
 
-/** `checkFileAgain`, when an event came since `since`. */
-export async function checkAgainIfDelivered(id: string, since: number): Promise<void> {
-  if (changeDeliveredSince(id, since)) await checkFileAgain(id);
+/**
+ * `checkFileAgain`, when the file no longer holds the version the document stands
+ * on. Returns whether it did. Not for one that can't be read: whatever holds it
+ * ends in an event.
+ */
+export async function checkAgainIfReplaced(id: string, filePath: string): Promise<boolean> {
+  const version = await readVersion(filePath);
+  if (!version || !standsOnAnother(id, version.hash)) return false;
+  await checkFileAgain(id);
+  return true;
 }
 
-/** Has the watcher delivered another program's change since `since`? */
-function changeDeliveredSince(id: string, since: number): boolean {
-  return (externalChangeAt.get(id) ?? 0) >= since;
+/**
+ * After a rename, during which nothing watched either path. The bytes come
+ * first: a write within a second of the last save looks no newer than it.
+ */
+export async function checkAgainAfterRename(
+  id: string,
+  filePath: string,
+  before: number | null,
+): Promise<void> {
+  if (await checkAgainIfReplaced(id, filePath)) return;
+  await checkAgainIfModified(id, filePath, before);
 }
 
 /**
@@ -138,6 +157,7 @@ function changeDeliveredSince(id: string, since: number): boolean {
  * conflict instead, so Keep saves the commit and Reload takes the disk. Read
  * from the watcher rather than the disk: a write still inside the 500 ms
  * debounce at the save is not seen, as before the worker parse.
+ * An event still being read is the save's to wait for (`eventsRead`).
  */
 export function flagIfChangedSince(
   id: string,
@@ -145,7 +165,7 @@ export function flagIfChangedSince(
   filePath: string,
   since: number,
 ): boolean {
-  if (!changeDeliveredSince(id, since)) return false;
+  if ((externalChangeAt.get(id) ?? 0) < since) return false;
   // That write's own delivery says which version it is.
   forgetBase(id);
   flagExternalConflict(id, doc, filePath, {
@@ -368,6 +388,7 @@ export async function reloadFromDisk(
     console.error("[FileWatcher] reload already in progress for %s, skipping", id);
     return false;
   }
+  suspendBase(id);
   try {
     console.error("[FileWatcher] reloadFromDisk: reloading %s from %s", id, filePath);
 
@@ -389,9 +410,6 @@ export async function reloadFromDisk(
     // invert that — a baseline newer than the loaded content masks the
     // interleaved write and lets a save overwrite it.
     const resolvedPath = path.resolve(filePath);
-    // Until the swap: a file put back to the old version while this one is being
-    // parsed must not pass for the version the document stands on.
-    forgetBase(id);
     const diskStat = await fs.stat(resolvedPath).catch(() => null);
     // #1982: a file over MAX_FILE_SIZE is refused before it is read. (A
     // failed stat falls through to the read, which reports it.)
@@ -419,6 +437,7 @@ export async function reloadFromDisk(
     if (opts?.abortIf?.()) return false;
 
     const swap = reloadSwap(opts, diskStat, rawConflictBeforeReload);
+    forgetBase(id); // For good, should the swap fail half way.
     const remapped = swapContent(id, doc, filePath, reloadPrepared, swap);
     setBase(id, hash); // No await since the swap.
     notifyDetached(id, doc, remapped);
@@ -427,6 +446,7 @@ export async function reloadFromDisk(
     console.error("[FileWatcher] reloadFromDisk: complete for %s", id);
     return true;
   } finally {
+    resumeBase(id);
     settle(filePath);
     releaseReloadGuard(id);
   }
@@ -519,9 +539,11 @@ export function wireFileWatcher(id: string, filePath: string, format: string): v
         );
       };
       const delivery = deliveries;
-      const version = await readVersion(filePath);
+      const version = await readVersionForEvent(id, filePath);
       if (isGone(registered)) return; // Closed meanwhile.
       if (isNoEdit(id, live(), version)) return;
+      // Now, not on arrival: a source-view commit that began during the read must see it.
+      externalChangeAt.set(id, Date.now());
       const flag = () => {
         askedAbout(id, delivery === deliveries ? version : null);
         flagExternalConflict(id, live(), filePath, {
@@ -611,9 +633,9 @@ export function wireFileWatcher(id: string, filePath: string, format: string): v
     const deliver = (): Promise<void> => {
       busyRetries = 0;
       deliveries++;
-      externalChangeAt.set(id, Date.now());
-      // Self-writes are filtered before this callback, so this is another program's change: an
-      // Overwrite approval no longer covers the file. Not on a rerun, which comes after (#2610).
+      // Self-writes are filtered before this callback, so this is another program's doing: an
+      // Overwrite approval no longer covers the file. An attribute alone counts here, as asking
+      // once more is the safe side. Not on a rerun, which comes after (#2610).
       revokeOverwriteApproval(id);
       return onChange();
     };

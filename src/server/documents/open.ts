@@ -122,7 +122,7 @@ import {
 import { getDocument, getOrCreateDocument } from "../yjs/provider.js";
 import { annotationsById, repairClonedAnchors, wireAnnotationStore } from "./annotation-wiring.js";
 import { ensureAutoSave } from "./autosave.js";
-import { forgetBase, hashVersion, restoreBase } from "./base-version.js";
+import { hashVersion, restoreBase } from "./base-version.js";
 import { restoreAttribution } from "./closed-attribution.js";
 import { flagExternalConflict, initSavedBaseline } from "./conflict.js";
 import { notifyDetached } from "./detached-notice.js";
@@ -159,7 +159,7 @@ import { moveShortNameRecords, rewriteMovedEnvelope } from "./short-name-records
 import { findStaleText, type StaleAnchors } from "./stale-session-anchors.js";
 import { rescueStrandedEdits, withdrawStrandedNotice } from "./stranded-edits.js";
 import { assertPreparedFits, assertSourceFits, fileTooLargeError } from "./sync-state-cap.js";
-import { checkAgainIfDelivered, checkAgainIfModified, wireFileWatcher } from "./watcher.js";
+import { checkAgainIfModified, checkAgainIfReplaced, wireFileWatcher } from "./watcher.js";
 
 /**
  * The flat JSON shape a successful open puts on the MCP and HTTP wire.
@@ -481,8 +481,6 @@ async function openResolved(target: ResolvedPath, options: OpenOptions): Promise
       // A conflict the watcher flags during the read and parse (seconds for a large `.md`,
       // #2610 review) is about a write after this read, so the swap must keep it.
       const conflictGuard = { raw: doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_EXTERNAL_CONFLICT) };
-      forgetBase(existingId); // Until the swap, as in `reloadFromDisk`.
-      const readingSince = Date.now();
       const bytes = await fs.readFile(resolved);
       const fromDisk = { conflictGuard, diskHash: hashVersion(bytes) };
       const reloadBuffer = readsBytes(format) ? bytes : bytes.toString("utf-8");
@@ -570,7 +568,7 @@ async function openResolved(target: ResolvedPath, options: OpenOptions): Promise
         });
       }
       ensureAutoSave();
-      await checkAgainIfDelivered(existingId, readingSince);
+      await checkAgainIfReplaced(existingId, resolved);
       return {
         ...buildResult(doc, {
           documentId: existingId,
