@@ -206,6 +206,10 @@ describe("a measured block's flow rules", () => {
       }),
     ).toBe(1);
     expect(mainRun({ runs: [bold, plain], lines: [{ words: [w(0, 3, 0), w(4, 7, 1)] }] })).toBe(0);
+    // A word whose run the model lacks counts for no face (PR 3025 review 6).
+    expect(mainRun({ runs: [bold, plain], lines: [{ words: [w(0, 30, 9), w(31, 33, 1)] }] })).toBe(
+      1,
+    );
     // One run per line, as real models are: a long bold first line against
     // four plain lines, each its own run, gives the plain face's first run
     // (PR 3025 review 2, finding 1).
