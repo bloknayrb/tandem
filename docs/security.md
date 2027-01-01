@@ -304,6 +304,34 @@ What bounds that:
 A copy of the file under another name has no ids noted, so there the user's own comments show as
 notes someone else left.
 
+### A `[[link]]` looked up by name
+
+Following a `[[link]]` in a Markdown document makes Tandem list folders to find the note it names
+(`POST /api/document/find-note`, `src/server/file-io/find-by-name.ts`). The document, and so the name, may
+be a stranger's or a model's. What bounds that:
+
+- **Only the user's click or key press asks, from Tandem's own window** by its exact origin (the test
+  and its limits are #2410's below). Opening a document looks nothing up, and no MCP tool can ask,
+  so this adds nothing to what an agent steered by a document can find (#2387, #2811, #2839).
+  Something that passes that test without being the window could learn which names exist below the
+  folder of an open Markdown document.
+- **Names only.** No file is opened or read, and the link's text never becomes a path: folders are
+  listed and their names compared with it. What is found is opened the way any file is, by
+  `/api/open` with its own checks, in a tab the user sees.
+- **The folder is the document's own**, or the nearest one above it that holds an `.obsidian` folder.
+  A home folder, a folder that holds one, and the top of a drive are looked at without the folders
+  inside them; a drive with `.obsidian` at its top is searched. Hidden folders, `node_modules`, links
+  (junctions included), and other disks mounted inside are left out. Someone who can write above the
+  document could put an `.obsidian` there and widen the search to that folder, never to a home folder.
+- **It ends.** 5 seconds, 100,000 entries, 32 folders deep, 20 notes, and two searches at once. A folder
+  on a dead network drive can hold one of the threads that read disks until the system gives up,
+  which is why there are never more than two.
+- **Nothing is logged**: the names are the user's.
+
+Known and left as it is: listing a folder kept in the cloud may make its provider fetch the listing,
+and a program already running as the user can swap a folder for a link between the check and the
+listing, which shows names it could have read itself.
+
 ### A Markdown file copied to a `.pmd`
 
 **Save a copy as Portable Markdown** (`POST /api/pmd/copy`, then `/save` or `/text` and `/open` below it) reads the

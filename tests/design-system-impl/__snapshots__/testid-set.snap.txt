@@ -470,6 +470,10 @@ new-tab-no-match
 new-tab-recent-{*}
 new-tab-reopen-closed
 new-tab-search
+note-choice-close
+note-choice-item
+note-choice-modal
+note-choice-why
 notifications-allow-button
 notifications-content-select
 notifications-enable-toggle

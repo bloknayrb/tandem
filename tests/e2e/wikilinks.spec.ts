@@ -20,7 +20,7 @@ See [[Plan]], [[Diary/Monday|what happened]], and [[Twin]].
 - [[Nowhere]] and **[[Plan|bold]]**
 - ![[picture.png]] and \`[[Plan]]\`
 
-An [ordinary link](Diary/Monday.md).
+An [ordinary link](../Diary/Monday.md).
 `;
 
 let mcp: McpTestClient;
@@ -100,7 +100,7 @@ test("the keys show the source to edit, and Ctrl+click or Alt+Enter follows it",
   await openEditor(page);
   await caretIntoPlan(page);
   await page.keyboard.type("X");
-  await expect(source(page)).toHaveText(/X/);
+  await expect(page.locator(".wikilink-source").filter({ hasText: "X" })).toHaveCount(1);
   await page.keyboard.press("Backspace");
   // Shown as source, a plain click is for editing.
   await source(page).click();
