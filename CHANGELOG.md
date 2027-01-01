@@ -45,6 +45,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A tap on the right end of a tab switches to it.** When its × wasn't showing yet, that tap closed the file. While you use a finger, every tab now shows its ×.
 - **The fold arrow of a large heading is no longer cut off** where the text starts near the window's edge. It is a little smaller.
 - **Escape cancels a tab you are dragging, and only that.** Letting go of the mouse afterward used to switch to the tab.
+- **Restoring a kept copy of your unsaved edits to a `.pmd` brings its boxes and form fields back.** They came back as plain text, such as `::: note`, and the next save put backslashes in front of them, so the file lost the box or the field. Copies kept by earlier versions come back whole now too. In one of those, text you typed that only looks like a box or a field becomes one, because that copy doesn't say which it was.
+- **The text of a `.pmd` shows a form answer another program changed.** With the file open, the Pages tab had the new answer and the text kept the old one until the window took focus or the file was opened again.
+- **Restoring a version of a `.pmd` says what is left to do.** The message said only "Restored." It now says to press Save to put the text into the file, and whether form answers come back with it.
 
 ## [1.6.1] - 2027-01-01
 
