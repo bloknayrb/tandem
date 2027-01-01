@@ -10,9 +10,9 @@ import { cleanup, render } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-type Listener = (e: { payload: { version: string } }) => void;
+type Listener = (e: { payload: KnownUpdate }) => void;
 const shell = vi.hoisted(() => ({
-  known: null as string | null,
+  known: null as unknown,
   listeners: new Set<unknown>(),
   listenFails: false,
   /** What happens while the window waits for its answer. */
@@ -20,6 +20,7 @@ const shell = vi.hoisted(() => ({
   asked: [] as string[],
   /** What "Restart to install" runs into. */
   install: () => {},
+  restart: () => {},
 }));
 
 vi.mock("@tauri-apps/api/event", () => ({
@@ -32,6 +33,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: async (command: string) => {
     if (command === "install_update") return shell.install();
+    if (command === "restart_to_finish") return shell.restart();
     shell.asked.push(`${command} listeners=${shell.listeners.size}`);
     const answer = shell.known;
     shell.meanwhile();
@@ -39,23 +41,34 @@ vi.mock("@tauri-apps/api/core", () => ({
   },
 }));
 
-import { __resetUpdaterChannelForTests } from "../../src/client/hooks/useUpdaterChannel.svelte";
+import {
+  __resetUpdaterChannelForTests,
+  type KnownUpdate,
+} from "../../src/client/hooks/useUpdaterChannel.svelte";
 import UpdaterBannerHarness from "../../src/client/svelte-harness/UpdaterBannerHarness.svelte";
 
 /** As `available_update.rs` does it: kept, then sent to whoever listens. */
-function announce(version: string) {
-  shell.known = version;
-  for (const cb of shell.listeners) (cb as Listener)({ payload: { version } });
+function tell(known: KnownUpdate) {
+  shell.known = known;
+  for (const cb of shell.listeners) (cb as Listener)({ payload: known });
 }
+const announce = (version: string) => tell({ kind: "install", version });
 const settle = async () => {
   await new Promise((r) => setTimeout(r, 0));
   await new Promise((r) => setTimeout(r, 0));
   await tick();
 };
+/** What the bar shows, or null without a bar. */
+function shown({ container }: { container: Element }): KnownUpdate | null {
+  if (!container.querySelector("[data-testid='updater-banner-visible']")) return null;
+  const update = container.querySelector("[data-testid='harness-banner-update']");
+  return JSON.parse(update?.textContent ?? "null");
+}
 /** The version the bar shows, or null without a bar. */
-const bar = ({ container }: { container: Element }) =>
-  container.querySelector("[data-testid='updater-banner-visible']") &&
-  container.querySelector("[data-testid='harness-banner-version']")?.textContent;
+function bar(view: { container: Element }): string | null {
+  const update = shown(view);
+  return update && "version" in update ? update.version : null;
+}
 
 describe("an update announced before the window listened", () => {
   beforeEach(() => {
@@ -169,5 +182,35 @@ describe("an update announced before the window listened", () => {
     const view = render(UpdaterBannerHarness);
     await settle();
     expect(bar(view)).toBe("9.9.9");
+  });
+
+  it("says how to update when a package manager does it, and installs again when it no longer does", async () => {
+    const byHand = { kind: "byHand", version: "9.9.9", command: "sudo dnf upgrade" } as const;
+    tell(byHand);
+    const view = render(UpdaterBannerHarness);
+    await settle();
+    expect(shown(view)).toEqual(byHand);
+    announce("9.9.10");
+    await settle();
+    expect(shown(view)).toEqual({ kind: "install", version: "9.9.10" });
+  });
+
+  it("offers only the restart once a package manager has updated Tandem", async () => {
+    announce("9.9.9");
+    const view = render(UpdaterBannerHarness);
+    await settle();
+    shell.install = vi.fn();
+    shell.restart = vi.fn();
+    tell({ kind: "replaced" });
+    await settle();
+    expect(shown(view)).toEqual({ kind: "replaced" });
+    await press(view);
+    expect(shell.restart).toHaveBeenCalledOnce();
+    expect(shell.install).not.toHaveBeenCalled();
+    view.container
+      .querySelector<HTMLButtonElement>("[data-testid='harness-banner-dismiss']")
+      ?.click();
+    await settle();
+    expect(shown(view)).toBeNull();
   });
 });

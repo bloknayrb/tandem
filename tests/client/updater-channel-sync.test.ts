@@ -19,11 +19,11 @@ import { render } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-let emit: ((payload: { version: string }) => void) | null = null;
+let emit: ((payload: KnownUpdate) => void) | null = null;
 const unlistenSpy = vi.fn();
 
 vi.mock("@tauri-apps/api/event", () => ({
-  listen: vi.fn(async (_event: string, cb: (e: { payload: { version: string } }) => void) => {
+  listen: vi.fn(async (_event: string, cb: (e: { payload: KnownUpdate }) => void) => {
     emit = (payload) => cb({ payload });
     return unlistenSpy;
   }),
@@ -31,7 +31,10 @@ vi.mock("@tauri-apps/api/event", () => ({
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null) }));
 
-import { __resetUpdaterChannelForTests } from "../../src/client/hooks/useUpdaterChannel.svelte";
+import {
+  __resetUpdaterChannelForTests,
+  type KnownUpdate,
+} from "../../src/client/hooks/useUpdaterChannel.svelte";
 import UpdateAvailableHarness from "../../src/client/svelte-harness/UpdateAvailableHarness.svelte";
 import UpdaterBannerHarness from "../../src/client/svelte-harness/UpdaterBannerHarness.svelte";
 
@@ -57,7 +60,7 @@ describe("useUpdaterChannel cross-surface sync", () => {
     expect(dot.container.querySelector("[data-testid='titlebar-update-available-dot']")).toBeNull();
     expect(banner.container.querySelector("[data-testid='updater-banner-visible']")).toBeNull();
 
-    emit?.({ version: "1.0.0" });
+    emit?.({ kind: "install", version: "1.0.0" });
     await tick();
 
     expect(
@@ -80,7 +83,7 @@ describe("useUpdaterChannel cross-surface sync", () => {
     await new Promise((r) => setTimeout(r, 0));
     await tick();
 
-    emit?.({ version: "1.0.0" });
+    emit?.({ kind: "install", version: "1.0.0" });
     await tick();
 
     expect(banner.container.querySelector("[data-testid='updater-banner-visible']")).toBeTruthy();

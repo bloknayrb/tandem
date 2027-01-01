@@ -112,7 +112,7 @@ describe("ConnectionBanner live region", () => {
 describe("UpdaterBanner live region", () => {
   const props = (visible: boolean, version: string | null) => ({
     visible,
-    version,
+    update: version === null ? null : { kind: "install" as const, version },
     installing: false,
     onInstall: vi.fn(),
     onDismiss: vi.fn(),
@@ -128,6 +128,29 @@ describe("UpdaterBanner live region", () => {
     expect(q(container, "updater-banner-live")).toBe(before);
     expect(before.textContent).toContain("9.9.9");
     notALiveRegion(q(container, "updater-banner"));
+  });
+
+  it("gives the command instead of an install button when a package manager updates", async () => {
+    const command = "sudo apt update && sudo apt install --only-upgrade tandem";
+    const byHand = (command: string | null) => ({
+      ...props(true, null),
+      update: { kind: "byHand" as const, version: "9.9.9", command },
+    });
+    const { container, rerender } = render(UpdaterBanner, { props: byHand(command) });
+    expect(q(container, "updater-banner-command")?.textContent).toBe(command);
+    expect(q(container, "updater-banner-download")?.getAttribute("href")).toContain("tandem.ink");
+    expect(q(container, "updater-banner-install")).toBeNull();
+    await rerender(byHand(null));
+    expect(q(container, "updater-banner-command")).toBeNull();
+    expect(q(container, "updater-banner")?.textContent).toContain("package manager");
+  });
+
+  it("only offers the restart once a package manager has updated Tandem", () => {
+    const { container } = render(UpdaterBanner, {
+      props: { ...props(true, null), update: { kind: "replaced" } },
+    });
+    expect(q(container, "updater-banner")?.textContent).toContain("Tandem was updated.");
+    expect(q(container, "updater-banner-install")?.textContent?.trim()).toBe("Restart now");
   });
 
   it("tracks a second version without replacing the region", async () => {

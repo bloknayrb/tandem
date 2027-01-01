@@ -88,6 +88,8 @@ export const TANDEM_SITE_URL = "https://tandem.ink";
  */
 export const TANDEM_PURCHASE_URL = `${TANDEM_SITE_URL}/buy`;
 
+export const TANDEM_DOWNLOAD_URL = `${TANDEM_SITE_URL}/download`;
+
 /**
  * Where a buyer with a licensing problem should write. Deliberately NOT the
  * public issue tracker: an activation failure funnels people toward pasting

@@ -10,4 +10,3 @@ const updater = createUpdateAvailable();
 <button type="button" data-testid="harness-acknowledge" onclick={() => updater.acknowledge()}>
   acknowledge
 </button>
-<output data-testid="harness-version">{updater.availableVersion ?? ""}</output>
