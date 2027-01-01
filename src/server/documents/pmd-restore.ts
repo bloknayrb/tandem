@@ -19,7 +19,8 @@
  * file has no answer to that field: the file's own answer stays.
  *
  * Two backup kinds reach here: a disk snapshot (a whole `.pmd`) and an
- * unsaved-edits backup (Markdown). Both are parsed in the worker.
+ * unsaved-edits backup (Markdown, which `pmd/backup.ts` has the `.pmd` reader
+ * take, or its boxes would come back as text). Both are parsed in the worker.
  */
 
 import path from "node:path";
@@ -27,6 +28,7 @@ import type * as Y from "yjs";
 import { MAX_FILE_SIZE } from "../../shared/constants.js";
 import { acknowledgeKeptEdits } from "../file-io/doc-backup.js";
 import type { Prepared } from "../file-io/index.js";
+import { backupAsPmdInWorker } from "../file-io/md-parse.js";
 import { looksLikePmd } from "../file-io/pmd/container.js";
 import { answersIn, type FormAnswer } from "../file-io/pmd/form-answers.js";
 import { decodePmd } from "../file-io/pmd-adapter.js";
@@ -60,9 +62,11 @@ export async function replacePmdBody(
   if (Buffer.byteLength(content) > MAX_FILE_SIZE) throw fileTooLargeError(fileName);
   const text = decodePmd(content);
   const doc = getOrCreateDocument(id);
-  // A whole `.pmd` (a disk snapshot) or Markdown (an unsaved-edits backup).
-  const whole = looksLikePmd(text);
-  const prepared = await assertSourceFits(doc, whole ? "pmd" : "md", text, fileName);
+  // A whole `.pmd` (a disk snapshot) or Markdown (an unsaved-edits backup), read as one too.
+  // A file has sections; a copy from before this can start with a typed `%PMD-0.1`.
+  const whole = looksLikePmd(text) && text.includes("\n%PMD:");
+  const source = whole ? text : await backupAsPmdInWorker(text);
+  const prepared = await assertSourceFits(doc, "pmd", source, fileName);
   const answers = whole ? answersIn(text) : undefined;
   const done = { diskKept: false, formAnswers: answers !== undefined && answers.length > 0 };
 

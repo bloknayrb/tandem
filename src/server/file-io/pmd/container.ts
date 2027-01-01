@@ -78,7 +78,7 @@ export type ParseContainerResult =
   | { ok: false; error: PmdContainerError };
 
 const HEADER = /^%PMD-(\d+)\.(\d+)$/;
-const MARKER_PREFIX = "%PMD:";
+export const MARKER_PREFIX = "%PMD:";
 
 function sectionNameOf(marker: string): string {
   const rest = marker.slice(MARKER_PREFIX.length);

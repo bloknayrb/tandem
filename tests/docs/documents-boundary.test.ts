@@ -805,6 +805,7 @@ const FAN_OUT = [
   // .pmd (PR 2): the explicit save and the restore that never writes the file.
   "server/documents/pmd-restore.ts -> server/file-io/doc-backup.ts (value) x1",
   "server/documents/pmd-restore.ts -> server/file-io/index.ts (type) x1",
+  "server/documents/pmd-restore.ts -> server/file-io/md-parse.ts (value) x1",
   "server/documents/pmd-restore.ts -> server/file-io/pmd-adapter.ts (value) x1",
   "server/documents/pmd-restore.ts -> server/file-io/pmd/container.ts (value) x1",
   "server/documents/pmd-restore.ts -> server/file-io/pmd/form-answers.ts (value) x1",

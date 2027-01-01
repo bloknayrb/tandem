@@ -350,6 +350,17 @@ export function loadPmdInWorker(
   );
 }
 
+/** A `.pmd`'s unsaved-edits backup as a file its reader takes (`pmd/backup.ts`), which parses it. */
+export function backupAsPmdInWorker(
+  text: string,
+  limits: Partial<ParseLimits> = {},
+): Promise<string> {
+  const merged = { ...DEFAULT_LIMITS, ...limits };
+  return enqueue(text.length, merged, (limits, budgetCut) =>
+    runInWorker({ kind: "pmd-backup", text, ...wire(limits) }, limits, budgetCut, "backup"),
+  );
+}
+
 /**
  * Read what the editor draws from a `.pmd`'s non-body sections, in the worker
  * (the file is untrusted structure). The body is not parsed. Resolves with
