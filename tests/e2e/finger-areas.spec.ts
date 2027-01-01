@@ -141,39 +141,41 @@ test.describe("with a mouse as well", () => {
   });
 });
 
-test("buttons that wrap in a narrow panel keep their own taps", async ({ page }) => {
-  await open(page, "light");
-  await page.getByTestId("annotations-tab").click();
-  await page.waitForTimeout(500);
-  await page.evaluate(() => {
-    document.documentElement.setAttribute("data-finger", "");
-    document.querySelector<HTMLElement>(".bulk-row")!.style.width = "150px";
-  });
-  const [accept, dismiss] = await Promise.all(
-    ["bulk-accept-btn", "bulk-dismiss-btn"].map((id) => page.getByTestId(id).boundingBox()),
-  );
-  expect(dismiss!.y).toBeGreaterThan(accept!.y + accept!.height);
-  const at = (x: number, y: number) =>
-    page.evaluate(
-      ([px, py]) => document.elementFromPoint(px, py)?.closest("button")?.dataset.testid,
-      [x, y],
+for (const theme of ["light", "console"]) {
+  test(`${theme}: buttons that wrap in a narrow panel keep their own taps`, async ({ page }) => {
+    await open(page, theme);
+    await page.getByTestId("annotations-tab").click();
+    await page.waitForTimeout(500);
+    await page.evaluate(() => {
+      document.documentElement.setAttribute("data-finger", "");
+      document.querySelector<HTMLElement>(".bulk-row")!.style.width = "150px";
+    });
+    const [accept, dismiss] = await Promise.all(
+      ["bulk-accept-btn", "bulk-dismiss-btn"].map((id) => page.getByTestId(id).boundingBox()),
     );
-  const below = (r: typeof accept, by: number) => at(r!.x + 20, r!.y + r!.height + by);
-  expect(await below(accept, -1)).toBe("bulk-accept-btn");
-  expect(await below(accept, 1)).toBe("bulk-accept-btn");
-  expect(await at(dismiss!.x + 20, dismiss!.y - 1)).toBe("bulk-dismiss-btn");
-  expect(await at(dismiss!.x + 20, dismiss!.y + 1)).toBe("bulk-dismiss-btn");
+    expect(dismiss!.y).toBeGreaterThan(accept!.y + accept!.height);
+    const at = (x: number, y: number) =>
+      page.evaluate(
+        ([px, py]) => document.elementFromPoint(px, py)?.closest("button")?.dataset.testid,
+        [x, y],
+      );
+    const below = (r: typeof accept, by: number) => at(r!.x + 20, r!.y + r!.height + by);
+    expect(await below(accept, -1)).toBe("bulk-accept-btn");
+    expect(await below(accept, 1)).toBe("bulk-accept-btn");
+    expect(await at(dismiss!.x + 20, dismiss!.y - 1)).toBe("bulk-dismiss-btn");
+    expect(await at(dismiss!.x + 20, dismiss!.y + 1)).toBe("bulk-dismiss-btn");
 
-  // Export goes under Filter in a panel of the usual width.
-  const [filter, exporting] = await Promise.all(
-    ["filter-bar-toggle", "comments-export-open"].map((id) => page.getByTestId(id).boundingBox()),
-  );
-  if (exporting!.y > filter!.y + filter!.height) {
-    const x = Math.max(filter!.x, exporting!.x) + 4;
-    expect(await at(x, filter!.y + filter!.height + 3)).toBe("filter-bar-toggle");
-    expect(await at(x, exporting!.y - 3)).toBe("comments-export-open");
-  }
-});
+    // Export goes under Filter in a panel of the usual width.
+    const [filter, exporting] = await Promise.all(
+      ["filter-bar-toggle", "comments-export-open"].map((id) => page.getByTestId(id).boundingBox()),
+    );
+    if (exporting!.y > filter!.y + filter!.height) {
+      const x = Math.max(filter!.x, exporting!.x) + 4;
+      expect(await at(x, filter!.y + filter!.height + 3)).toBe("filter-bar-toggle");
+      expect(await at(x, exporting!.y - 3)).toBe("comments-export-open");
+    }
+  });
+}
 
 for (const theme of ["light", "console"]) {
   test(`${theme}: a menu has taller rows by finger only, and stays in the window`, async ({

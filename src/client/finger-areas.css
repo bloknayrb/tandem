@@ -79,6 +79,18 @@ html[data-finger]
 html[data-finger] .bulk-row > button::before {
   inset: -3px 0;
 }
+/* No line of their own here. */
+html[data-finger][data-theme="console"]
+  :is(
+    [data-testid="annotation-sort-toggle"],
+    [data-testid="filter-bar-toggle"],
+    [data-testid="comments-export-open"]
+  )::before {
+  inset: -4px;
+}
+html[data-finger][data-theme="console"] .bulk-row > button::before {
+  inset: -2px 0;
+}
 /* The comment's own text is 4px above these. */
 html[data-finger] .aca-btn::before {
   inset: -5px 0 -8px;
