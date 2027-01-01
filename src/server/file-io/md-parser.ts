@@ -7,7 +7,7 @@ import remarkParse from "remark-parse";
 import { type Processor, unified } from "unified";
 import { DOLLAR_REFERENCE } from "../../shared/math/scan.js";
 import { parseWithMath } from "./md-math.js";
-import { squareTables } from "./md-tree.js";
+import { noteSeparators, squareTables } from "./md-tree.js";
 
 // Split out of `markdown.ts` (which re-exports both) so the parse worker
 // (`md-parse-worker.ts`, #2610) bundles the parser and nothing else.
@@ -64,6 +64,7 @@ export const mdParser = {
             (syntax, tree) => newProcessor().use(remarkMath, syntax, tree).parse(text) as Root,
           );
     if (evenTables) squareTables(root);
+    noteSeparators(root, text);
     return root;
   },
 };
