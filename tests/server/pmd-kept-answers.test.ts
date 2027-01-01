@@ -29,6 +29,7 @@ vi.mock(import("../../src/server/file-watcher"), async (importOriginal) => ({
 import { createHocuspocusLifecycle } from "../../src/server/bootstrap/hocuspocus-lifecycle.js";
 import { openFromDisk } from "../../src/server/documents/open.js";
 import { keptAnswers } from "../../src/server/documents/pmd-kept-answers.js";
+import { restoreDocumentFromBackup } from "../../src/server/documents/reload-family.js";
 import { reloadFromDisk } from "../../src/server/documents/watcher.js";
 import {
   docBackupSnapshotPath,
@@ -37,6 +38,7 @@ import {
 } from "../../src/server/file-io/doc-backup.js";
 import { yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js";
 import { savePmd } from "../../src/server/file-io/pmd/file.js";
+import { answersIn } from "../../src/server/file-io/pmd/form-answers.js";
 import {
   closeDocumentById,
   renameDocument,
@@ -76,6 +78,15 @@ async function open(name: string, text = FILE) {
     read: () => fs.readFile(file, "utf-8"),
     file,
   };
+}
+
+/** Put a version in Version history, and give its name. */
+async function version(file: string, text: string, n: number, kind = "") {
+  const name = `${path.basename(file, ".pmd")}-20260101-10000${n}-aaaaaaa${n}${kind}.pmd`;
+  const at = docBackupSnapshotPath(file, resolveAppDataDir(), name) ?? "";
+  await fs.mkdir(path.dirname(at), { recursive: true });
+  await fs.writeFile(at, text);
+  return name;
 }
 
 const form = (text: string) => /%PMD:form\n([\s\S]*?)%PMD:end/.exec(text)?.[1] ?? null;
@@ -251,5 +262,144 @@ describe("a form answer whose field was deleted", () => {
       );
       expect(source, route).toMatch(/keptAnswers\(doc\)/);
     }
+  });
+});
+
+describe("a form answer in a version restored from Version history", () => {
+  const NO_WHO = FILE.replace("who: Ann-secret\n", "");
+  /** The file without the field, as a save that took the answer out leaves it. */
+  const NO_FIELD = NO_WHO.replace("Name: :field{name=who}\n\n", "");
+
+  it.each(["left open", "closed first"])("comes back with its field, the file %s", async (how) => {
+    const f = await open("restore.pmd");
+    f.remove(0);
+    await f.save();
+    const [copy] = await listDocBackups(f.file, resolveAppDataDir());
+    if (how === "closed first") {
+      await closeDocumentById(f.id);
+      await openFromDisk(f.file);
+    }
+    const before = await f.read();
+    const said = await restoreDocumentFromBackup(f.id, copy.name, { keepUnsavedEdits: true });
+    expect(await f.read()).toBe(before);
+    expect(said.message).toContain("form answers the file no longer has come back");
+    const saved = await f.save();
+    expect(await f.read()).toBe(
+      FILE.replace("who: Ann-secret\ncity: Oslo-secret", "city: Oslo-secret\nwho: Ann-secret"),
+    );
+    expect(saved).toContain("1 form answer was put back with its field.");
+    expect(JSON.stringify([said, saved, getBuffer()])).not.toContain("secret");
+  });
+
+  it("does not take the place of the file's own answer", async () => {
+    const f = await open("newer.pmd", FILE.replace("End.", "The end."));
+    const name = await version(f.file, FILE.replace("Ann", "Old"), 1);
+    await restoreDocumentFromBackup(f.id, name);
+    await f.save();
+    expect(form(await f.read())).toBe("who: Ann-secret\ncity: Oslo-secret\n");
+    f.remove(0);
+    await f.save();
+    f.undo.undo();
+    await f.save();
+    expect(form(await f.read())).toBe("city: Oslo-secret\nwho: Ann-secret\n");
+  });
+
+  it("comes back though the text is the file's already", async () => {
+    const f = await open("same-text.pmd", NO_WHO);
+    await restoreDocumentFromBackup(f.id, await version(f.file, FILE, 1));
+    expect(await f.save()).toContain("1 form answer was put back");
+    expect(form(await f.read())).toBe("city: Oslo-secret\nwho: Ann-secret\n");
+  });
+
+  it("does not come back from a version the user turned away from", async () => {
+    const f = await open("other.pmd", NO_FIELD);
+    await restoreDocumentFromBackup(f.id, await version(f.file, FILE, 1));
+    const said = await restoreDocumentFromBackup(f.id, await version(f.file, NO_WHO, 2));
+    expect(said.message).toContain("form answers");
+    await f.save();
+    expect(form(await f.read())).toBe("city: Oslo-secret\n");
+
+    const g = await open("edits.pmd", NO_FIELD);
+    await restoreDocumentFromBackup(g.id, await version(g.file, FILE, 1));
+    const edits = "Name: :field{name=who}\n\nCity: :field{name=city}\n\nEnd.\n";
+    const text = await restoreDocumentFromBackup(g.id, await version(g.file, edits, 2, "-unsaved"));
+    expect(text.message).toContain("Only the text was restored");
+    expect(keptAnswers(g.doc)).toEqual([]);
+  });
+
+  it("gives way to the one a save took out when unsaved edits are restored", async () => {
+    const f = await open("after-edits.pmd");
+    f.remove(0);
+    await f.save();
+    await restoreDocumentFromBackup(f.id, await version(f.file, NO_WHO, 1));
+    expect(keptAnswers(f.doc)).toEqual([["city", "Oslo-secret"]]);
+    await restoreDocumentFromBackup(f.id, await version(f.file, "Some text.\n", 2, "-unsaved"));
+    expect(keptAnswers(f.doc)).toEqual([["who", "Ann-secret"]]);
+  });
+
+  it("comes back again with an undo after a save took it out", async () => {
+    const f = await open("undo-after.pmd", NO_FIELD);
+    await restoreDocumentFromBackup(f.id, await version(f.file, FILE, 1));
+    await f.save();
+    f.remove(0);
+    await f.save();
+    expect(form(await f.read())).toBe("city: Oslo-secret\n");
+    f.undo.undo();
+    await f.save();
+    expect(form(await f.read())).toBe("city: Oslo-secret\nwho: Ann-secret\n");
+  });
+
+  it("is told to the user when Claude's save put it back", async () => {
+    const f = await open("claude-back.pmd", NO_FIELD);
+    await restoreDocumentFromBackup(f.id, await version(f.file, FILE, 1));
+    subscribe(() => {}, { ownWindow: true });
+    await f.save("mcp");
+    expect(getBuffer().map((n) => n.message)).toContain(
+      "claude-back.pmd: 1 form answer was put back with its field.",
+    );
+  });
+
+  it("is read as the pages show it", () => {
+    const section = (lines: string, tail = "") =>
+      `%PMD-0.1\n%PMD:body\nx\n${lines}%PMD:end\n${tail}`;
+    expect(answersIn(section("%PMD:form\na: 1\na: 2\n\nno entry\nb:  3 \n"))).toEqual([
+      ["a", "1"],
+      ["b", "3"],
+    ]);
+    expect(answersIn(section("%PMD:form\na: 1\n").replaceAll("\n", "\r\n"))).toEqual([["a", "1"]]);
+    expect(answersIn(section("%PMD:form\n"))).toEqual([]);
+    expect(answersIn(section(""))).toEqual([]);
+    expect(answersIn(section("", "%PMD:form\na: 1\n%PMD:end\n"))).toEqual([]);
+    const many = Array.from({ length: 2100 }, (_, i) => `n${i}: 1\n`).join("");
+    expect(answersIn(section(`%PMD:form\n${many}`))).toHaveLength(2000);
+  });
+});
+
+describe("a save with the text as the file has it", () => {
+  it("writes nothing when no kept answer fits", async () => {
+    const f = await open("nothing.pmd");
+    const tree = yDocToMdast(f.doc);
+    for (const kept of [undefined, [], [["gone", "x"]], [["who", "Other"]]] as const) {
+      expect(savePmd(FILE, tree, undefined, kept as never)).toMatchObject({
+        text: FILE,
+        changed: false,
+        notices: [],
+      });
+    }
+  });
+
+  it("drops a recorded layout and keeps the signature, as any save that writes does", async () => {
+    const f = await open("signed.pmd");
+    const file = FILE.replace("who: Ann-secret\n", "").replace(
+      "%PMD:form",
+      "%PMD:layout\nx\n%PMD:form",
+    );
+    const saved = savePmd(file, yDocToMdast(f.doc), undefined, [["who", "Ann"]]);
+    expect(saved.notices).toEqual([
+      { kind: "answers-restored", count: 1 },
+      { kind: "layout-dropped" },
+    ]);
+    expect(saved.text).toContain("city: Oslo-secret\nwho: Ann\n");
+    expect(saved.text).not.toContain("%PMD:layout");
   });
 });

@@ -79,7 +79,8 @@ export interface WrittenExpectation {
   reshaped: boolean;
 }
 
-function sameSections(text: string, container: PmdContainer): boolean {
+/** Does `text` read back as `container`, in a file Tandem can save into? */
+export function sameSections(text: string, container: PmdContainer): boolean {
   const parsed = parseContainer(text);
   if (!parsed.ok) return false;
   const { bom, cr, unterminated } = parsed.conditions;

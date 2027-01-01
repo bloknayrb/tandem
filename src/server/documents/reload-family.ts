@@ -235,13 +235,16 @@ export interface RestoreBackupResult {
   unsavedEditsKept?: KeptBackup;
 }
 
-/** A `.pmd` restore replaces the text only and writes nothing (`pmd-restore.ts`). */
+/** A `.pmd` restore brings the text and the form's answers, and writes nothing (`pmd-restore.ts`). */
 function restoreDedupKey(id: string, format: string): string {
   return format === "pmd" ? `restore-backup:${id}:pmd` : `restore-backup:${id}`;
 }
 
-function restoreNoteFor(format: string): string {
+function restoreNoteFor(format: string, formAnswers = false): string {
   if (format !== "pmd") return "";
+  if (formAnswers) {
+    return " The text was restored, and form answers the file no longer has come back with their fields. Nothing is written to the file until you press Save.";
+  }
   return " Only the text was restored; it is saved into the file when you press Save.";
 }
 
@@ -316,7 +319,7 @@ export async function restoreDocumentFromBackup(
     throw err;
   }
 
-  const { unsavedEditsKept } = await replaceContentAndReload(id, existing, content, {
+  const { unsavedEditsKept, formAnswers } = await replaceContentAndReload(id, existing, content, {
     keepUnsavedEdits: opts?.keepUnsavedEdits === true,
     actor,
     // The snapshot being restored is protected from both kinds' prunes: it is
@@ -327,7 +330,7 @@ export async function restoreDocumentFromBackup(
     ...(snapshotKind(backupName) === "unsaved" ? { acknowledge: backupName } : {}),
   });
 
-  const pmdRestoreNote = restoreNoteFor(existing.format);
+  const pmdRestoreNote = restoreNoteFor(existing.format, formAnswers);
   if (unsavedEditsKept && actor === "claude") {
     // The kept-edits notice replaces the plain one: it says the same thing and
     // where the discarded edits went.
