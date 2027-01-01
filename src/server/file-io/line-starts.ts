@@ -25,16 +25,8 @@ interface Inline {
 type Undo = () => void;
 
 /** Run `each` on every list of siblings in a paragraph that has lines to look after. */
-function inParagraphs(
-  tree: Root,
-  pmd: boolean,
-  each: (siblings: Inline[], inMark: boolean) => void,
-): void {
+function inParagraphs(tree: Root, each: (siblings: Inline[], inMark: boolean) => void): void {
   visit(tree, "paragraph", (paragraph) => {
-    const siblings = paragraph.children as Inline[];
-    // On lines of their own, pictures alone would read back as blocks.
-    const pictures = siblings.some(isPicture) && siblings.every((s) => isPicture(s) || isGap(s));
-    if (!pmd && pictures) return;
     const stack: Inline[] = [paragraph];
     for (let node = stack.pop(); node; node = stack.pop()) {
       if (!node.children) continue;
@@ -45,10 +37,6 @@ function inParagraphs(
 }
 
 const isBlank = (text = ""): boolean => !/\S/.test(text);
-const isPicture = ({ type, value }: Inline): boolean =>
-  type === "html" && value?.startsWith("![") === true;
-const isGap = ({ type, value }: Inline): boolean =>
-  type === "break" || (type === "text" && isBlank(value));
 
 /**
  * May a line of a paragraph start with `node`? A run of source can hold anything once
@@ -62,19 +50,40 @@ function mayStartLine(node: Inline, next: Inline | undefined, pmd: boolean): boo
   return htmlBlockStart(line, true) === 0 && !/^\[\^[^\]]*\]:/.test(line);
 }
 
+/** Is there anything on the line that the line end at the end of `siblings[at]` closes? */
+function closesText(siblings: Inline[], at: number, inMark: boolean): boolean {
+  const lines = (siblings[at].value ?? "").slice(0, -1).split("\n");
+  if (!isBlank(lines[lines.length - 1])) return true;
+  if (lines.length > 1) return false;
+  // What stands before it: a mark's own `**`, or any node but a break.
+  return at === 0 ? inMark : siblings[at - 1].type !== "break";
+}
+
+/** May the line end or break right before the `html` node at `at` stay one? */
+function keepsLine(siblings: Inline[], at: number, inMark: boolean, pmd: boolean): boolean {
+  const before = siblings[at - 1];
+  if (!mayStartLine(siblings[at], siblings[at + 1], pmd)) return false;
+  if (before.type === "break") return true;
+  return (
+    before.type === "text" &&
+    before.value?.endsWith("\n") === true &&
+    closesText(siblings, at - 1, inMark)
+  );
+}
+
 /**
  * Write a hard break as a space where it cannot be one: at the end of a paragraph, and
  * before source that may not start a line. As long as the break, so that nothing after
  * it moves. The same for a line end there: the library would make it a space too, but a
- * bare one, and on an empty line the source after it would still start a block.
+ * bare one, which on an empty line is dropped, or lets the source after it start a block.
  */
 export function spaceLostBreaks(tree: Root, pmd: boolean): Undo {
   const undo: Undo[] = [];
-  inParagraphs(tree, pmd, (siblings, inMark) => {
+  inParagraphs(tree, (siblings, inMark) => {
     siblings.forEach((node, i) => {
       const next = siblings[i + 1];
       const lost = next
-        ? next.type === "html" && !mayStartLine(next, siblings[i + 2], pmd)
+        ? next.type === "html" && !keepsLine(siblings, i + 1, inMark, pmd)
         : !inMark;
       if (!lost) return;
       const { type, value = "" } = node;
@@ -101,29 +110,13 @@ export function spaceLostBreaks(tree: Root, pmd: boolean): Undo {
   };
 }
 
-/** Is there anything on the line that the line end at the end of `siblings[at]` closes? */
-function closesText(siblings: Inline[], at: number, inMark: boolean): boolean {
-  const lines = (siblings[at].value ?? "").slice(0, -1).split("\n");
-  if (!isBlank(lines[lines.length - 1])) return true;
-  if (lines.length > 1) return false;
-  // What stands before it: a mark's own `**`, or any node but a break.
-  return at === 0 ? inMark : siblings[at - 1].type !== "break";
-}
-
 /** Keep the line end before source that may start a line. An empty line would end the paragraph. */
 export function keepLineStarts(tree: Root, pmd: boolean): Undo {
   const kept: Inline[] = [];
-  inParagraphs(tree, pmd, (siblings, inMark) => {
+  inParagraphs(tree, (siblings, inMark) => {
     for (let i = 1; i < siblings.length; i++) {
       const node = siblings[i];
-      const before = siblings[i - 1];
-      if (node.type !== "html" || !mayStartLine(node, siblings[i + 1], pmd)) continue;
-      const own =
-        before.type === "break" ||
-        (before.type === "text" &&
-          before.value?.endsWith("\n") === true &&
-          closesText(siblings, i - 1, inMark));
-      if (!own) continue;
+      if (node.type !== "html" || !keepsLine(siblings, i, inMark, pmd)) continue;
       node.type = LINE_SOURCE;
       kept.push(node);
     }

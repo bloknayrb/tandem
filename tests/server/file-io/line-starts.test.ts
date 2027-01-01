@@ -175,10 +175,19 @@ describe("a hard break that cannot be one leaves a space, not a backslash", () =
   });
 });
 
-it("pictures with nothing else in the paragraph are written as before", () => {
-  // Kept apart, each would be read back as a picture of its own.
-  const tree = treeOf(source("![p](u)"), text("\n"), source("![q](u)"));
-  expect(written(tree)).toBe("![p](u) ![q](u)\n");
+it.each<[PhrasingContent[], string]>([
+  [[BR], "![p](u)&#x20;\n"],
+  [[BR, source("![q](u)")], "![p](u)\\\n![q](u)\n"],
+  [[text("\n"), source("![q](u)")], "![p](u)\n![q](u)\n"],
+])("pictures with nothing else in the paragraph: %j", (rest, saved) => {
+  expect(written(treeOf(source("![p](u)"), ...rest))).toBe(saved);
+});
+
+it("a line end on an empty line before a tag keeps its length", () => {
+  for (const before of [[text("a\n\n")], [text("a"), BR, text("\n")]]) {
+    const saved = written(treeOf(...before, source("<kbd>"), text("x")));
+    expect(extractText(open(saved))).toHaveLength("a\n\n<kbd>x".length);
+  }
 });
 
 it("writing a tree leaves it as it was", () => {
@@ -187,6 +196,13 @@ it("writing a tree leaves it as it was", () => {
   const first = serializeMdast(tree);
   expect(tree).toEqual(before);
   expect(serializeMdast(tree)).toBe(first);
+});
+
+it("a name that is an address is read as 1.6.2 read it: as text", () => {
+  const file = "See [[logo@2x.png]] here.\n";
+  const doc = new Y.Doc();
+  loadMarkdownTree(doc, file, mdParser.parse(file), { as: "1.6.2" });
+  expect(held(doc)).toBe(held(open(file)));
 });
 
 it("an older version is read as it wrote: with the lines joined", () => {

@@ -128,7 +128,7 @@ export function loadMarkdownTree(
   stripAndRecordBom(doc, normalizeAndRecordLineEnding(doc, markdown));
   try {
     writer = as;
-    if (as === "now") plainNames(tree);
+    if (since162()) plainNames(tree);
     fileRefDefs = as === "1.2.1" ? NO_LABELS : treeRefDefs(tree);
     mdastToYDoc(doc, tree);
   } finally {
