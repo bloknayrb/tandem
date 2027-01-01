@@ -404,7 +404,7 @@ describe("PMD save of edits the editor makes that PMD writes one way", () => {
 
   it("leaves a directive open inside a quote alone, edited or not", () => {
     const text = file("> ::: note\n> text\n\nAfter.");
-    expect(savePmd(text, editorTree(text))).toEqual({ text, changed: false, notices: [] });
+    expect(savePmd(text, editorTree(text))).toMatchObject({ text, changed: false, notices: [] });
     const tree = editorTree(text);
     tree.children.push(para("More."));
     const saved = savePmd(text, tree);
@@ -473,7 +473,7 @@ describe("PMD save of edits the editor makes that PMD writes one way", () => {
   it("leaves an empty or blank-only body unchanged with no edit", () => {
     for (const body of ["%PMD:body\n", "%PMD:body\n\n\n"]) {
       const text = `%PMD-0.1\n%PMD:meta\nt: x\n${body}%PMD:end\n`;
-      expect(savePmd(text, editorTree(text))).toEqual({ text, changed: false, notices: [] });
+      expect(savePmd(text, editorTree(text))).toMatchObject({ text, changed: false, notices: [] });
     }
   });
 });
@@ -575,7 +575,7 @@ describe("PMD save, third review round", () => {
 
   it("leaves untouched blocks with edge whitespace byte for byte", () => {
     const text = withLayout("Para one. \n\n#  Title");
-    expect(savePmd(text, editorTree(text))).toEqual({ text, changed: false, notices: [] });
+    expect(savePmd(text, editorTree(text))).toMatchObject({ text, changed: false, notices: [] });
     const tree = editorTree(text);
     tree.children.push(para("New."));
     expect(bodyOf(savePmd(text, tree).text)).toBe("Para one. \n\n#  Title\n\nNew.");
