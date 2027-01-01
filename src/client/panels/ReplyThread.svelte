@@ -270,7 +270,7 @@ async function handleSendReply() {
 
   {#if isPending && onReply && !isEditing}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div style="margin-top: 6px;" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()}>
+    <div class={isReplying ? "art-composer" : "art-reply"} style="margin-top: 6px;" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()}>
       {#if isReplying}
         <div>
           <textarea
@@ -287,7 +287,7 @@ async function handleSendReply() {
               Claude doesn't see this here. It goes into the file only if you put your comments in it.
             </p>
           {/if}
-          <div style="display: flex; gap: 2px; margin-top: 2px;">
+          <div class="card-form-keys" style="display: flex; gap: 2px; margin-top: 2px;">
             <button
               data-testid="reply-send-btn-{annotationId}"
               onclick={handleSendReply}

@@ -13,10 +13,18 @@ import { SRC_FILES } from "../helpers/src-tree";
  * tests/e2e/console-cards.spec.ts.
  */
 
-/** Rules that would show what a short card hides, so they name the full form. */
-const FULL_ONLY = [
-  ':root[data-theme="console"] [data-density="full"] .ach-badge-word',
-  ':root[data-theme="console"] [data-density="full"] > .art-root',
+/**
+ * Rules that name one form on purpose. The full form's would show what a short card hides;
+ * the clamped form's give it room beside its chevron.
+ */
+const CARD = ':root[data-theme="console"] .console-card[data-density="full"]';
+const ONE_FORM = [
+  `${CARD} .ach-badge-word`,
+  `${CARD} .console-badge-short`,
+  `${CARD} :is(.ach-badge-word, .console-badge-short)`,
+  `${CARD} > .art-root`,
+  ':root[data-theme="console"] .margin-pin-btn ~ .console-card[data-density="clamped"]',
+  ':root[data-theme="console"] .margin-pin-btn:has( ~ .console-card:not([data-density="clamped"]) > :is(.aca-row, .aca-undo-row, .aca-standalone), ~ .console-card[data-density="full"] > .art-root > .art-reply )',
 ];
 const HIDDEN_PART = /\.aca-(?:row|undo-row|standalone|body)|\.art-root|annotation-snippet/;
 const SHORT_FORM = ':not([data-density="full"])';
@@ -27,11 +35,11 @@ const rules = [...SRC_FILES]
 
 describe("Console annotation cards", () => {
   it("style every form of the card, not the full one alone", () => {
-    const fullOnly = rules
+    const oneForm = rules
       .flatMap(({ fullSelectors }) => fullSelectors)
       .map((s) => s.replace(/\s+/g, " "))
       .filter((s) => s.replaceAll(SHORT_FORM, "").includes("data-density"));
-    expect([...new Set(fullOnly)].sort()).toEqual([...FULL_ONLY].sort());
+    expect([...new Set(oneForm)].sort()).toEqual([...ONE_FORM].sort());
   });
 
   it("never un-hide a part the short forms leave out", () => {

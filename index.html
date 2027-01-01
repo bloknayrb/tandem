@@ -1085,6 +1085,56 @@
         scrollbar-color: var(--tandem-scrollbar-thumb) var(--tandem-scrollbar-track);
       }
 
+      /* Console's scrollbars: a flat block with a short piece at each end, on
+         one thin line. The size is in `:where()`, and after the rule above, so
+         that a list that hides its bar still does. The rest is not: Chromium
+         ignores `:hover` and `:horizontal` on a scrollbar when the selector
+         holds `:where()` or `:is()`. The two standard properties go back to
+         `auto` because either one turns the drawn parts off. Firefox can't draw
+         them, and keeps its thin bar in the theme's colors. */
+      @media (forced-colors: none) {
+        @supports selector(::-webkit-scrollbar) {
+          :where(html[data-theme="console"]:not([data-high-contrast="true"])),
+          :where(html[data-theme="console"]:not([data-high-contrast="true"])) * {
+            scrollbar-width: auto;
+            scrollbar-color: auto;
+          }
+          :where(html[data-theme="console"]:not([data-high-contrast="true"])) *::-webkit-scrollbar {
+            width: 10px;
+            height: 10px;
+          }
+          html[data-theme="console"]:not([data-high-contrast="true"]) *::-webkit-scrollbar-track {
+            background: linear-gradient(var(--tandem-scrollbar-thumb) 0 0) center / 2px 100%
+              no-repeat var(--tandem-lcars-ink);
+          }
+          html[data-theme="console"]:not([data-high-contrast="true"]) *::-webkit-scrollbar-track:horizontal {
+            background-size: 100% 2px;
+          }
+          html[data-theme="console"]:not([data-high-contrast="true"]) *::-webkit-scrollbar-thumb {
+            min-width: 36px;
+            min-height: 36px;
+            border-radius: 0;
+            background: linear-gradient(
+              var(--turn, 180deg),
+              var(--tandem-lcars-tan) 0 8px,
+              var(--tandem-lcars-ink) 0 11px,
+              var(--bar, var(--tandem-lcars-bluegrey)) 0 calc(100% - 11px),
+              var(--tandem-lcars-ink) 0 calc(100% - 8px),
+              var(--tandem-lcars-tan) 0
+            );
+          }
+          html[data-theme="console"]:not([data-high-contrast="true"]) *::-webkit-scrollbar-thumb:horizontal {
+            --turn: 90deg;
+          }
+          html[data-theme="console"]:not([data-high-contrast="true"]) *::-webkit-scrollbar-thumb:hover {
+            --bar: var(--tandem-lcars-periwinkle);
+          }
+          html[data-theme="console"]:not([data-high-contrast="true"]) *::-webkit-scrollbar-thumb:active {
+            --bar: var(--tandem-lcars-orange);
+          }
+        }
+      }
+
       /* Phase 1.3 ADOPT — semantic type utility classes. Reach for these
          from chrome surfaces (rail labels, UI captions) instead of inlining
          font-family/size/leading. Editor heading rules live in editor.css

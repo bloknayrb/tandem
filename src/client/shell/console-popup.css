@@ -1,0 +1,323 @@
+/* Console's selection popup: the formatting keys, and the box a comment or a
+   note is written in. Where it opens and when it shows belong to Toolbar.svelte
+   and selection-toolbar.ts, which measure it, so a size changed here needs
+   nothing there.
+
+   The frame is the window's own shape: a spine that sweeps into a bar at the top
+   and at the foot, both cut into pieces, open on the right like the menus. It is
+   drawn as background layers. Pieces of one color overlap, so no scaling opens a
+   line between them, and no layer needs a z-index or a transform: either one on
+   the column or a row would put the heading and view menus under the second row. */
+:root[data-theme="console"] .selection-popup {
+  --k: 30px;
+  --kw: 32px;
+  --seg: 28px;
+  --cut: calc(50% - 1px);
+  --lower: var(--tandem-lcars-trim);
+}
+/* Slate's trim is its amber, and the two halves would read as one. */
+:root[data-theme="console"][data-console-colors="slate"] .selection-popup {
+  --lower: var(--tandem-lcars-lilac);
+}
+:root[data-theme="console"] .selection-popup.is-touch {
+  --k: 44px;
+  --kw: 36px;
+  --seg: 40px;
+}
+:root[data-theme="console"] .selection-popup.tandem-floating-pill {
+  border-color: transparent;
+}
+:root[data-theme="console"] .selection-popup.tandem-floating-pill.is-annotate {
+  background: var(--tandem-lcars-ink);
+  border-radius: 30px 8px 0 30px;
+  box-shadow: 0 0 0 5px var(--tandem-lcars-ink);
+}
+:root[data-theme="console"] .selection-popup :is(.popup-format-col, .composer-card) {
+  position: relative;
+  border-radius: 30px 8px 0 30px;
+  background: var(--tandem-lcars-ink);
+}
+:root[data-theme="console"] .selection-popup .popup-format-col {
+  gap: 4px;
+  align-items: stretch;
+  width: max-content;
+  padding: 21px 0 15px 35px;
+  box-shadow: 0 0 0 5px var(--tandem-lcars-ink);
+}
+/* With both rows there, the spine is cut where the rows are. */
+:root[data-theme="console"] .selection-popup .popup-format-col:has(> .is-annotate-row) {
+  --cut: calc(21px + var(--k));
+}
+@media (forced-colors: none) {
+  :root[data-theme="console"] .selection-popup :is(.popup-format-col, .composer-card) {
+    --upper: var(--tandem-lcars-amber);
+    --ink: var(--tandem-lcars-ink);
+    background:
+      linear-gradient(
+        90deg,
+        var(--upper) 0 calc(100% - 216px),
+        var(--ink) 0 calc(100% - 212px),
+        var(--tandem-lcars-lilac) 0 calc(100% - 142px),
+        var(--ink) 0 calc(100% - 138px),
+        var(--tandem-lcars-blue) 0 calc(100% - 112px),
+        var(--ink) 0 calc(100% - 22px),
+        var(--upper) 0
+      )
+      top / 100% 16px,
+      linear-gradient(
+        90deg,
+        var(--lower) 0 calc(100% - 172px),
+        var(--ink) 0 calc(100% - 168px),
+        var(--tandem-lcars-bluegrey) 0 calc(100% - 44px),
+        var(--ink) 0 calc(100% - 40px),
+        var(--tandem-lcars-tan) 0
+      )
+      bottom / 100% 10px,
+      radial-gradient(circle at 100% 100%, transparent 15.5px, var(--upper) 16px) 29px 15px / 17px
+      17px,
+      radial-gradient(circle at 100% 0, transparent 15.5px, var(--lower) 16px) 29px calc(100% - 9px)
+      / 17px 17px,
+      linear-gradient(
+        var(--upper) 0 var(--cut),
+        var(--ink) 0 calc(var(--cut) + 4px),
+        var(--lower) 0
+      )
+      left / 30px 100%,
+      var(--ink);
+    background-repeat: no-repeat;
+  }
+  :root[data-theme="console"] .selection-popup :is(.popup-format-col, .composer-card)::after {
+    content: "Selection";
+    content: "Selection" / "";
+    position: absolute;
+    top: 0;
+    right: 22px;
+    width: 90px;
+    color: var(--tandem-lcars-tan);
+    font: 700 16px / 16px var(--tandem-font-sans);
+    letter-spacing: 0.06em;
+    text-align: center;
+    text-transform: uppercase;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  :root[data-theme="console"] .selection-popup .composer-card::after {
+    content: "Annotate";
+    content: "Annotate" / "";
+  }
+}
+
+/* ── Keys ───────────────────────────────────────────────────────────────── */
+:root[data-theme="console"] .selection-popup .popup-format-col .pill-row {
+  align-items: stretch;
+  gap: 4px;
+  width: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+:root[data-theme="console"] .selection-popup .format-tools {
+  align-items: stretch !important;
+  gap: 2px !important;
+}
+:root[data-theme="console"] .selection-popup .pill-row .tandem-toolbar-sep {
+  width: 4px;
+  margin: 0;
+  background: transparent;
+}
+:root[data-theme="console"] .selection-popup .pill-row .split-div {
+  display: none;
+}
+:root[data-theme="console"] .selection-popup .pill-row .split {
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+:root[data-theme="console"] .selection-popup .pill-row .tandem-toolbar-ctl {
+  min-width: var(--kw);
+  height: var(--k);
+  min-height: var(--k);
+  padding-inline: 4px;
+  border: 0;
+  border-radius: 0;
+  background: var(--popup-key, var(--tandem-lcars-tan));
+  box-shadow: none;
+  color: var(--tandem-lcars-ink);
+}
+:root[data-theme="console"] .selection-popup .pill-row .half-caret {
+  min-width: 20px;
+  padding-inline: 2px;
+}
+:root[data-theme="console"] .selection-popup.is-touch .pill-row .half-caret {
+  min-width: 32px;
+}
+:root[data-theme="console"] .selection-popup [data-console-group="heading"] svg {
+  color: currentColor !important;
+}
+:root[data-theme="console"]
+  .selection-popup
+  :is([data-console-group="heading"], [data-console-group="list"], [data-console-group="block"]) {
+  --popup-key: var(--tandem-lcars-lilac);
+}
+:root[data-theme="console"]
+  .selection-popup
+  .pill-row
+  :is(.split > button, [data-testid="display-menu-trigger"], .popup-swap-btn) {
+  --popup-key: var(--tandem-lcars-bluegrey);
+}
+:root[data-theme="console"] .selection-popup .pill-row :is(.popup-swap-btn, .popup-swatch-none) {
+  min-width: 40px;
+  border-radius: 0 calc(var(--k) / 2) calc(var(--k) / 2) 0;
+}
+:root[data-theme="console"] .selection-popup .pill-row .popup-swap-btn {
+  margin-left: auto;
+}
+:root[data-theme="console"] .selection-popup .pill-row :is(.popup-annotate-btn, .console-note) {
+  flex: 1;
+  justify-content: center;
+  padding-inline: 14px;
+  font: 700 15px / 1.2 var(--tandem-font-sans);
+  letter-spacing: 0.05em;
+}
+:root[data-theme="console"] .selection-popup .popup-annotate-btn :is(svg, .ordinary-action) {
+  display: none;
+}
+:root[data-theme="console"] .selection-popup .console-action {
+  display: inline-flex;
+  text-transform: uppercase;
+}
+:root[data-theme="console"] .selection-popup .popup-swatch-tray {
+  order: 1;
+  align-items: stretch;
+  gap: 2px;
+  padding: 0 0 0 4px;
+  border-radius: 0;
+  background: none;
+}
+:root[data-theme="console"] .selection-popup .popup-swatch {
+  width: 36px;
+  height: var(--k);
+  border: 0;
+  border-radius: 0;
+}
+:root[data-theme="console"] .selection-popup .popup-swatch-none {
+  --popup-key: var(--tandem-lcars-bluegrey);
+  order: 1;
+  background: var(--popup-key);
+}
+:root[data-theme="console"] .selection-popup .popup-swatch-none line {
+  stroke: var(--tandem-lcars-ink);
+  stroke-width: 2;
+}
+
+/* The keys in the frame's two inner curves turn with them, 5px away all round. */
+:root[data-theme="console"] .selection-popup .pill-row > .format-tools > button:first-child {
+  border-top-left-radius: 11px;
+}
+:root[data-theme="console"]
+  .selection-popup
+  :is(.pill-row:last-child > .format-tools > button:first-child, .pill-row > .popup-annotate-btn) {
+  border-bottom-left-radius: 11px;
+}
+
+/* ── The box a comment is written in ────────────────────────────────────── */
+/* The bars take the place of the card's own padding, so it stays as tall as the
+   room selection-toolbar.ts keeps for it. */
+:root[data-theme="console"] .selection-popup .composer-card {
+  min-width: 320px;
+  padding: 22px 8px 16px 42px;
+}
+:root[data-theme="console"] .selection-popup .composer-input {
+  border-radius: 0;
+  font-size: 16px;
+}
+:root[data-theme="console"] .selection-popup .composer-actions {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+:root[data-theme="console"] .selection-popup .composer-audience {
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+/* The chosen one is lit, and says so to a screen reader (aria-pressed). Add's own
+   name still gives its shortcut. */
+:root[data-theme="console"]
+  .selection-popup
+  :is(.audience-thumb, .audience-seg .composer-dest, .composer-kbd) {
+  display: none;
+}
+:root[data-theme="console"] .selection-popup :is(.audience-seg, .composer-btn) {
+  --popup-key: var(--tandem-lcars-bluegrey);
+  min-height: var(--seg);
+  border: 0;
+  border-radius: 0;
+  background: var(--popup-key);
+  color: var(--tandem-lcars-ink);
+  font: 700 14px / 1.2 var(--tandem-font-sans);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+:root[data-theme="console"] .selection-popup .audience-seg {
+  min-width: 60px;
+  border-radius: calc(var(--seg) / 2) 0 0 calc(var(--seg) / 2);
+}
+:root[data-theme="console"] .selection-popup .audience-seg + .audience-seg {
+  border-radius: 0 calc(var(--seg) / 2) calc(var(--seg) / 2) 0;
+}
+:root[data-theme="console"] .selection-popup .composer-btn {
+  --popup-key: var(--tandem-lcars-tan);
+  min-width: 60px;
+  justify-content: center;
+  border-radius: 0 calc(var(--seg) / 2) calc(var(--seg) / 2) 0;
+}
+:root[data-theme="console"] .selection-popup .composer-btn:disabled {
+  background: var(--tandem-lcars-bluegrey);
+  opacity: 0.65;
+}
+
+/* ── States ─────────────────────────────────────────────────────────────── */
+/* The eye is pressed whenever anything is shown, which is nearly always, and it
+   is drawn struck through when it isn't: it takes no color for it. */
+:root[data-theme="console"]
+  .selection-popup
+  :is(
+    .pill-row .tandem-toolbar-ctl:not(.half-main):is(.is-active, [aria-pressed="true"]),
+    .audience-seg[aria-pressed="true"]
+  ) {
+  --popup-key: var(--tandem-lcars-orange);
+}
+:root[data-theme="console"]
+  .selection-popup
+  :is(.tandem-toolbar-ctl, .audience-seg, .composer-btn):hover:enabled {
+  background: var(--popup-key, var(--tandem-lcars-tan));
+  box-shadow: none;
+  color: var(--tandem-lcars-ink);
+}
+:root[data-theme="console"] .selection-popup .popup-swatch:hover {
+  transform: none;
+}
+:root[data-theme="console"]
+  .selection-popup
+  :is(.pill-row .tandem-toolbar-ctl, .popup-swatch, .audience-seg, .composer-btn):focus-visible {
+  outline: 2px solid var(--tandem-lcars-ink);
+  outline-offset: -3px;
+  box-shadow: inset 0 0 0 4px var(--tandem-lcars-periwinkle);
+}
+@media (forced-colors: active) {
+  :root[data-theme="console"] .selection-popup :is(.popup-format-col, .composer-card) {
+    border: 1px solid CanvasText;
+  }
+  :root[data-theme="console"]
+    .selection-popup
+    :is(.pill-row .tandem-toolbar-ctl, .popup-swatch, .audience-seg, .composer-btn) {
+    border: 1px solid ButtonText;
+  }
+}

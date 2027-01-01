@@ -121,15 +121,17 @@ const look = (page: Page, id: string) =>
       });
     const lines = css(".aca-body");
     return {
-      band: getComputedStyle(header).backgroundColor,
+      band: css(".ach-type")?.backgroundColor,
       rail: css(".console-annotation-rail")?.display,
       radius: getComputedStyle(el).borderTopLeftRadius,
       border: getComputedStyle(el).borderTopWidth,
       headerWidth: Math.round(box.width - own.width),
-      headerInside: [...header.querySelectorAll(".ach-author, .ach-type > *")].every((n) => {
-        const r = n.getBoundingClientRect();
-        return r.left >= box.left && r.right <= box.right + 0.5 && r.bottom <= box.bottom + 0.5;
-      }),
+      headerInside: [...header.querySelectorAll(".ach-author, .ach-type > :not([hidden])")].every(
+        (n) => {
+          const r = n.getBoundingClientRect();
+          return r.left >= box.left && r.right <= box.right + 0.5 && r.bottom <= box.bottom + 0.5;
+        },
+      ),
       word: css(".ach-badge-word")?.position,
       row: css(".aca-row")?.display,
       thread: css(".art-root")?.display,
@@ -214,7 +216,7 @@ for (const colors of ["classic", "slate"]) {
     const { active, short } = await crowdedPair();
     await boot(page, WIDTH.compact, colors);
     const el = card(page, short);
-    const band = el.locator(".ach-row");
+    const band = el.locator(".ach-type");
     await page.mouse.move(2, 2);
     await expect(band).toHaveCSS("filter", "none");
     await el.hover({ position: { x: 60, y: 10 } });
@@ -229,7 +231,7 @@ for (const colors of ["classic", "slate"]) {
     const chosen = card(page, active);
     await chosen.click({ position: { x: 60, y: 10 } });
     await chosen.hover({ position: { x: 60, y: 10 } });
-    await expect(chosen).toHaveCSS("box-shadow", /0px 0px 0px 2px$/);
+    await expect(chosen).toHaveCSS("box-shadow", /0px 0px 0px 4px$/);
   });
 }
 

@@ -193,10 +193,48 @@ export async function sampleIncompleteNodes(
 
         const chain: HTMLElement[] = [];
         for (let n: HTMLElement | null = el; n; n = n.parentElement) chain.unshift(n);
+        // The node's OWN text boxes — the same text `result.text`, `fg` and the
+        // font size describe. `selectNodeContents(el)` would also return every
+        // descendant element's border box, hit-testing ground no glyph sits on.
+        const range = document.createRange();
+        result.rects = Array.from(el.childNodes)
+          .filter((c) => c.nodeType === Node.TEXT_NODE)
+          .flatMap((c) => {
+            range.selectNodeContents(c);
+            return Array.from(range.getClientRects());
+          })
+          .filter((r) => r.width > 0 && r.height > 0)
+          .map((r) => ({ x: r.left, y: r.top, width: r.width, height: r.height }));
+
+        // Is an ancestor's background image under a flat, opaque fill that holds all
+        // the text? Then it can't reach the glyphs: a solid key on a drawn frame.
+        // Its filter, blend or mask still can, so those stay reasons.
+        const holdsText = (n: Element) => {
+          const box = n.getBoundingClientRect();
+          return result.rects.every(
+            (r) =>
+              r.x >= box.left - 0.5 &&
+              r.x + r.width <= box.right + 0.5 &&
+              r.y >= box.top - 0.5 &&
+              r.y + r.height <= box.bottom + 0.5,
+          );
+        };
+        const hiddenUnderFill = (n: Element) =>
+          chain.some(
+            (o) =>
+              o !== n &&
+              n.contains(o) &&
+              getComputedStyle(o).backgroundImage === "none" &&
+              opaque(o, n) &&
+              holdsText(o),
+          );
         result.layers = chain.map((n) => {
           const ncs = getComputedStyle(n);
           const label = n === el ? "the node" : describe(n);
-          for (const p of alters(ncs)) unresolvable.push(`${p} on ${label}`);
+          for (const p of alters(ncs)) {
+            if (p === "background-image" && hiddenUnderFill(n)) continue;
+            unresolvable.push(`${p} on ${label}`);
+          }
           // A mask fades the whole subtree toward transparent wherever its
           // image does (scroll-fade edges), which no flat ratio describes.
           const mask = ncs.maskImage || ncs.getPropertyValue("-webkit-mask-image");
@@ -216,18 +254,6 @@ export async function sampleIncompleteNodes(
           );
         }
 
-        // The node's OWN text boxes — the same text `result.text`, `fg` and the
-        // font size describe. `selectNodeContents(el)` would also return every
-        // descendant element's border box, hit-testing ground no glyph sits on.
-        const range = document.createRange();
-        result.rects = Array.from(el.childNodes)
-          .filter((c) => c.nodeType === Node.TEXT_NODE)
-          .flatMap((c) => {
-            range.selectNodeContents(c);
-            return Array.from(range.getClientRects());
-          })
-          .filter((r) => r.width > 0 && r.height > 0)
-          .map((r) => ({ x: r.left, y: r.top, width: r.width, height: r.height }));
         if (result.rects.length === 0) {
           unresolvable.push("the text has no box on screen");
           return result;

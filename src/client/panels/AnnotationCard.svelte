@@ -306,6 +306,7 @@ function onCardMouseDown(event: MouseEvent) {
     : 'default'};"
 >
   <span class="console-annotation-rail" aria-hidden="true" hidden></span>
+  <span class="console-annotation-foot" aria-hidden="true" hidden></span>
   {#if claudeTyping}
     <!--
       #651: Claude typing-presence indicator. Renders as a three-dot pulse in
