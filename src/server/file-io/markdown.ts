@@ -115,12 +115,15 @@ export function loadMarkdownTree(
 /**
  * Run `add`, which puts `tree` into `doc`, with the labels both define in sight:
  * a footnote added to an open file is kept as its source too, and `\[a]` in it is
- * a link if the file defines `[a]:`. Read only when the tree holds such a bracket.
+ * a link if the file defines `[a]:`. The file is gone through only for a footnote
+ * that holds a bracket: nothing else with text in it is kept as source.
  */
 export function withLabelsOf<T>(doc: Y.Doc, tree: Root, add: () => T): T {
   let bracket = false;
-  visit(tree, "text", (node) => {
-    bracket ||= node.value.includes("[");
+  visit(tree, "footnoteDefinition", (note) => {
+    visit(note, "text", (node) => {
+      bracket ||= node.value.includes("[");
+    });
   });
   if (!bracket) return add();
   try {
@@ -173,7 +176,7 @@ let activeRefDefs = new Set<string>();
  * The labels defined in the Markdown file being loaded or added to, set and safe
  * on the same terms. A construct kept as its source (a footnote's text) is serialized by
  * itself on load, and `\[a]` in it is a link if `[a]:` stands elsewhere in the
- * file. Empty for a `.pmd`, which sees only its own.
+ * file. Empty while a `.pmd` is opened, which sees only its own.
  */
 const NO_LABELS: ReadonlySet<string> = new Set();
 let fileRefDefs = NO_LABELS;

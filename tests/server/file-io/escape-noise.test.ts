@@ -226,6 +226,14 @@ it.each(["[", "[[", "[[_", "\n=", "*", "_", "&", "#", "a_ ", "] ", "\\\\"])(
   20_000,
 );
 
+it("stays quick on a raw block of 16K escaped brackets", () => {
+  const doc = open(`x\n\n<div>\n${"[\\[".repeat(16_000)}\n</div>\n`);
+  const from = performance.now();
+  saveMarkdown(doc);
+  const took = performance.now() - from;
+  expect(took).toBeLessThan(5_000);
+}, 20_000);
+
 it("a file's labels are not gone through again for every footnote", () => {
   const source = Array.from({ length: 6_000 }, (_, i) => `x[^${i}]\n\n[^${i}]: note\n`).join("\n");
   const tree = mdParser.parse(source) as MarkdownRoot;
