@@ -832,7 +832,7 @@ When many documents are open, the tab bar overflows horizontally. Arrow buttons 
 Reorder is deliberately **not** HTML5 drag-and-drop: the Tauri WebView runs with `dragDropEnabled: true` and swallows `dragstart`/`dragover`/`drop` before they reach the page, so the desktop app — the primary distribution — could never see them. `pointerdown` / `pointermove` / `pointerup` with `setPointerCapture` is the only mechanism available to both distributions. (See lessons-learned #46: a Playwright `dragTo()` spec written against the old HTML5 handlers passed on a branch where reorder was broken, because Chromium's `dragTo()` synthesizes mouse events, not drag events.)
 
 ```
-User presses on a tab and moves past a 5px threshold
+User presses on a tab and moves past a 5px threshold, or holds a finger still on it
     → the pressed tab lifts and tracks the pointer (A30 drag motion)
     → geometry snapshot taken once at threshold-crossing:
       per-tab lefts, widths, and the inter-tab gap

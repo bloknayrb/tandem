@@ -878,7 +878,8 @@ body.tandem-reduce-motion .tandem-editor [data-tandem-author-block]::before {
   /* The UA sheet gives <button> its own font, so it does not inherit; keep
    * the glyph in the heading's (the user's) font. */
   font-family: inherit;
-  font-size: 0.65em;
+  /* A larger arrow is cut off where the text starts near the edge. */
+  font-size: min(0.65em, 15px);
   line-height: 1;
   opacity: 0;
   transition:
@@ -912,6 +913,20 @@ body.tandem-reduce-motion .tandem-editor .tandem-heading-chevron {
 }
 .tandem-editor .tandem-heading-chevron:hover {
   color: var(--tandem-fg);
+}
+/* By finger there is no hover, so every arrow shows, with a wider place to tap. It
+ * grows into the margin only: to the right is the heading's first letter. */
+html[data-finger] .tandem-editor .tandem-heading-chevron {
+  position: relative;
+  opacity: 1;
+}
+html[data-finger] .tandem-editor .tandem-heading-chevron::after {
+  content: "";
+  position: absolute;
+  inset: 50% 0 auto auto;
+  translate: 0 -50%;
+  width: 36px;
+  height: 40px;
 }
 .tandem-editor .tandem-heading-chevron:focus-visible {
   outline: 2px solid var(--tandem-accent-border);
