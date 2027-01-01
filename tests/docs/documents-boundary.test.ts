@@ -363,6 +363,7 @@ const FAN_IN = [
   "server/mcp/pmd-save-branch.ts -> server/documents/pmd-comment-choice.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/pmd-comments-in.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/pmd-comments-out.ts (value) x1",
+  "server/mcp/pmd-save-branch.ts -> server/documents/pmd-kept-answers.ts (value) x1",
   "server/mcp/restore-backup.ts -> server/documents/reload-family.ts (value) x1",
   "server/mcp/routes/backups.ts -> server/documents/reload-family.ts (value) x1",
   "server/mcp/routes/document-reload.ts -> server/documents/reload-family.ts (value) x1",
@@ -371,6 +372,7 @@ const FAN_IN = [
   // through the family's write-and-reload core, then resets the seeds.
   "server/mcp/routes/pmd-comments.ts -> server/documents/pmd-comment-choice.ts (value) x1",
   "server/mcp/routes/pmd-comments.ts -> server/documents/registry.ts (value) x1",
+  "server/mcp/routes/pmd-pages.ts -> server/documents/pmd-kept-answers.ts (value) x1",
   "server/mcp/routes/replay-tutorial.ts -> server/documents/reload-family.ts (value) x1",
   // document-service reaching in is the point of the conflict split: it read
   // `Y_MAP_EXTERNAL_CONFLICT` through a helper it owned, so the watcher had to
@@ -433,6 +435,8 @@ const FAN_IN = [
   "server/mcp/routes/mode-release.ts -> server/documents/registry.ts (value) x1",
   "server/mcp/routes/open.ts -> server/documents/open.ts (value) x1",
   "server/mcp/routes/pmd-pages.ts -> server/documents/registry.ts (value) x1",
+  "server/mcp/routes/pmd-pdf.ts -> server/documents/pmd-kept-answers.ts (value) x1",
+  "server/mcp/routes/pmd-pdf.ts -> server/documents/registry.ts (value) x1",
   "server/mcp/routes/pmd-view.ts -> server/documents/registry.ts (value) x1",
   // Replay tutorial opens welcome.md the way `POST /api/open` does (#2605).
   "server/mcp/routes/replay-tutorial.ts -> server/documents/open.ts (value) x1",
@@ -491,6 +495,9 @@ const FAN_OUT = [
   "server/documents/pmd-comments-out.ts -> shared/constants.ts (value) x1",
   "server/documents/pmd-comments-out.ts -> shared/sanitize.ts (value) x1",
   "server/documents/pmd-comments-out.ts -> shared/types.ts (type) x1",
+  "server/documents/pmd-kept-answers.ts -> server/file-io/pmd/form-answers.ts (type) x1",
+  "server/documents/pmd-kept-answers.ts -> server/notifications.ts (value) x1",
+  "server/documents/pmd-kept-answers.ts -> shared/utils.ts (value) x1",
   "server/documents/pmd-save.ts -> server/file-io/pmd/comments-out.ts (type) x1",
   "server/documents/pmd-save.ts -> server/file-io/regular-file.ts (value) x1",
   // What no window was there to hear is read again, and said, when one connects.
@@ -810,6 +817,7 @@ const FAN_OUT = [
   "server/documents/pmd-save.ts -> server/file-io/mdast-ydoc.ts (value) x1",
   "server/documents/pmd-save.ts -> server/file-io/pmd-adapter.ts (value) x1",
   "server/documents/pmd-save.ts -> server/file-io/pmd/file.ts (type) x1",
+  "server/documents/pmd-save.ts -> server/file-io/pmd/form-answers.ts (type) x1",
   "server/documents/pmd-save.ts -> server/file-watcher.ts (value) x1",
   "server/documents/pmd-save.ts -> server/platform.ts (value) x1",
   "server/documents/pmd-save.ts -> server/session/older-cells-owed.ts (value) x1",

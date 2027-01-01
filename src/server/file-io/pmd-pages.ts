@@ -23,6 +23,7 @@
  *  - **stdout is reserved (Critical Rule 3).** The worker's streams are piped to
  *    `process.stderr`.
  */
+
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -32,6 +33,7 @@ import { type HeapWatch, isOutOfMemory, startBoundedWorker } from "./bounded-wor
 import { MAX_PMD_SAVE_COMMENTS } from "./md-parse.js";
 import type { EditorBlocks } from "./pmd/block-runs.js";
 import type { FontSource } from "./pmd/font-assets.js";
+import type { FormAnswer } from "./pmd/form-answers.js";
 import { pagesKey, type WasmModule, wasm } from "./pmd/layout-engine.js";
 import { workerReadsFonts } from "./pmd-fonts-offered.js";
 import { inputId, unlessTimedOut } from "./pmd-pages-timeouts.js";
@@ -273,13 +275,15 @@ export async function layOut(key: string, text: string): Promise<LaidOut> {
 
 /**
  * Lay out the text a save would write now from `diskText` and the editor's
- * tree, and keep it under the key that text hashes to (returned).
+ * tree, with the form answers `kept` by earlier ones, and keep it under the
+ * key that text hashes to (returned).
  */
 export async function layOutLive(
   diskText: string,
   editedJson: string,
   hits: boolean,
   runs?: { token: string; editor: EditorBlocks; drop?: string },
+  kept?: readonly FormAnswer[],
 ): Promise<{ key: string; laidOut: LaidOut }> {
   const { sha256 } = await engineModule();
   // Hashed only when a time-out is on record or this one runs out of time.
@@ -293,6 +297,7 @@ export async function layOutLive(
         moduleTag: sha256.slice(0, 16),
         maxComments: MAX_PMD_SAVE_COMMENTS,
         maxBytes: MAX_FILE_SIZE,
+        kept,
         hits,
         ...(runs && hits ? { runs } : {}),
       },

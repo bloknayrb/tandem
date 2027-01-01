@@ -2,9 +2,11 @@ import { randomUUID } from "node:crypto";
 import type { Request, Response } from "express";
 import * as Y from "yjs";
 import { Y_MAP_DOCUMENT_META, Y_MAP_EXTERNAL_CONFLICT } from "../../../shared/constants.js";
+import { keptAnswers } from "../../documents/pmd-kept-answers.js";
 import { getOpenDocs } from "../../documents/registry.js";
 import { yDocToMdast } from "../../file-io/mdast-ydoc.js";
 import type { EditorBlocks } from "../../file-io/pmd/block-runs.js";
+import type { FormAnswer } from "../../file-io/pmd/form-answers.js";
 import { decodePmd } from "../../file-io/pmd-adapter.js";
 import { editorBlocks } from "../../file-io/pmd-block-text.js";
 import { offeredEngines, runsOffered } from "../../file-io/pmd-fonts-offered.js";
@@ -68,6 +70,7 @@ export interface Live {
   /** What it was merged from, to lay it out again if the worker lost it. */
   diskText: string;
   editedJson: string;
+  kept: readonly FormAnswer[];
   hits: boolean;
   /**
    * The editor's blocks the runs were matched against, and the token the
@@ -272,12 +275,13 @@ async function mergeLive(entry: OpenPmd, doc: Y.Doc): Promise<LiveAnswer> {
   const merged = changesOf(doc);
   const mergedHits = !doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_EXTERNAL_CONFLICT);
   const editedJson = JSON.stringify(yDocToMdast(doc));
+  const kept = keptAnswers(getOpenDocs().get(entry.id), doc);
   // Read in the same step as the tree, so the runs match the text laid out.
   const runs = mergedHits ? runsWanted(was, doc) : undefined;
   const diskText = decodePmd(bytes);
   let made: { key: string; laidOut: LaidOut };
   try {
-    made = await layOutLive(diskText, editedJson, mergedHits, runs);
+    made = await layOutLive(diskText, editedJson, mergedHits, runs, kept);
   } catch (err) {
     if (err instanceof PmdPagesError && err.failure === "cannot-merge") return "unmerged";
     throw err;
@@ -292,6 +296,7 @@ async function mergeLive(entry: OpenPmd, doc: Y.Doc): Promise<LiveAnswer> {
     ...made,
     diskText,
     editedJson,
+    kept,
     hits: mergedHits,
     ...(runs ? { runs } : {}),
   };
@@ -400,7 +405,7 @@ export function liveJob(l: Live): string {
 
 /** Lay a live layout out again (the worker lost it), under its own runs token. */
 export async function layOutLiveAgain(l: Live): Promise<string> {
-  return (await layOutLive(l.diskText, l.editedJson, l.hits, l.runs)).key;
+  return (await layOutLive(l.diskText, l.editedJson, l.hits, l.runs, l.kept)).key;
 }
 
 function tooLarge(res: Response): void {
