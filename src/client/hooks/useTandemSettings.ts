@@ -21,9 +21,8 @@ export type PanelOrder = "chat-editor-annotations" | "annotations-editor-chat";
 /**
  * Reading-measure preset for the editor content track (Phase 3.5 Stage B).
  * Replaces the viewport-relative `editorWidthPercent` with a stable line
- * length: "narrow"/"comfortable"/"wide" map to ch widths of the app's font (so a
- * line keeps its length whatever the rails do; the document's font decides how
- * many characters that holds),
+ * length: "narrow"/"comfortable"/"wide" map to ch widths of the app's font (a
+ * measure that does not change with the rails; the document's font can hold more),
  * "full" fills the available track (beside cards, see `FULL_BESIDE_CARDS`).
  */
 // Source of truth for the reading-measure union. Driving `EditorMeasure`,
@@ -36,9 +35,8 @@ export const EDITOR_MEASURES = ["narrow", "comfortable", "wide", "full"] as cons
 export type EditorMeasure = (typeof EDITOR_MEASURES)[number];
 
 /**
- * Preset → CSS length for the grid's `--editor-measure` custom property. The
- * grid is set in the app's own font, so text above Medium widens it by the scale.
- * Console's font is condensed, so it names a character width of its own.
+ * Preset → CSS length for the grid's `--editor-measure` custom property, in
+ * the app's font and scaled with the text. Console's is condensed: it sets its own.
  */
 export const EDITOR_MEASURE_CH: Readonly<Record<EditorMeasure, string>> = {
   narrow: "calc(58 * var(--tandem-measure-char, 1ch) * var(--tandem-text-scale, 1))",
