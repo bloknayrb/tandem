@@ -260,6 +260,7 @@ describe("App builds the who-answers view once and reads it live (tech-debt D3.7
       [
         "return {",
         "get localPeriodNow() { return localPeriodNow; },",
+        "get localPeriodKnown(): boolean | null { return chatAnswerer.known || deps.aiReadiness.launcherHeldKnown ? localPeriodNow : null; },",
         "get localChatSetting() { return localChatSetting; },",
         "get ownerComposerLine() { return ownerComposerLine; },",
         "get localPickupInputs() { return localPickupInputs; },",

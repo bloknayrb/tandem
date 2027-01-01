@@ -658,7 +658,7 @@ describe("R4.1: the three lists", () => {
       ].sort(),
     );
     expect(of("fixed")).toEqual(["author", "read"]);
-    expect(of("client")).toEqual(["anchor", "documentId", "id", "text", "timestamp"]);
+    expect(of("client")).toEqual(["anchor", "documentId", "id", "noQuote", "text", "timestamp"]);
   });
 });
 

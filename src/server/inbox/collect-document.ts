@@ -14,6 +14,7 @@ import { collectInboxUserReplies, processInboxAnnotations } from "./annotations.
 import type { DocumentLedgers } from "./ledgers.js";
 import { inboxLedgerKey, ledgerKey } from "./state.js";
 import {
+  ACTIVITY_SELECTION_CAP,
   type DocumentInbox,
   type DocumentStore,
   emptyActivity,
@@ -257,7 +258,10 @@ function readActivity(store: DocumentStore, fullText: string): InboxActivity {
   // one recorded at the switch back or at boot is held, exactly as #1997's
   // check withholds — until the user makes a new one.
   const handable = holds && selectionMayBeHanded(store.documentId, selection?.timestamp);
-  const selectedText = handable ? safeSlice(fullText, span.from, span.to) : null;
+  const selectedText = handable
+    ? safeSlice(fullText, span.from, span.to, ACTIVITY_SELECTION_CAP)
+    : null;
+  const selectionRange = handable ? { from: span.from, to: span.to } : null;
   // #1624: the selection record's own timestamp. `cursor`/`lastEdit` come
   // from a DIFFERENT record (`Y_MAP_ACTIVITY`), so without this the two
   // halves of `activity` read as one snapshot while having independent
@@ -273,6 +277,7 @@ function readActivity(store: DocumentStore, fullText: string): InboxActivity {
     cursor: finiteOrNull(activity?.cursor),
     lastEdit: finiteOrNull(activity?.lastEdit),
     selectedText,
+    selectionRange,
     selectionAt,
   };
 }
