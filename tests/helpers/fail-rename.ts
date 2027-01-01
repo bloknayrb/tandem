@@ -4,6 +4,9 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { vi } from "vitest";
 
+// Taken here, so a second call in one test can't pick up the first one's spy.
+const rename = fs.rename.bind(fs);
+
 /**
  * The next `fs.rename` onto a file named `fileName` gives `answer` instead; every
  * other rename is real. `mockRejectedValueOnce` fails whichever rename comes first,
@@ -11,7 +14,6 @@ import { vi } from "vitest";
  * the write the test is about goes through. Undone by `vi.restoreAllMocks()`.
  */
 export function failNextRenameTo(fileName: string, answer: () => Promise<never>) {
-  const rename = fs.rename.bind(fs);
   let used = false;
   return vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
     if (used || path.basename(String(to)) !== fileName) return rename(from, to);
