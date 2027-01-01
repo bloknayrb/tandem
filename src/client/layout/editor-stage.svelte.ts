@@ -29,6 +29,7 @@
 import { untrack } from "svelte";
 import { holdPlaceAcross } from "../editor/hold-place.svelte.js";
 import { EDITOR_MEASURE_CH, type EditorMeasure } from "../hooks/useTandemSettings";
+import { consoleScaleReserve } from "../shell/console-scale.js";
 import { keyColumnReserve } from "../shell/key-column.js";
 
 /**
@@ -378,7 +379,8 @@ export function createEditorStageModel(opts: CreateEditorStageModelOpts): Editor
   const railsWidthPx = $derived(
     (opts.getLeftRailVisible() ? opts.leftRailWidthPx : 0) +
       (opts.getRightRailVisible() ? opts.rightRailWidthPx : 0) +
-      keyColumnReserve(),
+      keyColumnReserve() +
+      consoleScaleReserve(),
   );
   const thresholds = $derived(marginModeThresholds(railsWidthPx));
 

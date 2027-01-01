@@ -156,6 +156,7 @@ connection-banner
 connection-banner-live
 connection-banner-retry
 console-colors-{*}-btn
+console-scale
 console-sounds-toggle
 console-sounds-volume
 context-menu
