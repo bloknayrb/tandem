@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A few more saves that changed text.** An address such as `bob@example.com_x` got another pair of `<` and `>` on every save. In a picture's description, each backslash in a formula doubled on every save. Text in single tildes, `\~like this\~`, lost its backslashes and came back struck through. `a\\@b` lost a backslash. `[[Smith 2020]][^1]`, a note link beside a footnote mark, got a backslash that broke it.
 - **A finger can resize the side panels.** Only a mouse could drag the strip beside a panel. On a touch screen the strip now also takes a press a little to the document's side of it.
 - **One tap opens the closed right panel once.** It used to open and lie over the document at the same time.
+- **A swipe scrolls the tabs.** By finger, every swipe used to drag a tab instead. Now hold a tab until it lifts, then drag it. In the Windows app, keep holding a moment longer and let go for its menu.
 
 ## [1.6.1] - 2027-01-01
 

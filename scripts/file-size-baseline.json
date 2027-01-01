@@ -98,7 +98,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/tabs/DocumentTabs.svelte": {
-      "lines": 1819,
+      "lines": 1803,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/annotations/lifecycle.ts": {

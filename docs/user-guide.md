@@ -454,7 +454,7 @@ verbatim before its first write to it in a session; see
 
 ### Multi-Document Tabs
 
-Each open file gets its own tab and its own collaboration room. Tabs scroll horizontally when they overflow. Reorder tabs by dragging or with `Alt+Left` / `Alt+Right`.
+Each open file gets its own tab and its own collaboration room. Tabs scroll horizontally when they overflow. Reorder tabs by dragging or with `Alt+Left` / `Alt+Right`. By finger, swipe to scroll them; hold a tab until it lifts, then drag it. In the Windows app, keep holding a moment longer and let go for its menu.
 
 ### Saving
 

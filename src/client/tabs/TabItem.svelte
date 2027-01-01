@@ -237,7 +237,8 @@ const tabStyle = $derived(
           : "0 1px 3px rgba(0, 0, 0, 0.08)"
     }`,
     "user-select: none",
-    "touch-action: none",
+    // A swipe scrolls the strip; a hold lifts the tab (tab-press.ts).
+    "touch-action: pan-x",
     "white-space: nowrap",
     // The target state owns the transition (the A29 convention): picking up
     // runs at --a30-lift, putting down at --a30-settle. Reduced motion zeroes
