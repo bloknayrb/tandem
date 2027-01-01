@@ -297,3 +297,45 @@ test("nothing on a private note's short card is cut off or sticks out", async ({
   // The second pass was of the opened card.
   await expect(card.locator(".aca-btn--send")).toBeVisible();
 });
+
+test("the line widths are as wide in the Console theme as in the others", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 900 });
+  const widths = async (theme: TandemSettings["theme"], name: string) => {
+    const got: Record<string, number> = {};
+    for (const editorMeasure of ["narrow", "comfortable", "wide"] as const) {
+      await open(page, `# Sized\n\n${LONG}\n`, { theme, editorMeasure }, name);
+      await nextFrames(page);
+      got[editorMeasure] = await page
+        .locator(".editor-content-track")
+        .evaluate((el) => Math.round(el.getBoundingClientRect().width));
+    }
+    return got;
+  };
+  const other = await widths("light", "light.md");
+  const console = await widths("console", "console.md");
+  expect(console.narrow).toBeCloseTo(557, -1);
+  for (const [name, width] of Object.entries(other)) {
+    // A digit's width in the app font differs a little by machine.
+    expect(Math.abs(console[name] - width), `${name}: ${console[name]} and ${width}`).toBeLessThan(
+      width * 0.06,
+    );
+  }
+});
+
+test("Full is never narrower than Wide in the Console theme, with large text beside a card", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1920, height: 900 });
+  const width = async (editorMeasure: TandemSettings["editorMeasure"]) => {
+    await open(page, `# Sized\n\n${LONG}\n`, { theme: "console", editorMeasure, textSizePx: 20 });
+    if (editorMeasure === "wide") await comment("long enough");
+    await expect(page.locator('[data-testid^="annotation-card-"]:visible').first()).toBeVisible();
+    await nextFrames(page);
+    return page
+      .locator(".editor-content-track")
+      .evaluate((el) => Math.round(el.getBoundingClientRect().width));
+  };
+  const wide = await width("wide");
+  expect(wide).toBeGreaterThan(900);
+  expect(await width("full")).toBeGreaterThanOrEqual(wide);
+});
