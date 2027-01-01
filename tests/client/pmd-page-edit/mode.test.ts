@@ -104,6 +104,25 @@ describe("the mode and its page drawings", () => {
     expect(b.ends).toEqual([{ kind: "collapsed", pos: 2 }]);
   });
 
+  // PR 3009 review: the place is kept in step with the edits made while the
+  // end waits (a composition) and before the Text view is drawn.
+  it("puts the caret where the clicked block is now, after a composition moved it", async () => {
+    const a = await started();
+    a.e.commands.setContent("<p>one</p><p>two</p>");
+    let composing = true;
+    Object.defineProperty(a.e.view, "composing", { get: () => composing, configurable: true });
+    seen.opts?.onCollapsed?.(6);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(a.ends).toEqual([]);
+    a.e.view.dispatch(a.e.state.tr.insertText("abc", 2));
+    composing = false;
+    a.e.view.dom.dispatchEvent(new Event("compositionend"));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(a.ends).toEqual([{ kind: "collapsed", pos: 6 }]);
+    expect(a.e.state.selection.head).toBe(9);
+    expect(a.e.state.doc.resolve(9).parent.textContent).toBe("two");
+  });
+
   it("a busy server before a layout is asked again, then ends as pages unavailable", async () => {
     applied.mockImplementation(async () => ({ kind: "refused", reason: "pages-busy" }) as never);
     const a = await started();

@@ -24,12 +24,7 @@ import {
 } from "../../utils/pmd-faces.js";
 import { blockMap, fetchPmdPages, type PmdPages } from "../../utils/pmd-pages.js";
 import { loadRuns, type RunsReply } from "../../utils/pmd-runs.js";
-import {
-  type AppliedLayout,
-  modelsFor,
-  pairedModels,
-  unsupportedStarts,
-} from "./layout-decorations.js";
+import { type AppliedLayout, collapsesAt, modelsFor, pairedModels } from "./layout-decorations.js";
 import {
   blockPages,
   joinWindows,
@@ -353,7 +348,7 @@ function caretCollapsing(editor: Editor, applied: AppliedLayout): number | null 
   if (head.depth < 1) return null;
   const start = head.before(1);
   if (st.collapsed.includes(start)) return null;
-  return unsupportedStarts(doc, applied).includes(start) ? selection.head : null;
+  return collapsesAt(doc, applied, start) ? selection.head : null;
 }
 
 type RunsAnswer = Awaited<ReturnType<typeof loadAllRuns>>;

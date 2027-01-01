@@ -165,6 +165,23 @@ function caretTo(editor: Editor, pos: number): void {
 }
 
 /**
+ * `pos`, kept in step with every edit until it is read (and the watch ends):
+ * a composition the end waits out moves the block the caret is bound for
+ * (PR 3009 review).
+ */
+function trackPos(editor: Editor, pos: number): () => number {
+  let at = pos;
+  const onTr = ({ transaction }: { transaction: Transaction }) => {
+    if (transaction.docChanged) at = transaction.mapping.map(at, 1);
+  };
+  editor.on("transaction", onTr);
+  return () => {
+    editor.off("transaction", onTr);
+    return at;
+  };
+}
+
+/**
  * Starts the mode on `editor`; `onEnd` is called once if it ends by itself.
  * The returned function ends it (and does not call `onEnd`).
  */
@@ -189,9 +206,16 @@ export function startPageEdit(
   /** The layout instance whose stale drawing already asked for a re-layout. */
   let relaidFor = 0;
   let waiting: (() => void) | null = null;
+  /** A collapsed end's caret place, tracked from when the end was asked for. */
+  let caretAt: (() => number) | null = null;
   const end = (why: EditEnd | null) => {
     if (!live) return;
     live = false;
+    // Read before the plugin goes: leaving the mode can replace the
+    // document's nodes, and no mapping through that is a place.
+    const read = caretAt;
+    caretAt = null;
+    const caret = read?.();
     waiting?.();
     if (timer) clearTimeout(timer);
     editor.off("update", onEdit);
@@ -199,10 +223,12 @@ export function startPageEdit(
     // Never inside the dispatch that failed: the caller writes UI state.
     if (why) queueMicrotask(() => onEnd(why));
     // After the caller has shown the Text view: the caret is then scrolled to.
-    if (why?.kind === "collapsed")
+    if (why?.kind === "collapsed") {
+      const pos = caret ?? why.pos;
       requestAnimationFrame(() => {
-        if (!editor.isDestroyed) caretTo(editor, why.pos);
+        if (!editor.isDestroyed) caretTo(editor, pos);
       });
+    }
   };
   /**
    * An end decided outside the user's typing (a page's drawing refused):
@@ -211,6 +237,7 @@ export function startPageEdit(
    */
   const endSoon = (why: EditEnd) => {
     if (!live || waiting) return;
+    if (why.kind === "collapsed") caretAt = trackPos(editor, why.pos);
     if (!editor.view.composing) return end(why);
     const dom = editor.view.dom;
     const go = () => {

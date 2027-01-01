@@ -163,6 +163,19 @@ export function pairedModels(
   });
 }
 
+/**
+ * Whether `unsupportedStarts` names the top-level block at `start`, judged by
+ * its model alone: for the dispatcher's layout, which has no prefixes yet
+ * (`pairedModels`), so none are worked out for one block's question.
+ */
+export function collapsesAt(doc: PmNode, applied: AppliedLayout, start: number): boolean {
+  const node = doc.nodeAt(start);
+  if (!node || (node.isTextblock && node.content.size === 0)) return false;
+  for (const [ordinal, pos] of pairedStarts(doc, applied))
+    if (pos === start) return !applied.models.get(ordinal);
+  return true;
+}
+
 function pairedAnew(doc: PmNode, applied: AppliedLayout): PairedBlock[] {
   const top = topBlocks(doc);
   const pairs = pairRuns(

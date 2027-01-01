@@ -6,6 +6,7 @@ import { prefixOf } from "../../../src/client/editor/pmd-page-edit/block-ids";
 import { PE_FREE } from "../../../src/client/editor/pmd-page-edit/decoration-specs";
 import {
   type AppliedLayout,
+  collapsesAt,
   layoutSpecs,
   mapRuns,
   modelsFor,
@@ -13,6 +14,7 @@ import {
   reachable,
   toDecorationSet,
   topBlocks,
+  unsupportedStarts,
 } from "../../../src/client/editor/pmd-page-edit/layout-decorations";
 import { type PmNodeLike, type RunBlock, textOfNode } from "../../../src/client/utils/pmd-runs";
 
@@ -124,6 +126,20 @@ describe("modelsFor: a block that starts above, or too little below, the one pla
     expect(reachable(tight, next, () => 17)).toBe(false);
     // A face whose descent reaches past its ascent needs more below too.
     expect(strutReach(10, 5, 6)).toBeCloseTo(5, 5);
+  });
+});
+
+describe("collapsesAt", () => {
+  it("names exactly the blocks unsupportedStarts names, without working out prefixes", () => {
+    const e = editor(
+      "<p>one two</p><p>three four</p><p>five</p><p></p><ul><li><p>six</p></li></ul>",
+    );
+    const applied = apply(e);
+    const doc = e.state.doc;
+    const collapsed = new Set(unsupportedStarts(doc, applied));
+    for (const t of topBlocks(doc))
+      expect(collapsesAt(doc, applied, t.pos)).toBe(collapsed.has(t.pos));
+    expect(collapsed.size).toBe(2);
   });
 });
 
