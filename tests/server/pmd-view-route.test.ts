@@ -192,6 +192,20 @@ describe("GET /api/pmd/view", () => {
     expect((second._json as PmdViewData).form.name).toBe("Grace!");
   });
 
+  it("gives a request that waited on another's read the file as saved meanwhile", async () => {
+    const path = open("d", pmd("name: Ada"));
+    let late: Promise<PmdViewData[]> | undefined;
+    parses.onParse = () => {
+      parses.onParse = undefined;
+      writeFileSync(path, pmd("name: Grace!"));
+      late = Promise.all([viewOf("d"), viewOf("d")]);
+    };
+    parses.count = 0;
+    await viewOf("d");
+    expect((await late)?.map((v) => v.form.name)).toEqual(["Grace!", "Grace!"]);
+    expect(parses.count).toBe(2);
+  });
+
   it("answers the default view for an upload", async () => {
     open("u", pmd("name: Ada"), { source: "upload" });
     const res = mockRes();

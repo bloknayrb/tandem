@@ -114,3 +114,15 @@ test("an edit keeps the file's recorded page layout, made again for the new text
     stale: false,
   });
 });
+
+test("the text shows a form answer another program changed, in a window that kept its focus", async ({
+  page,
+}) => {
+  const form = (who: string) =>
+    `%PMD-0.1\n${META.join("\n")}\n%PMD:body\nName: :field{name=who}\n%PMD:form\nwho: ${who}\n%PMD:end\n`;
+  await open(page, form("Ada"), "Name:");
+  const field = page.locator('.tiptap [data-pmd-field="who"]');
+  await expect(field).toHaveText("Ada");
+  fs.writeFileSync(filePath, form("Grace Hopper"), "utf-8");
+  await expect(field).toHaveText("Grace Hopper");
+});

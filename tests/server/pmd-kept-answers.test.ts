@@ -283,7 +283,8 @@ describe("a form answer in a version restored from Version history", () => {
     const before = await f.read();
     const said = await restoreDocumentFromBackup(f.id, copy.name, { keepUnsavedEdits: true });
     expect(await f.read()).toBe(before);
-    expect(said.message).toContain("any form answers the file no longer has come back");
+    expect(said.note).toContain("any form answers the file has lost");
+    expect(said.message).toContain(said.note);
     const saved = await f.save();
     expect(await f.read()).toBe(
       FILE.replace("who: Ann-secret\ncity: Oslo-secret", "city: Oslo-secret\nwho: Ann-secret"),
@@ -324,7 +325,7 @@ describe("a form answer in a version restored from Version history", () => {
     await restoreDocumentFromBackup(g.id, await version(g.file, FILE, 1));
     const edits = "Name: :field{name=who}\n\nCity: :field{name=city}\n\nEnd.\n";
     const text = await restoreDocumentFromBackup(g.id, await version(g.file, edits, 2, "-unsaved"));
-    expect(text.message).toContain("Only the text was restored");
+    expect(text.message).toContain("Only the text is back");
     expect(keptAnswers(g.doc)).toEqual([]);
   });
 

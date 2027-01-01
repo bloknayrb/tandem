@@ -269,16 +269,18 @@ function serves(loaded: Loaded, needBytes: boolean): boolean {
  * The file's view (and, with `needBytes`, its assets' bytes), from the caches
  * or one read and parse. A document's images are asked for at once, so one
  * job per document covers the read and the parse, and a request that finds a
- * job running shares its outcome, failure included, rather than reading the
- * file again. Only a job that answered without the bytes this request needs
- * (a cache hit for the view) is followed by one of its own.
+ * job running waits for it and shares its failure. Its success may be of the
+ * file as it was before this request (a save landing meanwhile), so the waiting
+ * requests then share one more job, which for an unchanged file is a stat and
+ * a cache hit. A job that answered without the bytes this request needs (a
+ * cache hit for the view) is followed by one of its own.
  */
-async function load(entry: OpenPmd, needBytes: boolean): Promise<Loaded> {
+async function load(entry: OpenPmd, needBytes: boolean, waited = false): Promise<Loaded> {
   const running = inflight.get(entry.id);
   if (running) {
     const shared = await running;
-    if (serves(shared, needBytes)) return shared;
-    return load(entry, needBytes);
+    if (waited && serves(shared, needBytes)) return shared;
+    return load(entry, needBytes, true);
   }
   const job = readAndParse(entry, needBytes);
   inflight.set(entry.id, job);

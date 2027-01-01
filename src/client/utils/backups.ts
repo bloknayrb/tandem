@@ -78,7 +78,8 @@ export function isBackupFailedResponse(status: number, body: unknown): boolean {
 }
 
 export type RestoreResult =
-  | { ok: true; editsKept: boolean }
+  /** `note`: what is left to do, from the server; for a `.pmd`, which a restore does not write. */
+  | { ok: true; editsKept: boolean; note?: string }
   /** `backup-failed`: the unsaved edits could not be kept, so nothing was restored. */
   | { ok: false; reason: "backup-failed" | "http" | "network"; message?: string };
 
@@ -105,7 +106,7 @@ export async function restoreBackup(
   const body = (await res.json().catch(() => null)) as {
     error?: unknown;
     message?: unknown;
-    data?: { unsavedEditsKept?: unknown };
+    data?: { unsavedEditsKept?: unknown; note?: unknown };
   } | null;
   if (isBackupFailedResponse(res.status, body)) {
     return {
@@ -121,7 +122,12 @@ export async function restoreBackup(
       message: typeof body?.message === "string" ? body.message : res.statusText,
     };
   }
-  return { ok: true, editsKept: body?.data?.unsavedEditsKept != null };
+  const note = body?.data?.note;
+  return {
+    ok: true,
+    editsKept: body?.data?.unsavedEditsKept != null,
+    ...(typeof note === "string" ? { note } : {}),
+  };
 }
 
 /** `POST /api/backups/acknowledge`. Resolves true when the server recorded it. */
