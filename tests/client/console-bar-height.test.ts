@@ -35,3 +35,19 @@ it("publishes the bar's height as it changes, and nothing once the bar is gone",
   destroy();
   expect(published()).toBe("");
 });
+
+it("keeps a newer bar's height when the older one goes", () => {
+  const mount = (height: number) => {
+    const bar = document.createElement("div");
+    bar.getBoundingClientRect = () => ({ height }) as DOMRect;
+    const corner = bar.appendChild(document.createElement("span"));
+    document.body.append(bar);
+    return consoleBarHeight(corner);
+  };
+  const older = mount(32);
+  const newer = mount(70);
+  older.destroy();
+  expect(published()).toBe("70px");
+  newer.destroy();
+  expect(published()).toBe("");
+});

@@ -89,6 +89,12 @@ describe("keyColumn", () => {
     action = keyColumn(document.createElement("div"));
     expect(shown()).toBe(false);
 
+    // Typing writes other values to <html>'s style; none of them is worth a measure.
+    const measure = vi.spyOn(bar, "getBoundingClientRect");
+    root.style.setProperty("--tandem-composer-reach", "12px");
+    await new Promise((done) => setTimeout(done));
+    expect(measure).not.toHaveBeenCalled();
+
     withColumn = 70;
     window.dispatchEvent(new Event("resize"));
     expect(shown()).toBe(true);

@@ -23,7 +23,8 @@ import {
  * after, which rounds in other places than the app does.
  */
 
-test.describe.configure({ timeout: 120_000 });
+/** One test starts a browser for each zoom level. */
+test.describe.configure({ timeout: 240_000 });
 
 /** The app's zoom levels at 125% display scaling, on one 1500x1000 window. */
 const ZOOM = [0.5, 2 / 3, 0.75, 0.9, 1, 1.1, 1.25, 2];

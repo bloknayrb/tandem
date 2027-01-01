@@ -35,7 +35,9 @@ export function consoleBarHeight(node: HTMLElement) {
   return {
     destroy() {
       observer?.disconnect();
-      if (current === bar) current = null;
+      // A newer bar may have taken over, and the published height is then its own.
+      if (current !== bar) return;
+      current = null;
       root.style.removeProperty(PROP);
     },
   };

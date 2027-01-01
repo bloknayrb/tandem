@@ -56,10 +56,24 @@ export function keyColumnReserve(): number {
 export function keyColumn(_node: HTMLElement) {
   const root = document.documentElement;
   let showing = false;
+  let seen = "";
 
   function update(): void {
     const styles = getComputedStyle(root);
     const px = (name: string) => Number.parseFloat(styles.getPropertyValue(name)) || 0;
+    // <html>'s style also carries values that have no say here and change on every
+    // key typed. The trial below lays the page out twice, so it isn't for those.
+    const now = [
+      root.dataset.theme,
+      root.dataset.density,
+      window.innerWidth,
+      window.innerHeight,
+      px("--tandem-banner-stack-bottom"),
+      px("--tandem-status-clearance"),
+      px("--console-bar-height"),
+    ].join();
+    if (now === seen) return;
+    seen = now;
     const fits = (bar: number) =>
       root.dataset.theme === "console" &&
       keyColumnFits(
@@ -89,12 +103,16 @@ export function keyColumn(_node: HTMLElement) {
   // The banner and bar heights, theme and density are all published as attributes here.
   const observer = new MutationObserver(update);
   observer.observe(root, { attributeFilter: ["style", "data-theme", "data-density"] });
-  window.addEventListener("resize", update);
+  const resized = () => {
+    seen = "";
+    update();
+  };
+  window.addEventListener("resize", resized);
 
   return {
     destroy(): void {
       observer.disconnect();
-      window.removeEventListener("resize", update);
+      window.removeEventListener("resize", resized);
       root.removeAttribute(ATTR);
       setReserve(0);
     },
