@@ -361,14 +361,15 @@ export function runPass(
           )
         : null,
     );
-    // Every known block's column, not only this pass's: after a re-layout
+    // Every paired block's column, kept ones' included: after a re-layout
     // only the changed blocks are measured, and a one-line block needs its
-    // neighbours' columns to know which one it is in.
+    // neighbours' columns to know which one it is in. A block no longer
+    // paired is left out: its column may be gone (PR 3010 review 4).
     blocks.forEach((b, bi) => {
       const own = rights[bi];
       if (own) lengths[bi].column = columnOf(b.model, own);
     });
-    const columns = [...all.values()].flatMap((l) => (l.column ? [l.column] : []));
+    const columns = lengths.flatMap((l) => (l.column ? [l.column] : []));
     blocks.forEach((b, bi) => {
       const own = rights[bi];
       if (!own) return;

@@ -738,16 +738,16 @@ class PageEditView {
     this.rewrite.add(l.page);
   }
 
-  /** Kept lengths dropped (a new scale) but a flowing block's, in page px, which nothing measures again. */
+  /** Kept lengths dropped (a new scale) but a flowing block's flow box (page px); re-paired, it is measured. */
   private forget(flowing: ReadonlyMap<string, unknown>): void {
     this.passed = null;
     this.rewrite.clear();
     forgetProbes();
     this.firstLines.clear();
     for (const [prefix, l] of [...this.known])
-      if (flowing.has(prefix)) this.rewrite.add(l.page);
-      else this.known.delete(prefix);
-    this.unchecked.clear();
+      if (!flowing.has(prefix)) this.known.delete(prefix);
+      else l.dom = void this.rewrite.add(l.page);
+    this.unchecked = new Set(flowing.keys());
     this.spacers.clear(new Set([...flowing.keys()].map((p) => `${p}-s0`)));
     this.sheets.clearPages();
   }
