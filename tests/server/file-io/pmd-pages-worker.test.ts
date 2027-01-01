@@ -63,6 +63,43 @@ describe("pmd pages worker", () => {
     });
   });
 
+  it("lays out an edited file with a table without a single console line", async () => {
+    const root = path.resolve(import.meta.dirname, "../../..");
+    const module = await WebAssembly.compile(
+      readFileSync(path.join(root, "vendor/pmd-web/pmd.wasm")),
+    );
+    const ask = (m: object) => handle(m as Parameters<typeof handle>[0]);
+    ask({ id: 1, kind: "init", module });
+    const rows = Array.from({ length: 40 }, (_, i) => `| ${i} | b | c | d |\n`).join("");
+    const diskText = readFileSync(
+      path.join(root, "tests/fixtures/pmd/minimal.pmd"),
+      "utf8",
+    ).replace("%PMD:body\n", `%PMD:body\n| A | B | C | D |\n|---|---|---|---|\n${rows}\n`);
+    const tree = loadPmd(diskText).tree;
+    expect(tree.children[0].type).toBe("table");
+    tree.children.push({ type: "paragraph", children: [{ type: "text", value: "An edit." }] });
+    // The app logs every line this worker writes: 25 a row closed it (1.6.0).
+    const spies = (["log", "info", "warn", "error"] as const).map((m) =>
+      vi.spyOn(console, m).mockImplementation(() => {}),
+    );
+    try {
+      const laid = ask({
+        id: 2,
+        kind: "live",
+        diskText,
+        editedJson: JSON.stringify(tree),
+        moduleTag: "0123456789abcdef",
+        maxComments: 1000,
+        maxBytes: 10_000_000,
+        hits: false,
+      });
+      expect(laid).toMatchObject({ id: 2, ok: true });
+      expect(spies.flatMap((s) => s.mock.calls)).toEqual([]);
+    } finally {
+      for (const s of spies) s.mockRestore();
+    }
+  });
+
   it("keeps a live job's runs under its token only, and forgets them with the layout", async () => {
     const root = path.resolve(import.meta.dirname, "../../..");
     const module = await WebAssembly.compile(

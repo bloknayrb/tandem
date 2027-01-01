@@ -23,6 +23,8 @@ import type { AnnotationDisplayType } from "./annotation-card-helpers";
 export interface AnnotationTypeGlyph {
   /** Accessible name — becomes the icon's `aria-label` and `title`. */
   label: string;
+  /** What Console's card bar shows where `label` doesn't fit. */
+  short: string;
   /** `<path d>` values, drawn with `stroke="currentColor"`, `fill="none"`. */
   paths: string[];
   /**
@@ -38,12 +40,14 @@ export const ANNOTATION_TYPE_GLYPHS: Record<AnnotationDisplayType, AnnotationTyp
   // Speech bubble — the outbound, Claude-visible annotation.
   comment: {
     label: "Comment",
+    short: "Comment",
     paths: ["M2.5 3.5h11v8h-6l-3 2.5v-2.5h-2z"],
   },
   // Lock over a page — privacy is the whole point of a note, so the glyph
   // leads with it rather than showing yet another sheet of paper.
   note: {
     label: "Private note",
+    short: "Note",
     paths: ["M4 7V5.5a4 4 0 018 0V7", "M3 7h10v6.5H3z"],
   },
   // Rounded swatch. FILLED, not stroked, and it keeps a 1px outline: the four
@@ -53,6 +57,7 @@ export const ANNOTATION_TYPE_GLYPHS: Record<AnnotationDisplayType, AnnotationTyp
   // WCAG 1.4.11's 3:1 then applies to the border, which is built to clear it.
   highlight: {
     label: "Highlight",
+    short: "Highlight",
     paths: ["M2.5 4.5h11v7h-11z"],
     filled: true,
   },
@@ -61,6 +66,7 @@ export const ANNOTATION_TYPE_GLYPHS: Record<AnnotationDisplayType, AnnotationTyp
   // least like the speech bubble.
   replacement: {
     label: "Suggested replacement",
+    short: "Suggestion",
     paths: ["M2 8h7", "M6.5 5l3 3-3 3", "M12.5 3.5v9"],
   },
 };

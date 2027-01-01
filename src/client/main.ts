@@ -8,6 +8,7 @@ import "./actions/scroll-fade.css";
 import "./shell/console-theme.css";
 import "./shell/console-document.css";
 import "./shell/console-slate.css";
+import "./shell/console-popup.css";
 import "./shell/console-windows.css";
 import "./shell/console-keys.css";
 

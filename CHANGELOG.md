@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The Console theme's selection popup has a frame of its own**, with a sweep at the top and the foot like the theme's menus and windows, and its keys are lit blocks in the theme's colors. The box you write a comment in has the same frame. There, **Self** and **Claude** are one rounded pair, without the dots, and **Add** no longer shows its shortcut; Ctrl+Enter still works.
+- **Comment cards in the Console theme have a whole frame.** It runs down the side and sweeps into a foot, and the bar on top is in several colors: the kind of comment, who wrote it, and when. Who and when stay in that bar at any width, and the card's buttons stand in a column at its right edge.
+- **Scrollbars in the Console theme are flat blocks in the theme's colors**, cut into pieces like the rest of the frame. Firefox keeps its thin bar.
+
 ### Fixed
 
 - **Saving a Markdown file no longer breaks a table that holds a picture with a size.** In `![photo\|100](p.png)`, as Obsidian writes it in a table, a save dropped the backslash, and the next one split the row into an extra column. The same happened to a bar in a picture's title, in a link or a picture written by reference, and in a web address.
@@ -18,10 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### What's New
 
 - The "Restart to install" bar no longer goes missing when an update is waiting
-- Saving a Markdown file leaves `[[links]]` and `==highlights==` as you wrote them
+- Saving a Markdown file no longer puts stray backslashes in most `[[links]]` and `==highlights==`
 - Edits Claude makes while you have the Markdown source open are no longer lost
 - Deleting a box or a form field from a `.pmd` no longer costs the file its pages
 - Comments in a `.pmd` find their words again when another program adds lines above them
+- The desktop app no longer closes by itself while Pages shows a large table
 - Claude reads shorter instructions, so a session with Tandem uses less of your plan
 
 ### Added
@@ -35,8 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The desktop app no longer closes without a word while the Pages view shows a `.pmd` with a large table.** Each time the view laid out the file, Tandem logged the same internal warning up to 25 times for every row of every table, and logging that much at once could crash the app. With thousands of rows it could happen seconds after you opened the file. With fewer, the risk grew with each edit. Those warnings are gone.
 - **The "Restart to install" bar no longer goes missing.** Tandem looks for an update as soon as it starts, and could find one before its window was ready to hear about it. The bar then stayed away until the next start, or the next check eight hours later. The window now also asks, so the bar shows, and it comes back after the window reloads. If the update has been withdrawn by the time you click, Tandem says there is nothing newer and the bar goes away; before, the click did nothing.
-- **Saving a Markdown file no longer breaks `[[links]]` and `==highlights==`.** Obsidian and other note apps use both. A save could turn `==text==` at the start of a line into `\==text==` in any Markdown file. In a file with a footnote or a link definition, or a paragraph with a formula, it could also turn `[[Note]]` into `\[[Note]]` and `![[picture.png]]` into `!\[[picture.png]]`. The other app then stopped seeing a highlight, a link, or a picture. Automatic saves did it too, as did Tandem's reading of footnotes. They are now saved as you wrote them. The next save of a file an earlier version changed takes those backslashes out again. It also takes out one you typed yourself to stop a link or a highlight, because Tandem can't tell the two apart. Two cases keep their backslash: `[[Note]]` in a file that also defines `[Note]:` as a link, and a footnote in a file that had unsaved edits when you updated. A bracket you escaped in a footnote, or in one Claude adds, stays escaped where it would otherwise become a link to a definition elsewhere in the file.
+- **Saving a Markdown file no longer breaks most `[[links]]` and `==highlights==`.** Obsidian and other note apps use both. A save could turn `==text==` at the start of a line into `\==text==` in any Markdown file. In a file with a footnote or a link definition, or a paragraph with a formula, it could also turn `[[Note]]` into `\[[Note]]` and `![[picture.png]]` into `!\[[picture.png]]`. The other app then stopped seeing a highlight, a link, or a picture. Automatic saves did it too, as did Tandem's reading of footnotes. They are now saved as you wrote them, except for a few links that a save still changes: one with a footnote mark right after it (`[[Smith 2020]][^1]`), a name that looks like an email or web address (`[[logo@2x.png]]`), and a name between underscores (`[[_Index_]]`). The next save of a file an earlier version changed takes those backslashes out again. It also takes out one you typed yourself to stop a link or a highlight, because Tandem can't tell the two apart. Two cases keep their backslash: `[[Note]]` in a file that also defines `[Note]:` as a link, and a footnote in a file that had unsaved edits when you updated. A bracket you escaped in a footnote, or in one Claude adds, stays escaped where it would otherwise become a link to a definition elsewhere in the file.
 - **Leaving the Markdown source view no longer undoes edits made while it was open.** If Claude edited the document, or you edited it in another window, while you had its Markdown source open, going back to the formatted editor or saving put your copy of the whole text in and took those edits out, with nothing said. Now both sets of changes are kept, and Tandem tells you. Where you both changed the same lines, it shows you both versions with yours in the box, and applies nothing until you have looked. If another program changed the file just before you applied your text, Tandem asks which version to keep instead of writing over it, and you can leave the source view to answer without losing your text.
 - **Deleting a box or a form field from a `.pmd` no longer leaves a file with no pages.** Deleting only the first line of a box (`::: note`) left its closing `:::` behind, and deleting a form field left its answer behind. Either one saved without a word and the file then showed no pages. Save now takes out the closing line, or the answer, and says so. To bring an answer back, put its field back, with undo for example, and save again. A copy of the file from before is kept in Version history too, and restoring it brings the answer back with its field. Where taking out the `:::` would change how the text reads, Tandem leaves it and asks you to delete it. A file that an earlier version already left without pages isn't repaired by itself: delete the leftover `:::` line and save, or, for a deleted form field, put the field back or restore the file from Version history.
 - **An update no longer stops you in the middle of a word.** The window stopped taking input the moment the download finished. It now waits for a short pause in your typing first, for a second and a half at most. This works from the first update after 1.6.1.
