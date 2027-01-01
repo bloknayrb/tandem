@@ -62,19 +62,17 @@ describe("nearBlock", () => {
     expect(nearBlock(flow, 500_000, 96_000)).toEqual([6]);
   });
 
-  it("reaches across a code block's box to its column's right, past its short lines (PR 3027 review 15, finding 1)", () => {
-    const code: PmdPageHits = {
+  it("is not stretched over the gutter by a full-width title further up the page (PR 3027 review 17, finding 2)", () => {
+    const page: PmdPageHits = {
       rows: [
-        [100_000, 72_000, 90_000, 0],
-        [112_000, 72_000, 90_000, 0],
-        // The column's full line, further down the page.
-        [200_000, 72_000, 400_000, 1],
+        [60_000, 72_000, 500_000, 1], // the title, across both columns
+        [300_000, 72_000, 90_000, 0], // the code block's short line, column 1
+        [300_000, 330_000, 520_000, 2], // column 2's line level with it
       ],
-      paths: [[3], [4]],
+      paths: [[3], [1], [7]],
     };
-    expect(nearBlock(code, 300_000, 106_000)).toEqual([3]);
-    // Past the column's reach, as before.
-    expect(nearBlock(code, 20_000, 106_000)).toBeNull();
+    // In the gutter, level with the code: nothing.
+    expect(nearBlock(page, 250_000, 296_000)).toBeNull();
   });
 
   it("skips rows that name no block", () => {

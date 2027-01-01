@@ -419,8 +419,20 @@ export function enterAtTail(state: EditorState, blocks: readonly KeyBlock[]): Tr
   if (!b || !node || !para) return null;
   const after = b.pos + node.nodeSize;
   const tr = state.tr.insert(after, para.create());
+  // In a list item, a new item holding the paragraph and what followed the
+  // heading, as the editor's own Enter there splits it (PR 3027 review 17,
+  // finding 1).
+  const $b = state.doc.resolve(b.pos);
+  const item = $b.depth > 0 ? $b.parent : null;
+  if (item && ITEMS.has(item.type.name)) {
+    tr.split(after, 1, [{ type: item.type }]);
+    return tr.setSelection(TextSelection.near(tr.doc.resolve(after + 3))).scrollIntoView(); // selection-ok: a collapsed caret, after the user's Enter
+  }
   return tr.setSelection(TextSelection.create(tr.doc, after + 1)).scrollIntoView(); // selection-ok: a collapsed caret, after the user's Enter
 }
+
+/** The list items a heading's Enter splits, as `splitListItem` does. */
+const ITEMS = new Set(["listItem", "taskItem"]);
 
 /** The end of a model's last drawn word (its drawn end when it has none). */
 function lastWordEnd(model: ModelBlock): number {

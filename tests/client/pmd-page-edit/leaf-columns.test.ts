@@ -7,6 +7,8 @@ import { getSchema } from "@tiptap/core";
 import { DOMParser, type Node as PmNode } from "@tiptap/pm/model";
 import { describe, expect, it } from "vitest";
 import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensions";
+import { prefixOf } from "../../../src/client/editor/pmd-page-edit/block-ids";
+import { blockKeys } from "../../../src/client/editor/pmd-page-edit/changed-blocks";
 import { PE_FREE } from "../../../src/client/editor/pmd-page-edit/decoration-specs";
 import {
   type AppliedLayout,
@@ -118,5 +120,16 @@ describe("a new item's column", () => {
     // That leaf pages back, the list ending on a later page: the body's
     // column, not a column from pages before (PR 3027 review 15, finding 2).
     expect(columnOfFree(d, layout(d, [0, 1], [0, 4]), 2)).toBeNull();
+  });
+
+  it("is not in a flowing leaf's key, whose decorations never read it (PR 3027 review 17, finding 4)", () => {
+    const a = layout(doc("<p>one</p><p>two</p><p>three</p>"), [0, 1, 2]);
+    const d = doc("<p>one</p><p>twoX</p><p>three</p><p></p>");
+    const leaves = docLeaves(d);
+    const flowing = new Map([[prefixOf(a, 1) as string, leaves[1].pos]]);
+    const keys = blockKeys(d, pairedBlocks(d, a), flowing, [], a);
+    expect(keys.get(leaves[1].pos)?.key).not.toMatch(/(^|;)r/);
+    // A free leaf's still is.
+    expect(keys.get(leaves[3].pos)?.key).toMatch(/(^|;)r/);
   });
 });

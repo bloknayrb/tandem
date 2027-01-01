@@ -365,4 +365,23 @@ describe("what the reader cannot see", () => {
     const at2 = EditorState.create({ doc: d, selection: TextSelection.create(d, 2) });
     expect(enterAtTail(at2, [{ pos: 0, model: tailed }])).toBeNull();
   });
+
+  it("Enter at a list item heading's drawn end starts a new item, as the editor's Enter does (PR 3027 review 17, finding 1)", () => {
+    const full = getSchema(buildSchemaExtensions());
+    const heading = full.node("heading", { level: 2 }, [full.text("Ab {#x}")]);
+    const more = full.node("paragraph", null, [full.text("more")]);
+    const doc = full.node("doc", null, [
+      full.node("bulletList", null, [full.node("listItem", null, [heading, more])]),
+    ]);
+    // list 0, item 1, heading 2; "Ab" ends at 2 + 1 + 2.
+    const state = EditorState.create({ doc, selection: TextSelection.create(doc, 5) });
+    const tr = enterAtTail(state, [{ pos: 2, model: tailed }]);
+    const list = tr?.doc.child(0);
+    expect(list?.childCount).toBe(2);
+    expect(list?.child(0).childCount).toBe(1);
+    expect(list?.child(0).child(0).textContent).toBe("Ab {#x}");
+    expect(list?.child(1).child(0).content.size).toBe(0);
+    expect(list?.child(1).child(1).textContent).toBe("more");
+    expect(tr?.selection.$head.parent).toBe(list?.child(1).child(0));
+  });
 });

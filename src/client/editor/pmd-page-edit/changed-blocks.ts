@@ -15,6 +15,7 @@
 
 import type { Node as PmNode } from "@tiptap/pm/model";
 import type { Mapping, Step } from "@tiptap/pm/transform";
+import { ordinalOf } from "./block-ids.js";
 import { type AppliedLayout, columnWalk, type PairedBlock } from "./layout-decorations.js";
 import { docLeaves } from "./leaves.js";
 
@@ -60,8 +61,15 @@ export function blockKeys(
   for (const [prefix, pos] of flowing) if (!placed.has(prefix)) add(pos, `f${prefix};`);
   for (const pos of collapsed) add(pos, "c;");
   // A shown leaf's column (`columnWalk`), so it is built again when that changes.
+  // A flowing leaf's specs (a prefix with a model) never read it (PR 3027
+  // review 17, finding 4), as `layoutSpecs` builds them.
+  const flows = (prefixes: readonly string[]) =>
+    prefixes.some((p) => {
+      const o = ordinalOf(applied, p);
+      return o !== null && !!applied.models.get(o);
+    });
   columnWalk(doc, applied, paired, flowing, collapsed, (v) => {
-    if (v.paired || v.column === null) return;
+    if (v.paired || v.column === null || flows(v.prefixes)) return;
     add(v.leaf.pos, `r${v.column};${v.sameKind ? "k;" : ""}`);
   });
   const out = new Map<number, BlockKey>();
