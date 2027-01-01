@@ -122,6 +122,20 @@ test("Alt+Enter follows an ordinary link too", async ({ page }) => {
   await expect(editor(page)).toContainText("It rained.");
 });
 
+test("a found word in a link is written in the text's own color, to read on the match's", async ({
+  page,
+}) => {
+  await openEditor(page);
+  const color = (el: Element) => getComputedStyle(el).color;
+  const plain = await page.getByText("The caret rests here.").evaluate(color);
+  expect(await link(page, "what happened").evaluate(color)).not.toBe(plain);
+  await page.keyboard.press("ControlOrMeta+f");
+  await page.getByTestId("find-input").fill("what happened");
+  const found = page.locator(".wikilink.tandem-find-active");
+  await expect(found).toHaveText("what happened");
+  expect(await found.evaluate(color)).toBe(plain);
+});
+
 test("leaves embeds and code as text, and the file as it was", async ({ page }) => {
   await openEditor(page);
   await expect(editor(page)).toContainText("![[picture.png]] and [[Plan]]");

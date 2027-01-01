@@ -132,12 +132,9 @@
 .tandem-editor:where(:not(.pmd-pe-on)) .wikilink-source {
   cursor: text;
 }
-.tandem-editor:where(:not(.pmd-pe-on)) .wikilink .tandem-highlight,
-.tandem-editor:where(:not(.pmd-pe-on)) .wikilink .tandem-find-match,
-.tandem-editor:where(:not(.pmd-pe-on)) .wikilink .tandem-find-active,
-.tandem-editor:where(:not(.pmd-pe-on)) .tandem-highlight .wikilink,
-.tandem-editor:where(:not(.pmd-pe-on)) .tandem-find-match .wikilink,
-.tandem-editor:where(:not(.pmd-pe-on)) .tandem-find-active .wikilink {
+/* One element has both classes: ProseMirror merges the decorations on a piece of text. */
+.tandem-editor:where(:not(.pmd-pe-on))
+  .wikilink:is(.tandem-highlight, .tandem-find-match, .tandem-find-active) {
   color: var(--tandem-fg);
 }
 @media (forced-colors: active) {
