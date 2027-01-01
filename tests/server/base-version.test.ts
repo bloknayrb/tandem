@@ -182,6 +182,7 @@ describe("an attribute change is no edit", () => {
     const again = await restart(id);
     expect(extractText(again.doc)).toContain("Mine.");
     await changeAttributes();
+    await changeAttributes(); // Writable again: only root can write a read-only file.
     expect(readPendingConflict(again.doc)).toBeUndefined();
     await writeQuietly("0riginal.\n");
     await settle();
