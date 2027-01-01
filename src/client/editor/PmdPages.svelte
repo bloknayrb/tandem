@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
-import { onDestroy, tick } from "svelte";
+import { onDestroy, tick, untrack } from "svelte";
 import type * as Y from "yjs";
 import { Y_MAP_DIRTY, Y_MAP_DOCUMENT_META } from "../../shared/constants.js";
 import { commentsExportStem } from "../panels/comments-export.js";
@@ -26,7 +26,13 @@ import { problemPlace } from "../utils/pmd-pages-problem.js";
 import { attachPmdPages, type PmdPagesSession } from "../utils/pmd-pages-session.svelte.js";
 import { exportPmdPdf, type PmdPdfOutcome, pdfOutcomeText } from "../utils/pmd-pdf.js";
 import PmdPagesProblem from "./PmdPagesProblem.svelte";
-import { cssZoom, type EditEnd, editWhyNot, startPageEdit } from "./pmd-page-edit/mode.js";
+import {
+  cssZoom,
+  type EditEnd,
+  editWhyNot,
+  startPageEdit,
+  waitClears,
+} from "./pmd-page-edit/mode.js";
 import {
   editWhyNote,
   NO_HITS_NOTE,
@@ -196,19 +202,22 @@ $effect(() => {
     media?.removeEventListener("change", read);
   };
 });
-// While editing on the page, the last answer stands when the session drops
-// one (a refusal mid-typing): the mode asks for its own layout and retries
-// its own refusals, so it, not this view, decides when to give up.
+// While editing on the page, the last good answer stands when the session
+// drops one (a refusal mid-typing) or gives one that waiting clears (not live,
+// unmerged): the mode asks for its own layout and retries its own refusals,
+// so it, not this view, decides when to give up.
 let keptPages = $state<PmdPages | null>(null);
 let keptFor: PmdPagesSession | null = null;
 $effect(() => {
   const p = pages;
   const s = session;
-  if (p) keptPages = p;
-  else if (mode !== "edit" || s !== keptFor) keptPages = null;
+  const editing = mode === "edit" && s === keptFor && untrack(() => keptPages) !== null;
+  const why = p && editing ? editWhyNot(p, engine, scale, false) : null;
+  if (p && !(why && waitClears(why))) keptPages = p;
+  else if (!p && !editing) keptPages = null;
   keptFor = s;
 });
-const known = $derived(pages ?? keptPages);
+const known = $derived(mode === "edit" ? (keptPages ?? pages) : (pages ?? keptPages));
 // Rule 7's layout time is judged on entering the mode (the button, and the start
 // below the first time it runs), never while editing. $state, so leaving the mode
 // judges it again; the start effect's write changes nothing it reads.
