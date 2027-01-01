@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Click a `[[link]]` in a Markdown file to open the note it names**, as in Obsidian. `[[Note|other words]]` and `[[Folder/Note]]` work too. Tandem looks in your Obsidian folder when the document is inside one, and otherwise in the document's own folder and those below it. If two notes have the same name, it asks which. `Alt+Enter` follows the link at the caret, ordinary links included.
 - **Pick the Console theme's colors in the Tandem menu.** While Console is on, Classic and Slate are listed right under the color schemes. The choice in **Settings → Appearance** is still there.
 
 ### Changed

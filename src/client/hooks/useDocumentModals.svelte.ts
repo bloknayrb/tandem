@@ -1,8 +1,10 @@
 import { canCompareWithBackups } from "../../shared/constants";
 import { canCopyAsPmd } from "../../shared/pmd/copy";
 import type { TandemNotification } from "../../shared/types";
+import type { FoundNotes, NoteMatch } from "../../shared/wikilink";
 import type { CommentsExportSnapshot } from "../panels/comments-export";
 import type { OpenTab } from "../types";
+import { lookUpNote, openNote } from "../utils/follow-note";
 import { PMD_COPY_KIND } from "../utils/pmd-copy";
 
 export interface DocumentModalsDeps {
@@ -20,12 +22,13 @@ type Open =
   | { kind: "version-history"; documentId: string }
   | { kind: "compare"; documentId: string }
   | { kind: "pmd-copy"; documentId: string }
+  | { kind: "note-choice"; documentId: string; target: string; found: FoundNotes }
   | { kind: "comments-export"; documentId: string; snapshot: CommentsExportSnapshot };
 
 /**
  * The windows that belong to one document: Version history (ADR-057 PR 2),
- * Compare with the file on disk (PR 4), Export comments and Save a copy as
- * Portable Markdown. At most one is open. Each is fixed to the document it was opened for, because Claude
+ * Compare with the file on disk (PR 4), Export comments, Save a copy as
+ * Portable Markdown, and which note a `[[link]]` in it means. At most one is open. Each is fixed to the document it was opened for, because Claude
  * switching the active tab must not retarget a restore or change what an
  * approved export says; it closes if that document's tab goes away.
  *
@@ -54,6 +57,11 @@ export function createDocumentModals(deps: DocumentModalsDeps) {
       dedupKey: id,
       timestamp: Date.now(),
     });
+  }
+
+  async function openFound(note: NoteMatch): Promise<void> {
+    const problem = await openNote(note);
+    if (problem) say(`note-link:${note.filePath}`, "warning", problem);
   }
 
   /** Not over another exclusive surface, this module's own included. */
@@ -85,6 +93,10 @@ export function createDocumentModals(deps: DocumentModalsDeps) {
     /** The document a `.pmd` copy is being made of. */
     get pmdCopyTab() {
       return open?.kind === "pmd-copy" ? tab : undefined;
+    },
+    /** The notes a link could mean, and the link. */
+    get noteChoice() {
+      return open?.kind === "note-choice" ? open : null;
     },
     get commentsExport() {
       return open?.kind === "comments-export" ? open.snapshot : null;
@@ -147,6 +159,25 @@ export function createDocumentModals(deps: DocumentModalsDeps) {
         return;
       }
       open = { kind: "pmd-copy", documentId };
+    },
+
+    /**
+     * Follow a `[[link]]` in the document on screen. An answer that comes after
+     * the user has gone to another document, or opened a window, is dropped.
+     */
+    async followNote(documentId: string, target: string): Promise<void> {
+      if (unavailable()) return;
+      const answer = await lookUpNote(documentId, target);
+      if (unavailable() || documentId !== deps.getActiveTabId()) return;
+      if (answer.kind === "one") await openFound(answer.note);
+      else if (answer.kind === "none") say(`note-link:${target}`, "warning", answer.message);
+      else open = { kind: "note-choice", documentId, target, found: answer.found };
+    },
+
+    /** One of the notes offered. */
+    chooseNote(note: NoteMatch): void {
+      open = null;
+      void openFound(note);
     },
 
     /** From the annotations panel and the palette. The active document only. */

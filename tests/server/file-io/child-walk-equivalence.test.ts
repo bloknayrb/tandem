@@ -77,7 +77,7 @@ async function mdDoc(content: string): Promise<Y.Doc> {
   doc.clientID = 1;
   const adapter = getAdapter("md");
   const prepared = await adapter.parse(content);
-  withInternal(doc, () => adapter.apply(doc, prepared, { fileName: "walk.md" }));
+  withInternal(doc, () => adapter.apply(doc, prepared));
   return doc;
 }
 

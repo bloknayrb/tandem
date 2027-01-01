@@ -2146,7 +2146,7 @@ const tutorial = createTutorial(
         onSlashCommandMenuChange={(open) => (slashCommandMenuOpen = open)}
         onFocusChat={focusChat}
         onComposeAnnotation={requestAnnotationComposer}
-        onNotify={(n) => notifications.push(n)}
+        onNotify={(n) => notifications.push(n)} onFollowNote={docModals.followNote}
         removeHighlights={highlightRemoverForTab(activeTab, notifications.push)}
       />
     {/snippet}

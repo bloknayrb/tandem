@@ -1,0 +1,90 @@
+/**
+ * `[[links]]` to a note by its name, as Obsidian and other note apps write
+ * them. They are ordinary text in a Markdown document: the editor draws them as
+ * links and the server looks the name up (`file-io/find-by-name.ts`).
+ */
+
+export interface WikilinkSpan {
+  /** The whole link, brackets included. */
+  from: number;
+  to: number;
+  /** What stands for it on screen: the words after `|`, or else the target. */
+  shownFrom: number;
+  shownTo: number;
+  /** Where the target ends: at the `|` or the closing brackets. */
+  targetTo: number;
+  /** The note it names, trimmed, with any `#heading` left on. */
+  target: string;
+}
+
+/** Nothing in a name can be one of these, and leaving `[` out keeps a run of `[[[[` from being read over and over. */
+const LINK = /(!?)\[\[([^[\]\n|]+)(?:\|([^[\]\n]*))?\]\]/g;
+
+/**
+ * The links in `text`. Left as text: an embed (`![[x]]`), a link to a heading
+ * of the same note (`[[#x]]`), and one with nothing to show or to look for.
+ */
+export function scanWikilinks(text: string): WikilinkSpan[] {
+  if (!text.includes("[[")) return [];
+  const found: WikilinkSpan[] = [];
+  for (const m of text.matchAll(LINK)) {
+    const [whole, bang, target, words] = m;
+    if (bang || noteName(target) === "" || words?.trim() === "") continue;
+    const from = m.index;
+    const to = from + whole.length;
+    const targetFrom = from + 2;
+    const targetTo = targetFrom + target.length;
+    // The spaces at either end are hidden with the brackets.
+    const [shown, at] = words === undefined ? [target, targetFrom] : [words, targetTo + 1];
+    const shownFrom = at + (shown.length - shown.trimStart().length);
+    found.push({
+      from,
+      to,
+      shownFrom,
+      shownTo: shownFrom + shown.trim().length,
+      targetTo,
+      target: target.trim(),
+    });
+  }
+  return found;
+}
+
+/** The note a target names: what comes before a `#heading` or `#^block`. */
+export function noteName(target: string): string {
+  return target.split("#", 1)[0].trim();
+}
+
+/** The longest target looked up. */
+export const MAX_LINK_TARGET = 1024;
+
+/** One file a link could mean. */
+export interface NoteMatch {
+  filePath: string;
+  /** Its path from the folder searched, `/` between names. */
+  shown: string;
+  /** False for a file with that very name that Tandem has no way to show. */
+  opens: boolean;
+}
+
+/** `POST /api/document/find-note`'s answer. */
+export interface FoundNotes {
+  /** The likeliest first. */
+  matches: NoteMatch[];
+  /** The name of the folder searched. */
+  folder: string;
+  /** Only files directly in it were looked at. */
+  topOnly: boolean;
+  /** The search stopped early, or there are more matches than listed. */
+  cut: boolean;
+  /** Some folders could not be looked in. */
+  unread: boolean;
+}
+
+/** Why nothing was looked up. */
+export type FindNoteRefusal =
+  /** The target can't be a note in the folder: a drive, a hidden name, a step out of it. */
+  | "outside"
+  /** The document has no folder Tandem may search. */
+  | "no-folder"
+  /** An earlier search there has not ended. */
+  | "busy";

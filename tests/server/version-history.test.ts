@@ -96,15 +96,15 @@ async function openWithUnsavedEdits(name: string, body: string, edited: string) 
   await fs.writeFile(filePath, body);
   const opened = await openFromDisk(filePath);
   const doc = getOrCreateDocument(opened.documentId);
-  await giveEdits(opened.documentId, edited, name);
+  await giveEdits(opened.documentId, edited);
   return { filePath, id: opened.documentId, doc };
 }
 
-async function giveEdits(id: string, edited: string, name = "doc.md") {
+async function giveEdits(id: string, edited: string) {
   const doc = getOrCreateDocument(id);
   const adapter = getAdapter("md");
   const prepared = await adapter.parse(edited);
-  withMcp(doc, () => adapter.apply(doc, prepared, { fileName: name }));
+  withMcp(doc, () => adapter.apply(doc, prepared));
   markDirty(id);
 }
 

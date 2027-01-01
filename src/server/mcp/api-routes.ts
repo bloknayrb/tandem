@@ -14,6 +14,7 @@ import {
   API_CONVERT,
   API_DIAGNOSTICS,
   API_DOCUMENT_COMPARE,
+  API_DOCUMENT_FIND_NOTE,
   API_DOCUMENT_MAKE_EDITABLE,
   API_DOCUMENT_RAW,
   API_DOCUMENT_RELOAD,
@@ -73,6 +74,7 @@ import { makeDiagnosticsHandler } from "./routes/diagnostics.js";
 import { handleGetDocumentRaw } from "./routes/document-raw.js";
 import { handleReloadFromMarkdown } from "./routes/document-reload.js";
 import { handleResolveExternalConflict } from "./routes/external-conflict.js";
+import { FIND_NOTE_OWN_WINDOW_MESSAGE, makeFindNoteHandler } from "./routes/find-note.js";
 import { makeInfoHandler } from "./routes/info.js";
 import {
   type ActivateLicenseDeps,
@@ -516,6 +518,15 @@ export function registerApiRoutes(
   app.post(API_PMD_COPY_TEXT, mw, copyGate, smallBody, makePmdCopyTextHandler(ownWindow));
   app.options(API_PMD_COPY_OPEN, mw);
   app.post(API_PMD_COPY_OPEN, mw, copyGate, smallBody, makePmdCopyOpenHandler(ownWindow));
+  // The notes a [[link]] could mean: names only, for Tandem's own window.
+  app.options(API_DOCUMENT_FIND_NOTE, mw);
+  app.post(
+    API_DOCUMENT_FIND_NOTE,
+    mw,
+    ownWindowGate(ownWindow, FIND_NOTE_OWN_WINDOW_MESSAGE),
+    smallBody,
+    makeFindNoteHandler(ownWindow),
+  );
   app.options(API_DOCUMENT_RELOAD, mw);
   app.post(API_DOCUMENT_RELOAD, mw, reloadBody, handleReloadFromMarkdown);
   // What a window still held when the server restarted (#2837). Same gates, in the handler.

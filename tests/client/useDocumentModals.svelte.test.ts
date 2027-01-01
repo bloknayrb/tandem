@@ -142,4 +142,68 @@ describe("createDocumentModals", () => {
       "version-history-closed:gone",
     ]);
   });
+
+  describe("following a [[link]]", () => {
+    afterEach(() => vi.unstubAllGlobals());
+    const note = (shown: string) => ({ filePath: `/v/${shown}`, shown, opens: true });
+    /** The lookup answers with `notes`, when `gate` lets it; every open succeeds. */
+    function serve(notes: string[], gate: Promise<void> = Promise.resolve()) {
+      const opened: string[] = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string, init: RequestInit) => {
+          const body = JSON.parse(String(init.body));
+          if (!url.endsWith("/find-note")) {
+            opened.push(body.filePath);
+            return new Response(JSON.stringify({ data: {} }), { status: 200 });
+          }
+          await gate;
+          const matches = notes.map(note);
+          const data = { matches, folder: "v", topOnly: false, cut: false, unread: false };
+          return new Response(JSON.stringify({ data }), { status: 200 });
+        }),
+      );
+      return opened;
+    }
+
+    it("opens the one note, offers several, and says when there is none", async () => {
+      const { modals, push } = setup();
+      let opened = serve(["Note.md"]);
+      await modals.followNote("a", "Note");
+      expect(opened).toEqual(["/v/Note.md"]);
+      opened = serve(["Note.md", "b/Note.md"]);
+      await modals.followNote("a", "Note");
+      expect(opened).toEqual([]);
+      expect(modals.noteChoice?.found.matches).toHaveLength(2);
+      modals.chooseNote(note("b/Note.md"));
+      expect(modals.anyOpen).toBe(false);
+      await vi.waitFor(() => expect(opened).toEqual(["/v/b/Note.md"]));
+      serve([]);
+      await modals.followNote("a", "Gone");
+      expect(push.mock.calls.at(-1)?.[0].message).toContain("no note called “Gone”");
+    });
+
+    it("drops an answer that comes after the user went elsewhere", async () => {
+      const { state, modals, push } = setup();
+      for (const leave of [
+        () => {
+          state.active = "b";
+        },
+        () => {
+          state.active = "a";
+          state.blocked = true;
+        },
+      ]) {
+        let answer = () => {};
+        const opened = serve(["Note.md"], new Promise((r) => (answer = r)));
+        const following = modals.followNote("a", "Note");
+        leave();
+        answer();
+        await following;
+        expect(opened).toEqual([]);
+      }
+      expect(modals.anyOpen).toBe(false);
+      expect(push).not.toHaveBeenCalled();
+    });
+  });
 });

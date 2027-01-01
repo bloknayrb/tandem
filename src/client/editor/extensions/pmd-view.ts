@@ -24,6 +24,7 @@ import { showsMath } from "./math-items";
 import { type Breaks, findBreaks, markerOf, tableOuters } from "./pmd-breaks";
 import { decorateTable, type FormatBudget, laterBuild, MAX_FORMAT_WORK } from "./pmd-table";
 import { imageDecoration, token, widget } from "./pmd-widgets";
+import { showsWikilinks } from "./wikilink-items";
 
 /**
  * Draw a `.pmd` body's PMD constructs over their source (the pmd-render plan).
@@ -631,7 +632,10 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
 
   addProseMirrorPlugins() {
     const isPmd = () => this.options.getFormat() === "pmd";
-    const holds = (view: EditorView) => isPmd() || showsMath(this.options.getFormat(), view.state);
+    const holds = ({ state }: EditorView) => {
+      const format = this.options.getFormat();
+      return isPmd() || showsMath(format, state) || showsWikilinks(format, state);
+    };
     let last: {
       doc: PmNode;
       data: PmdViewData;
@@ -667,8 +671,14 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
         // (the click that moves focus into the editor blurs the control it leaves).
         if (e?.type === "blur" && e.target instanceof Node) return;
         for (const e of RELEASE_EVENTS) window.removeEventListener(e, done, true);
-        if (release === done) release = null;
-        if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(pmdViewKey, { held: false }));
+        const end = () => {
+          if (release === done) release = null;
+          if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(pmdViewKey, { held: false }));
+        };
+        // The click comes after mouseup, and not at all when what was pressed is gone by then.
+        // A press that starts first ends this hold itself.
+        if (e?.type === "mouseup") setTimeout(() => release === done && end(), 0);
+        else end();
       };
       release = done;
       for (const e of RELEASE_EVENTS) window.addEventListener(e, done, true);

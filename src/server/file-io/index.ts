@@ -18,30 +18,9 @@ import { parseLimitError, parseMarkdownTree } from "./md-parse.js";
 import { pmdAdapter } from "./pmd-adapter.js";
 import type { FormatAdapter, Prepared } from "./types.js";
 
-export type { ApplyContext, FormatAdapter, LoadIssue, Prepared } from "./types.js";
+export type { FormatAdapter, LoadIssue, Prepared } from "./types.js";
 
 // -- Adapter implementations (ADR-036 two-phase parse/apply) --
-
-/**
- * Does this markdown contain an Obsidian-style `[[wikilink]]`?
- *
- * Exported so its COST is testable on its own: `loadMarkdown` is seconds-slow
- * on the same pathological input, so a timing assertion around the whole
- * `apply` measures remark rather than this.
- *
- * `[` is EXCLUDED from the negated class, and that is load-bearing rather than
- * tidiness: with `[` admitted, every `[[` start re-scans the rest of the line
- * before failing, so an unterminated `[[` in a long line is quadratic —
- * `"see [[note ".repeat(20000)` measured 3.3 s. This runs synchronously inside
- * the Y.Doc transact on every open AND every file-watcher reload, so that time
- * is a stall of Hocuspocus sync and every other open document. Excluding `[`
- * costs no matches: a wikilink target cannot contain one, so `[[note]]`,
- * `![[image.png]]` and `[[note|alias]]` all still match, at 0.5 ms on that
- * same input.
- */
-export function containsWikilink(content: string): boolean {
-  return /\[\[[^[\]\n]+\]\]/.test(content);
-}
 
 const markdownAdapter: FormatAdapter = {
   async parse(content): Promise<Prepared> {
@@ -63,35 +42,13 @@ const markdownAdapter: FormatAdapter = {
     prepared.tree = await parseMarkdownTree(stripBom(toLf(prepared.content)));
     return prepared;
   },
-  apply(doc, prepared, ctx) {
+  apply(doc, prepared) {
     if (prepared.format !== "md") return [];
     // Never parse here: a null tree is one the size checks refuse, and every
     // caller runs `assertPreparedFits` first. Throwing before any write keeps a
     // caller that forgot from parsing an unbounded document on the main thread.
     if (prepared.tree === null) throw parseLimitError("block-count");
     loadMarkdownTree(doc, prepared.content, prepared.tree);
-    // Obsidian-style vaults are out of scope for v1 (#1753): `[[wikilinks]]`
-    // and `![[embeds]]` have no mdast representation here, so they are plain
-    // text: no link to follow, and a save may escape one. Warn once per file per
-    // open rather than pretending to support them — `notifyIssue`
-    // dedups on `load-other:${dedupSource}`. This is `apply` rather than
-    // `parse` because only `ApplyContext` carries the file name.
-    //
-    // The `a[[i]]` false positive (R indexing, a nested Python list literal,
-    // in prose or inside a fence) is ACCEPTED, not engineered around: the
-    // notification is warn-only, changes no bytes and blocks nothing, whereas
-    // excluding fenced regions would mean a second scanner agreeing with the
-    // parser about fence boundaries.
-    if (containsWikilink(prepared.content)) {
-      return [
-        {
-          message:
-            `${ctx?.fileName ?? "This document"} contains [[wikilinks]]. Tandem reads ` +
-            `them as plain text, not as links. Obsidian-style vaults are not ` +
-            `supported in this release.`,
-        },
-      ];
-    }
     return [];
   },
   save(doc) {

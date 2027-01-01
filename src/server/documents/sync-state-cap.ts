@@ -154,14 +154,14 @@ export function assertPreparedFits(
 }
 
 /** Apply `prepared` to `scratch` the way every reload's swap does, and measure it. */
-function measureApplied(scratch: Y.Doc, prepared: Prepared, fileName: string): number {
+function measureApplied(scratch: Y.Doc, prepared: Prepared): number {
   try {
     withInternal(scratch, () => {
       for (const key of [Y_MAP_AWARENESS, Y_MAP_USER_AWARENESS]) {
         const map = scratch.getMap(key);
         map.forEach((_, k) => map.delete(k));
       }
-      getAdapter(prepared.format).apply(scratch, prepared, { fileName });
+      getAdapter(prepared.format).apply(scratch, prepared);
     });
     return syncStateBytes(scratch);
   } finally {
@@ -175,13 +175,13 @@ function measureApplied(scratch: Y.Doc, prepared: Prepared, fileName: string): n
  * will), the swap's clears and apply, measured. Synchronous, so the caller can
  * place it with no await before the swap it predicts.
  */
-function predictReloadStateBytes(doc: Y.Doc, prepared: Prepared, fileName: string): number {
+function predictReloadStateBytes(doc: Y.Doc, prepared: Prepared): number {
   const scratch = new Y.Doc({ gc: doc.gc });
   withInternal(scratch, () => Y.applyUpdate(scratch, Y.encodeStateAsUpdate(doc)));
   // After the apply: Yjs re-rolls the id of a doc that receives its own
   // client's structs as a remote update.
   scratch.clientID = doc.clientID;
-  return measureApplied(scratch, prepared, fileName);
+  return measureApplied(scratch, prepared);
 }
 
 /**
@@ -190,10 +190,10 @@ function predictReloadStateBytes(doc: Y.Doc, prepared: Prepared, fileName: strin
  */
 export function assertReloadFits(doc: Y.Doc, prepared: Prepared, fileName: string): void {
   assertPreparedFits(prepared, fileName, "reload");
-  const predicted = predictReloadStateBytes(doc, prepared, fileName);
+  const predicted = predictReloadStateBytes(doc, prepared);
   if (predicted <= MAX_DOCUMENT_STATE_BYTES) return;
   // Only on a refusal: is it the content, or the history the content lands on?
-  const alone = measureApplied(new Y.Doc(), prepared, fileName);
+  const alone = measureApplied(new Y.Doc(), prepared);
   throw documentTooLargeError(fileName, predicted, "reload", {
     history: alone <= MAX_DOCUMENT_STATE_BYTES,
   });

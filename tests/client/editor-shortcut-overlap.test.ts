@@ -26,6 +26,7 @@ import { FindReplaceExtension } from "../../src/client/editor/extensions/find-re
 import { MathInputExtension } from "../../src/client/editor/extensions/math-input";
 import { PlaintextBreaksExtension } from "../../src/client/editor/extensions/plaintext-breaks";
 import { PmdMarksExtension } from "../../src/client/editor/extensions/pmd-marks";
+import { WikilinkViewExtension } from "../../src/client/editor/extensions/wikilink-view";
 import { type KeyboardEventLike, matchShortcut } from "../../src/client/hooks/useAppShortcuts";
 import { SRC_FILES } from "../helpers/src-tree.js";
 
@@ -95,6 +96,7 @@ function editorBindings(extra: AnyExtension[] = []): [string, string][] {
       MathInputExtension.configure({ getFormat: () => "md" }),
       PlaintextBreaksExtension.configure({ getFormat: () => "md" }),
       PmdMarksExtension.configure({ getFormat: () => "md" }),
+      WikilinkViewExtension.configure({ getFormat: () => "md" }),
       ...extra,
     ],
   });
@@ -174,6 +176,7 @@ describe("editor and app shortcuts (#2802)", () => {
       "extensions/math-input.ts",
       "extensions/plaintext-breaks.ts",
       "extensions/pmd-marks.ts",
+      "extensions/wikilink-view.ts",
     ]);
   });
 });

@@ -123,6 +123,29 @@
     color: LinkText;
   }
 }
+/* A `[[link]]`, drawn by `extensions/wikilink-view.ts`; its source shows while the caret is in it. */
+.tandem-editor .wikilink {
+  color: var(--tandem-accent-fg-strong);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.tandem-editor .wikilink-source {
+  cursor: text;
+}
+.tandem-editor .wikilink .tandem-highlight,
+.tandem-editor .wikilink .tandem-find-match,
+.tandem-editor .wikilink .tandem-find-active,
+.tandem-editor .tandem-highlight .wikilink,
+.tandem-editor .tandem-find-match .wikilink,
+.tandem-editor .tandem-find-active .wikilink {
+  color: var(--tandem-fg);
+}
+@media (forced-colors: active) {
+  .tandem-editor .wikilink,
+  .tandem-editor .wikilink * {
+    color: LinkText;
+  }
+}
 /* A link whose href the render-time guard REFUSED (#1537). The base
  * `@tiptap/extension-link` renderHTML emits `href=""` for a disallowed scheme,
  * and `a[href]` above matches an empty attribute too — so a refused link kept
@@ -1208,7 +1231,9 @@ body.tandem-reduce-motion .tandem-editor .pmd-id-tag {
 /* No size, but still laid out: comment cards and scrolling ask where a position
    is on screen, and `display: none` has no answer. */
 .tandem-editor .math-hide,
-.tandem-editor .math-hide * {
+.tandem-editor .math-hide *,
+.tandem-editor .wikilink-hide,
+.tandem-editor .wikilink-hide * {
   font-size: 0;
   letter-spacing: 0;
   color: transparent;

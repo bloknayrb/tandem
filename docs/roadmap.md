@@ -95,9 +95,8 @@ Not scheduled, in no order.
 - **Word (`.docx`) files**, and SuperDoc as an engine for them.
 - **Accounts or a sign-in** to use Tandem.
 - **Obsidian's tools for a collection of notes:** graph view, Canvas, Bases, Sync, Publish, and community
-  plugins and themes. The same folder can stay open in Obsidian. Links between notes are planned
-  [above](#notes-from-obsidian-and-links-between-them); until they work, Tandem warns once per open when a
-  `.md` holds a `[[…]]` wikilink (#1827).
+  plugins and themes. The same folder can stay open in Obsidian. Links between notes are
+  [above](#notes-from-obsidian-and-links-between-them).
 - **Several people in one document**, and emoji reactions.
 - **Client-side rollback** after an update ([ADR-043](decisions.md#adr-043-updater--no-rollback-no-in-updater-post-restart-health-probe-v1)).
 

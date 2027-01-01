@@ -31,11 +31,7 @@ export type Prepared =
        * rather than parse on the main thread.
        */
       tree: MarkdownRoot | null;
-      /**
-       * Always empty from `parse` — the md adapter's only warning today is the
-       * `[[wikilink]]` notice (#1753), which is raised from `apply` because
-       * only `ApplyContext` carries the file name to put in the message.
-       */
+      /** Always empty: nothing in a Markdown file needs a warning today. */
       issues: LoadIssue[];
     }
   | {
@@ -75,14 +71,6 @@ export type Prepared =
  * `SAVEABLE_FORMATS`/`canSaveToDisk` whether a format may be written; ask the
  * adapter only how.
  */
-/**
- * Optional apply-time context. Adapters that need source metadata (e.g. the
- * md adapter names the file in its wikilink notice) read it here.
- */
-export interface ApplyContext {
-  fileName?: string;
-}
-
 export interface FormatAdapter {
   /** Async pre-parse — no doc dependency. */
   parse(content: string | Buffer): Promise<Prepared>;
@@ -92,7 +80,7 @@ export interface FormatAdapter {
    * Returns `LoadIssue`s discovered during apply; combine with
    * `prepared.issues` for the full set.
    */
-  apply(doc: Y.Doc, prepared: Prepared, ctx?: ApplyContext): LoadIssue[];
+  apply(doc: Y.Doc, prepared: Prepared): LoadIssue[];
 
   /**
    * Serialize a Y.Doc back to text file content. Optional — formats that
