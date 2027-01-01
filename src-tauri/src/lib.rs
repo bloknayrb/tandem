@@ -31,6 +31,7 @@ macro_rules! sidecar_url {
 #[cfg(target_os = "linux")]
 mod appimage;
 mod autostart;
+mod available_update;
 // Tandem's own HKCU-only start-at-login registration (#2160); on every other
 // platform `autostart.rs` uses `tauri-plugin-autostart`.
 #[cfg(target_os = "windows")]
@@ -1745,6 +1746,7 @@ pub fn run() {
             desktop_acp_token::get_desktop_acp_token,
             startup_rejection::get_startup_rejection,
             pending_update::get_pending_update_hint,
+            available_update::get_available_update,
             check_for_update_now,
             comments_export::save_comments_export,
             comments_export::save_pdf_export,
@@ -2488,6 +2490,10 @@ async fn build_updater(app: &tauri::AppHandle) -> Result<UpdateOutcome, String> 
             // bytes (the #1416 trap recorded at :200). This is the fail-closed
             // state on an unattended 8-hourly path.
             log::warn!("No update manifest served: {}", reason.code());
+            // The other reason is a server that did not answer, which says nothing.
+            if reason == WithheldReason::NoEntitlement {
+                available_update::forget();
+            }
             Ok(UpdateOutcome::Withheld(reason))
         }
     }
@@ -2533,6 +2539,7 @@ async fn check_for_update(app: &tauri::AppHandle, manual: bool) {
         Ok(Some(update)) => update,
         Ok(None) => {
             log::info!("No update available");
+            available_update::forget();
             if manual {
                 // A lapsed entitlement arrives here as `Ok(None)`: the Worker
                 // answers 204 and the updater reports "nothing newer". Telling
@@ -2573,25 +2580,12 @@ async fn check_for_update(app: &tauri::AppHandle, manual: bool) {
     // The "Restart to install" CTA invokes `install_update` to kick off the
     // download+install flow below. Manual checks (tray menu) keep the dialog so
     // the user gets immediate feedback on their explicit action.
-    if !manual {
-        match app.emit(
-            "tandem://update-available",
-            serde_json::json!({ "version": version }),
-        ) {
-            Ok(()) => return,
-            Err(e) => {
-                // Emit failure leaves the banner with no signal to render
-                // against, so the user would see nothing for a known-available
-                // update. Fall through to the native dialog as a visible
-                // fallback — the same one the manual-check path uses below.
-                // Security note: `update.version` is signature-verified by
-                // tauri-plugin-updater before reaching this point, so it's
-                // safe to display.
-                log::warn!("Failed to emit update-available event: {e}; falling back to dialog");
-            }
-        }
+    if !manual && available_update::announce(app, &version) {
+        return;
     }
-
+    // A manual check, or the window could not be told: a known update must not
+    // go unseen, so the native dialog shows it. Security note: the updater has
+    // parsed `update.version` as a semver, so it's safe to display.
     if !show_update_available_dialog(app, &version) {
         log::info!("User declined update to v{version}");
         return;
@@ -2636,7 +2630,7 @@ async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
         .check()
         .await
         .map_err(|e| format!("Update check failed: {e}"))?
-        .ok_or_else(|| "No update available".to_string())?;
+        .ok_or_else(available_update::not_there_any_more)?;
     // The banner was raised by an earlier check, but this is a fresh `Update`,
     // so the guard runs again on the one actually installed (#2687). The
     // dialog fires here for the same reason as `UpdateOutcome::Withheld`'s:
@@ -2744,7 +2738,7 @@ async fn perform_install(
             // clears it.
             //
             // Since #1808 the stop-and-wait (up to 15 s), and since #2868 the
-            // window's answer (up to 5 s), sit BETWEEN this write and
+            // window's answer (up to 6.5 s), sit BETWEEN this write and
             // `install(bytes)`. A process death in that gap strands a
             // marker exactly as a death during `install` does today; narrowing
             // the marker to just before `install` would change #1118's

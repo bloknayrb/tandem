@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { parseChannelShimArgs, parseTargetArgs, TARGET_LIST } from "../../src/cli/setup.js";
@@ -35,10 +36,40 @@ describe("parseTargetArgs", () => {
     expect(unknown).toEqual([""]);
   });
 
-  it("ignores `--target` without `=` entirely (neither valid nor unknown)", () => {
-    const { targets, unknown } = parseTargetArgs(["--target", "claude-code"]);
-    expect(targets).toEqual([]);
-    expect(unknown).toEqual([]);
+  // Read as no filter, it wrote to every client found.
+  it("takes the name after a space too", () => {
+    expect(parseTargetArgs(["--target", "codex", "--apply", "--target", "claude-cod"])).toEqual({
+      targets: ["codex"],
+      unknown: ["claude-cod"],
+      unexpected: [],
+    });
+  });
+
+  it("treats `--target` with no name after it as an unknown, and keeps the flag that follows", () => {
+    expect(parseTargetArgs(["--apply", "--target"]).unknown).toEqual([""]);
+    expect(parseTargetArgs(["--target", "--aply"])).toEqual({
+      targets: [],
+      unknown: [""],
+      unexpected: ["--aply"],
+    });
+  });
+
+  it("reports every other argument it doesn't know, so that nothing is written", () => {
+    const { unexpected } = parseTargetArgs(["--apply", "--targets=codex", "codex", "-target"]);
+    expect(unexpected).toEqual(["--targets=codex", "codex", "-target"]);
+  });
+
+  it("knows every flag that `tandem --help` and docs/cli.md give for setup", () => {
+    // In --help the description starts after a gap; in the docs, in the next cell.
+    const help = readFileSync("src/cli/index.ts", "utf8").match(
+      /^ {2}tandem setup .*?(?= {3}|$)/gm,
+    );
+    const docs = readFileSync("docs/cli.md", "utf8").match(/^\| `--[^`]+`/gm);
+    for (const lines of [help, docs]) {
+      const flags = lines?.join(" ").match(/--[a-z][a-z-]*/g) ?? [];
+      expect(flags).toContain("--with-opencode-wake");
+      expect(parseTargetArgs(flags).unexpected).toEqual([]);
+    }
   });
 
   // The two error messages kept their own list, and it missed Codex.

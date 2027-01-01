@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The "Restart to install" bar no longer goes missing.** Tandem looks for an update as soon as it starts, and could find one before its window was ready to hear about it. The bar then stayed away until the next start, or the next check eight hours later. The window now also asks, so the bar shows, and it comes back after the window reloads.
+- **What you are typing when an update is about to install is kept.** The window stopped taking input the moment the download finished, even in the middle of a word. It now waits for a short pause in your typing first, for a second and a half at most.
+- **`tandem setup --apply --target codex` sets up only Codex.** With a space instead of `=`, the name was ignored and every app found was set up. Both forms work now. If `tandem setup` gets an argument it doesn't know, it says which one, changes nothing, and exits with code 1.
+- **Undoing everything in a new document and then redoing it no longer leaves an empty line at the top.**
+
 ## [1.6.0] - 2026-12-31
 
 ### What's New

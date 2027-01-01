@@ -31,6 +31,11 @@ let acknowledge = () => {};
 
 const stopping = (attempt: number) =>
   handlers.get("tandem://update-stopping")?.({ payload: attempt });
+/** The same, with nobody typing: the grace is over and the keys are stopped. */
+async function stopped(attempt: number) {
+  stopping(attempt);
+  await vi.advanceTimersByTimeAsync(400);
+}
 const failed = () => handlers.get("tandem://update-failed")?.();
 const type = () =>
   withBrowser(ydoc, () =>
@@ -81,7 +86,7 @@ afterEach(() => {
 describe("update lock", () => {
   it("answers only once the server has what was typed", async () => {
     type();
-    stopping(7);
+    await stopped(7);
     await vi.advanceTimersByTimeAsync(1000);
     expect(ready).not.toHaveBeenCalled();
     acknowledge();
@@ -94,7 +99,7 @@ describe("update lock", () => {
     reported.risk = new Promise<void>((resolve) => {
       arrived = resolve;
     });
-    stopping(8);
+    await stopped(8);
     await vi.advanceTimersByTimeAsync(1000);
     expect(ready).not.toHaveBeenCalled();
     arrived();
@@ -103,13 +108,13 @@ describe("update lock", () => {
 
     reported.risk = new Promise(() => {});
     stopping(9);
-    await vi.advanceTimersByTimeAsync(3100);
+    await vi.advanceTimersByTimeAsync(4600);
     expect(ready).toHaveBeenCalledWith({ attempt: 9, synced: true });
     reported.risk = Promise.resolve();
   });
 
   it("waits for what the editor reads just after the keys stop", async () => {
-    stopping(1);
+    await stopped(1);
     setTimeout(type, 25); // ProseMirror's last read of an input-method composition
     await vi.advanceTimersByTimeAsync(500);
     expect(ready).not.toHaveBeenCalled();
@@ -120,16 +125,16 @@ describe("update lock", () => {
 
   it("says so after three seconds without the server", async () => {
     type();
-    stopping(2);
+    await stopped(2);
     await vi.advanceTimersByTimeAsync(2900);
     expect(ready).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(200);
     expect(ready.mock.calls).toEqual([[{ attempt: 2, synced: false }]]);
   });
 
-  it("stops keys at once and other input after the settle, until a failed install", async () => {
+  it("stops keys and, after the settle, other input, until a failed install", async () => {
     expect(reaches(input("keydown"))).toBe(true);
-    stopping(3);
+    await stopped(3);
     expect(reaches(input("keydown"))).toBe(false);
     expect(reaches(input("beforeinput"))).toBe(true);
     await vi.advanceTimersByTimeAsync(100);
@@ -144,13 +149,83 @@ describe("update lock", () => {
       expect(reaches(input(name)), name).toBe(true);
   });
 
+  /** Types a key every `every` ms for `ms`; returns how many the page got. */
+  async function typing(ms: number, every = 100): Promise<number> {
+    let got = 0;
+    for (let t = 0; t < ms; t += every) {
+      if (reaches(input("keydown"))) got++;
+      await vi.advanceTimersByTimeAsync(every);
+    }
+    return got;
+  }
+
+  it("lets the word being typed be finished, then locks at the first pause", async () => {
+    stopping(10);
+    expect(await typing(900)).toBe(9);
+    expect(isUpdateInstalling()).toBe(false);
+    await vi.advanceTimersByTimeAsync(350);
+    expect(isUpdateInstalling()).toBe(true);
+    expect(reaches(input("keydown"))).toBe(false);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(ready.mock.calls).toEqual([[{ attempt: 10, synced: true }]]);
+  });
+
+  it("locks after a second and a half of typing without a pause", async () => {
+    stopping(11);
+    expect(await typing(3000)).toBe(15);
+    expect(ready.mock.calls).toEqual([[{ attempt: 11, synced: true }]]);
+  });
+
+  it("takes no pause from a window too busy to read its keys", async () => {
+    stopping(12);
+    await vi.advanceTimersByTimeAsync(50);
+    // One turn of the event loop that took 600 ms, with a key waiting behind it.
+    const late = performance.now() + 600;
+    vi.spyOn(performance, "now").mockReturnValue(late);
+    await vi.advanceTimersByTimeAsync(25);
+    expect(isUpdateInstalling()).toBe(false);
+    expect(reaches(input("keydown"))).toBe(true);
+    vi.restoreAllMocks();
+  });
+
+  it("does not wait for a hidden window", async () => {
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    stopping(13);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(isUpdateInstalling()).toBe(true);
+    hidden.mockRestore();
+  });
+
+  it("does not lock when the install failed before the pause", async () => {
+    stopping(14);
+    await vi.advanceTimersByTimeAsync(100);
+    failed();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(isUpdateInstalling()).toBe(false);
+    expect(ready).not.toHaveBeenCalled();
+  });
+
+  // The desktop side installs when no answer has come, whatever it would have been.
+  it("answers two seconds before the desktop side stops waiting", () => {
+    const limit = (file: string, pattern: RegExp) =>
+      Number(pattern.exec(readFileSync(file, "utf8"))?.[1].replace("_", ""));
+    const client = "src/client/updates/update-lock.svelte.ts";
+    const window =
+      limit(client, /SEND_LIMIT_MS = (\d+);/) + limit(client, /GRACE_LIMIT_MS = (\d+);/);
+    const desktop = limit(
+      "src-tauri/src/update_window.rs",
+      /READY_LIMIT: Duration = Duration::from_millis\(([\d_]+)\)/,
+    );
+    expect(desktop - window).toBeGreaterThanOrEqual(2000);
+  });
+
   it("does not lock again or answer when the install failed while it settled", async () => {
-    stopping(4);
+    await stopped(4);
     failed();
     await vi.advanceTimersByTimeAsync(5000);
     expect(isEditingFrozen()).toBe(false);
     expect(ready).not.toHaveBeenCalled();
-    stopping(5);
+    await stopped(5);
     await vi.advanceTimersByTimeAsync(100);
     expect(ready.mock.calls).toEqual([[{ attempt: 5, synced: true }]]);
   });
@@ -158,7 +233,7 @@ describe("update lock", () => {
   it("stays locked when the answer cannot be sent", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     ready.mockRejectedValueOnce(new Error("no"));
-    stopping(6);
+    await stopped(6);
     await vi.advanceTimersByTimeAsync(100);
     expect(isEditingFrozen()).toBe(true);
   });
@@ -169,7 +244,7 @@ describe("update lock", () => {
       content: "<p>kept</p>",
     });
     editor.commands.insertContentAt(1, "a");
-    stopping(8);
+    await stopped(8);
     await vi.advanceTimersByTimeAsync(100);
     editor.commands.insertContentAt(1, "b");
     expect(editor.getText()).toBe("akept");
@@ -186,7 +261,7 @@ describe("update lock", () => {
     const text = document.body.appendChild(document.createElement("textarea"));
     text.focus();
     expect(queryByTestId("update-lock")).toBeNull();
-    stopping(9);
+    await stopped(9);
     flushSync();
     const dialog = queryByTestId("update-lock") as HTMLDialogElement;
     expect(dialog.open).toBe(true);

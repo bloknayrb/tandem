@@ -5,7 +5,8 @@ import { isTauriRuntime } from "@client/tauri/runtime.js";
  * `createUpdateAvailable` (Unit 10, PR #675).
  *
  * Both hooks need to:
- *   1. Subscribe to the Tauri `tandem://update-available` event.
+ *   1. Subscribe to the Tauri `tandem://update-available` event, and ask once for
+ *      an update announced before this window listened.
  *   2. Track the latest reported version reactively.
  *   3. Read/write the same `tandem:updater-dismissed-v{version}` localStorage
  *      key so that "dismiss the banner" and "open settings to ack the dot" are
@@ -30,6 +31,9 @@ import { isTauriRuntime } from "@client/tauri/runtime.js";
  *     immediately.
  */
 export const UPDATE_AVAILABLE_EVENT = "tandem://update-available";
+
+/** The shell keeps what it announced (`src-tauri/src/available_update.rs`). */
+const GET_COMMAND = "get_available_update";
 
 const DISMISS_KEY_PREFIX = "tandem:updater-dismissed-v";
 
@@ -82,6 +86,15 @@ let cancelled = false;
 // keep the module-singleton clean across tests.
 let pending = 0;
 
+function offer(next: string | null | undefined): void {
+  if (!next) return;
+  version = next;
+  // A new version supersedes any previous in-memory ack. Persisted
+  // per-version dismissals (localStorage) are still checked by the
+  // consumer-side `showDot`/`showBanner` getters.
+  if (acknowledgedFor !== next) acknowledgedFor = null;
+}
+
 /** Reads `refCount` through a function indirection so TypeScript does not
  * narrow its value across the outer `=== 1` check in the closure below. */
 function getRefCount(): number {
@@ -125,33 +138,39 @@ export function subscribeToUpdaterChannel(): () => void {
   if (refCount === 1 && isTauriRuntime()) {
     cancelled = false;
     const myToken = ++pending;
+    // What the event said is newer than an answer asked for before it.
+    let told = false;
+    // A later subscribe superseded us, full teardown cancelled us, or the
+    // ref-count dropped to 0 via test reset. Read through `getRefCount()` to
+    // defeat TS narrowing of `refCount` from the outer `=== 1` check.
+    const gone = () => cancelled || myToken !== pending || getRefCount() === 0;
     (async () => {
       try {
         const { listen } = await import("@tauri-apps/api/event");
-        // Pre-listen bail: a later subscribe superseded us, full teardown
-        // cancelled us, or the ref-count dropped to 0 via test reset.
-        // Read through `getRefCount()` to defeat TS narrowing of `refCount`
-        // from the outer `=== 1` check.
-        if (cancelled || myToken !== pending || getRefCount() === 0) return;
+        if (gone()) return;
         const off = await listen<{ version: string }>(UPDATE_AVAILABLE_EVENT, (event) => {
-          const next = event.payload?.version ?? null;
-          if (!next) return;
-          version = next;
-          // A new version supersedes any previous in-memory ack. Persisted
-          // per-version dismissals (localStorage) are still checked by the
-          // consumer-side `showDot`/`showBanner` getters.
-          if (acknowledgedFor !== next) acknowledgedFor = null;
+          told = true;
+          offer(event.payload?.version);
         });
         // Re-check after listen() resolves: a later subscribe may have
         // superseded us, or an unsubscribe may have cancelled us. Tear down
         // immediately to avoid leaking a listener.
-        if (cancelled || myToken !== pending || getRefCount() === 0) {
+        if (gone()) {
           off();
           return;
         }
         unlisten = off;
       } catch (err) {
         console.warn("[useUpdaterChannel] listen() failed:", err);
+      }
+      // After the listener, not beside it: an update found between the two
+      // would be missed by both. Also when it failed, as this is then all there is.
+      try {
+        const { invoke } = await import("@tauri-apps/api/core");
+        const known = await invoke<string | null>(GET_COMMAND);
+        if (!gone() && !told) offer(known);
+      } catch (err) {
+        console.warn("[useUpdaterChannel] could not ask for a known update:", err);
       }
     })();
   }

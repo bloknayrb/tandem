@@ -1073,6 +1073,8 @@ Install flow:
 
 ```
 Auto-check → tandem://update-available banner → "Restart to install"
+  (the version is kept in available_update.rs as well, because Tauri drops an event
+   nobody listens to: the window asks for it with get_available_update once it listens)
   (manual/tray check instead shows a native Ok/Cancel dialog)
     → ShuttingDownGuard::try_acquire() — a second concurrent install is refused
       with a native "Update In Progress" dialog, never a bare return: the
@@ -1192,7 +1194,7 @@ Detailed file-level listing for navigating the codebase. For architectural conte
 - `documents/direct-edits.ts`, `mcp/direct-edit-recording.ts`, `shared/direct-edits/` -- "Review the AI's direct edits": while the setting is on (CTRL_ROOM `userAwareness.reviewDirectEdits`), `tandem_edit`, `tandem_editList` and `tandem_appendContent` record what they replaced in `Y.Map('directEdits')`, one record per region, overlapping edits merged. `shared/direct-edits/locate.ts` finds a record again, and finds it only where the content still equals what the AI left: **a live Yjs anchor is never taken as proof of that**. No tool, event or channel reads the map. `documents/review-choice.ts` saves the setting when it changes
 - `client/editor/direct-edits/` -- the other half: `review.ts` (stepping, keep, put back, undo; the records ride on the Yjs undo step), `put-back.ts` (the one ProseMirror transaction), `colors.ts`, `DirectEditsBar.svelte`; the marks are `client/editor/extensions/direct-edit-marks.ts`
 - `documents/attribution.ts`, `documents/closed-attribution.ts` -- carry the AI's colors and waiting edits over a content swap, and over closing a tab (#1517, `sessions/closed/<docHash>.json`: per-line hashes, never the file's text, plus the waiting edits)
-- `client/editor/text-undo-manager.ts` -- the editor's undo and redo: Yjs's undo manager with its two steps rewritten, because Yjs loses text when something an undo brought back is edited again. `client/editor/extensions/collaboration.ts` -- the one place the editor is bound to its Y.Doc, with that manager
+- `client/editor/text-undo-manager.ts` -- the editor's undo and redo: Yjs's undo manager with its two steps rewritten, because Yjs loses text when something an undo brought back is edited again. `client/editor/extensions/collaboration.ts` -- the one place the editor is bound to its Y.Doc, with that manager; it also keeps y-tiptap from writing a paragraph into an empty document before the user has edited it
 - `client/editor/extensions/frontmatter-guard.ts` -- keeps front matter valid, first and whole through every edit; `frontmatter-view.ts` -- hides its source while the properties list shows. `client/editor/properties/` -- that list, above the editor: `PropertiesPanel.svelte` and its rows, and `properties-source.ts`, which reads the YAML and edits it in place (the `yaml` package, loaded on first use)
 - `documents/closed-file-anchors.ts` -- puts the comments of a file that was closed back on their words when it is opened again, by the reload remap's line diff; `annotations/anchor-text.ts` -- the text and places the annotation file keeps for that (`anchors`)
 - `documents/stale-session-anchors.ts` -- finds the older text to move them by when an outdated session is dropped, or its file was last read by an older version (model revision bump)
@@ -1327,6 +1329,7 @@ Detailed file-level listing for navigating the codebase. For architectural conte
 - `src/cowork_cleanup.rs`, `cowork_workspace_scan.rs`, `cowork_meta.rs`, `cowork_atomic_json.rs` -- What the uninstall scrub needs to undo the Cowork setup of v0.28.0 and earlier: find each workspace behind the path guard (ADR-044), take Tandem's entries out of its three registry files, delete `cowork-meta.json`. They only remove; the setup itself is gone ([ADR-062](decisions.md#adr-062-tandems-cowork-setup-is-removed), pinned by `tests/build/no-cowork-setup.test.ts`)
 - `src/native_theme.rs` -- Native theme application and the app-mode decisions behind it (Unit 11c)
 - `src/open_candidate.rs` -- `ScreenedOpenPath` and the shared validator for argv and macOS `RunEvent::Opened` (#1415)
+- `src/available_update.rs` -- The update the last check found, kept so that a window that missed `tandem://update-available`, or was reloaded since, can ask for it (`get_available_update`). Forgotten when a check finds nothing for this device, not when a check fails
 - `src/pending_update.rs` -- The post-update marker and its hint surface (#1118, Unit 11a)
 - `src/os_floor.rs` -- The updater's macOS floor guard (#2687): reads `minimum_macos` from the update manifest, compares it with the running macOS, and refuses (fail closed) in both `check_for_update` and `install_update` before anything is downloaded
 - `src/health_body.rs` -- Reads the sidecar's `/health` answer: its `pid`, whether it is an older Tandem's, and a size cap
