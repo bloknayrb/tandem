@@ -214,7 +214,7 @@ const counted = (count: number, one: string, many: string) => (count === 1 ? one
 const COPY = "The file from before is in Version history.";
 /** The answers are then in the app's memory alone. */
 const NO_COPY =
-  "No backup copy of the file from before could be kept, so do that now if you need the answers.";
+  "No backup copy of the file from before could be kept, so they can only come back while this file stays open here.";
 
 const NOTICE_TEXT: { [K in Told["kind"]]: (n: NoticeOf<K>) => string } = {
   "signature-kept": () => "The file's signature no longer matches the edited text.",
@@ -332,7 +332,7 @@ async function merge(
 function removedNews(payload: Merged, copy: SnapshotOutcome): string[] {
   const told = describePmdNotices(payload.notices.filter((n) => n.kind === "answers-removed"));
   if (told.length === 0) return told;
-  return [...told, copy === "failed" || copy === "skipped-size-cap" ? NO_COPY : COPY];
+  return [...told, copy === "written" || copy === "skipped-identical" ? COPY : NO_COPY];
 }
 
 /**

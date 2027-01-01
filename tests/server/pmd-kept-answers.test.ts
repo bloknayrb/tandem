@@ -175,7 +175,8 @@ describe("a form answer whose field was deleted", () => {
     const said = await f.save();
     await fs.rm(root);
     expect(form(await f.read())).toBe("city: Oslo-secret\n");
-    expect(said).toContain("No backup copy of the file from before could be kept");
+    expect(said).toContain("they can only come back while this file stays open here");
+    expect(said).not.toContain("Version history");
   });
 
   it("is let go by a reload, and by closing the file", async () => {
