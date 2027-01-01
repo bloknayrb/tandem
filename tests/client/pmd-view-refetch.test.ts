@@ -12,8 +12,10 @@ import type { OpenTab } from "../../src/client/types";
 import {
   Y_MAP_DIRTY,
   Y_MAP_DOCUMENT_META,
+  Y_MAP_EXTERNAL_CONFLICT,
   Y_MAP_SAVED_AT_VERSION,
 } from "../../src/shared/constants";
+import { withReload } from "../../src/shared/origins";
 import EditorTabHarness from "./fixtures/EditorTabHarness.svelte";
 
 const replies: ((answer: string) => void)[] = [];
@@ -37,7 +39,7 @@ function setup(format = "pmd") {
   text.insert(0, "Name: ", {});
   text.insert(6, ":field{name=who}", { rawMarkdown: {} });
   p.insert(0, [text]);
-  ydoc.getXmlFragment("default").insert(0, [p]);
+  withReload(ydoc, () => ydoc.getXmlFragment("default").insert(0, [p]));
   const provider = {
     synced: true,
     document: ydoc,
@@ -57,11 +59,13 @@ function setup(format = "pmd") {
     provider,
   };
   const view = render(EditorTabHarness, { tab, onEditorReady: () => {} });
-  const meta = ydoc.getMap(Y_MAP_DOCUMENT_META);
+  // As the server's writes arrive here.
+  const set = (key: string, value: unknown) =>
+    withReload(ydoc, () => ydoc.getMap(Y_MAP_DOCUMENT_META).set(key, value));
   return {
     unmount: view.unmount,
-    meta,
-    stamp: (at: number) => meta.set(Y_MAP_SAVED_AT_VERSION, at),
+    stamp: (at: number) => set(Y_MAP_SAVED_AT_VERSION, at),
+    set,
     answer: async (i: number, who: string) => {
       replies[i](who);
       await new Promise((r) => setTimeout(r, 0));
@@ -88,11 +92,14 @@ describe("the .pmd view follows the file", () => {
     t.stamp(2);
     t.stamp(2);
     expect(replies).toHaveLength(3);
-    t.meta.set(Y_MAP_DIRTY, true);
+    t.set(Y_MAP_DIRTY, true);
     expect(replies).toHaveLength(3);
+    // The file changed under unsaved edits: nothing is reloaded, and only this is set.
+    t.set(Y_MAP_EXTERNAL_CONFLICT, { kind: "external-edit" });
+    expect(replies).toHaveLength(4);
     t.unmount();
     t.stamp(3);
-    expect(replies).toHaveLength(3);
+    expect(replies).toHaveLength(4);
     const md = setup("md");
     md.stamp(2);
     expect(replies).toHaveLength(0);

@@ -12,7 +12,9 @@
  * tightly nested asterisks (`***a**b**c***`) differently, and there some come
  * back as text, as does what is nested deeper than a `.pmd` can hold.
  */
+import type { Code, Nodes } from "mdast";
 import { stripBom, toLf } from "../line-endings.js";
+import { mdParser } from "../md-parser.js";
 import { MARKER_PREFIX, serializeContainer } from "./container.js";
 
 /**
@@ -39,73 +41,97 @@ export function escapePmdMarks(s: string, before: string, inHeading: boolean): s
   return inHeading ? out.replace(/\\[\s\S]|\{/g, (m) => (m === "{" ? "\\{" : m)) : out;
 }
 
-/** A code block's first line. Three backticks with another further on are code in a line of text. */
-const FENCE = /^(`{3,}(?=[^`]*$)|~{3,})/;
-/** The quote marks, list marks and indentation before a line's own text. */
-const CONTAINERS = /^(?:[ \t]|>|[-+*] |\d{1,9}[.)] )*/;
-/** The line under a table's first row. */
-const TABLE_RULE = /^\|(?:[ \t]*:?-+:?[ \t]*\|)+[ \t]*$/;
-const CODE_SPAN = /(?<![`\\])(`+)(?!`)(.+?)(?<!`)\1(?!`)/g;
+interface Edit {
+  from: number;
+  to: number;
+  text: string;
+}
 
 /**
  * Code with a `|` in a table cell, as the text a save would make of it: the
  * `.pmd` reader takes no escaped bar inside code, and would read the whole
- * table as text. Spaces at its ends are spelled out, or a cell would lose them.
+ * table as text. Spaces at its ends are spelled out, or the cell would lose them.
  */
-function barredCodeAsText(row: string): string {
-  if (!row.includes("\\|")) return row;
-  return row.replace(CODE_SPAN, (span, _ticks, code: string) => {
-    if (!code.includes("\\|")) return span;
-    return code
-      .replace(/^ (.*) $/, "$1")
-      .replace(/\\\||[!-/:-@[-`{-~]/g, (c) => (c === "\\|" ? c : `\\${c}`))
-      .replace(/^ +| +$/g, (spaces) => "&#32;".repeat(spaces.length));
-  });
+const codeAsText = (code: string): string =>
+  code
+    .replace(/[!-/:-@[-`{-~]/g, "\\$&")
+    .replace(/^ +| +$/g, (spaces) => "&#32;".repeat(spaces.length));
+
+/** Where each line of `text` starts. */
+function lineStarts(text: string): number[] {
+  const starts = [0];
+  for (let at = text.indexOf("\n"); at !== -1; at = text.indexOf("\n", at + 1)) starts.push(at + 1);
+  return starts;
 }
 
-/** A line of a code block, `inset` being what stands before each of them. */
-function codeLine(line: string, inset: string): string {
-  const at = line.startsWith(inset) ? inset.length : 0;
-  // The reader takes a backslash off a marker in code that has any.
-  return /^\\*%PMD:/.test(line.slice(at)) ? `${line.slice(0, at)}\\${line.slice(at)}` : line;
-}
-
-/** A backup's lines, with what the `.pmd` reader takes otherwise than the Markdown one put its way. */
-function linesForPmd(markdown: string): string[] {
-  const lines = markdown.split("\n");
-  const own = (line = "") => line.replace(CONTAINERS, "");
-  let fence = "";
-  let inset = "";
-  let inTable = false;
-  return lines.map((line, i) => {
-    const text = own(line);
-    const run = FENCE.exec(text)?.[1] ?? "";
-    if (fence !== "") {
-      if (run.startsWith(fence) && text.trim() === run) fence = "";
-      return codeLine(line, inset);
+/** A backslash before each line of a code block that the `.pmd` reader takes one off. */
+function guardCode(text: string, starts: readonly number[], node: Code, edits: Edit[]): void {
+  if (!node.position) return;
+  const { start, end } = node.position;
+  const first = starts[start.line - 1];
+  // A list's mark stands on its first line only, a quote's on each.
+  const inset = text.slice(first, first + start.column - 1).replace(/[^>\s]/g, " ");
+  for (let line = start.line; line < end.line; line++) {
+    const from = starts[line] + (text.startsWith(inset, starts[line]) ? inset.length : 0);
+    const stop = text.indexOf("\n", from);
+    if (/^\\*%PMD:/.test(text.slice(from, stop === -1 ? undefined : stop))) {
+      edits.push({ from, to: from, text: "\\" });
     }
-    fence = run;
-    // A list's mark stands on its first line only, a quote's on each.
-    inset = line.slice(0, line.length - text.length).replace(/[^>\s]/g, " ");
-    inTable = text.startsWith("|") && (inTable || TABLE_RULE.test(own(lines[i + 1])));
-    // No line of a body may start with the marker. The reader takes the backslash off.
-    if (line.startsWith(MARKER_PREFIX)) return `\\${line}`;
-    return inTable ? barredCodeAsText(line) : line;
-  });
+  }
 }
 
-/** A backup's Markdown as a file the `.pmd` reader takes. */
+/**
+ * What the `.pmd` reader takes otherwise than the Markdown one, put its way.
+ * Found in the Markdown reader's own tree: a line's look does not tell whether
+ * it is code, a table's row or a raw block's.
+ */
+function editsForPmd(text: string): Edit[] {
+  const edits: Edit[] = [];
+  const starts = lineStarts(text);
+  const inCode = new Set<number>();
+  const todo: { node: Nodes; inCell: boolean }[] = [
+    { node: mdParser.parse(text, { math: false, evenTables: false }), inCell: false },
+  ];
+  for (let at = todo.pop(); at; at = todo.pop()) {
+    const { node, inCell } = at;
+    if (node.type === "code" && node.position) {
+      guardCode(text, starts, node, edits);
+      for (let l = node.position.start.line; l < node.position.end.line; l++) inCode.add(l);
+    } else if (node.type === "inlineCode" && inCell && node.value.includes("|") && node.position) {
+      const { start, end } = node.position;
+      const [from, to] = [start.offset as number, end.offset as number];
+      edits.push({ from, to, text: codeAsText(node.value) });
+    }
+    if (!("children" in node)) continue;
+    for (const child of node.children) {
+      todo.push({ node: child, inCell: inCell || node.type === "tableCell" });
+    }
+  }
+  // No line of a body may start with the marker. The reader takes the backslash off.
+  starts.forEach((from, line) => {
+    if (!inCode.has(line) && text.startsWith(MARKER_PREFIX, from)) {
+      edits.push({ from, to: from, text: "\\" });
+    }
+  });
+  return edits.sort((a, b) => a.from - b.from);
+}
+
+/** A backup's Markdown as a file the `.pmd` reader takes. Run in the worker: it parses. */
 export function backupAsPmd(markdown: string): string {
+  const text = stripBom(toLf(markdown)).replace(/\n+$/, "");
+  let body = "";
+  let done = 0;
+  for (const edit of editsForPmd(text)) {
+    body += text.slice(done, edit.from) + edit.text;
+    done = edit.to;
+  }
+  body += text.slice(done);
   return serializeContainer({
     header: "%PMD-0.1",
     version: "0.1",
     sections: [
       { name: "meta", marker: "%PMD:meta", lines: ["title: Unsaved edits"] },
-      {
-        name: "body",
-        marker: "%PMD:body",
-        lines: linesForPmd(stripBom(toLf(markdown)).replace(/\n+$/, "")),
-      },
+      { name: "body", marker: "%PMD:body", lines: body.split("\n") },
     ],
   });
 }

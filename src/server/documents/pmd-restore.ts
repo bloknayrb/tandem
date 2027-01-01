@@ -28,7 +28,7 @@ import type * as Y from "yjs";
 import { MAX_FILE_SIZE } from "../../shared/constants.js";
 import { acknowledgeKeptEdits } from "../file-io/doc-backup.js";
 import type { Prepared } from "../file-io/index.js";
-import { backupAsPmd } from "../file-io/pmd/backup.js";
+import { backupAsPmdInWorker } from "../file-io/md-parse.js";
 import { looksLikePmd } from "../file-io/pmd/container.js";
 import { answersIn, type FormAnswer } from "../file-io/pmd/form-answers.js";
 import { decodePmd } from "../file-io/pmd-adapter.js";
@@ -64,7 +64,7 @@ export async function replacePmdBody(
   const doc = getOrCreateDocument(id);
   // A whole `.pmd` (a disk snapshot) or Markdown (an unsaved-edits backup), read as one too.
   const whole = looksLikePmd(text);
-  const source = whole ? text : backupAsPmd(text);
+  const source = whole ? text : await backupAsPmdInWorker(text);
   const prepared = await assertSourceFits(doc, "pmd", source, fileName);
   const answers = whole ? answersIn(text) : undefined;
   const done = { diskKept: false, formAnswers: answers !== undefined && answers.length > 0 };

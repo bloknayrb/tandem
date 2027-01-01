@@ -6,7 +6,11 @@ import Typography from "@tiptap/extension-typography";
 import { yUndoPluginKey } from "@tiptap/y-tiptap";
 import { untrack } from "svelte";
 import * as Y from "yjs";
-import { Y_MAP_DOCUMENT_META, Y_MAP_SAVED_AT_VERSION } from "../../shared/constants";
+import {
+  Y_MAP_DOCUMENT_META,
+  Y_MAP_EXTERNAL_CONFLICT,
+  Y_MAP_SAVED_AT_VERSION,
+} from "../../shared/constants";
 import type { PublishedOwnerFields } from "../../shared/ownership-published";
 import { isPlaintextFormat } from "../../shared/plaintext-format";
 import type { TandemNotification } from "../../shared/types.js";
@@ -455,9 +459,10 @@ $effect(() => {
   const onVisible = () => {
     if (document.visibilityState === "visible") load();
   };
-  // None of this is in the Y.Doc, so a change to the form alone moves only this stamp.
-  const onMeta = (event: Y.YMapEvent<unknown>) => {
-    if (event.keysChanged.has(Y_MAP_SAVED_AT_VERSION)) load();
+  // None of this is in the Y.Doc, so a change to the form alone moves only the stamp, or
+  // raises the question about the file when there are unsaved edits.
+  const onMeta = ({ keysChanged }: Y.YMapEvent<unknown>) => {
+    if (keysChanged.has(Y_MAP_SAVED_AT_VERSION) || keysChanged.has(Y_MAP_EXTERNAL_CONFLICT)) load();
   };
   document.addEventListener("visibilitychange", onVisible);
   window.addEventListener("focus", load);

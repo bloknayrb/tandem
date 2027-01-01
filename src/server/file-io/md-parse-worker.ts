@@ -25,6 +25,7 @@ import { pmdBackupText, saveMarkdown } from "./markdown.js";
 import { mdParser } from "./md-parser.js";
 import { stripPositionsAndMeasureDepth } from "./md-tree.js";
 import { readImageAssets } from "./pmd/assets.js";
+import { backupAsPmd } from "./pmd/backup.js";
 import { listComments } from "./pmd/comment-list.js";
 import { countComments } from "./pmd/comments.js";
 import { type CommentsOut, writeComments } from "./pmd/comments-out.js";
@@ -61,6 +62,8 @@ export type WorkerRequest =
   | ({ kind: "md"; text: string; math: boolean; evenTables: boolean } & Limits)
   | ({ kind: "pmd-load"; text: string; maxBlocks: number; asBefore8?: boolean } & Limits)
   | ({ kind: "pmd-view"; text: string } & Limits)
+  /** The reply's `json` is the bare text of a `.pmd`. */
+  | ({ kind: "pmd-backup"; text: string } & Limits)
   | ({ kind: "pmd-comments"; text: string; editedJson: string } & Limits)
   | ({
       kind: "pmd-save";
@@ -163,6 +166,8 @@ export function reply(message: WorkerRequest): WorkerReply {
       };
       return capped(JSON.stringify(payload), message.maxReplyChars);
     }
+    case "pmd-backup":
+      return capped(backupAsPmd(message.text), message.maxReplyChars);
     case "session-text":
       return capped(sessionText(message.ydocState, message.format), message.maxReplyChars);
   }

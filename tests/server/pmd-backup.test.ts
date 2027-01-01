@@ -202,6 +202,42 @@ describe("a .pmd's unsaved-edits backup", () => {
     expect(held(back)).toBe(held(doc({ type: "text", value: "a|b" })));
   });
 
+  it("keeps a table whose barred code follows a typed backslash", () => {
+    const cells = (...children: object[]) => ({
+      type: "tableRow",
+      children: [{ type: "tableCell", children }],
+    });
+    const doc = (...cell: object[]) =>
+      typed({
+        type: "table",
+        align: [null],
+        children: [cells({ type: "text", value: "Path" }), cells(...cell)],
+      } as RootContent);
+    const back = restored(pmdBackupText(doc({ type: "text", value: "C:\\" }, inline("a|b"))));
+    expect(held(back)).toBe(held(doc({ type: "text", value: "C:\\a|b" })));
+  });
+
+  it("does not take backticks in a raw block for a code block", () => {
+    const back = held(
+      restored("<pre>\n```\n</pre>\n\n| A |\n| - |\n| `a\\|b` |\n\n```\n| `c\\|d` |\n| - |\n```\n"),
+    );
+    expect(back).toContain('"text","value":"a|b"');
+    expect(back).toContain("| `c\\\\|d` |");
+  });
+
+  it("keeps braces at the end of a heading with a line break in it", () => {
+    const heading = (...children: object[]) =>
+      typed({ type: "heading", depth: 1, children } as RootContent);
+    const doc = heading(
+      { type: "text", value: "Title" },
+      { type: "break" },
+      { type: "text", value: "Set {#a}" },
+    );
+    // A heading is written on one line.
+    const line = heading({ type: "text", value: "Title Set {#a}" });
+    expect(held(restored(pmdBackupText(doc)))).toBe(held(line));
+  });
+
   it("keeps the spaces at the ends of code that holds a bar", () => {
     const back = (span: string) => held(restored(`| A |\n| - |\n| ${span} |\n`));
     expect(back("`  a\\|b`")).toContain('"text","value":"  a|b"');
