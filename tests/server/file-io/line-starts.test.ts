@@ -147,6 +147,7 @@ describe("a hard break that cannot be one leaves a space, not a backslash", () =
     ["twice at the end", [text("a"), BR, BR], "a\\\n&#x20;\n"],
     ["with a line end after it", [text("a"), BR, text("\n")], "a\\\n&#x20;\n"],
     ["alone", [BR], "&#x20;\n"],
+    ["at the end of bold text", [bold(text("a"), BR)], "**a**&#x20;\n"],
     ["after a tag", [text("a "), source("<br>"), BR], "a <br>&#x20;\n"],
   ])("%s", (_, children, saved) => {
     expect(written(treeOf(...children))).toBe(saved);
@@ -196,6 +197,10 @@ it("writing a tree leaves it as it was", () => {
   const first = serializeMdast(tree);
   expect(tree).toEqual(before);
   expect(serializeMdast(tree)).toBe(first);
+});
+
+it("a break at the end of bold text before more text comes out of it", () => {
+  expect(written(treeOf(bold(text("a"), BR), text("b")))).toBe("**a**\\\nb\n");
 });
 
 it("a name that is an address is read as 1.6.2 read it: as text", () => {
