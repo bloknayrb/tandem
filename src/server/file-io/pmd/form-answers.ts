@@ -36,17 +36,31 @@ function noteField(into: Fields, kind: string, name?: string, value = ""): void 
 }
 
 /**
- * Anything on any line that may be a field, the rows of a table kept raw among
- * them: what must be gone before an answer is taken out. One counted here that
+ * Every field the format reads, and anything else on any line that looks like
+ * one: what must be gone before an answer is taken out. One counted here that
  * the format reads as text leaves the answer in the file, as it was; one
  * missed would delete an answer that is in use.
  */
 function maybeFields(leaf: LeafBlock, into: Fields): void {
   if (leaf.node.type === "code") return;
+  readFields(leaf, into);
   for (const { text } of leaf.lines) {
     for (const m of text.matchAll(FIELD)) {
       const block = parseAttrBlock(text, m.index + m[0].length);
       if (block) noteField(into, m[1], attrValue(block, "name"), attrValue(block, "value"));
+    }
+  }
+}
+
+/** How deep in the brackets of other marks (`:mark[…]`) a field is looked for. */
+const MAX_NESTING = 50;
+
+function readRun(run: string, into: Fields, depth = 0): void {
+  for (const p of scanRawRun(run)) {
+    if (p.kind !== "directive") continue;
+    noteField(into, p.name, p.fieldName, p.value);
+    if (p.content && depth < MAX_NESTING) {
+      readRun(run.slice(p.content.from, p.content.to), into, depth + 1);
     }
   }
 }
@@ -61,9 +75,7 @@ function readFields(leaf: LeafBlock, into: Fields): void {
     for (const n of nodes) {
       if ("children" in n) visit(n.children as { type: string }[]);
       if (n.type !== "html") continue;
-      for (const p of scanRawRun((n as unknown as { value: string }).value)) {
-        if (p.kind === "directive") noteField(into, p.name, p.fieldName, p.value);
-      }
+      readRun((n as unknown as { value: string }).value, into);
     }
   };
   if (leaf.node.type !== "html") visit([leaf.node]);

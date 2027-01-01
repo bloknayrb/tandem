@@ -260,6 +260,23 @@ describe("the answer to a form field that was deleted", () => {
     }
   });
 
+  it("comes back with a field inside a mark", () => {
+    const marked = file("A :mark[b :field{name=who} c] d.\n\nEnd.", "who: Ann");
+    const gone = savePmd(marked, without(marked, 0));
+    expect(gone.answers.removed).toEqual([["who", "Ann"]]);
+    const back = savePmd(gone.text, editorTree(marked), undefined, gone.answers.removed);
+    expect(sections(back.text).form).toEqual(["who: Ann"]);
+  });
+
+  it("stays when the field is given a label, which the format doesn't take", () => {
+    const labelled = editorTree(
+      file(":field[Full name]{name=who}\n\n:check{name=ok} Fine\n\nEnd."),
+    );
+    const saved = savePmd(text, labelled);
+    expect(sections(saved.text).body).toContain(":field[Full name]{name=who}");
+    expect(sections(saved.text).form).toEqual(["who: Ann", "ok: yes"]);
+  });
+
   it("comes back with a table that is kept raw", () => {
     const table = file(
       "| Q | A |\n|:--|:--|\n| Name | :field{name=who} | {.tot}\n\nEnd.",

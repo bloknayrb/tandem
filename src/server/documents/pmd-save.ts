@@ -330,6 +330,15 @@ function removedNews(payload: Merged, copy: SnapshotOutcome): string[] {
   return lost ? [...told, NO_COPY] : told;
 }
 
+/** Keep what a save took out, unless a reload replaced the content while the file was written. */
+function noteAfterWrite(
+  { id, doc, docState }: PmdSaveInput,
+  generation: number,
+  answers: Merged["answers"],
+): void {
+  if (contentGeneration(doc) === generation) noteAnswers(docState, getDocument(id) ?? doc, answers);
+}
+
 /** Merge the edit into the `.pmd` on disk and write it (see the header for the order). */
 export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome> {
   const { id, doc, docState } = input;
@@ -391,7 +400,8 @@ export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome
   const copy = await snapshotBeforeFirstWrite(docState.filePath, {
     appDataDir: resolveAppDataDir(),
     documentId: id,
-    // An answer that leaves the file may be in no other copy of it.
+    // An answer that leaves the file may be in no other copy of it. Bytes
+    // already kept are not kept twice, so a save skipped below costs one copy.
     ignoreRunGate: payload.answers.removed.length > 0,
   });
 
@@ -410,7 +420,7 @@ export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome
     rearmWatch(docState.filePath);
   }
   laidOut.written();
-  noteAnswers(docState, generation, payload.answers);
+  noteAfterWrite(input, generation, payload.answers);
   const answersRemoved = removedNews(payload, copy);
   notices.push(...answersRemoved.slice(1));
   return { kind: "written", notices, hidden, answersRemoved };

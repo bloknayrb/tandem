@@ -26,6 +26,7 @@ vi.mock(import("../../src/server/file-watcher"), async (importOriginal) => ({
   suppressNextChange: vi.fn(),
 }));
 
+import { createHocuspocusLifecycle } from "../../src/server/bootstrap/hocuspocus-lifecycle.js";
 import { openFromDisk } from "../../src/server/documents/open.js";
 import { keptAnswers } from "../../src/server/documents/pmd-kept-answers.js";
 import { getOpenDocs } from "../../src/server/documents/registry.js";
@@ -41,7 +42,7 @@ import { closeDocumentById, saveDocumentToDisk } from "../../src/server/mcp/docu
 import { getBuffer, resetForTesting, subscribe } from "../../src/server/notifications.js";
 import { resolveAppDataDir, SESSION_DIR } from "../../src/server/platform.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
-import { withBrowser } from "../../src/shared/origins.js";
+import { BROWSER_ORIGIN, withBrowser } from "../../src/shared/origins.js";
 import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
 import { clearOpenDocs } from "../helpers/doc-service.js";
 
@@ -58,12 +59,15 @@ async function open(name: string) {
   const { documentId: id } = await openFromDisk(file);
   const doc = getOrCreateDocument(id);
   const body = doc.getXmlFragment("default");
-  const undo = new Y.UndoManager(body, { captureTimeout: 0, trackedOrigins: new Set(["user"]) });
+  const undo = new Y.UndoManager(body, {
+    captureTimeout: 0,
+    trackedOrigins: new Set([BROWSER_ORIGIN]),
+  });
   return {
     id,
     doc,
     undo,
-    remove: (at: number) => doc.transact(() => body.delete(at, 1), "user"),
+    remove: (at: number) => withBrowser(doc, () => body.delete(at, 1)),
     save: async (source: "manual" | "mcp" = "manual") =>
       JSON.stringify(await saveDocumentToDisk(id, source)),
     read: () => fs.readFile(file, "utf-8"),
@@ -183,6 +187,18 @@ describe("a form answer whose field was deleted", () => {
     await closeDocumentById(f.id);
     await openFromDisk(f.file);
     expect(keptAnswers(getOpenDocs().get(f.id), getOrCreateDocument(f.id))).toEqual([]);
+  });
+
+  it("stays with the file when another Y.Doc takes the place of a reloaded one", async () => {
+    const f = await open("swap.pmd");
+    await reloadFromDisk(f.id, f.file, "pmd");
+    f.remove(0);
+    await f.save();
+    const swapped = new Y.Doc();
+    Y.applyUpdate(swapped, Y.encodeStateAsUpdate(f.doc));
+    createHocuspocusLifecycle().onDocSwapped(f.id, swapped, f.doc);
+    expect(keptAnswers(getOpenDocs().get(f.id), swapped)).toEqual([["who", "Ann-secret"]]);
+    swapped.destroy();
   });
 
   it("is in the live pages and the PDF once the field is back, before a save", async () => {

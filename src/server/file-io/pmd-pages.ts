@@ -287,7 +287,8 @@ export async function layOutLive(
 ): Promise<{ key: string; laidOut: LaidOut }> {
   const { sha256 } = await engineModule();
   // Hashed only when a time-out is on record or this one runs out of time.
-  const id = () => inputId("live", sha256, diskText, editedJson, String(hits));
+  const id = () =>
+    inputId("live", sha256, diskText, editedJson, JSON.stringify(kept ?? []), String(hits));
   const reply = await timeLimited(id, () =>
     ask(
       {
