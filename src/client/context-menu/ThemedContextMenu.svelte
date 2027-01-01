@@ -28,12 +28,9 @@ type Leaf = Extract<MenuEntry, { type: "edit" | "item" }>;
 type Submenu = Extract<MenuEntry, { type: "submenu" }>;
 
 const EDIT_LABELS: Record<EditCommand, { label: string; keys: string }> = {
-  undo: { label: "Undo", keys: "Ctrl+Z" },
-  redo: { label: "Redo", keys: "Ctrl+Y" },
   cut: { label: "Cut", keys: "Ctrl+X" },
   copy: { label: "Copy", keys: "Ctrl+C" },
   paste: { label: "Paste", keys: "Ctrl+V" },
-  selectAll: { label: "Select All", keys: "Ctrl+A" },
 };
 const SUBMENU_HOVER_MS = 150;
 

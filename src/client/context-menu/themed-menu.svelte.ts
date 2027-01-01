@@ -12,7 +12,7 @@ import type { Platform } from "../editor/context-menu/detect";
 import { lastPressWasTouch } from "../input-mode";
 import type { ClickedLine } from "./menu-position";
 
-export type EditCommand = "undo" | "redo" | "cut" | "copy" | "paste" | "selectAll";
+export type EditCommand = "cut" | "copy" | "paste";
 
 /** Mirrors Rust's `MenuEntry`. */
 export type MenuEntry =
@@ -28,7 +28,7 @@ export interface ThemedMenuRequest {
   load: () => Promise<MenuEntry[]>;
   /** Run a picked item. Bound to this right-click's target, never to a later one. */
   run: (id: string) => void;
-  /** Editor menu only: the named clipboard and undo items. */
+  /** Editor menu only: the named clipboard items. */
   edit?: { enabled: (command: EditCommand) => boolean; run: (command: EditCommand) => void };
   /** Put focus back before a pick runs. Default: whatever had it at the right-click. */
   restoreFocus?: () => void;

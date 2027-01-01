@@ -1,24 +1,15 @@
 /**
- * Regression pin for Linux runtime dependencies that a Cargo feature introduces
- * but the Tauri bundler cannot see (#1227).
+ * Regression pins for Linux runtime dependencies that the Tauri bundler cannot
+ * see (#1227).
  *
- * WHAT THIS IS: a pin on couplings we already know about and have already
- * verified. It is the same shape as `plugin-version-pin.test.ts` — keep N
- * surfaces that must agree from silently drifting apart.
+ * These keep known fixes in place; they cannot find a new undeclared library.
+ * `scripts/smoke/linux-package-smoke.sh` does that, by installing the real package
+ * in the real distribution and loading the binary, and `linux-distro-check.yml`
+ * repeats it every week on the published packages, because a distribution can drop
+ * a library after we release.
  *
- * WHAT THIS IS NOT: detection. It cannot catch a *new* undeclared library,
- * because a row only exists here once someone already knew to write it. Nobody
- * would have added the libxdo row before #923 introduced the problem. Don't
- * read a green run here as "our Linux packaging is sound" — that question is
- * answered by `scripts/smoke/linux-package-smoke.sh`, which installs the real
- * package in the real target distro and loads the binary. This file only
- * guarantees that a fix, once made, stays made.
- *
- * BAR FOR ADDING A ROW: the package names must have been verified by installing
- * them in a container, not inferred from the soname. On Fedora the plausible
- * `xdotool-libs` does not exist; the real provider is `libxdo`, found via
- * `dnf provides 'libxdo.so.3()(64bit)'`. Guessing here produces a test that
- * passes while the package stays broken — worse than no test.
+ * Package names must have been checked by installing them, never inferred from the
+ * library's name: on Fedora the plausible `xdotool-libs` does not exist.
  *
  * Background: `tauri-cli`'s `tauri_config_to_bundle_settings()` emits a fixed
  * dependency list (libwebkit2gtk-4.1-0, libgtk-3-0, libappindicator3-1) plus
@@ -36,7 +27,7 @@ import { DEFAULT_NODE_VERSION } from "../../scripts/node-sidecar-version.mjs";
 const __dirname = fileURLToPath(new URL(".", import.meta.url));
 const repoRoot = join(__dirname, "../..");
 
-const cargoToml = readFileSync(join(repoRoot, "src-tauri/Cargo.toml"), "utf8");
+const cargoLock = readFileSync(join(repoRoot, "src-tauri/Cargo.lock"), "utf8");
 const tauriConf = JSON.parse(readFileSync(join(repoRoot, "src-tauri/tauri.conf.json"), "utf8")) as {
   bundle?: {
     linux?: {
@@ -46,71 +37,35 @@ const tauriConf = JSON.parse(readFileSync(join(repoRoot, "src-tauri/tauri.conf.j
   };
 };
 
-/**
- * Each row: a Cargo feature that adds a hard DT_NEEDED, and the package that
- * provides it on each distro family. `verifiedBy` is not decoration — it is the
- * evidence that the names are real, and the reason a future row can't be
- * added on a guess.
- */
-const FEATURE_RUNTIME_DEPS = [
-  {
-    feature: "linux-libxdo",
-    soname: "libxdo.so.3",
-    deb: "libxdo3",
-    rpm: "libxdo",
-    verifiedBy: "docs/spikes/linux-container-install-smoke.md",
-  },
-] as const;
-
 const debDepends = tauriConf.bundle?.linux?.deb?.depends ?? [];
 const rpmDepends = tauriConf.bundle?.linux?.rpm?.depends ?? [];
 
 /**
- * Matches the feature list of the `tauri` dependency line specifically, not any
- * occurrence of the string anywhere in the file — a mention in a comment (there
- * is one, right above the dependency) must not read as the feature being on.
+ * Crates that link a C library into `tandem-desktop` whose version the newest
+ * distributions have moved past, so that Tandem installed there and didn't start
+ * (1.6.1 on Ubuntu 26.10, Fedora 45 and Arch). Declaring the library would not
+ * help: those distributions no longer have it.
  */
-function tauriFeatures(): string[] {
-  const line = cargoToml.split("\n").find((l) => /^tauri\s*=\s*\{/.test(l));
-  if (!line) return [];
-  const features = /features\s*=\s*\[([^\]]*)\]/.exec(line);
-  if (!features) return [];
-  return [...features[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
-}
+const C_LIBRARIES_LEFT_BEHIND: Record<string, string> = {
+  "openssl-sys": "libssl.so.3 and libcrypto.so.3; OpenSSL 4 replaced them",
+  "native-tls": "the way OpenSSL comes in on Linux; use rustls with `ring`",
+  "libxdo-sys": "libxdo.so.3; xdotool 4 replaced it, and muda needs it no more",
+  "aws-lc-sys": "nothing at run time, but a C build and a second rustls provider",
+};
 
-describe("Linux runtime dependencies the bundler cannot infer", () => {
-  const enabled = tauriFeatures();
+describe("C libraries that newer distributions dropped stay out of the app", () => {
+  const packages = new Set(
+    [...cargoLock.matchAll(/^name = "([^"]+)"$/gm)].map((m) => m[1] as string),
+  );
 
-  it("parses the tauri feature list (guards the regex itself)", () => {
-    // If this ever comes back empty the whole suite silently passes: every
-    // coupling below is conditional on the feature being detected. A parse
-    // failure must fail loudly, not disarm the file.
-    expect(enabled.length).toBeGreaterThan(0);
-    expect(enabled).toContain("tray-icon");
+  it("reads the lock file (guards the regex itself)", () => {
+    expect(packages).toContain("tauri");
+    expect(packages).toContain("rustls");
   });
 
-  for (const dep of FEATURE_RUNTIME_DEPS) {
-    describe(`${dep.feature} → ${dep.soname}`, () => {
-      const isEnabled = enabled.includes(dep.feature);
-
-      it.runIf(isEnabled)(`declares ${dep.deb} in bundle.linux.deb.depends`, () => {
-        expect(debDepends).toContain(dep.deb);
-      });
-
-      it.runIf(isEnabled)(`declares ${dep.rpm} in bundle.linux.rpm.depends`, () => {
-        expect(rpmDepends).toContain(dep.rpm);
-      });
-
-      // The converse. A stale depends entry is a smaller problem than a missing
-      // one — it makes users install a library nothing needs — but it is still
-      // a lie in the package metadata, and it is the state you land in if the
-      // feature is ever dropped.
-      it.runIf(!isEnabled)("does not declare a dependency for a disabled feature", () => {
-        expect(debDepends).not.toContain(dep.deb);
-        expect(rpmDepends).not.toContain(dep.rpm);
-      });
-    });
-  }
+  it.each(Object.entries(C_LIBRARIES_LEFT_BEHIND))("no %s", (name, why) => {
+    expect(packages.has(name), `${name} is back in src-tauri/Cargo.lock: ${why}`).toBe(false);
+  });
 });
 
 /**
@@ -135,10 +90,10 @@ const NODE_EXTRA_LIBS_BY_MAJOR: Record<
     {
       soname: "libatomic.so.1",
       deb: "libatomic1",
-      rpm: "libatomic",
+      rpm: "libatomic.so.1()(64bit)",
       verifiedBy:
-        "deb: `dpkg -S libatomic.so.1` on Ubuntu 24.04. rpm: not yet installed anywhere; " +
-        "the release build's linux-package-smoke.sh fails in its Fedora container if it is wrong",
+        "deb: `dpkg -S libatomic.so.1` on Ubuntu 24.04. rpm: the library and not a package " +
+        "name, because Fedora calls the package `libatomic` and openSUSE `libatomic1`",
     },
   ],
 };
@@ -152,10 +107,7 @@ describe("Linux libraries the bundled Node needs", () => {
         `no library list for Node ${major}; run readelf -d on its Linux bin/node and add a row`,
       );
     }
-    for (const lib of Object.values(NODE_EXTRA_LIBS_BY_MAJOR).flat()) {
-      const needed = libs.some((l) => l.soname === lib.soname);
-      expect(debDepends.includes(lib.deb), `${lib.deb} in deb.depends`).toBe(needed);
-      expect(rpmDepends.includes(lib.rpm), `${lib.rpm} in rpm.depends`).toBe(needed);
-    }
+    expect(debDepends).toEqual(libs.map((lib) => lib.deb));
+    expect(rpmDepends).toEqual(libs.map((lib) => lib.rpm));
   });
 });

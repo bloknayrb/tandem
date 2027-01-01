@@ -8,21 +8,19 @@ import {
   runEditCommand,
 } from "../../src/client/editor/context-menu/edit-commands";
 
-/** The themed editor menu's clipboard and undo items (#1370). */
+/** The themed editor menu's clipboard items (#1370). */
 
-const ALL: EditCommand[] = ["undo", "redo", "cut", "copy", "paste", "selectAll"];
+const ALL: EditCommand[] = ["cut", "copy", "paste"];
 
 function stubEditor(over: { isEditable?: boolean; isDestroyed?: boolean; empty?: boolean } = {}) {
   const selection = { empty: over.empty ?? false, eq: (o: unknown) => o === selection };
-  const commands = { undo: vi.fn(), redo: vi.fn(), selectAll: vi.fn() };
   const editor = {
     isEditable: over.isEditable ?? true,
     isDestroyed: over.isDestroyed ?? false,
     state: { selection },
     view: { dom: document.createElement("div"), focus: vi.fn() },
-    commands,
   };
-  return { editor: editor as unknown as Editor, raw: editor, commands };
+  return { editor: editor as unknown as Editor, raw: editor };
 }
 
 const allowed = (editor: Editor) => ALL.filter((c) => canRunEditCommand(c, editor));
@@ -37,27 +35,19 @@ describe("canRunEditCommand", () => {
     expect(allowed(stubEditor().editor)).toEqual(ALL);
   });
   it("needs a selection to cut or copy", () => {
-    expect(allowed(stubEditor({ empty: true }).editor)).toEqual([
-      "undo",
-      "redo",
-      "paste",
-      "selectAll",
-    ]);
+    expect(allowed(stubEditor({ empty: true }).editor)).toEqual(["paste"]);
   });
   it("changes nothing in a read-only document", () => {
-    expect(allowed(stubEditor({ isEditable: false }).editor)).toEqual(["copy", "selectAll"]);
+    expect(allowed(stubEditor({ isEditable: false }).editor)).toEqual(["copy"]);
   });
 });
 
 describe("runEditCommand", () => {
-  it("re-checks when picked: a document that turned read-only is not undone", async () => {
-    const { editor, raw, commands } = stubEditor();
-    raw.isEditable = false;
-    await runEditCommand("undo", editor, vi.fn());
-    expect(commands.undo).not.toHaveBeenCalled();
-    raw.isEditable = true;
-    await runEditCommand("undo", editor, vi.fn());
-    expect(commands.undo).toHaveBeenCalledOnce();
+  it("re-checks when picked: a closed document is left alone", async () => {
+    const read = vi.fn();
+    vi.stubGlobal("navigator", { clipboard: { read } });
+    await runEditCommand("paste", stubEditor({ isDestroyed: true }).editor, vi.fn());
+    expect(read).not.toHaveBeenCalled();
   });
 
   it("says so when the clipboard is refused", async () => {
