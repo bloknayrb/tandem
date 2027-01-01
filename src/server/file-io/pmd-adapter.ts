@@ -108,7 +108,6 @@ export async function parsePmd(content: string | Buffer, asBefore8 = false): Pro
     issues: loadIssues(payload),
     unsafe: bom || cr || unterminated,
     hidden: payload.hidden,
-    tooDeep: payload.tooDeep,
   };
 }
 

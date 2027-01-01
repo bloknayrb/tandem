@@ -62,11 +62,10 @@ export async function replacePmdBody(
   if (Buffer.byteLength(content) > MAX_FILE_SIZE) throw fileTooLargeError(fileName);
   const text = decodePmd(content);
   const doc = getOrCreateDocument(id);
-  // A whole `.pmd` (a disk snapshot) or Markdown (an unsaved-edits backup).
+  // A whole `.pmd` (a disk snapshot) or Markdown (an unsaved-edits backup), read as one too.
   const whole = looksLikePmd(text);
-  const prepared = whole
-    ? await assertSourceFits(doc, "pmd", text, fileName)
-    : await readUnsavedEdits(doc, text, fileName);
+  const source = whole ? text : backupAsPmd(text);
+  const prepared = await assertSourceFits(doc, "pmd", source, fileName);
   const answers = whole ? answersIn(text) : undefined;
   const done = { diskKept: false, formAnswers: answers !== undefined && answers.length > 0 };
 
@@ -95,16 +94,6 @@ export async function replacePmdBody(
     actor,
   });
   return unsavedEditsKept ? { ...done, unsavedEditsKept } : done;
-}
-
-/**
- * An unsaved-edits backup, with its boxes and form fields. One nested deeper
- * than the `.pmd` reader goes is read as the plain Markdown it also is.
- */
-async function readUnsavedEdits(doc: Y.Doc, text: string, fileName: string): Promise<Prepared> {
-  const prepared = await assertSourceFits(doc, "pmd", backupAsPmd(text), fileName);
-  if (prepared.format === "pmd" && !prepared.tooDeep) return prepared;
-  return assertSourceFits(doc, "md", text, fileName);
 }
 
 /**

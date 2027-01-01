@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { openFromDisk } from "../../src/server/documents/open.js";
 import { restoreDocumentFromBackup } from "../../src/server/documents/reload-family.js";
-import { docBackupSnapshotPath, listDocBackups } from "../../src/server/file-io/doc-backup.js";
+import { listDocBackups } from "../../src/server/file-io/doc-backup.js";
 import { loadMarkdown, pmdBackupText, saveMarkdown } from "../../src/server/file-io/markdown.js";
 import { mdastToYDoc, yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js";
 import { backupAsPmd } from "../../src/server/file-io/pmd/backup.js";
@@ -160,6 +160,54 @@ describe("a .pmd's unsaved-edits backup", () => {
     expect(held(restored(code))).toContain("| `a\\\\|b` |");
   });
 
+  // What the next five held came back changed (the review of PR 3016).
+  const code = (value: string) => ({ type: "code", value }) as RootContent;
+  const inline = (value: string) => ({ type: "inlineCode", value });
+
+  it.each(["%PMD:form", "\\%PMD:form", "- \\%PMD:form\n> %PMD:x"])(
+    "keeps %j in code inside a quote and a list",
+    (value) => {
+      const item = { type: "listItem", spread: false, children: [code(value)] };
+      const doc = typed(
+        { type: "blockquote", children: [code(value)] } as RootContent,
+        {
+          type: "blockquote",
+          children: [{ type: "list", ordered: true, start: 9, children: [item, item] }],
+        } as RootContent,
+      );
+      expect(held(restored(pmdBackupText(doc)))).toBe(held(doc));
+    },
+  );
+
+  it("keeps code with a barred backslash in a paragraph that starts with a bar", () => {
+    const doc = typed({
+      type: "paragraph",
+      children: [{ type: "text", value: "|x see " }, inline("a\\|b")],
+    } as RootContent);
+    expect(held(restored(pmdBackupText(doc)))).toBe(held(doc));
+  });
+
+  it("does not take a paragraph that starts with code for a code block", () => {
+    const row = (child: object) => ({
+      type: "tableRow",
+      children: [{ type: "tableCell", children: [child] }],
+    });
+    const doc = (cell: object) =>
+      typed({ type: "paragraph", children: [inline("a`b``c")] } as RootContent, text("%PMD:x"), {
+        type: "table",
+        align: [null],
+        children: [row({ type: "text", value: "Op" }), row(cell)],
+      } as RootContent);
+    const back = restored(pmdBackupText(doc(inline("a|b"))));
+    expect(held(back)).toBe(held(doc({ type: "text", value: "a|b" })));
+  });
+
+  it("keeps the spaces at the ends of code that holds a bar", () => {
+    const back = (span: string) => held(restored(`| A |\n| - |\n| ${span} |\n`));
+    expect(back("`  a\\|b`")).toContain('"text","value":"  a|b"');
+    expect(back("`  a\\|b `")).toContain('"text","value":" a|b"');
+  });
+
   it.each(["%PMD:end", "\\%PMD:form", "a\n\\\\%PMD:end\n::: note"])(
     "keeps a code block holding %j, and the box beside it",
     (value) => {
@@ -211,18 +259,10 @@ describe("restoring it into the open document", () => {
     );
   });
 
-  it("one nested past what the .pmd reader follows is read as Markdown", async () => {
-    const { file, id, doc, fragment } = await opened("One.\n\nTwo.");
-    withBrowser(doc, () => fragment.delete(1, 1));
-    await saveDocumentToDisk(id, "manual");
-    withBrowser(doc, () => fragment.insert(1, [new Y.XmlElement("horizontalRule")]));
-    const [saved] = await versions(file);
-    await restoreDocumentFromBackup(id, saved.name, { keepUnsavedEdits: true });
-    const kept = (await versions(file)).find((b) => b.kind === "unsaved");
-    const at = kept && docBackupSnapshotPath(file, resolveAppDataDir(), kept.name);
-    if (!at) throw new Error("the unsaved edits were not kept");
-    await fs.writeFile(at, `${"> ".repeat(40)}deep *x*\n`);
-    await restoreDocumentFromBackup(id, kept.name);
-    expect(held(doc)).toContain('"emphasis"');
+  // A .pmd can't hold it as quotes either, and read as Markdown every box would be text.
+  it("text nested past what a .pmd can hold does not cost the boxes", () => {
+    const back = held(restored(`${"> ".repeat(40)}deep *x*\n\n::: note\nA\n:::\n`));
+    expect(back).toContain("deep *x*");
+    expect(back).toContain('"html","value":"::: note"');
   });
 });

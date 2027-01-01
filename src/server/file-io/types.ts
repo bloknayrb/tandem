@@ -55,8 +55,6 @@ export type Prepared =
       unsafe: boolean;
       /** Whether the file holds hidden text (SPEC 4): characters no page shows. */
       hidden: boolean;
-      /** Whether some of it is nested deeper than the reader goes, and so read as text. */
-      tooDeep: boolean;
     };
 
 /**

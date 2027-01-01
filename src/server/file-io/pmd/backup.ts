@@ -10,7 +10,7 @@
  * it can't write and relies on a slow read-back to notice: a document a save
  * refuses is the one whose backup matters most. The two readers pair a few
  * tightly nested asterisks (`***a**b**c***`) differently, and there some come
- * back as text.
+ * back as text, as does what is nested deeper than a `.pmd` can hold.
  */
 import { stripBom, toLf } from "../line-endings.js";
 import { MARKER_PREFIX, serializeContainer } from "./container.js";
@@ -39,37 +39,58 @@ export function escapePmdMarks(s: string, before: string, inHeading: boolean): s
   return inHeading ? out.replace(/\\[\s\S]|\{/g, (m) => (m === "{" ? "\\{" : m)) : out;
 }
 
-const FENCE = /^(`{3,}|~{3,})/;
+/** A code block's first line. Three backticks with another further on are code in a line of text. */
+const FENCE = /^(`{3,}(?=[^`]*$)|~{3,})/;
 /** The quote marks, list marks and indentation before a line's own text. */
 const CONTAINERS = /^(?:[ \t]|>|[-+*] |\d{1,9}[.)] )*/;
+/** The line under a table's first row. */
+const TABLE_RULE = /^\|(?:[ \t]*:?-+:?[ \t]*\|)+[ \t]*$/;
 const CODE_SPAN = /(?<![`\\])(`+)(?!`)(.+?)(?<!`)\1(?!`)/g;
 
 /**
  * Code with a `|` in a table cell, as the text a save would make of it: the
  * `.pmd` reader takes no escaped bar inside code, and would read the whole
- * table as text.
+ * table as text. Spaces at its ends are spelled out, or a cell would lose them.
  */
 function barredCodeAsText(row: string): string {
   if (!row.includes("\\|")) return row;
   return row.replace(CODE_SPAN, (span, _ticks, code: string) => {
     if (!code.includes("\\|")) return span;
-    return code.trim().replace(/\\\||[!-/:-@[-`{-~]/g, (c) => (c === "\\|" ? c : `\\${c}`));
+    return code
+      .replace(/^ (.*) $/, "$1")
+      .replace(/\\\||[!-/:-@[-`{-~]/g, (c) => (c === "\\|" ? c : `\\${c}`))
+      .replace(/^ +| +$/g, (spaces) => "&#32;".repeat(spaces.length));
   });
+}
+
+/** A line of a code block, `inset` being what stands before each of them. */
+function codeLine(line: string, inset: string): string {
+  const at = line.startsWith(inset) ? inset.length : 0;
+  // The reader takes a backslash off a marker in code that has any.
+  return /^\\*%PMD:/.test(line.slice(at)) ? `${line.slice(0, at)}\\${line.slice(at)}` : line;
 }
 
 /** A backup's lines, with what the `.pmd` reader takes otherwise than the Markdown one put its way. */
 function linesForPmd(markdown: string): string[] {
+  const lines = markdown.split("\n");
+  const own = (line = "") => line.replace(CONTAINERS, "");
   let fence = "";
-  return markdown.split("\n").map((line) => {
-    const text = line.replace(CONTAINERS, "");
+  let inset = "";
+  let inTable = false;
+  return lines.map((line, i) => {
+    const text = own(line);
     const run = FENCE.exec(text)?.[1] ?? "";
-    const inFence = fence !== "";
-    if (!inFence) fence = run;
-    else if (run.startsWith(fence) && text.trim() === run) fence = "";
-    // No line of a body may start with the marker. The reader takes a backslash
-    // off one that would, and in code off one that had some already.
-    if (inFence ? /^\\*%PMD:/.test(line) : line.startsWith(MARKER_PREFIX)) return `\\${line}`;
-    return !inFence && text.startsWith("|") ? barredCodeAsText(line) : line;
+    if (fence !== "") {
+      if (run.startsWith(fence) && text.trim() === run) fence = "";
+      return codeLine(line, inset);
+    }
+    fence = run;
+    // A list's mark stands on its first line only, a quote's on each.
+    inset = line.slice(0, line.length - text.length).replace(/[^>\s]/g, " ");
+    inTable = text.startsWith("|") && (inTable || TABLE_RULE.test(own(lines[i + 1])));
+    // No line of a body may start with the marker. The reader takes the backslash off.
+    if (line.startsWith(MARKER_PREFIX)) return `\\${line}`;
+    return inTable ? barredCodeAsText(line) : line;
   });
 }
 

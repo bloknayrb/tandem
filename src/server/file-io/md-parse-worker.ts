@@ -89,8 +89,6 @@ export interface PmdLoadPayload {
   issueCount: number;
   /** Does the file hold hidden text (SPEC 4)? The text itself never leaves the worker this way. */
   hidden: boolean;
-  /** Is some of it nested deeper than the reader goes, and so read as text? */
-  tooDeep: boolean;
   conditions: { bom: boolean; cr: boolean; unterminated: boolean };
 }
 
@@ -232,7 +230,6 @@ function pmdLoad(message: Extract<WorkerRequest, { kind: "pmd-load" }>): WorkerR
       // Lines, not issues: one line can hold two (raw HTML inside an unclosed directive).
       issueCount: new Set(loaded.issues.map((i) => i.line)).size,
       hidden: fileHoldsHiddenText(message.text, loaded.reads),
-      tooDeep: loaded.issues.some((i) => i.code === "too-deep"),
       conditions: loaded.conditions,
     };
     return capped(JSON.stringify(payload), message.maxReplyChars);
