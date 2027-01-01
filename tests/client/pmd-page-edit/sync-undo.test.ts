@@ -137,12 +137,28 @@ describe("undo of Enter (a y-sync replace)", () => {
     e.view.dispatch(
       e.state.tr.replaceWith(0, e.state.doc.content.size, next.content).setMeta(ySyncPluginKey, {}),
     );
-    // Both runs of the first block are kept, moved by its start as before
-    // this fix (one letter off until the layout), not through the change's
-    // range, which would move the second run into the next block and drop it.
-    expect(runTexts(e, prefixAt(p1))).toEqual(["alpha betaX", " gamma delt"]);
-    // Moved whole by its start, as before this fix (the fallback pairs it):
-    // not through the change's range, which would drop its runs.
-    expect(runTexts(e, prefixAt(p2))).toEqual(["Yen"]);
+    // Both blocks keep all their runs, each inside its block: moved by its
+    // start, not through the change's one range, which spans both and would
+    // squeeze the first block's second run into the next block and drop it.
+    // (Which letters they cover is the layout's to correct: not pinned here.)
+    expect(runTexts(e, prefixAt(p1)).map((t) => t.length)).toEqual([11, 11]);
+    expect(runTexts(e, prefixAt(p2)).map((t) => t.length)).toEqual([3]);
+  });
+
+  it("keeps a lone block's runs on their letters when one y-sync change edits it in place", () => {
+    // PR 3025 review 3, finding 2: a remote "X" after "alpha beta".
+    const e = setup("<p>top</p><p>alpha beta gamma delta</p><p>end</p>");
+    const st0 = pmdPageEditKey.getState(e.state)!;
+    const p1 = topBlocks(e.state.doc)[1].pos;
+    const prefix = [...st0.flowing].find(([, p]) => p === p1)![0];
+    const json = e.state.doc.toJSON();
+    json.content[1].content[0].text = "alpha betaX gamma delta";
+    const next = e.schema.nodeFromJSON(json);
+    e.view.dispatch(
+      e.state.tr.replaceWith(0, e.state.doc.content.size, next.content).setMeta(ySyncPluginKey, {}),
+    );
+    // The "X" joins the run it was typed at the end of; the run after it
+    // keeps its own letters, the last one included.
+    expect(runTexts(e, prefix)).toEqual(["alpha betaX ", "gamma delta"]);
   });
 });

@@ -23,7 +23,10 @@ export interface BlockRemap {
    * a block placed by it (`byDiff`) maps its run positions through.
    */
   step: StepMap | null;
-  /** The old starts placed by where their content lies against `step`, not by equal content. */
+  /**
+   * The old starts whose runs move through `step`: a block placed by where its
+   * content lies against it (a join), or the one block changed in place.
+   */
   byDiff: ReadonlySet<number>;
 }
 
@@ -68,6 +71,7 @@ export function remapBlocks(before: PmNode, after: PmNode): BlockRemap {
   const taken = new Set(to.values());
   const byDiff = step
     ? placeByDiff(
+        { before, after },
         a.slice(head, a.length - tail),
         b,
         b.slice(head, b.length - tail),
@@ -81,6 +85,11 @@ export function remapBlocks(before: PmNode, after: PmNode): BlockRemap {
   const gone = a.slice(head, a.length - tail).filter((x) => !to.has(x.pos));
   const added = b.slice(head, b.length - tail).filter((x) => !taken.has(x.pos));
   if (gone.length === added.length) gone.forEach((x, i) => to.set(x.pos, added[i].pos));
+  // One block changed in place: its runs move through the change itself, so
+  // those after the edit stay on their letters (PR 3025 review 3, finding 2).
+  // With more, the one range spans several blocks and would squeeze the
+  // runs inside it, so they move by their block's start.
+  if (step && gone.length === 1 && added.length === 1) byDiff.add(gone[0].pos);
   return { map: (pos) => to.get(pos) ?? null, step, byDiff };
 }
 
@@ -91,6 +100,7 @@ export function remapBlocks(before: PmNode, after: PmNode): BlockRemap {
  * keeps each block's runs moving by its start (plan rev 4, review round 3).
  */
 function placeByDiff(
+  docs: { before: PmNode; after: PmNode },
   gone: readonly { node: PmNode; pos: number }[],
   all: readonly { node: PmNode; pos: number }[],
   added: readonly { pos: number }[],
@@ -105,7 +115,7 @@ function placeByDiff(
   const at = new Map(all.map((x) => [x.pos, x.node]));
   for (const x of gone) {
     const there = at.get(x.pos);
-    if (to.has(x.pos) || taken.has(x.pos) || !there || !joined(x, there, step)) continue;
+    if (to.has(x.pos) || taken.has(x.pos) || !there || !joined(docs, x, there, step)) continue;
     to.set(x.pos, x.pos);
     taken.add(x.pos);
     byDiff.add(x.pos);
@@ -141,12 +151,41 @@ function changeStep(before: PmNode, after: PmNode): StepMap | null {
  * so a split maps to nothing and both halves flow free until the layout
  * that a y-sync change starts at once (review 2, finding 3).
  */
-function joined(x: { node: PmNode; pos: number }, there: PmNode, step: StepMap): boolean {
+function joined(
+  docs: { before: PmNode; after: PmNode },
+  x: { node: PmNode; pos: number },
+  there: PmNode,
+  step: StepMap,
+): boolean {
   let out = false;
   step.forEach((start, endA, _startB, endB) => {
-    out = x.pos + 1 < start && x.pos + x.node.nodeSize <= endA && x.pos + there.nodeSize >= endB;
+    out =
+      x.pos + 1 < start &&
+      x.pos + x.node.nodeSize <= endA &&
+      x.pos + there.nodeSize >= endB &&
+      joinsText(docs, x.pos, there, start, endA);
   });
   return out;
+}
+
+/**
+ * The text evidence of a join: the new block's text is the old block's up to
+ * the change, then the rest of the old block the change ends in. A delete of
+ * one block with an edit of the next that begins alike adds or drops text of
+ * its own, so it fails (PR 3025 review 3, finding 1).
+ */
+function joinsText(
+  { before, after }: { before: PmNode; after: PmNode },
+  pos: number,
+  there: PmNode,
+  start: number,
+  endA: number,
+): boolean {
+  const $end = before.resolve(endA);
+  if (!$end.parent.isTextblock) return false;
+  const text = (d: PmNode, from: number, to: number) => d.textBetween(from, to, "\n", "\ufffc");
+  const kept = text(before, pos + 1, start) + text(before, endA, $end.end());
+  return kept === text(after, pos + 1, pos + there.nodeSize - 1);
 }
 
 function starts(doc: PmNode): { node: PmNode; pos: number }[] {

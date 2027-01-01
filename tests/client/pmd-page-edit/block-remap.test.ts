@@ -66,16 +66,17 @@ describe("blockRemap across one changed range (Windows fault 1)", () => {
     expect(pa.map(m)).toEqual([pb[0], pb[1], null, pb[2]]);
   });
 
-  it("keeps the first block of a join, but not when the change runs on into a later block", () => {
+  it("keeps the first block of a join, but only for the two blocks' own text", () => {
     const a = doc("<p>a</p><p>xx</p><p>yy</p><p>bb</p><p>c</p>");
-    // Joined, and the change ends inside the joined block: the same block.
-    expect(blockRemap(a, doc("<p>a</p><p>xxyyz</p><p>bb</p><p>c</p>"))(starts(a)[1])).toBe(
+    // Joined, nothing else: the same block.
+    expect(blockRemap(a, doc("<p>a</p><p>xxyy</p><p>bb</p><p>c</p>"))(starts(a)[1])).toBe(
       starts(a)[1],
     );
-    // Joined, and a later block edited in the same change: not told apart
-    // from an insert, so nothing (the joined block flows free until the layout).
-    const b = doc("<p>a</p><p>xxyy</p><p>bbq</p><p>c</p>");
-    expect(blockRemap(a, b)(starts(a)[1])).toBeNull();
+    // Joined with text of its own, or with a later block edited in the same
+    // change: not the text of a join, so nothing (it flows free until the
+    // layout; PR 3025 review 3, finding 1).
+    expect(blockRemap(a, doc("<p>a</p><p>xxyyz</p><p>bb</p><p>c</p>"))(starts(a)[1])).toBeNull();
+    expect(blockRemap(a, doc("<p>a</p><p>xxyy</p><p>bbq</p><p>c</p>"))(starts(a)[1])).toBeNull();
   });
 
   it("keeps it too when the undo also takes out the text typed before the Enter", () => {
@@ -90,13 +91,12 @@ describe("blockRemap across one changed range (Windows fault 1)", () => {
     ]);
   });
 
-  it("gives a deleted block's place to the next when the change also edits it and both begin alike", () => {
-    // Not told apart from a join (plan rev 4): the survivor shows where its
-    // text now starts, and only until the next layout.
+  it("never gives a deleted block's place to the next when the change also edits it and both begin alike", () => {
+    // PR 3025 review 3, finding 1: "The cat" deleted, "!" added to "The dog ran".
     const a = doc("<p>top</p><p>The cat</p><p>The dog ran</p><p>end</p>");
     const b = doc("<p>top</p><p>The dog ran!</p><p>end</p>");
     const m = blockRemap(a, b);
-    expect([m(starts(a)[1]), m(starts(a)[2])]).toEqual([starts(b)[1], null]);
+    expect([m(starts(a)[1]), m(starts(a)[2])]).toEqual([null, null]);
   });
 
   it("maps a block split in two by a y-sync (redo of Enter) to nothing", () => {
