@@ -29,17 +29,17 @@ struct PackageManager {
 }
 const APT: PackageManager = PackageManager {
     sources: &["etc/apt/sources.list.d", "etc/apt/sources.list"],
-    address: "https://tandem.ink/linux/apt",
+    address: "tandem.ink/linux/apt",
     command: "sudo apt update && sudo apt install --only-upgrade tandem",
 };
 const DNF: PackageManager = PackageManager {
     sources: &["etc/yum.repos.d"],
-    address: "https://tandem.ink/linux/rpm",
+    address: "tandem.ink/linux/rpm",
     command: "sudo dnf upgrade --refresh tandem",
 };
 const ZYPPER: PackageManager = PackageManager {
     sources: &["etc/zypp/repos.d"],
-    address: "https://tandem.ink/linux/rpm",
+    address: "tandem.ink/linux/rpm",
     command: "sudo zypper refresh && sudo zypper update tandem",
 };
 
@@ -52,10 +52,20 @@ pub(crate) struct ByHand {
 
 /// Whether one entry names `address` and is on. `Enabled: no` in a .sources file
 /// and `enabled=0` in a .repo file switch it off; it is on when it doesn't say.
+/// An indented line goes on with the field above it.
 fn entry_is_on(entry: &[&str], address: &str) -> bool {
     let mut names_us = false;
-    for (key, value) in entry.iter().filter_map(|line| line.split_once([':', '='])) {
-        match key.trim().to_ascii_lowercase().as_str() {
+    let mut key = String::new();
+    for line in entry {
+        let value = if line.starts_with([' ', '\t']) {
+            *line
+        } else if let Some((name, value)) = line.split_once([':', '=']) {
+            key = name.trim().to_ascii_lowercase();
+            value
+        } else {
+            continue;
+        };
+        match key.as_str() {
             "enabled" => {
                 let value = value.trim().to_ascii_lowercase();
                 if ["no", "false", "0", "off", "without", "disable"].contains(&value.as_str()) {
@@ -69,8 +79,12 @@ fn entry_is_on(entry: &[&str], address: &str) -> bool {
     names_us
 }
 
+/// Whether a word of `text` is `address` or something below it, over http or https.
 fn names(text: &str, address: &str) -> bool {
-    text.split_whitespace().any(|word| word.trim_end_matches('/') == address)
+    text.split_whitespace().any(|word| {
+        let rest = word.split_once("://").and_then(|(_, place)| place.strip_prefix(address));
+        rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    })
 }
 
 /// Whether a source of ours in this file is on. A file can hold several entries: a
@@ -82,9 +96,9 @@ fn is_switched_on(file: &Path, address: &str) -> bool {
         return false; // apt, dnf and zypper don't read it either
     }
     let Ok(text) = std::fs::read_to_string(file) else { return false };
-    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.starts_with('#')).collect();
+    let lines: Vec<&str> = text.lines().map(str::trim_end).filter(|l| !l.trim_start().starts_with('#')).collect();
     match kind {
-        Some("list") => lines.iter().any(|l| l.starts_with("deb ") && names(l, address)),
+        Some("list") => lines.iter().any(|l| l.split_whitespace().next() == Some("deb") && names(l, address)),
         Some("sources") => lines.split(|l| l.is_empty()).any(|e| entry_is_on(e, address)),
         _ => lines.split(|l| l.starts_with('[')).any(|e| entry_is_on(e, address)),
     }
@@ -159,6 +173,24 @@ mod tests {
         ] {
             assert_eq!(command(with(file, text, Some(bundle))), Some(expected), "{file}");
         }
+    }
+
+    #[test]
+    fn our_address_counts_however_it_is_written() {
+        for (file, text, bundle) in [
+            (DNF_FILE, REPO.replace("/rpm", "/rpm/$basearch"), BundleType::Rpm),
+            (DNF_FILE, REPO.replace("https", "http"), BundleType::Rpm),
+            (APT_FILE, SOURCES.replace("URIs: ", "URIs:\n https://example.com\n# ours\n\t"), BundleType::Deb),
+            ("etc/apt/sources.list", LINE.replace("deb [", "  deb\t["), BundleType::Deb),
+        ] {
+            assert!(with(file, &text, Some(bundle)).is_some(), "{text}");
+        }
+        for other in ["/linux/apt-old", "/linux"] {
+            let text = SOURCES.replace("/linux/apt", other);
+            assert_eq!(with(APT_FILE, &text, Some(BundleType::Deb)), None, "{text}");
+        }
+        let text = SOURCES.replace("Signed-By:", "Signed-By:\n");
+        assert!(with(APT_FILE, &text, Some(BundleType::Deb)).is_some());
     }
 
     #[test]

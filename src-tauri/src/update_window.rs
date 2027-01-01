@@ -171,6 +171,12 @@ fn claim(app: &tauri::AppHandle, what: &str) -> Option<ShuttingDownGuard> {
 /// saves and stops in `RunEvent::Exit`, as on Quit, which this restart goes through.
 #[tauri::command]
 pub(crate) async fn restart_to_finish(app: tauri::AppHandle) {
+    // Uninstalled since the bar came up: Tandem would close and not come back.
+    if !replaced::is_replaced() {
+        log::warn!("Restart into the updated Tandem refused: no other program took its place");
+        update_dialogs::show_nothing_to_restart_into_dialog(&app);
+        return;
+    }
     let Some(shutting_down) = claim(&app, "Restart into the updated Tandem") else {
         return;
     };
@@ -299,6 +305,7 @@ mod tests {
             at("match update.install(bytes)"),
         ];
         assert!(order.is_sorted(), "{order:?}");
+        assert!(!include_str!("lib.rs").contains("drop(_locked)"), "locked until the end");
     }
 
     /// A bare restart would lose what only the window has.
@@ -306,7 +313,8 @@ mod tests {
     fn restart_to_finish_locks_the_window_before_it_restarts() {
         let at = places_in(include_str!("update_window.rs"), "async fn restart_to_finish(");
         let locked = at("let Some(_locked) = lock_or_abandon(&app, shutting_down, true)");
-        assert!(at("= claim(&app,") < locked && locked < at("app.restart()"));
+        let replaced = at("if !replaced::is_replaced()");
+        assert!([replaced, at("= claim(&app,"), locked, at("app.restart()")].is_sorted());
     }
 
     /// Whatever the window answered: a dead server's "I have it" is worth nothing.

@@ -73,6 +73,23 @@ pub(crate) fn show_restart_to_finish_dialog(app: &tauri::AppHandle) -> bool {
     builder.blocking_show()
 }
 
+/// "Restart now" after Tandem was uninstalled while it runs.
+pub(crate) fn show_nothing_to_restart_into_dialog(app: &tauri::AppHandle) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+
+    let mut builder = app
+        .dialog()
+        .message(format!(
+            "Tandem's program is no longer on this computer, so it can't start again once it \
+             closes. This window still works: save what you need first. You can install Tandem \
+             again from {DOWNLOAD_PAGE}."
+        ))
+        .title("Tandem Can't Restart")
+        .kind(MessageDialogKind::Warning);
+    builder = attach_main_window_or_warn(app, builder, "show_nothing_to_restart_into_dialog");
+    builder.show(|_| {});
+}
+
 /// Inform the user they're on the latest version (manual check feedback).
 fn show_up_to_date_dialog(app: &tauri::AppHandle) {
     use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
@@ -141,7 +158,8 @@ const SERVER_STOPPED_HINT: &str =
     "Tandem's server is stopped. To start it again, choose Settings, then Server, then Restart server.";
 
 /// Fedora 45 refuses ours from `rpm`, which the updater runs, as it isn't signed;
-/// `dnf` takes it. The updater's error doesn't say which failure this was.
+/// `dnf` takes it. The updater drops what `rpm` says, and its error is the same
+/// for a refusal, a canceled password, and a full disk. Hence "may".
 fn rpm_hint() -> String {
     format!("Your system may refuse an update that has no signature. If so, download the .rpm from {DOWNLOAD_PAGE}, and install it with \"sudo dnf install ./\" and the file's name, or on openSUSE \"sudo zypper install ./\" and the name.")
 }
@@ -165,7 +183,7 @@ pub(crate) fn install_failure_text(error: &str, server_stopped: bool, warnings: 
 /// `drafts`: raw Markdown edits would hold the next attempt back as well, so say it now.
 fn update_postponed_text(drafts: bool) -> String {
     let mut text = String::from(
-        "This window lost contact with Tandem's server, and restarting for the update now \
+        "This window lost contact with Tandem's server, and going on with the update now \
          could lose changes that aren't saved yet.\n\n\
          Once the window is connected again, try the update again. If it stays \
          disconnected, choose Settings, then Server, then Restart server.",
@@ -188,7 +206,7 @@ pub(crate) fn show_update_postponed_dialog(app: &tauri::AppHandle, drafts: bool)
     let mut builder = app
         .dialog()
         .message(update_postponed_text(drafts))
-        .title("Update Not Finished")
+        .title("Update Postponed")
         .kind(MessageDialogKind::Warning);
     builder = attach_main_window_or_warn(app, builder, "show_update_postponed_dialog");
     builder.show(|_| {});
@@ -201,12 +219,12 @@ pub(crate) fn show_update_waits_for_drafts_dialog(app: &tauri::AppHandle) {
     let mut builder = app
         .dialog()
         .message(
-            "A document has raw Markdown changes that aren't applied yet, and restarting for \
+            "A document has raw Markdown changes that aren't applied yet, and going on with \
              the update now would lose them.\n\n\
              Go to its tab and save it, or switch back to the formatted editor. Then try the \
              update again.",
         )
-        .title("Update Not Finished")
+        .title("Update Postponed")
         .kind(MessageDialogKind::Warning);
     builder = attach_main_window_or_warn(app, builder, "show_update_waits_for_drafts_dialog");
     builder.show(|_| {});
