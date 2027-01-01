@@ -94,6 +94,16 @@ export function strutReach(size: number, ascent: number, descent: number): numbe
 
 let metrics: CanvasRenderingContext2D | null | undefined;
 const reachMemo = new Map<string, number>();
+const SENTINEL_FONT = "1px serif";
+
+/** Whether `font`'s face has loaded; false where the check can't say (it throws on a string it can't parse). */
+function faceLoaded(font: string): boolean {
+  try {
+    return typeof document.fonts?.check !== "function" || document.fonts.check(font);
+  } catch {
+    return false;
+  }
+}
 
 /**
  * A block's own strut reach, read from its computed face; a common face's
@@ -114,11 +124,15 @@ function ownStrutReach(editor: Editor, pos: number): number {
   if (metrics === undefined) metrics = document.createElement("canvas").getContext("2d");
   const common = strutReach(size, 0.93 * size, 0.24 * size);
   if (!metrics) return common;
+  // A font string the canvas can't parse is ignored, leaving the last one set:
+  // a sentinel first shows it (PR 3006 review 5), and nothing is kept then.
+  metrics.font = SENTINEL_FONT;
   metrics.font = font;
+  if (metrics.font === SENTINEL_FONT) return common;
   const m = metrics.measureText("x");
   if (!(m.fontBoundingBoxAscent > 0 && Number.isFinite(m.fontBoundingBoxDescent))) return common;
   const reach = strutReach(size, m.fontBoundingBoxAscent, m.fontBoundingBoxDescent);
-  if (typeof document.fonts?.check === "function" && !document.fonts.check(font)) return reach;
+  if (!faceLoaded(font)) return reach;
   if (reachMemo.size > 64) reachMemo.clear();
   reachMemo.set(font, reach);
   return reach;
