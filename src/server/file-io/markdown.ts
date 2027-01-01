@@ -433,10 +433,7 @@ const mdStringifier = unified()
         //    `info.before` / `info.after` extend it across the node boundary,
         //    where an adjacent `delete` node's own `~~` lives — same reason
         //    rule 1 consults `info.after` for a following `[`.
-        // To a `.pmd` reader `~x~` is struck text, so there they all stay.
-        if (!pmdMarks) {
-          s = freeTildes(s, info, isNow() && activeNoise.facts.get(node)?.strikes === true);
-        }
+        s = looseTildes(s, node, info);
 
         // 5. `\@` only where the following text is NOT host-shaped. remark-gfm
         //    escapes `@` whenever a word-ish local-part char precedes it
@@ -483,6 +480,12 @@ const mdStringifier = unified()
     },
   })
   .freeze();
+
+/** `freeTildes`, but to a `.pmd` reader `~x~` is struck text, so there they all stay. */
+function looseTildes(s: string, node: Text, info: Info): string {
+  if (pmdMarks) return s;
+  return freeTildes(s, info, isNow() && activeNoise.facts.get(node)?.strikes === true);
+}
 
 /** A link that `<...>` cannot hold, as `looseAddress` says to write it. */
 function linkForm(
