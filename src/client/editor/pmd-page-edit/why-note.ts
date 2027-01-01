@@ -44,7 +44,8 @@ export function editWhyNote(why: EditWhy): string {
     case "no-hits":
       return NO_HITS_NOTE;
     case "pages":
-      return why === "pages 0" ? "This document has no pages to edit on." : TOO_LONG_NOTE;
+      // No pages yet is passing (waitClears), so not a limit of the file's.
+      return why === "pages 0" ? NOT_AVAILABLE_NOTE : TOO_LONG_NOTE;
     case "slow":
       return SLOW_NOTE;
     case "scale":

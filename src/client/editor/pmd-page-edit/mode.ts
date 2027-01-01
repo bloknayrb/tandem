@@ -104,18 +104,26 @@ export function editWhyNot(
   if (!pages) return "no-layout";
   if (engine === null) return "no-engine";
   if (!offeredTo(pages, engine)) return "not-offered";
-  // The file's own limits first: they don't pass, so the note names them
-  // before a reason that waiting clears.
-  if (!pageCountOffered(pages)) return `pages ${pages.pages}`;
-  if (judgeTime && !layoutTimeOffered(pages)) return `slow ${pages.layoutMs ?? "unknown"} ms`;
-  // What applyPageLayout refuses for good ("not-live", "no-hits"): no
-  // button for a layout the mode would end on at once.
+  // What applyPageLayout refuses first, in its order: no button for a layout
+  // the mode would end on at once. Before the page count and the time, which
+  // describe the saved file, not the editor's text, while these hold.
   if (!pages.live) return "not-live";
   if (pages.unmerged) return "unmerged";
   if (!pages.hits) return "no-hits";
+  if (!pageCountOffered(pages)) return `pages ${pages.pages}`;
+  if (judgeTime && !layoutTimeOffered(pages)) return `slow ${pages.layoutMs ?? "unknown"} ms`;
   if (!editScaleChecked(engine, scale)) return `scale ${scale}`;
   if (!readsHas()) return "no :has";
   return null;
+}
+
+/**
+ * Whether waiting can clear this reason: the running mode asks for its own
+ * layout and retries these refusals itself, so the Pages view keeps its last
+ * good answer rather than end the mode on one.
+ */
+export function waitClears(why: EditWhy): boolean {
+  return why === "not-live" || why === "unmerged" || why === "no-hits" || why === "pages 0";
 }
 
 /** Whether the mode may be offered: the server offers this engine, at a checked scale. */

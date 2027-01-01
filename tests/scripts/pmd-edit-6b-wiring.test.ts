@@ -121,9 +121,13 @@ describe("pmd-edit-6b job", () => {
       read(`${SUITE}/edit-on-page.spec.ts`) +
       read(`${SUITE}/far-pages.spec.ts`) +
       read(`${SUITE}/samples.spec.ts`);
-    const longest = Math.max(
-      ...[...spec.matchAll(/setTimeout\((\d+) \* 60_000\)/g)].map((m) => Number(m[1])),
-    );
+    // In minutes, from either form a spec writes: `N * 60_000` or plain ms.
+    const limits = [...spec.matchAll(/setTimeout\(([\d_]+)(?: \* 60_000)?\)/g)].map((m) => {
+      const n = Number(m[1].replaceAll("_", ""));
+      return m[0].includes("60_000") ? n : n / 60_000;
+    });
+    expect(limits.length).toBeGreaterThanOrEqual(3);
+    const longest = Math.max(...limits);
     expect(longest).toBeLessThan(stepLimit);
   });
 

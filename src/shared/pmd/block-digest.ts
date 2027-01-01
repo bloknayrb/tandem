@@ -29,9 +29,9 @@
  * normalisation is applied: an NFD text and its NFC twin differ.
  */
 
-/** A run of text with the names of its marks, or an inline leaf node. */
 import { parseAttrBlock } from "./attrs.js";
 
+/** A run of text with the names of its marks, or an inline leaf node. */
 export type NeutralPart = { text: string; marks: readonly string[] } | { leaf: string };
 
 export interface NeutralBlock {
@@ -66,7 +66,7 @@ export const LEAF_CHAR = "\ufffc";
 
 /**
  * Where a heading's trailing attribute block starts (its last part, marked
- * `rawMarkdown`, holding only the id), or the text's length when it has
+ * `rawMarkdown`, holding one whole attribute block), or the text's length when it has
  * none. The server's word walk stops here, and the window draws what follows
  * with no width.
  */

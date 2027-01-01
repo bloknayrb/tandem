@@ -104,7 +104,8 @@ if (LEG === "msedge") {
             .filter((t) => t.includes("zqx")),
         );
         expect(blocks).toHaveLength(1);
-        expect(blocks[0].startsWith(before.slice(0, 20))).toBe(true);
+        // Wherever End put the caret (a wrapped line's end), the rest is the block's own text.
+        expect(blocks[0].replace(" zqx", "")).toBe(before);
         await settle(page, 30_000);
         await placed();
       });
