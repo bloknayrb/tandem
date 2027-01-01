@@ -26,8 +26,13 @@ import { closeStore, createStore } from "../annotations/store.js";
 import { migrateTombstoneLedger, persistSnapshot } from "../annotations/sync.js";
 import { carryThreadFieldsTrustOnRename } from "../annotations/thread-answers-trust.js";
 import { closeAnnotationStore, wireAnnotationStore } from "../documents/annotation-wiring.js";
+import { eventsRead, forgetBase, writeAsBase } from "../documents/base-version.js";
 import { forgetClosed, rememberOnClose } from "../documents/closed-attribution.js";
-import { changedOnDiskSince, readPendingConflict } from "../documents/conflict.js";
+import {
+  baselineAfterRename,
+  changedOnDiskSince,
+  readPendingConflict,
+} from "../documents/conflict.js";
 import {
   clearDirtyState,
   isDirty,
@@ -64,7 +69,7 @@ import {
   previousActiveId,
   readPreviousTabs,
 } from "../documents/tab-order.js";
-import { forgetWatcher, wireFileWatcher } from "../documents/watcher.js";
+import { checkAgainAfterGap, forgetWatcher, wireFileWatcher } from "../documents/watcher.js";
 import { dropDocumentDeliveryRound } from "../events/delivery-state.js";
 import { dropPendingUpdates } from "../events/observers/chat-client-undo.js";
 import { notifyDocumentPromoted } from "../events/observers/ctrl-meta.js";
@@ -104,6 +109,7 @@ import {
   closeKeepActor,
   keepOnClose,
   keepsEditsOnClose,
+  keptFields,
   logKeptSession,
   notifyCloseKept,
   sessionNotKeptMessage,
@@ -298,6 +304,7 @@ export async function saveDocumentToDisk(
 
   savingDocs.add(safeDocId);
   try {
+    await eventsRead(safeDocId); // One may be about to raise the conflict read below.
     // An unresolved external conflict blocks every writer whose disk copy has
     // actually diverged, whatever the mtime heuristic below concludes (#1238).
     // That heuristic compares against a Date.now() stamp with a 1-second
@@ -346,7 +353,6 @@ export async function saveDocumentToDisk(
     // An alert here is a false positive; dismiss per issue #1042.
     try {
       const stat = await fs.stat(docState.filePath);
-      // Compare to the session's mtime — if the file changed externally, skip
       const meta = getOrCreateDocument(safeDocId).getMap(Y_MAP_DOCUMENT_META);
       if (changedOnDiskSince(stat.mtimeMs, meta.get(Y_MAP_SAVED_AT_VERSION))) {
         return {
@@ -388,7 +394,7 @@ export async function saveDocumentToDisk(
         endReadOnlyFileEpisode(safeDocId, doc);
         return { status: "skipped", reason: "No unsaved changes", skipCode: "NO_CHANGES" };
       }
-      if (!(await gateReadOnlyFileSave(safeDocId, doc, docState.filePath, source))) {
+      if (!gateReadOnlyFileSave(safeDocId, doc, docState.filePath, source)) {
         return {
           status: "skipped",
           reason: READ_ONLY_FILE_SKIP_REASON,
@@ -430,7 +436,7 @@ export async function saveDocumentToDisk(
       // mtime guard, paths with no write at all.
       try {
         suppressNextChange(docState.filePath);
-        await atomicWrite(docState.filePath, output);
+        await writeAsBase(safeDocId, output, atomicWrite(docState.filePath, output));
         recordSelfWrite(docState.filePath, output);
       } finally {
         rearmWatch(docState.filePath);
@@ -792,7 +798,7 @@ export async function saveDocumentAsToDisk(
     // pin, and because `wireFileWatcher` below is what actually fixes save-as.
     try {
       suppressNextChange(resolved);
-      await atomicWrite(resolved, output);
+      await writeAsBase(docId, output, atomicWrite(resolved, output));
       recordSelfWrite(resolved, output);
     } finally {
       rearmWatch(resolved);
@@ -1396,26 +1402,17 @@ export async function renameDocument(docId: string, newName: string): Promise<Re
     // bears the new name) and revert the tab label against on-disk reality.
     const fileName = path.basename(newPath);
     try {
-      // Re-target the file watcher (clean docs
-      // reload, dirty docs get the external-conflict flag). No
-      // suppressNextChange here: fs.rename already happened before the new watch
-      // started (so it emits no change event to suppress), and nothing writes
-      // newPath afterward — an armed latch would only swallow a genuine external
-      // edit arriving within the TTL.
+      // Re-target the file watcher. No suppressNextChange here: fs.rename happened
+      // before the new watch started (so it emits no event to suppress), and nothing
+      // writes newPath afterward — an armed latch would only swallow a genuine edit.
       wireFileWatcher(docId, newPath, format);
 
       // Read the post-rename mtime BEFORE touching the registry, so the block
-      // below holds no `await` at all. Two things depend on that: the publish
-      // then cannot land between the registry write and the document's own
-      // `fileName` (a broadcast arriving in that gap reverts an optimistically
-      // renamed tab label, because the client treats the server entry as
-      // authoritative), and this filesystem call stays a plain statement of the
-      // enclosing function rather than a sink inside a nested closure.
-      //
-      // Safe FS sink (CodeQL js/path-injection): `newPath` is the validated
-      // rename target (see the Phase-0 barriers above) — not raw user input.
-      // An alert here is a false positive; dismiss per issue #1042.
-      const stat = await fs.stat(newPath).catch(() => null);
+      // below holds no `await` at all: the publish then cannot land between the
+      // registry write and the document's own `fileName` (a broadcast arriving in
+      // that gap reverts an optimistically renamed tab label, because the client
+      // treats the server entry as authoritative).
+      const baseline = await baselineAfterRename(doc, newPath);
 
       // Update the registry entry, then publish the new basename once the
       // document's own meta agrees with it: same id/room, new path, overwritten
@@ -1439,13 +1436,14 @@ export async function renameDocument(docId: string, newName: string): Promise<Re
             const meta = doc.getMap(Y_MAP_DOCUMENT_META);
             withFileSync(doc, () => {
               meta.set("fileName", fileName);
-              if (stat) meta.set(Y_MAP_SAVED_AT_VERSION, stat.mtimeMs);
+              if (baseline !== null) meta.set(Y_MAP_SAVED_AT_VERSION, baseline);
             });
           } catch (err) {
             console.error("[Rename] tab metadata update failed for %s:", docId, err);
           }
         },
       );
+      await checkAgainAfterGap(docId, newPath, baseline);
     } catch (err) {
       console.error("[Rename] post-commit bookkeeping failed for %s:", docId, err);
     }
@@ -1508,6 +1506,8 @@ export async function closeDocumentById(
   // deleted the session while leaving the document registered, open in every
   // tab, and still holding its save lock. It returned success: true.
   const safeId = path.basename(id);
+  const reading = eventsRead(safeId, 5000); // May raise a conflict, which keeps the session below.
+  if (reading) await reading;
   const docState = openDocs.get(safeId);
   if (!docState) {
     return { success: false, error: `Document ${id} not found.` };
@@ -1657,6 +1657,7 @@ export async function closeDocumentById(
   // Drop dirty-tracking state + detach its body observer (#851).
   clearDirtyState(safeId);
   clearReadOnlyFileState(safeId);
+  forgetBase(safeId);
 
   // Ownership's tab-close point (#2358, ownership design §4.2): the entry goes
   // with the tab. Synchronous and immediately before the untrack, with no
@@ -1705,8 +1706,7 @@ export async function closeDocumentById(
     success: true,
     closedPath,
     activeDocumentId: getActiveDocId(),
-    ...(unsavedEditsKept ? { unsavedEditsKept } : {}),
-    ...(kept === "edits-kept" ? { sessionKept: true as const } : {}),
+    ...keptFields(unsavedEditsKept, kept === "edits-kept"),
   };
 }
 

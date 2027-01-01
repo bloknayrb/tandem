@@ -110,6 +110,7 @@ import { relPosToFlatOffset } from "../rel-pos-flat.js";
 import {
   decodeSessionToScratchDoc,
   type LoadedSession,
+  mtimeOf,
   narrowConflict,
   peekSessionReadOnly,
   quarantineSession,
@@ -121,8 +122,9 @@ import {
 import { getDocument, getOrCreateDocument } from "../yjs/provider.js";
 import { annotationsById, repairClonedAnchors, wireAnnotationStore } from "./annotation-wiring.js";
 import { ensureAutoSave } from "./autosave.js";
+import { hashVersion, restoreBase } from "./base-version.js";
 import { restoreAttribution } from "./closed-attribution.js";
-import { flagExternalConflict } from "./conflict.js";
+import { flagExternalConflict, initSavedBaseline } from "./conflict.js";
 import { notifyDetached } from "./detached-notice.js";
 import { markDirty, registerDirtyObserver } from "./dirty.js";
 import { isInstalledFile } from "./editable-tier.js";
@@ -157,7 +159,7 @@ import { moveShortNameRecords, rewriteMovedEnvelope } from "./short-name-records
 import { findStaleText, type StaleAnchors } from "./stale-session-anchors.js";
 import { rescueStrandedEdits, withdrawStrandedNotice } from "./stranded-edits.js";
 import { assertPreparedFits, assertSourceFits, fileTooLargeError } from "./sync-state-cap.js";
-import { wireFileWatcher } from "./watcher.js";
+import { checkAgainAfterGap, checkAgainIfReplaced, wireFileWatcher } from "./watcher.js";
 
 /**
  * The flat JSON shape a successful open puts on the MCP and HTTP wire.
@@ -479,8 +481,9 @@ async function openResolved(target: ResolvedPath, options: OpenOptions): Promise
       // A conflict the watcher flags during the read and parse (seconds for a large `.md`,
       // #2610 review) is about a write after this read, so the swap must keep it.
       const conflictGuard = { raw: doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_EXTERNAL_CONFLICT) };
-      const encoding = readsBytes(format) ? null : "utf-8";
-      const reloadBuffer = await fs.readFile(resolved, encoding);
+      const bytes = await fs.readFile(resolved);
+      const fromDisk = { conflictGuard, diskHash: hashVersion(bytes) };
+      const reloadBuffer = readsBytes(format) ? bytes : bytes.toString("utf-8");
       const incoming = typeof reloadBuffer === "string" ? reloadBuffer : undefined;
       // The check's parse is handed to the reload, so no second worker parse can
       // refuse once the edits are kept (#2610 review).
@@ -519,7 +522,7 @@ async function openResolved(target: ResolvedPath, options: OpenOptions): Promise
           format,
           existing,
           reloadBuffer,
-          { readOnly: explicitReadOnly, prepared: checked, conflictGuard, atSwap: swap?.capture },
+          { ...fromDisk, readOnly: explicitReadOnly, prepared: checked, atSwap: swap?.capture },
         );
         if (keepHolder) {
           const keptAtSwap = swap
@@ -565,6 +568,7 @@ async function openResolved(target: ResolvedPath, options: OpenOptions): Promise
         });
       }
       ensureAutoSave();
+      await checkAgainIfReplaced(existingId, resolved);
       return {
         ...buildResult(doc, {
           documentId: existingId,
@@ -614,6 +618,8 @@ async function openResolved(target: ResolvedPath, options: OpenOptions): Promise
     }
     movedEnvelope = moved.envelope;
   }
+  // Before the read: an edit made during the parse is then newer than the save baseline.
+  const readAt = await mtimeOf(resolved);
   // Restored or loaded, then admitted only if its state fits one sync frame
   // (#1982); a clean over-limit session falls back to the file on a new Y.Doc.
   const { doc, restore } = await admitFileContent({
@@ -628,7 +634,7 @@ async function openResolved(target: ResolvedPath, options: OpenOptions): Promise
   await restoreAttribution(doc, restore, resolved);
   const stale = await findStaleText(doc, restore, resolved, format);
   const wiring = { ...stale, allowRecovery: options.justWritten !== true };
-  await finalizeDocOpen(id, doc, resolved, fileName, format, readOnly, wiring);
+  await finalizeDocOpen(id, doc, resolved, fileName, format, readOnly, wiring, readAt);
   if (movedEnvelope) await rewriteMovedEnvelope(id, doc, resolved);
 
   // Second half of the fallback-anchor repair (#1800, site b), as an anchor overlay (#1863). The
@@ -707,6 +713,10 @@ async function openResolved(target: ResolvedPath, options: OpenOptions): Promise
   // (`routes/replay-tutorial.ts`, #2605), which resets them after restoring the text.
   injectTutorialSeedsIfWelcome(doc, resolved);
 
+  // An edit made during the parse (seconds for a large file) came before the watch. Last, so that
+  // a restored session's unsaved edits and conflict are marked, and it is weighed against them.
+  await checkAgainAfterGap(id, resolved, readAt);
+
   return {
     ...buildResult(doc, {
       documentId: id,
@@ -769,7 +779,7 @@ export async function openFromUpload(rawFileName: string, content: string): Prom
     { id, filePath: syntheticPath, format, readOnly, source: "upload" },
     async () => {
       writeDocMeta(doc, id, fileName, format, readOnly);
-      await initSavedBaseline(doc);
+      initSavedBaseline(doc);
       await wireAnnotationStore(id, doc, syntheticPath);
     },
   );
@@ -825,7 +835,7 @@ export async function openScratchpadAs(
 
   const prepare = async () => {
     writeDocMeta(doc, id, fileName, format, readOnly);
-    await initSavedBaseline(doc);
+    initSavedBaseline(doc);
     // Skip wireAnnotationStore: every scratchpad would share one envelope.
   };
   const entry = { id, filePath, format, readOnly, source: "upload" as const };
@@ -1513,6 +1523,7 @@ async function maybeRestoreSession(
           (mayHoldUnsavedWork({ readOnly, format, source: "file" }) &&
             dirtySession &&
             (changed || !AUTO_SAVE_FORMATS.has(format)));
+        restoreBase(id, active.baseHash);
         return {
           restored: true,
           sessionDirty: dirtySession,
@@ -1554,7 +1565,7 @@ async function maybeRestoreSession(
  * broadcast, start auto-save, and set up the file watcher.
  *
  * NOTE: openFromUpload follows a similar sequence but intentionally omits
- * wireFileWatcher and calls initSavedBaseline without a path argument (upload
+ * wireFileWatcher and calls initSavedBaseline without a modified time (upload
  * path — no mtime tracking). These divergences are intentional, not drift.
  */
 async function finalizeDocOpen(
@@ -1565,12 +1576,13 @@ async function finalizeDocOpen(
   format: string,
   readOnly: boolean,
   wiring: Partial<StaleAnchors> & { allowRecovery: boolean },
+  readAt: number | null,
 ): Promise<void> {
   await openDocumentWhenReady(
     { id, filePath: resolved, format, readOnly, source: "file" },
     async () => {
       writeDocMeta(doc, id, fileName, format, readOnly);
-      await initSavedBaseline(doc, resolved);
+      initSavedBaseline(doc, readAt ?? undefined);
       // Rename recovery (#313) is on for a normal first open of a real file.
       await wireAnnotationStore(id, doc, resolved, wiring);
 
@@ -1593,20 +1605,6 @@ async function finalizeDocOpen(
 }
 
 // --- Private helpers ---
-
-/**
- * Set the initial savedAtVersion baseline so the client knows the file is clean on open.
- * Uses the file's mtime when available so the first auto-save can detect external modifications.
- */
-async function initSavedBaseline(doc: Y.Doc, filePath?: string): Promise<void> {
-  let baseline = Date.now();
-  if (filePath) {
-    const stat = await fs.stat(filePath).catch(() => null);
-    if (stat) baseline = stat.mtimeMs;
-  }
-  const meta = doc.getMap(Y_MAP_DOCUMENT_META);
-  withInternal(doc, () => meta.set(Y_MAP_SAVED_AT_VERSION, baseline));
-}
 
 function writeDocMeta(
   doc: Y.Doc,

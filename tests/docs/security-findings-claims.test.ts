@@ -378,6 +378,10 @@ const CLOSED_NOT_IN_CLAUDE_MD = [
     issue: 2266,
     why: "FIXED on POSIX (save keeps the mode; 0700 app-data dirs, 0600 store files, derived-file ceiling); the Windows DACL / ownership residue is counted as accepted under #2278, and the Windows lock's limits under #2441",
   },
+  {
+    issue: 3030,
+    why: "FIXED 2027-01-01 (perform_install clears the update's headers before the download); pinned by license-id-stays-off-the-download.test.ts",
+  },
 ];
 
 describe("the register does not outgrow CLAUDE.md's enumeration", () => {

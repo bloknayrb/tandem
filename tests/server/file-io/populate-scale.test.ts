@@ -165,6 +165,19 @@ describe("populate scale (#2610)", () => {
     expectWithinMs(elapsed, 3_000, "hard-break normalization is linear in child count (#2610)");
   });
 
+  it("a paragraph of thousands of links is written in a few passes, not link by link", async () => {
+    const insert = vi.spyOn(Y.XmlText.prototype, "insert");
+    const applyDelta = vi.spyOn(Y.XmlText.prototype, "applyDelta");
+    // The shape of the Windows report: 10,000 of these blocked the server for over two minutes.
+    const { text } = await timedOpen(
+      "md",
+      rep(2_000, (i) => `[link ${i}](#large) and *some* **bold** text `),
+    );
+    expect(text.startsWith("link 0 and some bold text link 1")).toBe(true);
+    expect(insert).not.toHaveBeenCalled();
+    expect(applyDelta.mock.calls.length).toBeLessThanOrEqual(7); // One, and one per kind of mark.
+  });
+
   it("extractText never indexes into the body", async () => {
     const { doc } = await timedOpen(
       "md",

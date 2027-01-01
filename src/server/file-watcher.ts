@@ -497,11 +497,6 @@ export function rearmWatch(filePath: string): void {
   entry.sawRename = false;
 }
 
-/** An event for this path arrived and is waiting out its debounce. */
-export function hasPendingDelivery(filePath: string): boolean {
-  return (watched.get(filePath)?.timer ?? null) !== null;
-}
-
 /**
  * Suppress the next detected change for a file path (arrival-time layer 1; see
  * module header). Increments the per-path suppress counter and refreshes the
@@ -537,8 +532,8 @@ export function suppressNextChange(filePath: string): void {
  *
  * TTL-bounded (`SUPPRESS_TTL_MS`) like the counter: the fingerprint is a
  * short-lived "echo of the write I just did", NOT a long-lived "is this our
- * content" oracle. After it expires any matching bytes reload normally, so a
- * later external revert-to-identical-bytes can't be silently skipped.
+ * content" oracle. What an event means for the document after that is the
+ * callback's question (`documents/base-version.ts`), which knows its versions.
  *
  * No-op if the path isn't watched. Never throws — on hash failure it clears the
  * fingerprint (a `null` fingerprint just means "the next event reloads", the

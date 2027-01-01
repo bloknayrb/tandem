@@ -3,6 +3,7 @@ import * as Y from "yjs";
 import { RAW_MARKDOWN_MARK } from "../../shared/constants.js";
 import { sanitizeImageSrc } from "../../shared/image-src-safety.js";
 import { isBlank } from "../../shared/pmd/space.js";
+import { type DeltaSegment, insertDeltaSegments } from "../mcp/delta-segments.js";
 import { cellBlockText, codeToMdast, codeToYxml } from "./code-block.js";
 import { normalizeHardBreaks } from "./hardbreak-normalize.js";
 import { serializeMdastBlock, serializeMdastInline, withLabelsOf } from "./markdown.js";
@@ -36,8 +37,8 @@ export const MARKDOWN_RAW_ATTR = "markdownRaw";
  * top of every Obsidian note.
  */
 export const FRONTMATTER_ATTR = "markdownFrontmatter";
-// `RAW_MARKDOWN_MARK` (shared/constants.ts) is listed in ALL_MARKS so `buildAttrs`
-// emits it; read back in `deltaToPhrasingContent`.
+// `RAW_MARKDOWN_MARK` (shared/constants.ts) is set by `insertRaw` and read back in
+// `deltaToPhrasingContent`.
 
 /**
  * Convert an MDAST tree into Y.Doc XmlFragment elements.
@@ -169,7 +170,9 @@ export function buildListItemsFromTree(
 export function populateDeferredText(deferred: DeferredText[]): void {
   for (const { xmlText, nodes, plainText } of deferred) {
     if (nodes) {
-      processInline(xmlText, nodes, {});
+      const runs: DeltaSegment[] = [];
+      processInline(runs, nodes, {});
+      insertDeltaSegments(xmlText, runs);
     } else if (plainText != null) {
       xmlText.insert(0, plainText);
     }
@@ -530,70 +533,53 @@ function splitParagraphImages(
   return result;
 }
 
-/** All mark names that can appear on inline text */
-const ALL_MARKS = ["bold", "italic", "strike", "code", "link", RAW_MARKDOWN_MARK] as const;
-
 /**
- * Build Yjs insert attributes from the current mark stack.
- * Explicitly sets null for inactive marks to prevent Yjs from
- * inheriting formatting from adjacent formatted segments.
- */
-function buildAttrs(marks: Record<string, object>): Record<string, object | null> {
-  const attrs: Record<string, object | null> = {};
-  for (const name of ALL_MARKS) {
-    attrs[name] = name in marks ? marks[name] : null;
-  }
-  return attrs;
-}
-
-/**
- * Insert verbatim markdown source as a `rawMarkdown`-marked text run.
- * MUST use insert-with-attributes (never `insertEmbed`, never a fresh
- * Y.XmlText): the source stays as real text so every character counts 1-for-1
+ * Add verbatim markdown source as a `rawMarkdown`-marked text run.
+ * MUST be a text run (never an embed, never a fresh Y.XmlText): the source stays as real text so every character counts 1-for-1
  * in `getElementText()`, keeping flat annotation offsets aligned. An embed
  * would collapse the run to flat-length 1 and desync every later anchor (#981).
  */
-function insertRaw(xmlText: Y.XmlText, source: string, marks: Record<string, object>): void {
+function insertRaw(runs: DeltaSegment[], source: string, marks: Record<string, object>): void {
   if (source.length === 0) return;
-  xmlText.insert(xmlText.length, source, buildAttrs({ ...marks, [RAW_MARKDOWN_MARK]: {} }));
+  runs.push({ insert: source, attributes: { ...marks, [RAW_MARKDOWN_MARK]: {} } });
 }
 
 /**
- * Process inline/phrasing MDAST nodes into a single Y.XmlText with marks.
- * Uses insert-with-attributes (not insert + format) because Yjs requires
- * the Y.XmlText to be attached to a doc for format() to preserve order.
+ * Collect inline/phrasing MDAST nodes as the runs of one Y.XmlText, in order. The
+ * caller writes them in one go (`insertDeltaSegments`): an insert per run is
+ * quadratic, and a paragraph of thousands of links blocked the server.
  */
 function processInline(
-  xmlText: Y.XmlText,
+  runs: DeltaSegment[],
   nodes: PhrasingContent[],
   marks: Record<string, object>,
 ): void {
   for (const node of nodes) {
     switch (node.type) {
       case "text": {
-        xmlText.insert(xmlText.length, node.value, buildAttrs(marks));
+        runs.push({ insert: node.value, attributes: marks });
         break;
       }
 
       case "strong":
-        processInline(xmlText, node.children, { ...marks, bold: {} });
+        processInline(runs, node.children, { ...marks, bold: {} });
         break;
 
       case "emphasis":
-        processInline(xmlText, node.children, { ...marks, italic: {} });
+        processInline(runs, node.children, { ...marks, italic: {} });
         break;
 
       case "delete":
-        processInline(xmlText, node.children, { ...marks, strike: {} });
+        processInline(runs, node.children, { ...marks, strike: {} });
         break;
 
       case "inlineCode": {
-        xmlText.insert(xmlText.length, node.value, buildAttrs({ ...marks, code: {} }));
+        runs.push({ insert: node.value, attributes: { ...marks, code: {} } });
         break;
       }
 
       case "link":
-        processInline(xmlText, node.children, {
+        processInline(runs, node.children, {
           ...marks,
           link: { href: node.url, ...(node.title ? { title: node.title } : {}) },
         });
@@ -605,7 +591,7 @@ function processInline(
         // y-prosemirror can render. Keeping the embed here lets the mark recursion
         // stay a single-XmlText append.
         const embed = new Y.XmlElement("hardBreak");
-        xmlText.insertEmbed(xmlText.length, embed);
+        runs.push({ insert: embed });
         break;
       }
 
@@ -614,7 +600,7 @@ function processInline(
         // `image` nodes before reaching here, see the paragraph case). Preserve
         // the full `![alt](url "title")` source as a raw run so the URL/title
         // survive the round-trip instead of degrading to alt-text only (#981).
-        insertRaw(xmlText, serializeMdastInline(node) || node.alt || node.url, marks);
+        insertRaw(runs, serializeMdastInline(node) || node.alt || node.url, marks);
         break;
       }
 
@@ -624,14 +610,14 @@ function processInline(
       case "footnoteReference":
       case "linkReference":
       case "imageReference":
-        insertRaw(xmlText, serializeMdastInline(node), marks);
+        insertRaw(runs, serializeMdastInline(node), marks);
         break;
 
       // Inline (phrasing) HTML. mdast emits one `html` node per tag, so paired
       // tags like <span>…</span> arrive as separate nodes around real prose;
       // mark each tag's value as raw — the prose between stays normal text.
       case "html":
-        insertRaw(xmlText, node.value, marks);
+        insertRaw(runs, node.value, marks);
         break;
 
       default: {
@@ -641,9 +627,9 @@ function processInline(
         const widened = node as unknown as PhrasingContent & { value?: string };
         const src = serializeMdastInline(widened);
         if (src.length > 0) {
-          insertRaw(xmlText, src, marks);
+          insertRaw(runs, src, marks);
         } else if (typeof widened.value === "string") {
-          xmlText.insert(xmlText.length, widened.value, buildAttrs(marks));
+          runs.push({ insert: widened.value, attributes: marks });
         }
         break;
       }

@@ -58,7 +58,7 @@ describe("block digest parity", () => {
     expect(schema.nodes.heading.spec.attrs).toHaveProperty("level");
     for (const a of ["markdownHtml", "markdownRaw", "markdownFrontmatter"])
       expect(schema.nodes.paragraph.spec.attrs).toHaveProperty(a);
-    // Every mark the server writes (`mdast-ydoc.ts`' ALL_MARKS).
+    // Every mark the server writes (`processInline` in `mdast-ydoc.ts`).
     for (const m of ["bold", "italic", "strike", "code", "link", RAW_MARKDOWN_MARK])
       expect(schema.marks).toHaveProperty(m);
   });

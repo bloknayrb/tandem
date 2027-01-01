@@ -19,6 +19,13 @@
  * itself. The two `legacy*` oracles below are what keep proving equivalence
  * after a refresh for an unrelated reason, because they carry the old code.
  *
+ * Three `update` hashes were refreshed when a paragraph's runs came to be written in
+ * whole passes instead of one insert each (`mcp/delta-segments.ts`): text where runs
+ * with different marks touch now holds fewer leftover format items. No `text` or `blocks`
+ * line changed. One `structure` line did, `roundtrip/nested-marks.md`, and only because
+ * marks are now listed in order of their names (`sortKeys`): with that sort the old writer
+ * gives the same hash. `tests/server/delta-segments.test.ts` compares the two writers.
+ *
  * 2027-01-01: the goldens of files with a table were written again, for the
  * `separator` attribute a table now carries. With `noteSeparators` taken out of the
  * parser, every one of the old ones still matched.
@@ -39,12 +46,12 @@ import { getAdapter } from "../../../src/server/file-io/index.js";
 import {
   extractText,
   getElementText,
-  insertDeltaSegments,
   isHardBreakElement,
   populateYDoc,
 } from "../../../src/server/mcp/document-model.js";
 import { withInternal } from "../../../src/shared/origins.js";
 import { getHeadingPrefixLength } from "../../../src/shared/positions/ydoc.js";
+import { insertPerRun } from "../../helpers/per-run-writer.js";
 
 const CORPUS_DIR = fileURLToPath(new URL("../../fixtures/populate-equivalence/", import.meta.url));
 
@@ -68,22 +75,28 @@ function freshDoc(): Y.Doc {
 
 type Node = Y.XmlElement | Y.XmlText | Y.XmlHook;
 
+/** Keys in order: a run's marks are a set, and the order Yjs lists them in means nothing. */
+const sortKeys = <T>(o: Record<string, T> | undefined) =>
+  o &&
+  Object.fromEntries(
+    Object.keys(o)
+      .sort()
+      .map((k) => [k, o[k]]),
+  );
+
 function dumpNode(node: Node): unknown {
   if (node instanceof Y.XmlText) {
     return {
-      text: (node.toDelta() as Array<{ insert: unknown; attributes?: unknown }>).map((op) => ({
+      text: (
+        node.toDelta() as Array<{ insert: unknown; attributes?: Record<string, unknown> }>
+      ).map((op) => ({
         insert: op.insert instanceof Y.XmlElement ? { embed: op.insert.nodeName } : op.insert,
-        attributes: op.attributes,
+        attributes: sortKeys(op.attributes),
       })),
     };
   }
   if (node instanceof Y.XmlElement) {
-    const attrs = node.getAttributes();
-    const sorted = Object.fromEntries(
-      Object.keys(attrs)
-        .sort()
-        .map((k) => [k, attrs[k]]),
-    );
+    const sorted = sortKeys(node.getAttributes());
     return { name: node.nodeName, attrs: sorted, children: node.toArray().map(dumpNode) };
   }
   return { hook: true };
@@ -348,7 +361,7 @@ function legacyNormalizeElement(element: Y.XmlElement): void {
       } else {
         const text = new Y.XmlText();
         element.insert(insertAt, [text]);
-        insertDeltaSegments(text, piece.segments);
+        insertPerRun(text, piece.segments);
       }
       insertAt += 1;
     }

@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Your AI gets all of the text you select.** With the chat already open, a question about a long selection reached most AIs with only the first 97 characters of it, and never with more than 200. Now the selection goes with your message, whole up to 10,000 characters (4,000 for a local model), and shows above the message box while you write. **Ask AI about selection…** attaches it too. In a table, a selection of several cells still sends only one of them.
 - **Tandem starts on the newest Linux versions.** The `.deb` and `.rpm` installed on Ubuntu 26.10, Fedora 45, and Arch and then didn't open, because those systems had replaced OpenSSL 3 and `libxdo` 3. The `.rpm` also installs on openSUSE Tumbleweed now. See [Troubleshooting](https://github.com/bloknayrb/tandem/blob/master/docs/troubleshooting.md#tandem-doesnt-start-on-a-new-linux-version) for getting there from 1.6.1 or older.
 - **Cut, Copy, Paste, and Select All in the right-click menu work on Linux under Wayland**, and Undo, Redo, and Select All there do what Ctrl+Z, Ctrl+Y, and Ctrl+A do.
+- **Downloading an update no longer sends your license ID to GitHub.** If you have a license, Tandem sends its ID to Tandem's own update service to ask for a new version. From 1.0 to 1.6.1, the ID also went to GitHub with the download itself. It is a random number, without your name or email address. Your installed version does the downloading, so updating from 1.6.1 or earlier sends it one last time.
 - **Holding a finger on a word no longer puts the menu over the popup and the word.** The popup now goes above the word and the menu below it.
 - **A comment you have started writing stays when you scroll.** The popup used to close with your text in it once you had clicked away from the text box.
 - **A private note you are writing stays private when you press Ctrl+Alt+M.** The shortcut used to switch the note to a comment for Claude, with your text in it.
@@ -54,6 +55,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The chat's message box stays in view in a small window in the Console theme.** In the smallest window its foot could be cut off. When there is little room, the frame over the chat steps aside, and a long message scrolls in its box.
 - **The chat's empty message box is one line tall on Linux.** It took two lines' height before anything was written in it.
 - **Typing a long chat message on Linux leaves the newest answer in view.** Each key moved the messages down a few lines.
+- **Setting or clearing Read-only on an open file no longer says that the file "changed on disk".** With unsaved edits, the banner asked you to choose between them and a change that nobody had made. The same goes for other attributes, such as the ones a sync program sets.
+- **An edit made by another program while Tandem is opening or renaming the file is no longer missed.** Opening a very large file takes seconds, and your next save then wrote over an edit made in them. Tandem now loads it, or asks you when you have unsaved edits.
+- **A paragraph with thousands of links opens without stopping Tandem.** With 10,000 links and some bold and italic text in one paragraph, everything stood still for two minutes or more. Such a file still takes some seconds to open, but the rest of Tandem keeps working.
 
 ## [1.6.1] - 2027-01-01
 

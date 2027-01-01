@@ -189,6 +189,7 @@ export async function replaceContentAndReload(
         // below does the intended re-anchor; this stops the leaked echo from triggering a SECOND,
         // spurious reload + "file changed" toast. It MUST stay ahead of `rearmWatch`: the re-arm
         // clears the suppression counter, so this fingerprint is the only layer left.
+        // No `setBase`: the document does not hold this text until the reload below, which sets it.
         recordSelfWrite(existing.filePath, text);
       } finally {
         rearmWatch(existing.filePath);

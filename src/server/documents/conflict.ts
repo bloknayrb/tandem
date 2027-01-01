@@ -15,12 +15,16 @@
 
 import path from "path";
 import type * as Y from "yjs";
-import { Y_MAP_DOCUMENT_META, Y_MAP_EXTERNAL_CONFLICT } from "../../shared/constants.js";
+import {
+  Y_MAP_DOCUMENT_META,
+  Y_MAP_EXTERNAL_CONFLICT,
+  Y_MAP_SAVED_AT_VERSION,
+} from "../../shared/constants.js";
 import { withInternal } from "../../shared/origins.js";
 import type { ExternalConflictState } from "../../shared/types.js";
 import { generateNotificationId } from "../../shared/utils.js";
 import { pushNotification } from "../notifications.js";
-import { narrowConflict } from "../session/manager.js";
+import { mtimeOf, narrowConflict } from "../session/manager.js";
 
 /**
  * Read a document's pending external-conflict flag, if any (#1238).
@@ -46,6 +50,31 @@ export function readPendingConflict(doc: Y.Doc): ExternalConflictState | undefin
  */
 export function changedOnDiskSince(mtimeMs: number, savedAt: unknown): boolean {
   return typeof savedAt === "number" && savedAt > 0 && mtimeMs > savedAt + 1000;
+}
+
+/**
+ * Set the initial savedAtVersion baseline so the client knows the file is clean on open.
+ * Uses the file's mtime, as it was before the content was read, so that the first save can
+ * detect external modifications.
+ */
+export function initSavedBaseline(doc: Y.Doc, baseline = Date.now()): void {
+  const meta = doc.getMap(Y_MAP_DOCUMENT_META);
+  withInternal(doc, () => meta.set(Y_MAP_SAVED_AT_VERSION, baseline));
+}
+
+/**
+ * The save baseline for a file just renamed: its modified time, which the
+ * rename kept. Null when it can't be read, or is newer than the version the
+ * document stands on: nothing watched either path for a moment, and another
+ * program's edit taken for the baseline would be overwritten by the next save.
+ * (A pending conflict about a changed file holds every save by itself.)
+ */
+export async function baselineAfterRename(doc: Y.Doc, newPath: string): Promise<number | null> {
+  // Safe FS sink (CodeQL js/path-injection): `renameDocument`'s validated target. Dismiss per #1042.
+  const mtimeMs = await mtimeOf(newPath);
+  if (mtimeMs === null || readPendingConflict(doc)?.diskChanged) return mtimeMs;
+  const savedAt = doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_SAVED_AT_VERSION);
+  return changedOnDiskSince(mtimeMs, savedAt) ? null : mtimeMs;
 }
 
 /**

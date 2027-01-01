@@ -84,7 +84,7 @@ exports[`populate goldens (#2610) > md adapter > autolink: emphasis 1`] = `
   "structure": "b0a0e319891fa640f5b72419ae7a26702235e39981bda6b8798093d09db4e04b",
   "textLength": 21,
   "textSha": "657f2acb111d87c548f80a28f90c110f2d219251f18590b94e6c6dca86172c22",
-  "update": "2f28483d7c724cb7b45621b71eb9f1cac3bc09c367e3eac8b058a69b74e45c9b",
+  "update": "ecb9eeab368e6ec90d8acd44f9b34e621935b6b0d48936d986b582f32d937a72",
 }
 `;
 
@@ -326,7 +326,7 @@ exports[`populate goldens (#2610) > md adapter > corpus fixtures/markdown-fideli
   "structure": "048c9c7888fcab5e5b5d731ee90a6cc668e851213fa84127cf04d10b233cee47",
   "textLength": 1321,
   "textSha": "90625a527c0dda0997e05e90e318f3b19ce6e8d1c0deb9ca3e439b282292bdfb",
-  "update": "76777003a69a47f3236418252a8a3a2de9f23ab7be8c0975912a382826249756",
+  "update": "6b37a984f30b6c1523765c4888c8fe74249e026c50f7a7fca6837a50e45a2d39",
 }
 `;
 
@@ -400,10 +400,10 @@ exports[`populate goldens (#2610) > md adapter > corpus roundtrip/nested-marks.m
 {
   "blockCount": 4,
   "blocksSha": "9ca8a175e16989b42bafd62d023d4255e06576e367cd31c5449b3e97a7195297",
-  "structure": "3b584ec0a98bd431128d067f683f1432b9c2b85da62d8cd7a4329b2e6a85867e",
+  "structure": "1c7269f99c5d049f561895bfb94417f55610e9055516502de06872decfe88b5c",
   "textLength": 450,
   "textSha": "739d38ef23632005ac6f74c90a35536ece7115bc76aa87534ecdd908341feadc",
-  "update": "d0f26ee7949168f2b4811f874836bed83778844078f7f3297d2c8c6e6c448f12",
+  "update": "d46d83656c75313270f0e0b7851fe845ab93c03a30e516d3f6cf480f7f0083ab",
 }
 `;
 

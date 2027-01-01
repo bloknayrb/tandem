@@ -35,6 +35,7 @@ import { stripThreadFields } from "../annotations/thread-answers-trust.js";
 import { clientWritesUndoneGrant } from "../chat-client-writes.js";
 import { noteChatRowsDeleted } from "../chat-row-deletions.js";
 import { reconcileStreamSidecars } from "../chat-stream-staleness.js";
+import { baseOf } from "../documents/base-version.js";
 import { dropMessageDeliveryRounds } from "../events/delivery-state.js";
 import { atomicWrite, unlinkSerialized } from "../file-io/index.js";
 import { ensurePrivateStoreDir, PRIVATE_FILE_MODE } from "../file-io/private-dir.js";
@@ -230,6 +231,7 @@ export async function saveSession(
     modelRevision: revisionToStamp(filePath),
     ...(opts?.dirty ? { dirty: true } : {}),
     ...(opts?.conflict ? { conflict: opts.conflict } : {}),
+    baseHash: baseOf(doc), // Left out of the JSON when there is none.
     // Conditional, so a writable document's record stays as it was before this field existed.
     ...(doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_READ_ONLY) === true ? { readOnly: true } : {}),
     // #2360 (ownership on): only a lit build marks the file; see `restoreYDoc`.
@@ -241,11 +243,9 @@ export async function saveSession(
   );
   if (!wrote) return;
 
-  // One-shot #1750 migration, ORDERED AFTER the successful write: a failed
-  // new-key save must leave the old file intact, or an ENOSPC destroys the only
-  // record. `loadSession` deliberately does not delete the loser at load time —
-  // a "successful load" is only a successful `JSON.parse`, and a record whose
-  // `ydocState` is corrupt parses fine and throws later in `restoreYDoc`.
+  // One-shot #1750 migration, ORDERED AFTER the successful write: a failed new-key save must
+  // leave the old file intact, or an ENOSPC destroys the only record. `loadSession` deliberately
+  // does not delete the loser: a record whose `ydocState` is corrupt parses and throws later.
   const legacyPath = legacySessionPath(filePath);
   if (legacyPath !== null) {
     await fs.unlink(legacyPath).catch((err: NodeJS.ErrnoException) => {

@@ -125,3 +125,14 @@ export function logKeptSession(closedPath: string, conflict: boolean, readOnly: 
         : "unsaved edits that were not backed up",
   );
 }
+
+/** What a close's answer says about the edits it kept: nothing when it kept none. */
+export function keptFields(
+  unsavedEditsKept: KeptBackup | undefined,
+  editsInSession: boolean,
+): { unsavedEditsKept?: KeptBackup; sessionKept?: true } {
+  return {
+    ...(unsavedEditsKept ? { unsavedEditsKept } : {}),
+    ...(editsInSession ? { sessionKept: true } : {}),
+  };
+}

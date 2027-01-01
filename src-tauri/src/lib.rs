@@ -2651,7 +2651,7 @@ async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
 /// its restart deferred by that latch, and nothing else would ever perform it.
 async fn perform_install(
     app: &tauri::AppHandle,
-    update: tauri_plugin_updater::Update,
+    mut update: tauri_plugin_updater::Update,
     version: &str,
 ) {
     // Hold `SIDECAR_SHUTTING_DOWN` across the download AND the install so the
@@ -2693,6 +2693,12 @@ async fn perform_install(
     };
     let client = app.state::<reqwest::Client>().inner().clone();
 
+    // The plugin sends the check's headers again with the download. The check
+    // goes to our Worker and carries the licence id; the download goes to
+    // GitHub, which has no use for it. The plugin adds the `Accept` it needs.
+    // Pinned by `tests/docs/license-id-stays-off-the-download.test.ts`.
+    update.headers.clear();
+
     // Download FIRST, with the sidecar still up (#1808). `download` is exactly
     // what `download_and_install` calls first, and `verify_signature` runs at
     // the end of it — so a signature failure still surfaces here, before the
@@ -2703,11 +2709,7 @@ async fn perform_install(
     // newly fail.
     let bytes = match update
         .download(
-            |chunk_len, total| {
-                if let Some(t) = total {
-                    log::debug!("Update download: {chunk_len}/{t} bytes");
-                }
-            },
+            |chunk, total| log::debug!("Update download: +{chunk} of {} bytes", total.unwrap_or(0)),
             // #1118: the pending-update marker is written HERE, at
             // download-finish, and neither of the two places that look obvious.
             //
