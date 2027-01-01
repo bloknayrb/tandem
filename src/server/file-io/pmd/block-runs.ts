@@ -420,11 +420,6 @@ function itemFirst(path: readonly number[], nested: ReadonlyMap<string, readonly
 /** Leaf kinds the matcher can hold text for. */
 const TEXT_KINDS = new Set(["paragraph", "heading"]);
 
-/**
- * Whether the laid-out block at `path` is a paragraph or heading whose every
- * ancestor is a list, item or quote (a top-level block always passes here;
- * its kind is checked against the editor's).
- */
 /** A nested block that is neither a leaf's text kind nor a container. */
 function nestedOther(path: readonly number[], nested: ReadonlyMap<string, readonly string[]>) {
   if (path.length === 1) return false;
@@ -432,6 +427,11 @@ function nestedOther(path: readonly number[], nested: ReadonlyMap<string, readon
   return kind !== undefined && !TEXT_KINDS.has(kind) && !CONTAINERS.has(kind);
 }
 
+/**
+ * Whether the laid-out block at `path` is a paragraph or heading whose every
+ * ancestor is a list, item or quote (a top-level block always passes here;
+ * its kind is checked against the editor's).
+ */
 function isLeafPath(path: readonly number[], nested: ReadonlyMap<string, readonly string[]>) {
   if (path.length === 1) return true;
   const kinds = nested.get(pathKey(path.slice(0, -1)));

@@ -1,6 +1,6 @@
-import { getSchema } from "@tiptap/core";
+import { Editor, getSchema } from "@tiptap/core";
 import { Schema } from "@tiptap/pm/model";
-import { EditorState, TextSelection } from "@tiptap/pm/state";
+import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
 import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensions";
 import {
@@ -79,7 +79,9 @@ describe("page-editing keys", () => {
     // quote 0; "one" 1..6; "two" 6..11 (hidden at 6); quote ends 12; "six" 12, text at 13.
     const inQuoted = (pos: number) =>
       EditorState.create({ doc: quoted, selection: TextSelection.create(quoted, pos) });
-    expect(joinsHidden(inQuoted(13), [6], true)).toBe(true);
+    // The editor moves "six" into the quote whole, joining no text (PR 3027
+    // review 13, finding 2), so it is let through.
+    expect(joinsHidden(inQuoted(13), [6], true)).toBe(false);
     expect(joinsHidden(inQuoted(13), [1], true)).toBe(false);
     // Delete at the end of a list's last item, a collapsed block after the
     // list: the join reaches it (PR 3027 review 4, finding 1).
@@ -90,8 +92,64 @@ describe("page-editing keys", () => {
     // list 0; item 1; "item" 2..8; item ends 9; list ends 10; "secret" at 10.
     const inListed = (pos: number) =>
       EditorState.create({ doc: listed, selection: TextSelection.create(listed, pos) });
-    expect(joinsHidden(inListed(7), [10], false)).toBe(true);
+    // It makes "secret" a new item whole, joining no text (review 13).
+    expect(joinsHidden(inListed(7), [10], false)).toBe(false);
     expect(joinsHidden(inListed(7), [], false)).toBe(false);
+  });
+
+  // PR 3027 review 13, finding 2: past a container's edge the key is let
+  // through, and the editor's own key there either keeps the collapsed leaf
+  // whole or makes a change the mode's filter refuses.
+  it("lets a key at a container's edge through, where the editor keeps a collapsed leaf whole or the filter refuses", () => {
+    const table = "<table><tr><td><p>tt</p></td></tr></table>";
+    const code = "<pre><code>cc</code></pre>";
+    let deep = "<p>deep</p>";
+    for (let k = 0; k < 16; k++) deep = `<ul><li>${deep}</li></ul>`;
+    const cases: [string, string, "Delete" | "Backspace", boolean][] = [
+      [`<ul><li><p>aa</p></li><li>${code}<p>xx</p></li></ul>`, "aa", "Delete", false],
+      [`<ul><li><p>aa</p></li><li>${table}<p>xx</p></li></ul>`, "aa", "Delete", false],
+      [`<ul><li><p>aa</p>${code}</li></ul><p>pp</p>`, "pp", "Backspace", false],
+      [`<ul><li><p>aa</p>${table}</li></ul><p>pp</p>`, "pp", "Backspace", false],
+      [`<blockquote><p>qq</p></blockquote>${code}`, "qq", "Delete", false],
+      [`<blockquote><p>qq</p>${code}</blockquote><p>pp</p>`, "pp", "Backspace", false],
+      [`<ul><li><p>aa</p></li></ul>${code}`, "aa", "Delete", false],
+      [`<ul><li><p>aa</p></li><li><ul><li>${code}</li></ul></li></ul>`, "aa", "Delete", false],
+      [`${code}<ul><li><p>aa</p></li></ul>`, "aa", "Backspace", false],
+      [`${deep}<p>pp</p>`, "pp", "Backspace", false],
+      // A collapsed sibling: swallowed, as on master (the key could select it).
+      [`${code}<p>pp</p>`, "pp", "Backspace", true],
+      [`<p>pp</p>${table}`, "pp", "Delete", true],
+      [`<ul><li><p>aa</p>${code}</li></ul>`, "aa", "Delete", true],
+    ];
+    for (const [html, text, key, swallowed] of cases) {
+      const element = document.createElement("div");
+      const e = new Editor({ element, content: html, extensions: buildSchemaExtensions() });
+      let caret = -1;
+      e.state.doc.descendants((n, p) => {
+        if (caret < 0 && n.isText && n.text === text)
+          caret = key === "Delete" ? p + text.length : p;
+      });
+      e.view.dispatch(e.state.tr.setSelection(TextSelection.create(e.state.doc, caret))); // selection-ok: test
+      const leaf = docLeaves(e.state.doc).find(
+        (l) => l.capped || !/^(paragraph|heading)$/.test(l.node.type.name),
+      );
+      const hidden = leaf?.pos ?? -1;
+      expect(joinsHidden(e.state, [hidden], key === "Backspace"), html).toBe(swallowed);
+      // The editor's own key: each change it makes keeps the leaf whole, or
+      // the filter (`keepsHidden`) refuses it.
+      const trs: Transaction[] = [];
+      e.on("transaction", ({ transaction }) => trs.push(transaction));
+      e.commands.keyboardShortcut(key);
+      for (const tr of trs.filter((t) => t.docChanged)) {
+        if (!keepsHidden(tr, [hidden], [])) continue;
+        let kept = false;
+        tr.doc.descendants((n) => {
+          kept ||= leaf !== undefined && n.eq(leaf.node as never);
+        });
+        expect(kept, `${html}: allowed, so kept whole`).toBe(true);
+      }
+      e.destroy();
+    }
   });
 
   it("lets Backspace lift an item or quote's first leaf after a collapsed block (PR 3027 review 11, finding 2)", () => {
@@ -119,7 +177,7 @@ describe("page-editing keys", () => {
     }
   });
 
-  it("reaches a capped container, not a leaf below it, for a join into a list nested past the cap (PR 3027 review 10, finding 7)", () => {
+  it("lets Backspace after a list nested past the cap through, to the filter (PR 3027 review 10, finding 7; review 13)", () => {
     const full = getSchema(buildSchemaExtensions());
     const para = (t: string) => full.node("paragraph", null, [full.text(t)]);
     let deep = full.node("bulletList", null, [full.node("listItem", null, [para("deep")])]);
@@ -130,7 +188,9 @@ describe("page-editing keys", () => {
     expect(capped).toBeDefined();
     const after = doc.content.size - "after".length - 1;
     const state = EditorState.create({ doc, selection: TextSelection.create(doc, after) });
-    expect(joinsHidden(state, [capped?.pos ?? -1], true)).toBe(true);
+    // Let through: the list keymap moves "after" into the deepest item, past
+    // the cap, a change the filter refuses (PR 3027 review 13, finding 2).
+    expect(joinsHidden(state, [capped?.pos ?? -1], true)).toBe(false);
   });
 
   it("lets Backspace through inside a nested block or in an empty one", () => {

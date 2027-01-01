@@ -77,7 +77,10 @@ function pairedMoved(
     const lines = b.model.lines;
     const end = lines[lines.length - 1]?.page;
     if (b.pos >= fromBefore) moved.set(b.ordinal, lines[0]?.page ?? Infinity);
-    else if (end !== undefined && fromBefore <= b.pos + b.nodeSize) editPage = end;
+    // Strictly inside: a change starting where a leaf ends (y-sync's first
+    // change, after the last unchanged leaf) is in the next one, whose page
+    // may be later (PR 3027 review 13, finding 1).
+    else if (end !== undefined && fromBefore < b.pos + b.nodeSize) editPage = end;
   }
   for (const b of pairedBlocks(tr.doc, applied))
     if (b.pos >= from) moved.set(b.ordinal, b.model.lines[0]?.page ?? Infinity);

@@ -6,6 +6,7 @@ import { getSchema } from "@tiptap/core";
 import { DOMParser, type Node as PmNode } from "@tiptap/pm/model";
 import { sinkListItem, splitListItem } from "@tiptap/pm/schema-list";
 import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
+import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { describe, expect, it } from "vitest";
 import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensions";
 import { prefixOf } from "../../../src/client/editor/pmd-page-edit/block-ids";
@@ -129,6 +130,23 @@ describe("the markers a new item moves", () => {
       "<ul><li><p>one</p></li><li><p>twoX</p></li></ul><ol><li><p>other</p></li></ol>",
     );
     expect(movedMarkers(enterAfter(typed, "twoX"), layout(d, [0, 0, 2]))).toHaveLength(1);
+  });
+
+  it("are covered after a remote or undone edit in the first leaf of a page (PR 3027 review 13, finding 1)", () => {
+    const d = parse("<ul><li><p>one</p></li><li><p>two</p></li><li><p>three</p></li></ul>");
+    // Enter inside "two", the first leaf on page 1, from y-sync: the first
+    // change starts where "one" (page 0) ends.
+    let at = -1;
+    d.descendants((n, p) => {
+      if (at < 0 && n.isText && n.text === "two") at = p + 2;
+    });
+    const state = EditorState.create({ doc: d, selection: TextSelection.create(d, at) });
+    let tr: Transaction | null = null;
+    splitListItem(schema.nodes.listItem)(state, (t) => (tr = t));
+    const remote = (tr as unknown as Transaction).setMeta(ySyncPluginKey, {});
+    const covers = movedMarkers(remote, layout(d, [0, 1, 1]));
+    expect(covers.length).toBeGreaterThan(0);
+    for (const c of covers) expect(c.page).toBe(1);
   });
 
   it("include a flowing item's, which is paired no longer (PR 3027 review 9, finding 3)", () => {

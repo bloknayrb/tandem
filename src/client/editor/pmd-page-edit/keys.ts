@@ -18,10 +18,9 @@
  */
 import type { Node as PmNode, ResolvedPos } from "@tiptap/pm/model";
 import { type EditorState, Selection, TextSelection, type Transaction } from "@tiptap/pm/state";
-import { MAX_LEAF_DEPTH } from "../../../shared/pmd/leaf-walk.js";
 import { charEnd, type ModelBlock } from "../../../shared/pmd/page-model.js";
 import { type AppliedLayout, pairedBlocks } from "./layout-decorations.js";
-import { docLeaves, lastLeafFrom, leafAt, leafDepth, WINDOW_CONTAINERS } from "./leaves.js";
+import { docLeaves, lastLeafFrom, leafAt, leafDepth } from "./leaves.js";
 
 export interface KeyBlock {
   pos: number;
@@ -73,7 +72,19 @@ function outOf(
   return null;
 }
 
-/** Whether the block boundary just before (`back`) or after `head` is a collapsed block's. */
+/**
+ * Whether the block just before (`back`) or after the caret's leaf, in the
+ * same parent, is a collapsed one the key would join or select.
+ *
+ * Only a sibling: past a list, item or quote's edge the editor's key moves
+ * blocks into or out of it (measured 2027-01-01: a code block or table next
+ * door is wrapped in whole, a paragraph moves into the item or quote before
+ * it, Backspace at an item's first leaf lifts it), and where it would instead
+ * run a collapsed leaf's text into another (Delete at an item's end before an
+ * item starting with a code block), `keepsHidden` refuses the change, so
+ * nothing happens either way (PR 3027 review 13, finding 2; reviews 2, 4 and
+ * 11 guarded those edges here and swallowed the moves too).
+ */
 export function joinsHidden(
   state: EditorState,
   collapsed: readonly (number | null)[],
@@ -82,69 +93,27 @@ export function joinsHidden(
   const { $head, empty } = state.selection;
   const leaf = leafDepth($head);
   if (!empty || !joinsAtEdge($head, leaf, back)) return false;
-  const boundary = outerEdge(state.doc, back ? $head.before(leaf) : $head.after(leaf), back);
+  const boundary = back ? $head.before(leaf) : $head.after(leaf);
   const neighbour = back
     ? state.doc.resolve(boundary).nodeBefore
     : state.doc.resolve(boundary).nodeAfter;
   if (!neighbour) return false;
-  // A list or quote next door: the leaf the join reaches is inside it, its
-  // last (Backspace) or first (Delete), going down (PR 3027 review 2, finding 5).
-  const start = back ? boundary - neighbour.nodeSize : boundary;
-  const at = edgeLeafStart(neighbour, start, state.doc.resolve(start).depth + 1, back);
-  return collapsed.includes(at);
+  return collapsed.includes(back ? boundary - neighbour.nodeSize : boundary);
 }
 
-/** Whether Backspace (`back`) or Delete at `$head` joins its leaf (at `leaf`) with a neighbour. */
+/** Whether Backspace (`back`) or Delete at `$head` is at the edge of its leaf (at `leaf`). */
 function joinsAtEdge($head: ResolvedPos, leaf: number, back: boolean): boolean {
   if (leaf === 0) return false;
   // An empty leaf is only removed, which leaves its neighbour as it is.
   if ($head.depth === leaf && $head.parent.content.size === 0) return false;
-  // At the edge of the leaf, not only of a block nested in it (a list
-  // item's paragraph joins inside its list).
+  // At the edge of the leaf, not only of a block nested in it.
   const atEdge = back ? $head.parentOffset === 0 : $head.parentOffset === $head.parent.content.size;
   if (!atEdge) return false;
   for (let d = leaf; d < $head.depth; d++) {
     const last = $head.node(d).childCount - 1;
     if ($head.index(d) !== (back ? 0 : last)) return false;
   }
-  // Backspace at the start of an item's or quote's first leaf lifts it out
-  // (the list keymap; measured 2027-01-01): it joins nothing (PR 3027
-  // review 11, finding 2).
-  return !(back && leaf > 1 && $head.index(leaf - 1) === 0);
-}
-
-/**
- * `pos` moved out of every list, item or quote it is the first (`back`) or
- * last edge of: the join there reaches past them (PR 3027 review 4, finding 1).
- */
-function outerEdge(doc: PmNode, pos: number, back: boolean): number {
-  let $p = doc.resolve(pos);
-  while (
-    $p.depth > 0 &&
-    !(back ? $p.nodeBefore : $p.nodeAfter) &&
-    WINDOW_CONTAINERS.has($p.parent.type.name)
-  ) {
-    pos = back ? $p.before() : $p.after();
-    $p = doc.resolve(pos);
-  }
-  return pos;
-}
-
-/**
- * Where `node` (at `at`, of `depth`) reaches its last or first leaf, through
- * containers, stopping at the depth cap as `leafDepth` does (PR 3027 review 10,
- * finding 7).
- */
-function edgeLeafStart(node: PmNode, at: number, depth: number, last: boolean): number {
-  let cur = node;
-  let pos = at;
-  for (let d = depth; WINDOW_CONTAINERS.has(cur.type.name) && cur.childCount > 0; d++) {
-    if (d >= MAX_LEAF_DEPTH) break;
-    const child = (last ? cur.lastChild : cur.firstChild) as PmNode;
-    pos += last ? cur.nodeSize - 1 - child.nodeSize : 1;
-    cur = child;
-  }
-  return pos;
+  return true;
 }
 
 /**
