@@ -290,7 +290,9 @@ function keepsRect(
   if (own.size === 0) {
     const reached = near.filter((l) => l.owner !== KEPT && touches(rect, l)).map((l) => l.owner);
     if (reached.length) {
-      refuse(reached);
+      // The link's owners too: with the reached blocks withheld, the rules
+      // below are judged for them (a shared link box, an underline).
+      refuse([...reached, ...owned]);
       return true;
     }
   }
@@ -427,7 +429,10 @@ export function blockedOwners(page: StripPage, left: Map<number, number>): Set<n
       if (fill(rect.colour) === null) add(ownersOf(rect, index.around(rect)));
     });
   } catch (err) {
-    if (!(err instanceof Whole)) throw err;
+    // A page this can't judge withholds its own blocks only, as `stripPage`
+    // draws only that page whole.
+    if (!(err instanceof Whole))
+      console.error("[pmd-pages] strip check failed:", (err as Error).name);
     add(left.values());
   }
   return out;

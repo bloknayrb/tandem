@@ -30,6 +30,8 @@
  */
 
 /** A run of text with the names of its marks, or an inline leaf node. */
+import { parseAttrBlock } from "./attrs.js";
+
 export type NeutralPart = { text: string; marks: readonly string[] } | { leaf: string };
 
 export interface NeutralBlock {
@@ -63,13 +65,6 @@ export interface BlockText {
 export const LEAF_CHAR = "\ufffc";
 
 /**
- * A heading's trailing attribute block (`{#id}`, `{#top .title}`, `{.title}`,
- * `{#id key=value}`): raw source, in the editor's text, never drawn by the
- * layout. One block: no brace or line end inside it.
- */
-const HEADING_ID = /^\s*\{[^{}\n]+\}\s*$/;
-
-/**
  * Where a heading's trailing attribute block starts (its last part, marked
  * `rawMarkdown`, holding only the id), or the text's length when it has
  * none. The server's word walk stops here, and the window draws what follows
@@ -82,8 +77,19 @@ export function headingIdTail(block: BlockText): number {
     last !== undefined &&
     last.leaf === undefined &&
     last.marks.includes("rawMarkdown") &&
-    HEADING_ID.test(block.text.slice(last.from));
+    isAttrBlock(block.text.slice(last.from));
   return tail ? last.from : block.text.length;
+}
+
+/**
+ * Whether a raw run is one whole attribute block (`{#top .title}`, `{.title}`,
+ * `{}`), by the parser the editor reads it with (`readHeadingAttrs`): raw
+ * source, in the editor's text, never drawn by the layout.
+ */
+function isAttrBlock(s: string): boolean {
+  // The space before it is in the raw run too (` {#id}`).
+  const t = s.trim();
+  return parseAttrBlock(t, 0)?.end === t.length;
 }
 
 /** Paragraph attributes that make the block raw source, never laid-out runs. */

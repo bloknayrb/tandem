@@ -111,15 +111,23 @@ describe("headingIdTail", () => {
   });
 
   it("finds a whole attribute block: a class, several, key=value (fault 8)", () => {
-    for (const attrs of [" {#top .title}", " {.title}", " {#id key=value}", "{.a .b}"]) {
+    for (const attrs of [
+      " {#top .title}",
+      " {.title}",
+      " {#id key=value}",
+      "{.a .b}",
+      " {}",
+      ' {title="a}b"}',
+    ]) {
       const t = h([
         { text: "Title", marks: [] },
         { text: attrs, marks: ["rawMarkdown"] },
       ]);
       expect(headingIdTail(t), attrs).toBe(5);
     }
-    // Two blocks, a brace inside, or a line end: not one attribute block.
-    for (const attrs of [" {#a} {#b}", " {#a{b}}", " {#a\n.b}", " {}"]) {
+    // What the editor's parser (parseAttrBlock) refuses: two blocks, a brace
+    // inside, a line end, two ids, a bare word.
+    for (const attrs of [" {#a} {#b}", " {#a{b}}", " {#a\n.b}", " {#a #b}", " {x}"]) {
       const t = h([
         { text: "Title", marks: [] },
         { text: attrs, marks: ["rawMarkdown"] },

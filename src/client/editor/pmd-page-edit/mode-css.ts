@@ -5,7 +5,6 @@
 
 import { childSelector } from "../../../shared/pmd/page-css.js";
 import { PMD_PAGE_INK } from "../../utils/colors.js";
-import { PE_ZERO } from "./decoration-specs.js";
 import { DRAWN as DRAWN_SEL, PAIRED as PAIRED_SEL, PE_ON } from "./page-sheet.js";
 
 /** The part after `.pmd-pe-on>` of a child selector. */
@@ -57,9 +56,10 @@ export const MODE_CSS = `
 /* A paired block's lines start where their margin puts them, from the left:
    a centred or indented block (a picture's caption) would move them. */
 .${PE_ON} > ${PAIRED} { text-align: left !important; text-indent: 0 !important; }
-/* A soft line end the editor draws as a space (.pmd-soft), inside a gap's
-   zero-width characters: under pre it would break the line there. */
-.${PE_ON} .${PE_ZERO}.pmd-soft { white-space: normal; }
+/* A soft line end the editor draws as a space (.pmd-soft) in a paired block:
+   collapsed to a space as the editor draws it, but never a place to wrap, as
+   a paired line ends only at its spacer. */
+.${PE_ON} > ${PAIRED} .pmd-soft { white-space: nowrap; }
 /* Black ink and caret on the white pages, whatever the theme (text with no run
    class: typed at a block's start, after Enter); the colour sheet, adopted
    later, gives each run its own. Links set their colour on the <a> itself. */

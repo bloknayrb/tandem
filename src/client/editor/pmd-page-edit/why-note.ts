@@ -11,6 +11,9 @@ import type { EditEnd, EditWhy } from "./mode.js";
 export const TOO_LONG_NOTE = `Editing on the page is available for documents of up to ${MAX_EDIT_PAGES} pages.`;
 export const SLOW_NOTE = "This file takes too long to lay out for editing on the page.";
 export const NOT_AVAILABLE_NOTE = "Editing on the page isn't available for this document now.";
+/** No hits: also after a conflict, an unmerged answer or an unreadable record, not only the person's edits. */
+export const NO_HITS_NOTE =
+  "This document's text can't be matched to its pages right now, so it's back in the Text view.";
 export const NOT_LIVE_NOTE =
   "Your edits can't be laid out on the page yet (unsaved changes from elsewhere, or a conflict), so it's back in the Text view.";
 
@@ -38,9 +41,8 @@ export function editWhyNote(why: EditWhy): string {
     case "not-live":
     case "unmerged":
       return NOT_LIVE_NOTE;
-    // Also after the user's own edits reshape blocks: not only a conflict.
     case "no-hits":
-      return "Your edits can't be matched to the page yet, so it's back in the Text view.";
+      return NO_HITS_NOTE;
     case "pages":
       return why === "pages 0" ? "This document has no pages to edit on." : TOO_LONG_NOTE;
     case "slow":
@@ -50,8 +52,10 @@ export function editWhyNote(why: EditWhy): string {
     case "no :has":
       return "This window can't run editing on the page.";
     default: {
+      // A reason the typecheck didn't see (a cast): a note all the same.
       const never: never = head;
-      return never;
+      void never;
+      return NOT_AVAILABLE_NOTE;
     }
   }
 }
@@ -82,7 +86,8 @@ export function editEndNote(why: EditEnd): string {
       return refusalNote(why.reason);
     default: {
       const never: never = why;
-      return never;
+      void never;
+      return NOT_EXACT_NOTE;
     }
   }
 }
@@ -91,16 +96,18 @@ function refusalNote(reason: Refusal): string {
   switch (reason) {
     case "not-live":
       return NOT_LIVE_NOTE;
-    // The mode maps a layout with no hits to "not-offered" (apply-layout.ts).
     case "not-offered":
-    case "no-pages":
       return NOT_AVAILABLE_NOTE;
+    case "no-hits":
+      return NO_HITS_NOTE;
     case "too-long":
       return TOO_LONG_NOTE;
     case "too-many-words":
       return "This document has too many words for editing on the page.";
     case "faces-refused":
       return FACES_NOTE;
+    // The pages couldn't be fetched, or the server was too busy to draw them.
+    case "no-pages":
     case "pages-busy":
       return PAGES_UNAVAILABLE_NOTE;
     // Fonts that kept failing to load, a layout that kept changing under it,
@@ -114,7 +121,8 @@ function refusalNote(reason: Refusal): string {
       return NOT_EXACT_NOTE;
     default: {
       const never: never = reason;
-      return never;
+      void never;
+      return NOT_EXACT_NOTE;
     }
   }
 }

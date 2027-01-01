@@ -104,13 +104,15 @@ export function editWhyNot(
   if (!pages) return "no-layout";
   if (engine === null) return "no-engine";
   if (!offeredTo(pages, engine)) return "not-offered";
-  // What applyPageLayout refuses for good ("not-live", "not-offered"): no
+  // The file's own limits first: they don't pass, so the note names them
+  // before a reason that waiting clears.
+  if (!pageCountOffered(pages)) return `pages ${pages.pages}`;
+  if (judgeTime && !layoutTimeOffered(pages)) return `slow ${pages.layoutMs ?? "unknown"} ms`;
+  // What applyPageLayout refuses for good ("not-live", "no-hits"): no
   // button for a layout the mode would end on at once.
   if (!pages.live) return "not-live";
   if (pages.unmerged) return "unmerged";
   if (!pages.hits) return "no-hits";
-  if (!pageCountOffered(pages)) return `pages ${pages.pages}`;
-  if (judgeTime && !layoutTimeOffered(pages)) return `slow ${pages.layoutMs ?? "unknown"} ms`;
   if (!editScaleChecked(engine, scale)) return `scale ${scale}`;
   if (!readsHas()) return "no :has";
   return null;

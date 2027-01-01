@@ -495,7 +495,17 @@ describe("blockedOwners: the blocks a page can't be drawn without, known before 
   });
 
   it("the worker withholds a blocked block's runs on every page (the everyday plan's strike-through)", () => {
-    const { layout, runs } = laidOut("tests/fixtures/pmd-samples/7-everyday-plan.pmd");
+    const path = "tests/fixtures/pmd-samples/7-everyday-plan.pmd";
+    const { layout, runs } = laidOut(path);
+    // The struck paragraph is withheld, and only what shares its fate with it.
+    const doc = new Y.Doc();
+    mdastToYDoc(doc, loadPmd(readFileSync(path, "utf8")).tree);
+    const texts = editorBlocks(doc).texts.filter((t) => t !== null);
+    const struck = texts.find((t) => t.text.includes("try again"));
+    expect(struck).toBeDefined();
+    const kept = new Set(runs.blocks.map((b) => b.digest));
+    expect(kept.has(struck!.digest)).toBe(false);
+    expect(runs.blocks.length).toBeGreaterThan(texts.length / 2);
     for (let n = 0; n < layout.info.pages; n++) {
       const out = stripPage(layout.page(n), runs.pages[n], leftOn(runs, n));
       expect(out.removed, `page ${n}`).not.toBeNull();

@@ -71,6 +71,8 @@ if (LEG === "msedge") {
       test(`samples: ${path.basename(file)} opens in the mode, places its words, and keeps typing in its block`, async ({
         page,
       }) => {
+        // About 13 s each locally: a tight limit keeps the seven inside the leg's budget.
+        test.setTimeout(90_000);
         const copy = path.join(dir, path.basename(file));
         fs.copyFileSync(path.join(FIXTURES, file), copy);
         const documentId = await openSample(mcp, copy);
