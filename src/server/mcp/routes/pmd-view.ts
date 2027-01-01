@@ -22,9 +22,9 @@ import { readWithin } from "../../file-io/regular-file.js";
  * GET /api/pmd/asset?documentId=&id=&v= — one of those image assets' bytes,
  * by the version (`v`, a hash of the bytes) the manifest named.
  *
- * Those sections never enter the Y.Doc and Tandem never edits them (a save
- * merges only the body into the file on disk), so the file on disk is their
- * current state. They are read from the path the registry holds for the
+ * Those sections never enter the Y.Doc (a save merges only the body into the
+ * file on disk, and takes an answer out with its field), so the file on disk is
+ * their current state. They are read from the path the registry holds for the
  * document, never one the caller names, in the worker (which also checks each
  * image: `file-io/pmd/assets.ts`), and cached per document until the file's
  * size or mtime changes. One parse fills both caches; the assets' bytes are
