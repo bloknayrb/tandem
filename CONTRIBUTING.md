@@ -476,7 +476,8 @@ rather than by CI, and the enumerated route lists in
 [src/server/CLAUDE.md](src/server/CLAUDE.md#routes-and-gates) *are* that review. Do
 not condense them.
 
-Report a suspected vulnerability privately to the maintainer rather than opening a public issue.
+Report a suspected vulnerability privately to the maintainer rather than opening a public issue:
+[Reporting security issues](docs/security.md#reporting-security-issues) says how.
 
 ## Related
 
