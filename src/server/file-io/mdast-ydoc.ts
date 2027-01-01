@@ -318,7 +318,7 @@ function blockToYxml(
       node.children.forEach((row, rowIdx) => {
         const rowEl = new Y.XmlElement("tableRow");
         const cellNodeName = rowIdx === 0 ? "tableHeader" : "tableCell";
-        for (const cell of row.children) {
+        row.children.forEach((cell, cellIdx) => {
           const cellEl = new Y.XmlElement(cellNodeName);
           // Tiptap wraps cell content in a paragraph; mirror that here so the
           // Y.Doc structure matches what the editor would produce.
@@ -328,10 +328,12 @@ function blockToYxml(
           // attached to its parent before deferring inline population.
           cellEl.insert(0, [para]);
           para.insert(0, [text]);
-          rowEl.insert(rowEl.length, [cellEl]);
+          // By index, never `rowEl.length`: see `ensureBlockChild` on reading a
+          // detached element. Once per cell, it closed the desktop app.
+          rowEl.insert(cellIdx, [cellEl]);
           deferred.push({ xmlText: text, nodes: cell.children });
-        }
-        tableEl.insert(tableEl.length, [rowEl]);
+        });
+        tableEl.insert(rowIdx, [rowEl]);
       });
       return [tableEl];
     }
