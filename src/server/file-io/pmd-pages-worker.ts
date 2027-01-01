@@ -72,6 +72,7 @@ import { stripPage } from "./pmd/page-strip.js";
 import { checkPdf } from "./pmd/pdf-check.js";
 import { recordLayout } from "./pmd/record-layout.js";
 import { PmdSaveError } from "./pmd/save-error.js";
+import { StepClock } from "./pmd/slow-layout.js";
 
 /** Laid-out files kept for drawing: each holds up to the module's memory cap. */
 export const MAX_KEPT = 2;
@@ -235,6 +236,9 @@ interface Kept {
 
 let engine: WasmModule | null = null;
 let fontsWanted = false;
+/** Layouts this worker has made, so a slow-layout line says whether it was the first (cold) one. */
+/** Engine instances built (layouts and PDFs): the slow-layout line's count, 1 for a cold one. */
+let enginesBuilt = 0;
 const kept = new Map<string, Kept>();
 /**
  * Live jobs' runs, by the token the route gave the job: never on `Kept`, which
@@ -342,23 +346,20 @@ function liveReply(
   engine: WasmModule,
   message: Extract<PagesRequest, { kind: "live" }>,
 ): PagesReply {
-  const startedAt = performance.now();
+  const clock = new StepClock(performance.now(), "live");
   const merged = merge(message);
-  if (typeof merged !== "object") return { id, ok: false, failure: merged };
+  clock.mark("merge");
+  if (typeof merged !== "object") {
+    clock.logIfSlow(clock.total(), enginesBuilt, true);
+    return { id, ok: false, failure: merged };
+  }
   const key = pagesKey(merged.text, message.moduleTag);
   const hits = message.hits && !merged.reshaped;
   const want = hits ? message.runs : undefined;
   if (message.runs?.drop) keptRuns.delete(message.runs.drop);
   if (want) keptRuns.delete(want.token);
-  const reply = layOutText(
-    id,
-    engine,
-    key,
-    merged.text,
-    hits,
-    want && matchRuns(want, key),
-    startedAt,
-  );
+  clock.mark("key");
+  const reply = layOutText(id, engine, key, merged.text, hits, want && matchRuns(want, key), clock);
   // The record could not be read for hits: the runs are known to be none.
   if (want && reply.ok && !keptRuns.has(want.token))
     keepRuns(want.token, { key, runs: null, cause: "refused" });
@@ -448,6 +449,7 @@ function pdfReply(id: number, message: Extract<PagesRequest, { kind: "pdf" }>): 
   const parsed = parseContainer(prepared.text);
   if (!parsed.ok) return { id, ok: false, failure: "not-pmd" };
   const text = serializeContainer(withSection(parsed.container, "comments", null));
+  enginesBuilt += 1;
   const pdf = new PmdLayout(message.module, text).pdf();
   const checked = checkPdf(pdf);
   if (checked.ok) return { id, ok: true, pdf };
@@ -549,13 +551,35 @@ function layOutText(
   text: string,
   wantHits: boolean,
   onRecord?: OnRecord,
-  startedAt = performance.now(),
+  clock = new StepClock(performance.now(), "disk"),
+): PagesReply {
+  try {
+    return timedLayout(id, engine, key, text, wantHits, onRecord, clock);
+  } catch (err) {
+    // A slow layout that then fails is explained too (a trap after 1.3 s).
+    clock.logIfSlow(clock.total(), enginesBuilt, true);
+    throw err;
+  }
+}
+
+function timedLayout(
+  id: number,
+  engine: WasmModule,
+  key: string,
+  text: string,
+  wantHits: boolean,
+  onRecord: OnRecord | undefined,
+  clock: StepClock,
 ): PagesReply {
   const prepared = prepareForLayout(text);
+  clock.mark("prepare");
   if (!prepared.ok) return { id, ok: false, failure: "not-pmd" };
+  enginesBuilt += 1;
   const layout = new PmdLayout(engine, prepared.text);
+  clock.mark("engine");
   const parsed = parseContainer(prepared.text);
   const paths = bodyPaths(parsed.ok ? bodyText(parsed.container) : "");
+  clock.mark("parse");
   let hits: HitRow[][] | null = null;
   let ranges: PageRanges | null = null;
   // The mode's runs (and their strip check on every page, bounded by
@@ -564,15 +588,21 @@ function layOutText(
   if (wantHits) {
     try {
       const record = layout.record();
+      clock.mark("record");
       hits = pageHits(record, paths);
       ranges = pageRanges(record, paths, layout.info.pages);
-      onRecord?.(record, paths);
+      clock.mark("hits");
+      if (onRecord) {
+        onRecord(record, paths);
+        clock.mark("runs");
+      }
     } catch (err) {
       // The pages still draw: clicks on them just find nothing.
       if (!(err instanceof PmdEngineError) || err.kind === "trap") throw err;
     }
   }
-  const layoutMs = Math.round(performance.now() - startedAt);
+  const layoutMs = clock.total();
+  clock.logIfSlow(layoutMs, enginesBuilt);
   keep(key, { layout, hits, paths, ...(fontsWanted ? { fonts: readFonts(parsed) } : {}) });
   const { hadLayout, replacedImages } = prepared;
   const laidOut = {
