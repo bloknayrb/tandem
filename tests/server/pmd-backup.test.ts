@@ -32,8 +32,8 @@ function docOf(tree: Root): Y.Doc {
 
 const fileOf = (body: string) => `%PMD-0.1\n%PMD:meta\ntitle: T\n%PMD:body\n${body}\n%PMD:end\n`;
 const fromPmd = (text: string) => docOf(loadPmd(text).tree);
-/** What a document holds. The Markdown writer makes a line end inside a paragraph a space. */
-const held = (doc: Y.Doc) => JSON.stringify(yDocToMdast(doc)).replaceAll("\\n", " ");
+/** What a document holds. */
+const held = (doc: Y.Doc) => JSON.stringify(yDocToMdast(doc));
 
 const restored = (backup: string) => fromPmd(backupAsPmd(backup));
 
@@ -114,6 +114,17 @@ describe("a .pmd's unsaved-edits backup", () => {
     const asMarkdown = new Y.Doc();
     loadMarkdown(asMarkdown, backup);
     expect(held(asMarkdown)).toBe(held(doc));
+  });
+
+  it.each([
+    ":field{name=a type=choice}\n:field{name=b type=choice}\n:field{name=c type=choice}",
+    "Press\n:kbd[Ctrl+S] then\n*:kbd[Q]*",
+    "> One\n> :kbd[x]",
+    "- One\n  :kbd[x]",
+    "A picture\n![Alt](asset:logo)\n![Alt](asset:logo){width=50%}",
+  ])("keeps the lines of a paragraph: %j", (body) => {
+    const doc = fromPmd(fileOf(body));
+    expect(held(restored(pmdBackupText(doc)))).toBe(held(doc));
   });
 
   it("keeps braces at the end of a typed heading as text", () => {

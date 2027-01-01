@@ -251,8 +251,10 @@ export const SESSION_MAX_AGE = 30 * 24 * 60 * 60 * 1000; // 30 days
  *  10 — the same for an address in a `[[a@b.example]]` there, and for a few rarer
  *       backslashes; an older session also holds that address as a link. And a
  *       table carries its file's separator line, which an older one would lose.
+ *  11 — a line of a `.md` footnote, or of a link by reference, that starts with a tag,
+ *       a mark or a picture is no longer joined to the one above.
  */
-export const DOCUMENT_MODEL_REVISION = 10;
+export const DOCUMENT_MODEL_REVISION = 11;
 export const TYPING_DEBOUNCE = 3000; // 3 seconds
 export const DISCONNECT_DEBOUNCE_MS = 3000; // 3 seconds before showing "server not reachable"
 export const PROLONGED_DISCONNECT_MS = 30_000; // 30 seconds before showing App-level disconnect banner
