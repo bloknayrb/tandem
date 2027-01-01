@@ -2,10 +2,10 @@
 //!
 //! On Linux, `tauri`'s tray goes through `tray-icon` → `libappindicator` →
 //! `libappindicator-sys`, which does not link the appindicator library: it
-//! `dlopen`s it from a `once_cell::sync::Lazy` (`LIB`) the first time any
+//! `dlopen`s it from a `std::sync::LazyLock` (`LIB`) the first time any
 //! wrapper function runs, i.e. inside `TrayIconBuilder::build`. When none of
-//! its candidate sonames loads, that `Lazy` **panics** (libappindicator-sys
-//! 0.9.0, `src/lib.rs:41`), so a missing library used to abort startup before
+//! its candidate sonames loads, that `LazyLock` **panics** (libappindicator-sys
+//! 0.10.0, `src/lib.rs:41`), so a missing library used to abort startup before
 //! the "continue without a tray" arm in `setup()` could ever run.
 //!
 //! The fix is to ask the same question first, without panicking: try the same
@@ -13,15 +13,8 @@
 //!
 //! Why the probe agrees with `LIB`:
 //! - Same loader and flags: both call `libloading`'s `Library::new`, which
-//!   is `dlopen(name, RTLD_LAZY | RTLD_LOCAL)`. They are two versions of it —
-//!   `LIB` uses 0.7.4 (`libappindicator-sys` depends on `^0.7`), the probe
-//!   0.9.1 — and both `Library::new` bodies (`src/os/unix/mod.rs`) and their
-//!   Linux flag values (`src/os/unix/consts.rs`: `RTLD_LAZY = 1`,
-//!   `RTLD_LOCAL = 0`) are identical; the probe looks up no symbols, so the
-//!   versions' other differences do not reach it. (0.9 moved the `dlerror`
-//!   text out of the error's `Display` into its `source()`, which
-//!   `load_and_keep` folds back in.) The version test below
-//!   pins both.
+//!   is `dlopen(name, RTLD_LAZY | RTLD_LOCAL)`. Since libappindicator-sys 0.10
+//!   they are the same copy of it, 0.9.1, which the version test below pins.
 //! - Same search path: both calls are statically linked into `tandem-desktop`,
 //!   so glibc searches on behalf of the same calling object, in its order:
 //!   `LD_LIBRARY_PATH`, then the main executable's DT_RUNPATH, the ld.so
@@ -43,13 +36,13 @@
 //! this probe.
 //!
 //! Drift guard: the soname list is a copy of `LIB`'s, so the tests below pin
-//! the locked crate versions and, where the crate source is on disk (it is
-//! after any `cargo build`/`cargo test`), compare the list against it.
+//! the locked crate versions and compare the list against the crate's source in
+//! the cargo registry.
 //! `Cargo.toml` pins `libappindicator-sys` with `backcompat` so feature
 //! unification cannot drop the two unversioned names from `LIB`'s list while
 //! the probe still accepts them.
 
-/// The sonames `libappindicator-sys` 0.9.0 tries, in its order, with its
+/// The sonames `libappindicator-sys` 0.10.0 tries, in its order, with its
 /// `backcompat` feature on (forced on by `Cargo.toml`).
 pub(crate) const APPINDICATOR_SONAMES: [&str; 4] = [
     "libayatana-appindicator3.so.1",
@@ -195,19 +188,18 @@ mod tests {
     /// `libappindicator-sys` would have its own `LIB` with its own list.
     #[test]
     fn tray_path_crate_versions_are_the_ones_the_soname_list_was_read_from() {
-        assert_eq!(locked_versions("libappindicator-sys"), ["0.9.0"]);
-        assert_eq!(locked_versions("libappindicator"), ["0.9.0"]);
-        assert_eq!(locked_versions("tray-icon"), ["0.25.1"]);
-        // The probe's loader (0.9.1) and `LIB`'s (0.7.4) were read to have the
-        // same Unix `Library::new`; a move of either needs that re-read. 0.8.9
-        // is still in the graph through other crates and calls nothing here.
-        assert_eq!(locked_versions("libloading"), ["0.7.4", "0.8.9", "0.9.1"]);
+        assert_eq!(locked_versions("libappindicator-sys"), ["0.10.0"]);
+        assert_eq!(locked_versions("libappindicator"), ["0.10.0"]);
+        assert_eq!(locked_versions("tray-icon"), ["0.27.0"]);
+        // 0.9.1 is both the probe's loader and `LIB`'s; if they part again, compare
+        // their Unix `Library::new`. 0.8.9 comes from other crates and is not used here.
+        assert_eq!(locked_versions("libloading"), ["0.8.9", "0.9.1"]);
     }
 
-    /// Where the crate source is on disk (any machine that just compiled this
-    /// crate from the registry), compare against `LIB`'s actual names.
+    /// Compare against `LIB`'s actual names, in the source this build compiled.
+    /// Skips only without a cargo registry.
     #[test]
-    fn soname_list_matches_libappindicator_sys_source_when_available() {
+    fn soname_list_matches_libappindicator_sys_source() {
         let cargo_home = std::env::var_os("CARGO_HOME")
             .map(std::path::PathBuf::from)
             .or_else(|| dirs::home_dir().map(|h| h.join(".cargo")));
@@ -215,16 +207,18 @@ mod tests {
             eprintln!("skipping: no CARGO_HOME or home dir");
             return;
         };
-        let source = std::fs::read_dir(&registry)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|index| index.path().join("libappindicator-sys-0.9.0/src/lib.rs"))
-            .find(|p| p.is_file());
-        let Some(source) = source else {
-            eprintln!("skipping: libappindicator-sys-0.9.0 source not under {registry:?}");
+        let Ok(indexes) = std::fs::read_dir(&registry) else {
+            eprintln!("skipping: no cargo registry at {registry:?}");
             return;
         };
+        let [version] = &locked_versions("libappindicator-sys")[..] else {
+            panic!("Cargo.lock has more or less than one libappindicator-sys");
+        };
+        let source = indexes
+            .flatten()
+            .map(|index| index.path().join(format!("libappindicator-sys-{version}/src/lib.rs")))
+            .find(|p| p.is_file())
+            .unwrap_or_else(|| panic!("libappindicator-sys {version} is not under {registry:?}"));
         let text = std::fs::read_to_string(&source).expect("read libappindicator-sys source");
         let names: Vec<&str> = text
             .split("Library::new(\"")

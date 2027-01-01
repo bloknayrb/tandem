@@ -3,7 +3,7 @@
 //!
 //! For an undecorated window with a shadow, tao's `WM_NCCALCSIZE` handler keeps
 //! `round(dpi / 96)` rows of non-client area at the top on Windows 11
-//! (`calculate_insets_for_dpi`, tao 0.37.1). Windows draws its own title bar
+//! (`calculate_insets_for_dpi`, tao 0.38.1). Windows draws its own title bar
 //! into them, so a 1 or 2 pixel light strip showed above Tandem's title bar,
 //! with a working native Close button in it. The frame proc here gives those
 //! rows back to the client area. (`"shadow": false` would drop them too, but
@@ -107,12 +107,11 @@ unsafe extern "system" fn frame_proc(
         }
         return result;
     }
-    // tao handles only the `wparam != 0` form, and leaves the other to Windows.
-    if msg != WM_NCCALCSIZE || wparam == 0 || lparam == 0 {
+    if msg != WM_NCCALCSIZE || lparam == 0 {
         return DefSubclassProc(hwnd, msg, wparam, lparam);
     }
-    // The message starts with the window rect, which tao replaces with the
-    // client rect.
+    // In both forms of the message `lparam` starts with the window rect, which
+    // tao replaces with the client rect (since 0.38 in both forms too).
     let rect = lparam as *mut RECT;
     let window_top = (*rect).top;
     let result = DefSubclassProc(hwnd, msg, wparam, lparam);

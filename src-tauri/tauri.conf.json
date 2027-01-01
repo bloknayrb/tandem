@@ -51,10 +51,10 @@
     },
     "linux": {
       "deb": {
-        "depends": ["libxdo3", "libatomic1"]
+        "depends": ["libatomic1"]
       },
       "rpm": {
-        "depends": ["libxdo", "libatomic"]
+        "depends": ["libatomic.so.1()(64bit)"]
       }
     },
     "resources": {

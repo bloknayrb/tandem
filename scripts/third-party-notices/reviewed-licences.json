@@ -33,10 +33,6 @@
       "license": "MPL-2.0",
       "status": "accepted 2026-10-11: unmodified; the desktop notices state where the source is (MPL-2.0 3.2(a))"
     },
-    "crate:webpki-root-certs": {
-      "license": "CDLA-Permissive-2.0",
-      "status": "accepted 2026-10-11: permissive; its licence text ships in the notices"
-    },
     "crate:webpki-roots": {
       "license": "CDLA-Permissive-2.0",
       "status": "accepted 2026-10-11: permissive; its licence text ships in the notices"
