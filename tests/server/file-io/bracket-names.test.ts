@@ -231,3 +231,31 @@ it("long runs of brackets and tildes do not hang a save", () => {
     expect(performance.now() - started, unit).toBeLessThan(15_000);
   }
 });
+
+it("thousands of odd addresses in one paragraph do not hang a save", () => {
+  const timed = (count: number): number => {
+    const doc = new Y.Doc();
+    const paragraph = new Y.XmlElement("paragraph");
+    const text = new Y.XmlText();
+    doc.getXmlFragment("default").insert(0, [paragraph]);
+    paragraph.insert(0, [text]);
+    const link = { href: "mailto:a@b.ex_c" };
+    const pair = [
+      { insert: "a@b.ex_c", attributes: { link } },
+      { insert: " ", attributes: { link: null } },
+    ];
+    text.applyDelta(Array.from({ length: count }, () => pair).flat());
+    const started = performance.now();
+    saveMarkdown(doc);
+    return performance.now() - started;
+  };
+  expect(timed(20_000)).toBeLessThan(15_000);
+});
+
+it.each([
+  ["an escaped dollar", S`[[\$x\$ a@b.example]]`, S`\[\[\$x$ <a@b.example>]]`],
+  ["italics", "[[*draft* a@b.example]]", S`\[\[*draft* <a@b.example>]]`],
+])("known limit: a name with %s in it is still rewritten, once", (_, source, written) => {
+  expect(save(`${source}\n`)).toBe(`${written}\n`);
+  expect(save(`${written}\n`)).toBe(`${written}\n`);
+});

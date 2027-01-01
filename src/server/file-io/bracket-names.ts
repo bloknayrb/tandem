@@ -7,6 +7,9 @@ import { visit } from "unist-util-visit";
  * them a bare address, so a save wrote `[[<logo@2x.png>]]`, which names no file.
  * The load and the save both make that address plain text again. Any other link,
  * a reference or a footnote in brackets is none of this module's business.
+ *
+ * Known limit: a name with bold, italics, code or an escaped dollar inside it is not
+ * seen as one, and its address is still written `<...>`. It does not grow on a save.
  */
 
 /** A name holds no bracket and no line end. One with `://` is a web address. */
@@ -134,11 +137,21 @@ export function looseAddress(node: Link, parent?: Parents): "bare" | "full" | un
   }
   // Judged by the text beside it, not by how that is escaped, which the reader looks past.
   const siblings: readonly Nodes[] = parent?.children ?? [];
-  const at = siblings.indexOf(node);
+  const at = placeOf(node, siblings);
   const alone =
     !/(?:[-.\w+/@]|(?:mailto|xmpp):)$/i.test(textOf(siblings[at - 1])) &&
     !/^\.?[-\w@]/.test(textOf(siblings[at + 1]));
   return GFM_EMAIL.test(value) && alone ? "bare" : "full";
+}
+
+const places = new WeakMap<readonly Nodes[], Map<Nodes, number>>();
+/** `siblings.indexOf(node)`, counted once for them all: a pasted list can hold thousands. */
+function placeOf(node: Nodes, siblings: readonly Nodes[]): number {
+  const known = places.get(siblings)?.get(node);
+  if (known !== undefined && siblings[known] === node) return known;
+  const fresh = new Map(siblings.map((sibling, i) => [sibling, i]));
+  places.set(siblings, fresh);
+  return fresh.get(node) ?? -1;
 }
 
 /** What a text, or an address that may be written bare too, puts beside it. */
