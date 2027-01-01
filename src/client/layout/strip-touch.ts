@@ -51,18 +51,17 @@ export class StripTouch {
       the middle of what it takes as its target, and that can be off the arrow. */
   click() {
     if (!this.#byFinger || this.#going !== "nowhere") return;
-    this.#beneath()?.closest("button")?.click();
+    this.#beneath()[0]?.closest("button")?.click();
   }
 
-  #beneath(): Element | undefined {
-    return document.elementsFromPoint(this.#x, this.#y)[1];
+  #beneath(): Element[] {
+    return document.elementsFromPoint(this.#x, this.#y).slice(1);
   }
 }
 
-function scrollerOf(el: Element | null | undefined): Element | null {
-  for (let at = el; at; at = at.parentElement) {
-    const scrolls = at.scrollHeight > at.clientHeight;
-    if (scrolls && /auto|scroll/.test(getComputedStyle(at).overflowY)) return at;
-  }
-  return null;
+/** The text's own scroll bar can be the first of these, and it stands outside the text. */
+function scrollerOf(beneath: Element[]): Element | null {
+  const scrolls = (el: Element) =>
+    el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY);
+  return beneath.find(scrolls) ?? null;
 }
