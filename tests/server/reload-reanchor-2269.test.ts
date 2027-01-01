@@ -195,7 +195,7 @@ interface Opened {
   id: string;
   doc: Y.Doc;
   /** Replace the document's content with `markdown` through this reload path. */
-  reload: (markdown: string) => Promise<void>;
+  reload: (markdown: string) => Promise<unknown>;
   filePath?: string;
 }
 
@@ -475,7 +475,7 @@ describe("the remap lands with the content — no window, no loss", () => {
 // `afterMerge: (ids) => remapEnvelopeWins(doc, remap, ids)`. Only an envelope
 // copy that WINS the post-reload merge reaches that hook, so each caller needs
 // a spec that makes one win — without it the hook is wired but never runs.
-const ENVELOPE_WIN_PATHS: Record<string, (id: string, filePath: string) => Promise<void>> = {
+const ENVELOPE_WIN_PATHS: Record<string, (id: string, filePath: string) => Promise<unknown>> = {
   "force-open": async (_id, filePath) => {
     await fs.writeFile(filePath, NEW, "utf-8");
     await openFromDisk(filePath, { force: true });

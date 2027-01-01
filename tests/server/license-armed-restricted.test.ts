@@ -53,6 +53,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { createAnnotationLifecycle } from "../../src/server/annotations/lifecycle.js";
 import { resetForTesting as resetAnnotationStoreForTesting } from "../../src/server/annotations/store.js";
 import { appendClaudeChatMessage } from "../../src/server/chat/writes.js";
+import { readMarkdownSource } from "../../src/server/documents/markdown-source.js";
 import {
   getDeliveryState,
   keyedDeliveryRoundsForTests,
@@ -915,8 +916,9 @@ describe("armed and keyless (#1521)", () => {
       const res = await postApi("/api/document/reload", {
         documentId: docId,
         markdown: "After reload.\n",
+        revision: readMarkdownSource(getOrCreateDocument(docId)).revision,
       });
-      expect(res).toEqual({ status: 200, json: { success: true } });
+      expect(res).toMatchObject({ status: 200, json: { success: true } });
       expect(extractText(getOrCreateDocument(docId))).toBe("After reload.");
     });
 

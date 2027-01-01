@@ -30,6 +30,7 @@
 import { flushSync } from "svelte";
 import { describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
+import type { SourceDraft } from "../../src/client/editor/source-draft";
 import type { ClosedTabRecord } from "../../src/client/hooks/useClosedTabStack.svelte.js";
 import {
   type CreateDocumentWorkspaceOpts,
@@ -121,6 +122,11 @@ interface Harness {
     next: (filePath: string) => Promise<{ ok: true } | { ok: false; error: string }>,
   ) => void;
   dispose: () => void;
+}
+
+/** Unapplied source text, as a source view reports it. */
+function draftOf(text: string): SourceDraft {
+  return { text, base: { markdown: "# Was\n", revision: "0".repeat(64) } };
 }
 
 /**
@@ -377,11 +383,11 @@ describe("createDocumentWorkspace — source view reactivity", () => {
     flushSync();
     expect(dirtyCount).toBe(0);
 
-    h.ws.updateSourceDraft("a", "# hello", true);
+    h.ws.updateSourceDraft("a", draftOf("# hello"));
     flushSync();
     expect(runs).toBe(2);
     expect(dirtyCount).toBe(1);
-    expect(h.ws.sourceDrafts.get("a")).toBe("# hello");
+    expect(h.ws.sourceDrafts.get("a")?.text).toBe("# hello");
 
     h.ws.clearSourceDraft("a");
     flushSync();
@@ -416,7 +422,7 @@ describe("createDocumentWorkspace — source view reactivity", () => {
   it("exitSourceView discards the tab's in-progress draft", () => {
     const h = harness();
     h.ws.enterSourceView();
-    h.ws.updateSourceDraft("a", "half-typed", true);
+    h.ws.updateSourceDraft("a", draftOf("half-typed"));
     flushSync();
     expect(h.ws.sourceDirtyTabs.has("a")).toBe(true);
 
@@ -430,13 +436,61 @@ describe("createDocumentWorkspace — source view reactivity", () => {
     h.dispose();
   });
 
-  it("updateSourceDraft(dirty: false) drops the draft rather than storing the clean text", () => {
+  it("a late answer about one text leaves a newer draft alone", () => {
     const h = harness();
-    h.ws.updateSourceDraft("a", "draft", true);
+    h.ws.updateSourceDraft("a", draftOf("typed since"));
+    h.ws.updateSourceDraft("a", null, "applied text");
+    expect(h.ws.sourceDrafts.get("a")?.text).toBe("typed since");
+
+    h.ws.updateSourceDraft("a", null, "typed since");
+    expect(h.ws.sourceDrafts.has("a")).toBe(false);
+    h.dispose();
+  });
+
+  it("exitSourceView keeps a draft the file's own question blocks, and says so", () => {
+    const h = harness();
+    h.ws.enterSourceView();
+    h.ws.updateSourceDraft("a", draftOf("half-typed"));
+    h.ws.exitSourceView("a", "keep-draft");
+    flushSync();
+
+    expect(h.ws.isTabInSourceView("a")).toBe(false);
+    expect(h.ws.sourceDrafts.get("a")).toMatchObject({ text: "half-typed", kept: true });
+    // Still warned about on close and quit.
+    expect(h.ws.sourceDirtyTabs.has("a")).toBe(true);
+    expect(h.calls.notifications.at(-1)?.message).toContain("your text is kept");
+    h.dispose();
+  });
+
+  it("warns about a merge under review only while its text is not the document's", () => {
+    const h = harness();
+    const merged = { mine: "", theirs: "" };
+    const review = { clashes: [], prefer: "mine" as const, merged, from: "" };
+    h.ws.updateSourceDraft("a", { ...draftOf("# Was\n"), review });
+    flushSync();
+    expect(h.ws.sourceDrafts.has("a")).toBe(true);
+    expect(h.ws.sourceDirtyTabs.has("a")).toBe(false);
+
+    h.ws.updateSourceDraft("a", { ...draftOf("# Mine\n"), review });
+    flushSync();
+    expect(h.ws.sourceDirtyTabs.has("a")).toBe(true);
+    h.dispose();
+  });
+
+  it("says when the document's own changes were merged into a source view's edits", () => {
+    const h = harness();
+    h.ws.sayMerged("a");
+    expect(h.calls.notifications.at(-1)?.message).toContain("It has your edits and those changes");
+    h.dispose();
+  });
+
+  it("updateSourceDraft with no draft drops the one there was", () => {
+    const h = harness();
+    h.ws.updateSourceDraft("a", draftOf("draft"));
     flushSync();
     expect(h.ws.sourceDirtyTabs.has("a")).toBe(true);
 
-    h.ws.updateSourceDraft("a", "clean", false);
+    h.ws.updateSourceDraft("a", null);
     flushSync();
     expect(h.ws.sourceDrafts.has("a")).toBe(false);
     expect(h.ws.sourceDirtyTabs.has("a")).toBe(false);
@@ -946,7 +1000,7 @@ describe("createDocumentWorkspace — the close funnel", () => {
 
   it("a declined source-dirty confirm aborts; an accepted one closes and clears the draft", async () => {
     const h = harness();
-    h.ws.updateSourceDraft("a", "unsaved", true);
+    h.ws.updateSourceDraft("a", draftOf("unsaved"));
     flushSync();
 
     h.confirmReplies.push(false);
@@ -978,7 +1032,7 @@ describe("createDocumentWorkspace — the close funnel", () => {
       activeTabId: "s",
       hasUnsaved: true,
     });
-    h.ws.updateSourceDraft("s", "half-typed", true);
+    h.ws.updateSourceDraft("s", draftOf("half-typed"));
     flushSync();
     expect(h.ws.sourceDirtyTabs.has("s")).toBe(true);
 
@@ -1043,9 +1097,9 @@ describe("createDocumentWorkspace — the close funnel", () => {
     });
     // All three drop into the source-dirty confirm branch inside
     // closeTabAndRecord.
-    h.ws.updateSourceDraft("a", "unsaved a", true);
-    h.ws.updateSourceDraft("b", "unsaved b", true);
-    h.ws.updateSourceDraft("c", "unsaved c", true);
+    h.ws.updateSourceDraft("a", draftOf("unsaved a"));
+    h.ws.updateSourceDraft("b", draftOf("unsaved b"));
+    h.ws.updateSourceDraft("c", draftOf("unsaved c"));
     flushSync();
 
     // accept a, decline b — c must never even prompt.
@@ -1077,7 +1131,7 @@ describe("createDocumentWorkspace — the close funnel", () => {
     pmd.ydoc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_DIRTY, true);
     const tabs = [tab({ id: "from" }), pmd, tab({ id: "b" }), tab({ id: "s" }), tab({ id: "c" })];
     const h = harness({ tabs, activeTabId: "from" });
-    h.ws.updateSourceDraft("s", "unsaved s", true);
+    h.ws.updateSourceDraft("s", draftOf("unsaved s"));
     flushSync();
     h.confirmReplies.push(false); // Cancel on p: s must never prompt
     await h.ws.closeTabsToRight("from");
@@ -1138,7 +1192,7 @@ describe("createDocumentWorkspace — the close funnel", () => {
     // Keyed by the GHOST id on purpose: `clearSourceDraft(tabId)` was the first
     // side effect to run, so this is what fails when the guard is placed after
     // the side effects rather than before them.
-    h.ws.updateSourceDraft("ghost", "half-typed", true);
+    h.ws.updateSourceDraft("ghost", draftOf("half-typed"));
     flushSync();
 
     // `true`, not `false`: `false` means "the user cancelled", after which a
@@ -1297,8 +1351,8 @@ describe("createDocumentWorkspace — the close funnel", () => {
       tabs: [tab({ id: "keep" }), tab({ id: "a" }), tab({ id: "b" })],
       activeTabId: "keep",
     });
-    h.ws.updateSourceDraft("a", "unsaved a", true);
-    h.ws.updateSourceDraft("b", "unsaved b", true);
+    h.ws.updateSourceDraft("a", draftOf("unsaved a"));
+    h.ws.updateSourceDraft("b", draftOf("unsaved b"));
     flushSync();
     const dialog = deferred();
     h.confirmReplies.push(dialog.promise);
@@ -1332,7 +1386,7 @@ describe("createDocumentWorkspace — the beforeunload guard", () => {
 
   it("prevents the unload once a draft is dirty", () => {
     const h = harness();
-    h.ws.updateSourceDraft("a", "unsaved", true);
+    h.ws.updateSourceDraft("a", draftOf("unsaved"));
     flushSync();
     const { prevented, returnValue } = fireBeforeUnload();
     expect(prevented).toBe(true);
@@ -1342,7 +1396,7 @@ describe("createDocumentWorkspace — the beforeunload guard", () => {
 
   it("goes quiet again once the draft is cleared", () => {
     const h = harness();
-    h.ws.updateSourceDraft("a", "unsaved", true);
+    h.ws.updateSourceDraft("a", draftOf("unsaved"));
     flushSync();
     h.ws.clearSourceDraft("a");
     flushSync();
@@ -1354,7 +1408,7 @@ describe("createDocumentWorkspace — the beforeunload guard", () => {
 
   it("unregisters the listener on dispose", () => {
     const h = harness();
-    h.ws.updateSourceDraft("a", "unsaved", true);
+    h.ws.updateSourceDraft("a", draftOf("unsaved"));
     flushSync();
     h.dispose();
     // A leaked listener fires the dialog from a torn-down workspace, which in

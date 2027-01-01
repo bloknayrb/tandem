@@ -22,6 +22,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isDirty, markDirty } from "../../src/server/documents/dirty.js";
+import { readMarkdownSource } from "../../src/server/documents/markdown-source.js";
 import { removeDoc } from "../../src/server/documents/registry-testing.js";
 import { recordSelfWrite, unwatchFile } from "../../src/server/file-watcher.js";
 import { autoSaveAllToDisk, getOpenDocs } from "../../src/server/mcp/document-service.js";
@@ -65,7 +66,11 @@ const DRIVEN: Array<{
   {
     constant: "API_DOCUMENT_RELOAD",
     method: "post",
-    body: (id) => ({ documentId: id, markdown: "# Reloaded\n\nNew body.\n" }),
+    body: (id) => ({
+      documentId: id,
+      markdown: "# Reloaded\n\nNew body.\n",
+      revision: readMarkdownSource(getOrCreateDocument(id)).revision,
+    }),
   },
   {
     constant: "API_BACKUPS_RESTORE",

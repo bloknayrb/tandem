@@ -96,8 +96,8 @@ $effect(() => {
          the Y.Doc, so "Reload from file" would appear to work and then be
          silently undone by the next commit posting the stale draft. Leaving the
          conflict unsurfaced there is not a dead end — exiting source view shows
-         the banner, and the source-view commit route refuses while a conflict
-         is pending, surfacing the reason inline. -->
+         the banner (with an unapplied draft kept for later, `"keep-draft"`), and
+         the source-view commit route refuses while a conflict is pending. -->
     <!-- One sticky box for the banners that stay in view: stuck one by one they
          would lie over each other's buttons. -->
     <div class="tandem-sticky-banners">
