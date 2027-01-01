@@ -63,6 +63,7 @@ export type ApplyResult =
         | "not-offered"
         | "no-hits"
         | "not-live"
+        | "conflict"
         | "behind"
         | "no-pages"
         | "faces"
@@ -284,7 +285,8 @@ async function loadWindow(
 
 /** The refusal for a window's trouble, or null for none. */
 function troubleReason(trouble: PageTrouble | "timeout" | null): Reason | null {
-  if (trouble === "conflict") return "not-live";
+  // Its own reason, never asked again: rule 1 holds no layout under a conflict.
+  if (trouble === "conflict") return "conflict";
   if (trouble === "stale") return "stale";
   // A busy server (a 503, a dropped request) is asked again by the mode,
   // and ends it as "pages aren't available" rather than "couldn't be drawn".
