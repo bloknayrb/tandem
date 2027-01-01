@@ -16,7 +16,7 @@
  * Pure over the editor state: the plugin hands in the paired blocks and the
  * collapsed starts.
  */
-import type { Node as PmNode } from "@tiptap/pm/model";
+import type { Node as PmNode, ResolvedPos } from "@tiptap/pm/model";
 import { type EditorState, Selection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { MAX_LEAF_DEPTH } from "../../../shared/pmd/leaf-walk.js";
 import { charEnd, type ModelBlock } from "../../../shared/pmd/page-model.js";
@@ -81,17 +81,7 @@ export function joinsHidden(
 ): boolean {
   const { $head, empty } = state.selection;
   const leaf = leafDepth($head);
-  if (!empty || leaf === 0) return false;
-  // An empty leaf is only removed, which leaves its neighbour as it is.
-  if ($head.depth === leaf && $head.parent.content.size === 0) return false;
-  // At the edge of the leaf, not only of a block nested in it (a list
-  // item's paragraph joins inside its list).
-  const atEdge = back ? $head.parentOffset === 0 : $head.parentOffset === $head.parent.content.size;
-  if (!atEdge) return false;
-  for (let d = leaf; d < $head.depth; d++) {
-    const last = $head.node(d).childCount - 1;
-    if ($head.index(d) !== (back ? 0 : last)) return false;
-  }
+  if (!empty || !joinsAtEdge($head, leaf, back)) return false;
   const boundary = outerEdge(state.doc, back ? $head.before(leaf) : $head.after(leaf), back);
   const neighbour = back
     ? state.doc.resolve(boundary).nodeBefore
@@ -102,6 +92,25 @@ export function joinsHidden(
   const start = back ? boundary - neighbour.nodeSize : boundary;
   const at = edgeLeafStart(neighbour, start, state.doc.resolve(start).depth + 1, back);
   return collapsed.includes(at);
+}
+
+/** Whether Backspace (`back`) or Delete at `$head` joins its leaf (at `leaf`) with a neighbour. */
+function joinsAtEdge($head: ResolvedPos, leaf: number, back: boolean): boolean {
+  if (leaf === 0) return false;
+  // An empty leaf is only removed, which leaves its neighbour as it is.
+  if ($head.depth === leaf && $head.parent.content.size === 0) return false;
+  // At the edge of the leaf, not only of a block nested in it (a list
+  // item's paragraph joins inside its list).
+  const atEdge = back ? $head.parentOffset === 0 : $head.parentOffset === $head.parent.content.size;
+  if (!atEdge) return false;
+  for (let d = leaf; d < $head.depth; d++) {
+    const last = $head.node(d).childCount - 1;
+    if ($head.index(d) !== (back ? 0 : last)) return false;
+  }
+  // Backspace at the start of an item's or quote's first leaf lifts it out
+  // (the list keymap; measured 2027-01-01): it joins nothing (PR 3027
+  // review 11, finding 2).
+  return !(back && leaf > 1 && $head.index(leaf - 1) === 0);
 }
 
 /**

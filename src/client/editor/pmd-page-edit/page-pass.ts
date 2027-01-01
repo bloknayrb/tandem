@@ -426,15 +426,16 @@ function placeFlows(
   const rights = blocks.map((b, bi) =>
     fresh[bi] ? b.model.lines.map((l, li) => right(bi, li, l.words.length - 1)) : null,
   );
+  const els = blocks.map((b, bi) => (rights[bi] ? (b.desc?.el ?? view.nodeDOM(b.pos)) : null));
   blocks.forEach((b, bi) => {
     const own = rights[bi];
-    if (own) lengths[bi].column = columnOf(b.model, own);
+    if (own) lengths[bi].column = columnOf(b.model, own, nestedBlock(els[bi]));
   });
   const columns = lengths.flatMap((l) => (l.column ? [l.column] : []));
   blocks.forEach((b, bi) => {
     const own = rights[bi];
     if (!own) return;
-    const el = b.desc?.el ?? view.nodeDOM(b.pos);
+    const el = els[bi];
     const flow = flowLengths(
       b.model,
       own,

@@ -25,6 +25,8 @@ export interface FlowColumn {
   page: number;
   left: number;
   right: number;
+  /** A list item's or quote's: its left is the item's text, not the column's. */
+  nested?: true;
 }
 
 /** How far a line may stand outside a column and still be in it. */
@@ -47,7 +49,11 @@ function segmentOf(model: ModelBlock): number {
 }
 
 /** Line 0's column as a block of two lines or more in it shows it; null for one. */
-export function columnOf(model: ModelBlock, rights: readonly number[]): FlowColumn | null {
+export function columnOf(
+  model: ModelBlock,
+  rights: readonly number[],
+  nested = false,
+): FlowColumn | null {
   const n = segmentOf(model);
   if (n < 2 || rights.length !== model.lines.length) return null;
   const lines = model.lines.slice(0, n);
@@ -55,6 +61,7 @@ export function columnOf(model: ModelBlock, rights: readonly number[]): FlowColu
     page: lines[0].page,
     left: Math.min(...lines.slice(1).map((l) => l.words[0].x)),
     right: Math.max(...rights.slice(0, n)),
+    ...(nested ? { nested: true as const } : {}),
   };
 }
 
@@ -120,7 +127,15 @@ function spanOf(
     return [Math.min(...starts), Math.max(...rights.slice(0, n))];
   }
   const x0 = lines[0].words[0].x;
-  const col = oneLineColumn(lines[0].page, x0, rights[0], columns);
+  // A top-level line never takes a list item's column, indented by its
+  // marker: a centred caption would move right by half of it (PR 3027
+  // review 11, finding 1).
+  const col = oneLineColumn(
+    lines[0].page,
+    x0,
+    rights[0],
+    nested ? columns : columns.filter((c) => !c.nested),
+  );
   const right = col ? Math.max(col.right, rights[0]) : Math.max(rights[0], pageWidth - bodyLeft);
   // Nested, the item's own left; a centred line keeps the column's, so the
   // browser centres it in the box the page centred it in (review 3, finding 3).

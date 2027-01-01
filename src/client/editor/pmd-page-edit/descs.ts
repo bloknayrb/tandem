@@ -170,8 +170,10 @@ function fileDescs(
       // A container below the depth cap is walked into, as `leavesOf` does;
       // a text node inside one is not a leaf (`ACCESS` walks elements only).
       if (WINDOW_CONTAINERS.has(child.type.name) && depth < MAX_LEAF_DEPTH) {
+        // A container's desc shape it can't walk fails closed, as the top
+        // level does (PR 3027 review 11, finding 3).
         const inner = d.children;
-        if (Array.isArray(inner) && !fileDescs(inner, child, pos + 1, depth + 1, starts, raw))
+        if (!Array.isArray(inner) || !fileDescs(inner, child, pos + 1, depth + 1, starts, raw))
           return false;
       } else if (!child.isText) {
         starts.push(pos);

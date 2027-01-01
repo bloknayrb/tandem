@@ -94,6 +94,31 @@ describe("page-editing keys", () => {
     expect(joinsHidden(inListed(7), [], false)).toBe(false);
   });
 
+  it("lets Backspace lift an item or quote's first leaf after a collapsed block (PR 3027 review 11, finding 2)", () => {
+    const full = getSchema(buildSchemaExtensions());
+    const para = (t: string) => full.node("paragraph", null, [full.text(t)]);
+    const code = full.node("codeBlock", null, [full.text("x")]);
+    const item = (t: string) => full.node("listItem", null, [para(t)]);
+    for (const doc of [
+      full.node("doc", null, [code, full.node("bulletList", null, [item("item")])]),
+      full.node("doc", null, [code, full.node("blockquote", null, [para("item")])]),
+      full.node("doc", null, [
+        full.node("bulletList", null, [
+          full.node("listItem", null, [para("one"), code]),
+          item("item"),
+        ]),
+      ]),
+    ]) {
+      let at = -1;
+      doc.descendants((n, p) => {
+        if (at < 0 && n.isText && n.text === "item") at = p;
+      });
+      const hidden = docLeaves(doc).find((l) => l.node.type.name === "codeBlock")?.pos ?? -1;
+      const state = EditorState.create({ doc, selection: TextSelection.create(doc, at) });
+      expect(joinsHidden(state, [hidden], true)).toBe(false);
+    }
+  });
+
   it("reaches a capped container, not a leaf below it, for a join into a list nested past the cap (PR 3027 review 10, finding 7)", () => {
     const full = getSchema(buildSchemaExtensions());
     const para = (t: string) => full.node("paragraph", null, [full.text(t)]);

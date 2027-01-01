@@ -48,6 +48,20 @@ describe("blockDescs", () => {
     }
   });
 
+  it("fails closed on a list whose desc has no children to walk (PR 3027 review 11, finding 3)", () => {
+    const e = setup("<p>alpha</p><ul><li><p>one</p></li></ul>");
+    const children = (e.view as unknown as { docView: { children: { children: unknown }[] } })
+      .docView.children;
+    expect(blockDescs(e.view)).not.toBeNull();
+    const real = children[1].children;
+    children[1].children = undefined;
+    try {
+      expect(blockDescs(e.view)).toBeNull();
+    } finally {
+      children[1].children = real;
+    }
+  });
+
   it("skips a desc not for the document's own child, and later starts stay right", () => {
     const e = setup();
     const children = (e.view as unknown as { docView: { children: { node: unknown }[] } }).docView

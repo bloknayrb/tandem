@@ -106,6 +106,18 @@ describe("flowLengths", () => {
     expect([two.left, two.indent]).toEqual([90, 0]);
   });
 
+  it("never centres a top-level caption in a list item's column (PR 3027 review 11, finding 1)", () => {
+    // The body's column [60, 756], and a two-line item indented to 84.
+    const body = columnOf(model([60, 60], [100, 116]), [756, 750])!;
+    const item = columnOf(model([84, 84], [140, 156]), [700, 690], true)!;
+    expect(item.nested).toBe(true);
+    const caption = flowLengths(model([300], [300]), [500], 60, 816, true, [body, item])!;
+    expect([caption.left, caption.left + caption.width]).toEqual([60, 757]);
+    // A nested one-liner may still take it.
+    const inItem = flowLengths(model([84], [300]), [300], 60, 816, false, [body, item], true)!;
+    expect(inItem.left + inItem.width).toBe(701);
+  });
+
   it("knows a leaf in a list, item or quote from one at the top level", () => {
     const root = document.createElement("div");
     root.innerHTML = "<p>a</p><ul><li><p>b</p></li></ul><blockquote><p>c</p></blockquote>";
