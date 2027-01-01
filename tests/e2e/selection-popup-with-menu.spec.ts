@@ -526,6 +526,70 @@ test("asking for the comment box brings it back from out of sight, with the focu
   await expect(firstParagraph(page)).toHaveText(text ?? "");
 });
 
+test("asking for the comment box again leaves a half-written private note private", async ({
+  page,
+}) => {
+  await boot(page);
+  const at = await selectWord(page);
+  await page.mouse.click(at.x, at.y, { button: "right" });
+  await page.getByRole("menuitem", { name: "Private Note…" }).click();
+  const draft = page.getByTestId("popup-annotation-input");
+  await draft.fill("only for me");
+  await nextFrames(page);
+  // Back in the text with the word still selected.
+  await page.mouse.click(at.x, at.y, { button: "right" });
+  await expect(menu(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu(page)).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+Alt+m");
+  await expect(draft).toBeFocused();
+  await expect(draft).toHaveValue("only for me");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(popup(page)).toHaveCount(0);
+  await expect(page.getByText("only for me").first()).toBeVisible();
+  const read = JSON.stringify(await mcp.callTool("tandem_getAnnotations", {}));
+  expect(read).not.toContain("only for me");
+});
+
+test("a system menu on other text leaves the popup by its words", async ({ page }) => {
+  await boot(page, { desktop: false });
+  await selectWord(page);
+  await popup(page).evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  await nextFrames(page);
+  const before = await box(popup(page));
+  // Firefox keeps the selection for this.
+  await editor(page)
+    .locator("p")
+    .last()
+    .evaluate((p) => {
+      const { left, top } = p.getBoundingClientRect();
+      const at = { clientX: left + 200, clientY: top + 10 };
+      p.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, ...at }));
+    });
+  await page.waitForTimeout(300);
+  expect(await box(popup(page))).toEqual(before);
+});
+
+test("a press on the popup counts for that menu only, not for the next", async ({ page }) => {
+  await boot(page);
+  await pushTheWordDown(page, 12);
+  const at = await selectWord(page);
+  await page.mouse.click(at.x, at.y, { button: "right" });
+  await expectPair(page);
+  await popup(page).getByRole("button", { name: /bold/i }).click();
+  await expect(menu(page)).toHaveCount(0);
+  await page.getByTestId("popup-annotate-btn").click();
+  await page.getByTestId("popup-annotation-input").fill("half a thought");
+  await nextFrames(page);
+  const now = await word(page);
+  await page.mouse.click(now.x, now.y, { button: "right" });
+  await expect(menu(page)).toBeVisible();
+  await pushTheWordDown(page, 12);
+  await page.keyboard.press("Escape");
+  await expect(menu(page)).toHaveCount(0);
+  await expectByTheWord(page);
+});
+
 test("a comment being written stays in a window made narrower without its words", async ({
   page,
 }) => {

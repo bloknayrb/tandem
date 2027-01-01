@@ -19,3 +19,9 @@
 .selection-popup.is-touch .composer-actions button {
   min-height: 40px;
 }
+
+/* Above the right-click menu it is measured to be placed, so its two halves must be
+ * at their full size at once. */
+.selection-popup.is-paired .morph-block {
+  transition: none;
+}

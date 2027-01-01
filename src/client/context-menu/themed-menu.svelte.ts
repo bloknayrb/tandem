@@ -79,6 +79,15 @@ export function usesThemedMenu(surface: "editor" | "tab" | "annotation", platfor
   return surface !== "editor" || platform === "windows";
 }
 
+/** The text can be mid-redraw under the click. The menu comes all the same. */
+function lineOf({ line }: ThemedMenuRequest) {
+  try {
+    return line?.() ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** @returns false when the entries could not be had, so the caller can go native. */
 export async function openThemedMenu(request: ThemedMenuRequest): Promise<boolean> {
   const { event, load, run, edit } = request;
@@ -107,7 +116,7 @@ export async function openThemedMenu(request: ThemedMenuRequest): Promise<boolea
     x: event.clientX,
     y: event.clientY,
     target,
-    line: request.line?.() ?? null,
+    line: lineOf(request),
     touch: lastPressWasTouch(),
     run,
     edit,

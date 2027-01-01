@@ -193,6 +193,15 @@ describe("openThemedMenu", () => {
   it("reports a refusal, so the caller can show the native menu", async () => {
     expect(await rightClick({ load: () => Promise.reject(new Error("no command")) })).toBe(false);
     expect(themedMenu.current).toBeNull();
+    expect(themedMenu.expected).toBe(false);
+  });
+
+  it("comes without the popup when the clicked row can't be read", async () => {
+    const line = () => {
+      throw new RangeError("Position out of range");
+    };
+    expect(await rightClick({ line })).toBe(true);
+    expect(themedMenu.current?.line).toBeNull();
   });
 });
 

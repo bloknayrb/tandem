@@ -16,6 +16,7 @@ import { tick, untrack } from "svelte";
 import { menuPopup, pairWindow } from "../../context-menu/menu-popup-pair.svelte";
 import {
   type ClickedLine,
+  EDGE_GAP_PX,
   keepInWindow,
   pairPosition,
   placeAboveLine,
@@ -35,6 +36,12 @@ import "./selection-popup-touch.css";
 
 /** A system menu is about this tall. With less room under the line it opens upward. */
 const SYSTEM_MENU_PX = 400;
+
+/** Whether a click is on the selected words of this row, give or take a few pixels. */
+function isOn({ left, right, top, bottom }: ClickedLine, x: number, y: number): boolean {
+  const near = EDGE_GAP_PX;
+  return x >= left - near && x <= right + near && y >= top - near && y <= bottom + near;
+}
 
 /** A selection longer than the window can have both its ends out of sight. */
 function selectionShows({ view }: TiptapEditor): boolean {
@@ -127,6 +134,7 @@ export function createPopupMenuPair(opts: {
     const menu = themedMenu.current;
     untrack(() => {
       if (menu?.line) {
+        menuPopup.pressed = false; // that was for an earlier menu
         held = false;
         away = false;
         opts.show(menu.line, menu.x);
@@ -175,7 +183,8 @@ export function createPopupMenuPair(opts: {
     async function placeBesideSystemMenu(x: number, y: number) {
       if (!ed || ed.isDestroyed || ed.state.selection.empty) return;
       const line = clickedLine(ed.view, { x, y });
-      if (!line) return unhold();
+      // Firefox keeps the selection for a right-click on other text. That menu is there.
+      if (!line || !isOn(line, x, y)) return unhold();
       placing = true;
       held = false;
       away = false;

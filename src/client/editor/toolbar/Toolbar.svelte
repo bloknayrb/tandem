@@ -727,7 +727,7 @@ $effect(() => {
 });
 
 // Counter-trigger from the Ctrl+Alt+M shortcut (App.svelte owns the counter). Captures the current
-// editor selection and focuses the textarea once Svelte commits the popup DOM.
+// selection and focuses the textarea. A half-written private note stays private (ADR-027).
 // Plain `let`, not `$state` — only `requestCommentFocus` is reactive. Tracking
 // the cursor in $state would create a self-triggering effect loop (the $effect
 // writes to the cursor inside its own reactive scope on every fire).
@@ -756,7 +756,7 @@ $effect(() => {
   if (requestCommentFocus === lastSeenCommentTrigger) return;
   lastSeenCommentTrigger = requestCommentFocus;
   if (requestCommentFocus === 0 || !editor) return;
-  untrack(() => openRequestedComposer("comment"));
+  untrack(() => openRequestedComposer((annotationTextTrimmed && annotationIntent) || "comment"));
 });
 
 let lastAnnotationRequestNonce = 0;
@@ -1668,9 +1668,9 @@ function handleComposerKeyDown(e: KeyboardEvent) {
      button, beyond the block's box. While the format block is shown
      (is-active = format state) it must NOT clip them, or the menu items are cut
      off and the editor underneath intercepts their clicks. Safe to drop the clip
-     only here because `annotateMode → false` always co-occurs with popup
-     dismiss/unmount — there is no annotate→format *expand* transition — so the
-     format block is never mid-animation while its overflow is visible. The
+     only here because `annotateMode → false` co-occurs with popup dismiss, or
+     with the right-click menu (no transition there: selection-popup-touch.css), so
+     the format block is never mid-animation while its overflow is visible. The
      annotate block keeps `clip` (clean unfurl; it hosts no escaping dropdowns). */
   .morph-format.is-active,
   .morph-format.is-active > .morph-block-inner {
