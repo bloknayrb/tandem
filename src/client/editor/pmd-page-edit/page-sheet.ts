@@ -17,6 +17,7 @@ import {
   collapsedCss,
   columnCss,
   cssRule,
+  faceCss,
   flowCss,
   gapCss,
   marginCss,
@@ -153,7 +154,7 @@ export function pageSheetText(blocks: readonly BlockLengths[]): string {
       const main = b.main ?? 0;
       if (main < b.runs.length) {
         out.push(
-          cssRule("run", textClass(b.prefix), runCss(b.runs[main], b.families[main]), PE_ON),
+          cssRule("run", textClass(b.prefix), faceCss(b.runs[main], b.families[main]), PE_ON),
         );
         out.push(cssRule("flow", textClass(b.prefix), textPitchCss(b.flow), PE_ON));
       }

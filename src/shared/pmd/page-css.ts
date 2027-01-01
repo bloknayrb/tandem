@@ -98,7 +98,12 @@ const COLOUR = /^[0-9a-f]{6}(?:[0-9a-f]{2})?$/;
 /** An OpenType feature tag. */
 const TAG = /^[a-z0-9]{4}$/;
 
-export function runCss(run: ModelRun, family: string): Declarations {
+/**
+ * A run's face without its weight and style: the family, size and features.
+ * For a block typed after a drawn one (`-t`), whose own bold or italic marks
+ * must still show: there the browser may synthesize them, as in the editor.
+ */
+export function faceCss(run: ModelRun, family: string): Declarations {
   // The face's generated family, checked again here so no other text reaches CSS.
   if (!PMD_FACE_FAMILY.test(family)) throw new RangeError("bad family");
   if (!COLOUR.test(run.colour)) throw new RangeError("bad colour");
@@ -115,6 +120,12 @@ export function runCss(run: ModelRun, family: string): Declarations {
     // `font-variant-ligatures: none` (tiptap-base.css) must not win here.
     ["font-kerning", "normal"],
     ["font-variant-ligatures", "normal"],
+  ];
+}
+
+export function runCss(run: ModelRun, family: string): Declarations {
+  return [
+    ...faceCss(run, family),
     // Each face is loaded at weight 400 and normal style, and its own glyphs
     // are already bold or italic where the file says so. A heading or a
     // bold or italic mark around the run must not make the browser fake it

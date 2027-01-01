@@ -8,8 +8,8 @@ import { type DocLeaf, docLeaves } from "./leaves.js";
  * or Claude edit, an undo) replaces the whole document in one step, so its
  * mapping marks every position deleted; matching blocks keeps the blocks it
  * did not change. Blocks are matched as an unchanged run at each end, then in
- * order by equal content in between; a changed block whose first character
- * comes before the one changed range then keeps its place; changed blocks left
+ * order by equal content in between; a changed block joined to what
+ * followed it then keeps its place; changed blocks left
  * over pair in order when each side has as many. Any other block maps to null.
  */
 export function blockRemap(before: PmNode, after: PmNode): (pos: number) => number | null {
@@ -57,15 +57,14 @@ export function remapBlocks(before: PmNode, after: PmNode): BlockRemap {
       }
     }
   }
-  // A changed block whose first character comes before the document's one
-  // changed range is the same block (Windows fault 1, 2027-01-01): undo of
-  // Enter (with the text typed just before it, one undo step) turns two
-  // changed blocks into one, and the first keeps its start. When a change
-  // deletes a block and edits the next, and the two begin alike, the next
-  // takes the first's place: where its text now starts in the browser's
-  // flow, until the next layout (plan rev 4). No "after" twin: a block after
-  // the range whose content is unchanged is unchanged, since `findDiffEnd`
-  // stops at a node whose markup differs, so the matches above placed it.
+  // A changed block joined to what followed it keeps its start (`joined`;
+  // Windows fault 1, 2027-01-01): undo of Enter, with the text typed just
+  // before it in the same undo step, turns two changed blocks into one. When
+  // a change deletes a block and edits the next, and the two begin alike,
+  // the next takes the first's place: where its text now starts in the
+  // browser's flow, until the next layout (plan rev 4). No "after" twin: a
+  // block after the range whose content is unchanged is unchanged, since
+  // `findDiffEnd` stops at a node whose markup differs.
   const step = changeStep(before, after);
   const taken = new Set(to.values());
   const byDiff = step
@@ -87,14 +86,14 @@ export function remapBlocks(before: PmNode, after: PmNode): BlockRemap {
 }
 
 /**
- * The changed blocks of `gone` kept in place by `startsBefore`, added to
+ * The changed blocks of `gone` kept in place as `joined`, added to
  * `to` and `taken`; their starts. Only when the changed blocks differ in
  * number: with as many on each side the in-place pairing is right, and
  * keeps each block's runs moving by its start (plan rev 4, review round 3).
  */
 function placeByDiff(
-  gone: readonly { pos: number }[],
-  all: readonly { pos: number }[],
+  gone: readonly { node: PmNode; pos: number }[],
+  all: readonly { node: PmNode; pos: number }[],
   added: readonly { pos: number }[],
   step: StepMap,
   to: Map<number, number>,
@@ -104,9 +103,10 @@ function placeByDiff(
   const unmatchedA = gone.filter((x) => !to.has(x.pos)).length;
   const unmatchedB = added.filter((x) => !taken.has(x.pos)).length;
   if (unmatchedA === unmatchedB) return byDiff;
-  const at = new Set(all.map((x) => x.pos));
+  const at = new Map(all.map((x) => [x.pos, x.node]));
   for (const x of gone) {
-    if (to.has(x.pos) || taken.has(x.pos) || !at.has(x.pos) || !startsBefore(x.pos, step)) continue;
+    const there = at.get(x.pos);
+    if (to.has(x.pos) || taken.has(x.pos) || !there || !joined(x, there, step)) continue;
     to.set(x.pos, x.pos);
     taken.add(x.pos);
     byDiff.add(x.pos);
@@ -130,11 +130,19 @@ function changeStep(before: PmNode, after: PmNode): StepMap | null {
   return new StepMap([start, endA - start, endB - start]);
 }
 
-/** Whether the first character of the block at `pos` comes before `step`'s change. */
-function startsBefore(pos: number, step: StepMap): boolean {
+/**
+ * Whether the old block `x` and the new block `there`, both starting at
+ * `x.pos`, read as one block joined to what followed it (undo of Enter):
+ * its first character comes before the change, its own end is inside the
+ * change (the boundary after it is gone), and the new block runs past the
+ * change's end (it took in what followed). An insert or an edit inside the
+ * block keeps its end outside the change, so it reads as nothing (PR 3025
+ * review 1, finding 2).
+ */
+function joined(x: { node: PmNode; pos: number }, there: PmNode, step: StepMap): boolean {
   let out = false;
-  step.forEach((start) => {
-    out = pos + 1 < start;
+  step.forEach((start, endA, _startB, endB) => {
+    out = x.pos + 1 < start && x.pos + x.node.nodeSize <= endA && x.pos + there.nodeSize >= endB;
   });
   return out;
 }
