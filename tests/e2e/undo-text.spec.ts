@@ -65,3 +65,23 @@ test("undoing everything gives back the text that was there", async ({ page }) =
   await page.keyboard.type("|");
   await expect(paragraphs).toHaveText(["One two |three four five."]);
 });
+
+test("redoing everything in a new document adds no empty line", async ({ page }) => {
+  const filePath = path.join(tmpDir, "sample.md");
+  fs.writeFileSync(filePath, "");
+  await mcp.callTool("tandem_open", { filePath });
+  await page.goto("/");
+  const paragraphs = page.locator(".tiptap > p");
+  await expect(paragraphs).toHaveText([""], { timeout: 10_000 });
+
+  await paragraphs.first().click();
+  await step(page, "O", "n", "e");
+  await step(page, "Enter");
+  await step(page, "T", "w", "o");
+  await expect(paragraphs).toHaveText(["One", "Two"]);
+  for (let i = 0; i < 3; i++) await step(page, "ControlOrMeta+z");
+  await expect(paragraphs).toHaveText([""]);
+  await paragraphs.first().click();
+  for (let i = 0; i < 3; i++) await step(page, "ControlOrMeta+Shift+z");
+  await expect(paragraphs).toHaveText(["One", "Two"]);
+});

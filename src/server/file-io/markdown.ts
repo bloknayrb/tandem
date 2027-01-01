@@ -1,5 +1,17 @@
-import type { Nodes, PhrasingContent, Root, RootContent } from "mdast";
-import { defaultHandlers } from "mdast-util-to-markdown";
+import type {
+  Association,
+  Html,
+  Image,
+  ImageReference,
+  Link,
+  Nodes,
+  Parents,
+  PhrasingContent,
+  Root,
+  RootContent,
+  Text,
+} from "mdast";
+import { defaultHandlers, type Info, type State } from "mdast-util-to-markdown";
 import remarkFrontmatter from "remark-frontmatter";
 import remarkGfm from "remark-gfm";
 import remarkStringify from "remark-stringify";
@@ -9,9 +21,12 @@ import * as Y from "yjs";
 import { startsWithFrontmatter } from "../../shared/frontmatter.js";
 import { mathBlockSource } from "../../shared/math/scan.js";
 import { joinTightItemBlocks } from "./block-join.js";
+import { freeNames, looseAddress, plainNames } from "./bracket-names.js";
 import {
   followsReference,
+  freeDoubleBrackets,
   freeNoise,
+  freeTildes,
   NO_NOISE_CONTEXT,
   narrowUnsafe,
   noiseContext,
@@ -39,7 +54,7 @@ function normalizeLabel(s: string): string {
     .replace(/[\t\n\r ]+/g, " ")
     .trim()
     .toLowerCase();
-  return writeAsOlder ? lower : lower.toUpperCase();
+  return writer === "1.2.1" ? lower : lower.toUpperCase();
 }
 
 /**
@@ -90,24 +105,48 @@ export function loadMarkdown(doc: Y.Doc, markdown: string): void {
  * `parse`, possibly off the main thread, #2610). Records the line ending and
  * BOM exactly as `loadMarkdown` does; `tree` must be the parse of
  * `stripBom(toLf(markdown))`. `mdastToYDoc` does not mutate it, so one tree
- * can be applied more than once (a reload measures, then swaps).
- * `olderSource` keeps footnotes, references and images in a sentence as the
- * versions up to 1.2.1 wrote them (`stale-session-anchors.ts`).
+ * can be applied more than once (a reload measures, then swaps); `plainNames` does,
+ * and is the same after any number of times.
+ * `as` keeps footnotes, references and images in a sentence as an older version
+ * wrote them (`stale-session-anchors.ts`).
  */
 export function loadMarkdownTree(
   doc: Y.Doc,
   markdown: string,
   tree: Root,
-  { olderSource = false } = {},
+  { as = "now" }: { as?: Writer } = {},
 ): void {
   stripAndRecordBom(doc, normalizeAndRecordLineEnding(doc, markdown));
-  fileRefDefs = olderSource ? NO_LABELS : treeRefDefs(tree);
-  writeAsOlder = olderSource;
   try {
+    writer = as;
+    if (as === "now") plainNames(tree);
+    fileRefDefs = as === "1.2.1" ? NO_LABELS : treeRefDefs(tree);
     mdastToYDoc(doc, tree);
   } finally {
     fileRefDefs = NO_LABELS;
-    writeAsOlder = false;
+    writer = "now";
+  }
+}
+
+/**
+ * Run `add`, which puts `tree` into `doc`, with the labels both define in sight:
+ * a footnote added to an open file is kept as its source too, and `\[a]` in it is
+ * a link if the file defines `[a]:`. The file is gone through only for a footnote
+ * that holds a bracket: nothing else with text in it is kept as source.
+ */
+export function withLabelsOf<T>(doc: Y.Doc, tree: Root, add: () => T): T {
+  let bracket = false;
+  visit(tree, "footnoteDefinition", (note) => {
+    visit(note, "text", (node) => {
+      bracket ||= node.value.includes("[");
+    });
+  });
+  if (!bracket) return add();
+  try {
+    fileRefDefs = new Set([...treeRefDefs(yDocToMdast(doc)), ...treeRefDefs(tree)]);
+    return add();
+  } finally {
+    fileRefDefs = NO_LABELS;
   }
 }
 
@@ -150,15 +189,24 @@ function guardFirstLine(doc: Y.Doc, tree: Root, markdown: string): string {
  */
 let activeRefDefs = new Set<string>();
 /**
- * The labels defined in the Markdown file being loaded, set and safe on the same
- * terms. A construct kept as its source (a footnote's text) is serialized by
+ * The labels defined in the Markdown file being loaded or added to, set and safe
+ * on the same terms. A construct kept as its source (a footnote's text) is serialized by
  * itself on load, and `\[a]` in it is a link if `[a]:` stands elsewhere in the
- * file. Empty outside a load: what is appended, and a `.pmd`, sees only its own.
+ * file. Empty while a `.pmd` is opened, which sees only its own.
  */
 const NO_LABELS: ReadonlySet<string> = new Set();
 let fileRefDefs = NO_LABELS;
-/** Write as 1.2.1 did, for `olderSource` only: no math, and none of the rules added since. */
-let writeAsOlder = false;
+/**
+ * Whose rules to write by. The older ones only read a file as such a version did:
+ * - `1.2.1`: that version and those before it. No math, and no rule added since.
+ * - `1.6.0`: 1.3 to 1.6.0. `[[Note]]` and `==marked==` could get a backslash.
+ * - `1.6.1`: that version. `[[a@b.example]]` held a link, and the rules asking `isNow()` are newer.
+ */
+export type Writer = "now" | "1.6.1" | "1.6.0" | "1.2.1";
+let writer: Writer = "now";
+const isNow = (): boolean => writer === "now";
+/** 1.6.1 or later: the rules that came with document model 9. */
+const since161 = (): boolean => writer === "now" || writer === "1.6.1";
 /** Dollars to escape in that tree, set and safe on the same terms (`math-save.ts`). */
 let activeDollars: ReadonlyMap<Nodes, readonly number[]> = new Map();
 /** What surrounds each text in that tree, on the same terms (`escape-noise.ts`). */
@@ -171,14 +219,22 @@ let shield: typeof shieldMath = shieldMath;
  * (#1753), anywhere in it: one nested in a footnote sits behind an indent, a `>`
  * or a bullet.
  *
- * Bounded quantifier and a class excluding `\`, `[`, `]` — the same linearity
- * posture rule 1's own label class documents. Footnote labels (`[^1]`) match and
+ * Bounded quantifier over a backslash pair or a character that is no `\`, `[` or
+ * `]`, so each start has one way to match. Footnote labels (`[^1]`) match and
  * are added; that is strictly conservative, since an extra member can only KEEP
  * an escape, never strip one.
  */
-const RAW_REF_DEF = /\[([^\\[\]\n]{1,999})\]:/g;
-/** Where 1.2.1 looked for one: at the start of a line (`writeAsOlder`). */
-const OLDER_RAW_REF_DEF = /^ {0,3}\[([^\\[\]\n]{1,999})\]:/gm;
+const RAW_REF_DEF = /\[((?:\\[^\n]|[^\\[\]\n]){1,999})\]:/g;
+/** As 1.3 to 1.6.0 read one: no label with a backslash (the `1.6.0` writer). */
+const RAW_REF_DEF_16 = /\[([^\\[\]\n]{1,999})\]:/g;
+/** Where 1.2.1 looked for one: at the start of a line (the `1.2.1` writer). */
+const RAW_REF_DEF_12 = /^ {0,3}\[([^\\[\]\n]{1,999})\]:/gm;
+const RAW_REF_DEFS: Record<Writer, RegExp> = {
+  now: RAW_REF_DEF,
+  "1.6.1": RAW_REF_DEF,
+  "1.6.0": RAW_REF_DEF_16,
+  "1.2.1": RAW_REF_DEF_12,
+};
 
 /**
  * The project's configured markdown stringifier, frozen once (mirrors the
@@ -207,13 +263,46 @@ const mdStringifier = unified()
     ...stringifyOptions,
     join: [
       (left, right, parent) =>
-        writeAsOlder ? undefined : joinTightItemBlocks(left, right, parent),
+        writer === "1.2.1" ? undefined : joinTightItemBlocks(left, right, parent),
     ],
     handlers: {
       root(node, parent, state, info) {
-        if (!writeAsOlder) state.unsafe = narrowUnsafe(state.unsafe);
+        if (writer !== "1.2.1") {
+          state.unsafe = narrowUnsafe(state.unsafe, writer === "1.6.0");
+        }
         return defaultHandlers.root(node, parent, state, info);
       },
+      // Source kept as it stood, a picture's or a tag's. One written outside a table
+      // has its bars bare, and in a cell each of those would start another column.
+      html: Object.assign(
+        (node: Html, _: unknown, state: State) =>
+          state.stack.includes("tableCell")
+            ? node.value.replace(/\\[\s\S]|\|/g, (m) => (m === "|" ? "\\|" : m))
+            : node.value,
+        { peek: () => "<" },
+      ),
+      link: Object.assign(
+        (node: Link, parent: Parents | undefined, state: State, info: Info) => {
+          const form = linkForm(node, parent, state);
+          if (form === "bare") return (node.children[0] as Text).value;
+          const { resourceLink } = state.options;
+          try {
+            if (form) state.options.resourceLink = true;
+            return defaultHandlers.link(node, parent, state, info);
+          } finally {
+            state.options.resourceLink = resourceLink;
+          }
+        },
+        {
+          peek: (node: Link, parent: Parents | undefined, state: State) => {
+            const form = linkForm(node, parent, state);
+            if (form === "bare") return (node.children[0] as Text).value.charAt(0);
+            return form ? "[" : defaultHandlers.link.peek(node, parent, state);
+          },
+        },
+      ),
+      image: withAltMath(defaultHandlers.image),
+      imageReference: withAltMath(defaultHandlers.imageReference),
       // Call state.safe() first (mirroring the default text handler) so
       // block-context escapes (line-leading `# `, `- `, `> `, fence runs,
       // table pipes, setext underlines) remain intact, then selectively
@@ -222,12 +311,12 @@ const mdStringifier = unified()
       // GFM extensions (autolink-literal `@`/`.`/`:`, strikethrough `~~`,
       // table `|`) register no `text` handler and contribute `unsafe` entries
       // that flow through safe(). Of those, `~` and (conditionally) `@` are
-      // un-escaped below — `~` because GFM strikethrough requires `~~`, and
+      // un-escaped below — `~` unless two of them strike text out, and
       // `@` only when the following text cannot re-form an email autolink.
       text(node, parent, state, info) {
         // Nothing is an escape between `<` and `>`: a doubled backslash there
         // would be part of the address, and double again on every save.
-        if (state.stack.includes("autolink") && !writeAsOlder) return node.value;
+        if (state.stack.includes("autolink") && writer !== "1.2.1") return node.value;
         // A formula is taken out first and put back verbatim last: every rule
         // below, and `safe` itself, would rewrite the LaTeX inside it.
         const math = shield(
@@ -247,7 +336,7 @@ const mdStringifier = unified()
         // a `\[label]` at the end of our text node must stay escaped — the
         // un-escaped `[label][...]` would be parsed as a full reference link.
         const nextStartsBracket =
-          info.after.startsWith("[") || activeNoise.facts.get(node)?.next === "[";
+          info.after.startsWith("[") || activeNoise.facts.get(node)?.next.startsWith("[") === true;
 
         // 1. `\[label]`: un-escape only when `label` does NOT match any
         //    `definition` identifier in this tree (otherwise the un-escaped
@@ -265,15 +354,13 @@ const mdStringifier = unified()
           if (offset === 0 && followsReference(info, activeNoise)) return match;
           // A task box the author escaped would become a live one.
           if (offset === 0 && opensTaskBox(match, activeNoise.facts.get(node))) return match;
-          const target = normalizeLabel(math.restore(label));
-          const defined = activeRefDefs.has(target) || fileRefDefs.has(target);
-          return defined ? match : `[${label}]`;
+          return isDefined(math.restore(label)) ? match : `[${label}]`;
         });
 
         // 2. `\_` runs strictly between word chars: intra-word underscores never
         //    open emphasis in CommonMark/GFM. Punctuation-flanked `_` (e.g.
         //    `(\_foo\_)`) stays escaped — those flanks CAN form emphasis.
-        const inWord = writeAsOlder ? /(?<=\w)\\_(?=\w)/g : /(?<=\w)(?:\\_)+(?=\w)/g;
+        const inWord = writer === "1.2.1" ? /(?<=\w)\\_(?=\w)/g : /(?<=\w)(?:\\_)+(?=\w)/g;
         s = s.replace(inWord, (run) => run.replaceAll("\\", ""));
 
         // 3. NO backtick un-escaping. There used to be a rule here that
@@ -311,8 +398,10 @@ const mdStringifier = unified()
         //    wherever safety is not provable.
 
         // 4. `\~` with no tilde adjacent to it on EITHER side, in either form.
-        //    GFM strikethrough needs `~~`, so a genuinely lone `~` is
-        //    unambiguous prose (`~4500 tokens`) and the escape is noise.
+        //    One such `~` is prose (`~4500 tokens`) and the escape is noise,
+        //    unless another one in the block can pair with it: GFM also strikes
+        //    out `~two~`. Up to 1.6.1 that went unseen, so `\~two\~` came back
+        //    struck out.
         //
         //    The guard used to be a `(?!~)` lookahead, which was structurally
         //    dead: `safe()` escapes EVERY tilde, so an authored `~~` reaches
@@ -331,16 +420,7 @@ const mdStringifier = unified()
         //    `info.before` / `info.after` extend it across the node boundary,
         //    where an adjacent `delete` node's own `~~` lives — same reason
         //    rule 1 consults `info.after` for a following `[`.
-        const tildeAdjacent = (text: string, atStart: boolean) =>
-          atStart ? /^\\?~/.test(text) : /~$/.test(text);
-        const beforeText = typeof info.before === "string" ? info.before : "";
-        const afterText = typeof info.after === "string" ? info.after : "";
-        s = s.replace(/\\~/g, (match, offset: number) => {
-          const after = offset + match.length === s.length ? afterText : s.slice(offset + 2);
-          const before = offset === 0 ? beforeText : s.slice(0, offset);
-          if (tildeAdjacent(after, true) || tildeAdjacent(before, false)) return match;
-          return "~";
-        });
+        s = freeTildes(s, info, isNow() && activeNoise.facts.get(node)?.strikes === true);
 
         // 5. `\@` only where the following text is NOT host-shaped. remark-gfm
         //    escapes `@` whenever a word-ish local-part char precedes it
@@ -354,12 +434,25 @@ const mdStringifier = unified()
         //    forms from the bare `@` regardless, so the escape is cosmetic at
         //    parser level; the point is to strip escape noise only where it is
         //    unambiguously safe.)
-        s = s.replace(/\\@/g, (match, offset) =>
-          HOST_AFTER_AT.test(s.slice(offset + match.length)) ? match : "@",
+        //    A pair at a time: in `\\@` the backslash is text.
+        s = s.replace(isNow() ? /\\[\s\S]/g : /\\@/g, (match, offset) =>
+          match !== "\\@" || HOST_AFTER_AT.test(s.slice(offset + match.length)) ? match : "@",
         );
 
         // 6. What the rest of the block shows to be harmless: `escape-noise.ts`.
         s = freeNoise(s, node, state, info, activeNoise, shielded);
+
+        // 7. `[[Note]]`: the same module.
+        if (since161()) {
+          const defined = (label: string): boolean => {
+            const source = math.restore(label);
+            // In a table cell the bar is escaped for the table, not for the label.
+            return isDefined(source) || isDefined(source.replaceAll("\\|", "|"));
+          };
+          s = freeDoubleBrackets(s, node, state, info, activeNoise, defined, !isNow());
+          // 8. `[[logo@2x.png]]`: `bracket-names.ts`.
+          if (isNow()) s = freeNames(s, math.restore, defined);
+        }
 
         return math.restore(s);
       },
@@ -374,32 +467,83 @@ const mdStringifier = unified()
   })
   .freeze();
 
+/** A link that `<...>` cannot hold, as `looseAddress` says to write it. */
+function linkForm(
+  node: Link,
+  parent: Parents | undefined,
+  state: State,
+): "bare" | "full" | undefined {
+  if (!isNow()) return undefined;
+  // Nothing can be escaped in `<...>`, so a bare bar there would end a table's cell.
+  if (state.stack.includes("tableCell") && /(?<!\\)\|/.test(node.url)) return "full";
+  return looseAddress(node, parent);
+}
+
+/**
+ * A picture's alt text with its formulas verbatim, as in any other text: the reader
+ * takes them so, and every backslash in one doubled on every save.
+ */
+function withAltMath<N extends Image | ImageReference>(
+  write: ((node: N, parent: Parents | undefined, state: State, info: Info) => string) & {
+    peek: () => string;
+  },
+) {
+  const handle = (node: N, parent: Parents | undefined, state: State, info: Info): string => {
+    if (!isNow() || !node.alt) return write(node, parent, state, info);
+    const inCell = state.stack.includes("tableCell");
+    const place = { inCell, startsBlock: false, startsLine: false, endsLine: false };
+    const beside = "url" in node ? `${node.url}${node.title}` : `${node.label}`;
+    const math = shield(node.alt, place, undefined, beside);
+    return math.restore(write({ ...node, alt: math.text }, parent, state, info));
+  };
+  return Object.assign(handle, { peek: write.peek });
+}
+
 /**
  * Serialize an mdast Root tree to markdown using the project's configured
  * serializer. Exposed for tests and any future code path that has an mdast
- * tree but no Y.Doc. Reuses the frozen `mdStringifier`; the per-tree ref-def
+ * tree but no Y.Doc. It changes the tree (`plainNames`), not what the tree says. Reuses the frozen `mdStringifier`; the per-tree ref-def
  * set is published to `activeRefDefs` before stringify (definition labels and
  * the labels of text nodes both go through `normalizeLabel`). `whole: false` says the
  * tree is a piece of a file, whose definitions it cannot see.
  */
 export function serializeMdast(tree: Root, { math = true, whole = true } = {}): string {
-  if (writeAsOlder) math = false;
-  activeNoise = writeAsOlder
-    ? { ...NO_NOISE_CONTEXT, definitions: false }
-    : noiseContext(tree, whole);
+  if (writer === "1.2.1") math = false;
+  if (isNow()) plainNames(tree);
+  activeNoise =
+    writer === "1.2.1" ? { ...NO_NOISE_CONTEXT, definitions: false } : noiseContext(tree, whole);
   activeRefDefs = treeRefDefs(tree);
   activeDollars = math ? crossNodeDollars(tree) : new Map();
   shield = math ? shieldMath : (text) => ({ text, restore: (s) => s });
   return settleMaybeBlocks(mdStringifier.stringify(tree));
 }
 
+/** Is this label, as it stands in the source, defined in the tree or the file being loaded? */
+function isDefined(label: string): boolean {
+  const target = normalizeLabel(label);
+  return activeRefDefs.has(target) || fileRefDefs.has(target);
+}
+
+/**
+ * A definition's labels: as its file spells it, and as it will be written. `[a\_b]:`
+ * is written `[a_b]:`, and labels are compared by their source, so a text `[a_b]`
+ * that was none before becomes a link to it.
+ */
+function definedAs({ identifier, label }: Association): string[] {
+  if (!since161() || label == null) return [identifier];
+  return [identifier, label.replace(/[[\]]|\\(?=[!-/:-@[-`{-~])/g, "\\$&")];
+}
+
 /** The labels this tree defines, normalized, a footnote's with its `^`. */
 function treeRefDefs(tree: Root): Set<string> {
   const labels = new Set<string>();
   visit(tree, (node) => {
-    if (node.type === "definition") labels.add(normalizeLabel(node.identifier));
-    if (node.type === "footnoteDefinition" && !writeAsOlder)
-      labels.add(normalizeLabel(`^${node.identifier}`));
+    if (node.type === "definition") {
+      for (const label of definedAs(node)) labels.add(normalizeLabel(label));
+    }
+    if (node.type === "footnoteDefinition" && writer !== "1.2.1") {
+      for (const label of definedAs(node)) labels.add(normalizeLabel(`^${label}`));
+    }
   });
   // Reference and footnote definitions do NOT reach a Y.Doc-derived tree as
   // `definition` nodes: they are raw-carrier paragraphs (#981 / ADR-042)
@@ -410,9 +554,7 @@ function treeRefDefs(tree: Root): Set<string> {
   // suite is green on it. The `definition` visit stays: a tree built by
   // `appendMdast` from pasted markdown can still carry real definition nodes.
   visit(tree, "html", (node) => {
-    for (const m of node.value.matchAll(writeAsOlder ? OLDER_RAW_REF_DEF : RAW_REF_DEF)) {
-      labels.add(normalizeLabel(m[1]));
-    }
+    for (const m of node.value.matchAll(RAW_REF_DEFS[writer])) labels.add(normalizeLabel(m[1]));
   });
   return labels;
 }

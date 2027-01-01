@@ -31,9 +31,10 @@ const UPDATE_STOPPING_EVENT: &str = "tandem://update-stopping";
 /// "The app is not restarting after all." No payload.
 const UPDATE_FAILED_EVENT: &str = "tandem://update-failed";
 
-/// Longer than the window's own limit (`SEND_LIMIT_MS`, 3 s), so its answer
+/// Two seconds longer than the window's own limits (`GRACE_LIMIT_MS` and
+/// `SEND_LIMIT_MS` in update-lock.svelte.ts) together, so its answer
 /// normally arrives even when that ran out.
-const READY_LIMIT: Duration = Duration::from_secs(5);
+const READY_LIMIT: Duration = Duration::from_millis(6_500);
 
 /// The install waiting for the window: its number, and where the answer goes.
 type Waiting = Option<(u64, oneshot::Sender<bool>)>;
@@ -108,7 +109,7 @@ pub(crate) async fn lock(app: &tauri::AppHandle) -> LockedWindow {
             // `Ok(Err)`: a newer attempt took the slot, which the update latch rules out.
             Ok(Err(_)) | Err(_) => log::warn!(
                 "Pre-install: the window did not answer within {}s",
-                READY_LIMIT.as_secs()
+                READY_LIMIT.as_secs_f32()
             ),
         },
         Err(e) => log::warn!("Pre-install: could not ask the window to stop: {e}"),

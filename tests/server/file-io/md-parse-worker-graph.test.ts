@@ -14,6 +14,7 @@ const ENTRY = "src/server/file-io/md-parse-worker.ts";
 
 const REACHABLE = [
   "src/server/file-io/block-join.ts",
+  "src/server/file-io/bracket-names.ts",
   "src/server/file-io/code-block.ts",
   "src/server/file-io/escape-noise.ts",
   "src/server/file-io/hardbreak-normalize.ts",
@@ -39,6 +40,7 @@ const REACHABLE = [
   "src/server/file-io/pmd/container.ts",
   "src/server/file-io/pmd/disk-runs.ts",
   "src/server/file-io/pmd/file.ts",
+  "src/server/file-io/pmd/form-answers.ts",
   "src/server/file-io/pmd/gate.ts",
   "src/server/file-io/pmd/hidden-text.ts",
   "src/server/file-io/pmd/leading-label.ts",
@@ -51,6 +53,7 @@ const REACHABLE = [
   "src/server/file-io/pmd/save.ts",
   "src/server/file-io/pmd/signature.ts",
   "src/server/file-io/pmd/stale-at.ts",
+  "src/server/file-io/pmd/stray-closers.ts",
   "src/server/file-io/pmd/table.ts",
   "src/server/file-io/pmd/trim-lines.ts",
   "src/server/file-io/pmd/view-data.ts",
@@ -79,6 +82,7 @@ const REACHABLE = [
   "src/shared/pmd/space.ts",
   "src/shared/pmd/table.ts",
   "src/shared/pmd/view-data.ts",
+  "src/shared/pmd/view.ts",
   "src/shared/positions/types.ts",
   "src/shared/positions/ydoc.ts",
 ];
@@ -117,6 +121,7 @@ function reachable(entry: string): string[] {
 const PAGES_ENTRY = "src/server/file-io/pmd-pages-worker.ts";
 const PAGES_REACHABLE = [
   "src/server/file-io/block-join.ts",
+  "src/server/file-io/bracket-names.ts",
   "src/server/file-io/code-block.ts",
   "src/server/file-io/escape-noise.ts",
   "src/server/file-io/hardbreak-normalize.ts",
@@ -154,6 +159,7 @@ const PAGES_REACHABLE = [
   "src/server/file-io/pmd/fonts/rebuild.ts",
   "src/server/file-io/pmd/fonts/sfnt.ts",
   "src/server/file-io/pmd/fonts/tables.ts",
+  "src/server/file-io/pmd/form-answers.ts",
   "src/server/file-io/pmd/gate.ts",
   "src/server/file-io/pmd/layout-engine.ts",
   "src/server/file-io/pmd/layout-hits.ts",
@@ -182,8 +188,10 @@ const PAGES_REACHABLE = [
   "src/server/file-io/pmd/save.ts",
   "src/server/file-io/pmd/signature.ts",
   "src/server/file-io/pmd/stale-at.ts",
+  "src/server/file-io/pmd/stray-closers.ts",
   "src/server/file-io/pmd/table.ts",
   "src/server/file-io/pmd/trim-lines.ts",
+  "src/server/file-io/pmd/view-data.ts",
   "src/server/file-io/pmd/write-definitions.ts",
   "src/server/file-io/pmd/write-items.ts",
   "src/server/file-io/pmd/write-marks.ts",
@@ -211,6 +219,7 @@ const PAGES_REACHABLE = [
   "src/shared/pmd/space.ts",
   "src/shared/pmd/table.ts",
   "src/shared/pmd/view-data.ts",
+  "src/shared/pmd/view.ts",
   "src/shared/positions/types.ts",
   "src/shared/positions/ydoc.ts",
 ];

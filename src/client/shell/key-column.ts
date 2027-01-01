@@ -10,6 +10,7 @@
  */
 
 import { createSubscriber } from "svelte/reactivity";
+import { measureConsoleBar } from "./console-bar-height";
 
 const ATTR = "data-console-keys";
 const MIN_WIDTH = 1101;
@@ -55,37 +56,63 @@ export function keyColumnReserve(): number {
 export function keyColumn(_node: HTMLElement) {
   const root = document.documentElement;
   let showing = false;
+  let seen = "";
 
   function update(): void {
     const styles = getComputedStyle(root);
     const px = (name: string) => Number.parseFloat(styles.getPropertyValue(name)) || 0;
-    const next =
+    // <html>'s style also carries values that have no say here and change on every
+    // key typed. The trial below lays the page out twice, so it isn't for those.
+    const now = [
+      root.dataset.theme,
+      root.dataset.density,
+      window.innerWidth,
+      window.innerHeight,
+      px("--tandem-banner-stack-bottom"),
+      px("--tandem-status-clearance"),
+      px("--console-bar-height"),
+    ].join();
+    if (now === seen) return;
+    seen = now;
+    const fits = (bar: number) =>
       root.dataset.theme === "console" &&
       keyColumnFits(
         {
           width: window.innerWidth,
           height: window.innerHeight,
           bannerBottom: px("--tandem-banner-stack-bottom"),
-          footer: px("--tandem-status-clearance") + px("--tandem-space-3"),
+          footer: Math.max(px("--tandem-status-clearance"), bar) + px("--tandem-space-3"),
         },
         showing,
       );
+    let next = fits(px("--console-bar-height"));
+    if (!next && !showing && fits(0)) {
+      // Only the bar's extra rows are in the way. Without the column the left
+      // frame is wider and the bar narrower, so the bar can need a row that it
+      // wouldn't need beside the column. Ask with the column in place.
+      root.setAttribute(ATTR, "");
+      next = fits(measureConsoleBar());
+    }
+    root.toggleAttribute(ATTR, next);
     if (next === showing) return;
     showing = next;
-    root.toggleAttribute(ATTR, next);
     setReserve(next ? px("--console-keys-space") : 0);
   }
 
   update();
-  // The banner height, theme and density are all published as attributes here.
+  // The banner and bar heights, theme and density are all published as attributes here.
   const observer = new MutationObserver(update);
   observer.observe(root, { attributeFilter: ["style", "data-theme", "data-density"] });
-  window.addEventListener("resize", update);
+  const resized = () => {
+    seen = "";
+    update();
+  };
+  window.addEventListener("resize", resized);
 
   return {
     destroy(): void {
       observer.disconnect();
-      window.removeEventListener("resize", update);
+      window.removeEventListener("resize", resized);
       root.removeAttribute(ATTR);
       setReserve(0);
     },

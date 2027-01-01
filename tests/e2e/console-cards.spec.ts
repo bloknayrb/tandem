@@ -121,17 +121,20 @@ const look = (page: Page, id: string) =>
       });
     const lines = css(".aca-body");
     return {
-      band: getComputedStyle(header).backgroundColor,
+      band: css(".ach-type")?.backgroundColor,
       rail: css(".console-annotation-rail")?.display,
       radius: getComputedStyle(el).borderTopLeftRadius,
       border: getComputedStyle(el).borderTopWidth,
       headerWidth: Math.round(box.width - own.width),
-      headerInside: [...header.querySelectorAll(".ach-author, .ach-type > *")].every((n) => {
-        const r = n.getBoundingClientRect();
-        return r.left >= box.left && r.right <= box.right + 0.5 && r.bottom <= box.bottom + 0.5;
-      }),
+      headerInside: [...header.querySelectorAll(".ach-author, .ach-type > :not([hidden])")].every(
+        (n) => {
+          const r = n.getBoundingClientRect();
+          return r.left >= box.left && r.right <= box.right + 0.5 && r.bottom <= box.bottom + 0.5;
+        },
+      ),
       word: css(".ach-badge-word")?.position,
       row: css(".aca-row")?.display,
+      underKeys: css(".aca-row")?.marginBottom,
       thread: css(".art-root")?.display,
       snippet: css('[data-testid^="annotation-snippet-"]')?.display,
       key: css(".aca-btn")?.borderTopLeftRadius,
@@ -184,6 +187,8 @@ for (const colors of ["classic", "slate"]) {
     }
     expect(full.band).not.toBe("rgba(0, 0, 0, 0)");
     expect(compact).toMatchObject({ row: "flex", key: full.key, keyCase: "uppercase" });
+    // Reply's place, which only the full card shows.
+    expect([full.underKeys, compact.underKeys]).toEqual(["30px", "0px"]);
     expect(clamped.row).toBe("none");
 
     // The other card is short now, and its text is a list run together on one line.
@@ -198,6 +203,38 @@ for (const colors of ["classic", "slate"]) {
     await page.setViewportSize({ width: WIDTH.stub, height: 900 });
     await expect(card(page, short)).toHaveAttribute("data-density", "stub");
     await expect(card(page, short).locator(".console-annotation-rail")).toBeHidden();
+  });
+}
+
+/** Every shadow with a blur, as `rgb(...) 0px 0px 8px 2px` has. */
+const glow = (page: Page, id: string) =>
+  card(page, id).evaluate((el) =>
+    getComputedStyle(el)
+      .boxShadow.split(/,(?![^(]*\))/)
+      .filter((shadow) => Number.parseFloat(shadow.match(/-?[\d.]+px/g)?.[2] ?? "0") > 0),
+  );
+
+for (const colors of ["classic", "slate"]) {
+  test(`a card doesn't glow under the mouse or when selected (${colors})`, async ({ page }) => {
+    const { active, short } = await crowdedPair();
+    await boot(page, WIDTH.compact, colors);
+    const el = card(page, short);
+    const band = el.locator(".ach-type");
+    await page.mouse.move(2, 2);
+    await expect(band).toHaveCSS("filter", "none");
+    await el.hover({ position: { x: 60, y: 10 } });
+    await expect(band).toHaveCSS("filter", "brightness(1.15)");
+    await expect.poll(() => glow(page, short)).toEqual([]);
+    // Its expand arrow lies over the card's corner, but isn't part of it.
+    await page.getByTestId(`margin-pin-btn-${short}`).hover();
+    await nextFrames(page, 12);
+    expect(await glow(page, short)).toEqual([]);
+
+    // Selected, the card has its ring, and the mouse doesn't take it away.
+    const chosen = card(page, active);
+    await chosen.click({ position: { x: 60, y: 10 } });
+    await chosen.hover({ position: { x: 60, y: 10 } });
+    await expect(chosen).toHaveCSS("box-shadow", /0px 0px 0px 4px$/);
   });
 }
 

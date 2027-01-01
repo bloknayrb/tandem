@@ -45,7 +45,7 @@ import { rangeReader } from "../../src/server/positions.js";
 import { saveSession, sessionKey } from "../../src/server/session/manager.js";
 import { beginStartupRestore, endStartupRestore } from "../../src/server/startup-notices.js";
 import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
-import { Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
+import { DOCUMENT_MODEL_REVISION, Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
 import { withBrowser } from "../../src/shared/origins.js";
 import { readTableBlock } from "../../src/shared/pmd/table-view.js";
 import { toFlatOffset } from "../../src/shared/positions/types.js";
@@ -396,7 +396,7 @@ describe("a file last read by an older version", () => {
     };
     expect(await stamp()).toBe(7);
     await isPutBackLater();
-    expect(await stamp()).toBe(8);
+    expect(await stamp()).toBe(DOCUMENT_MODEL_REVISION);
     expect((await saveDocumentToDisk(id(), "manual")).status).toBe("saved");
     expect(commentIsOn()).toBe("target");
   });

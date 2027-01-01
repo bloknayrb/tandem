@@ -297,6 +297,8 @@ describe("SourceView live region", () => {
   const props = (ydoc: Y.Doc) => ({
     documentId: "src-1",
     ydoc,
+    provider: { unsyncedChanges: 0, on: vi.fn(), off: vi.fn() },
+    onMerged: vi.fn(),
     onDraftChange: vi.fn(),
     onSave: vi.fn(async () => true),
     onCommandsChange: vi.fn(),
