@@ -14,6 +14,7 @@ const ENTRY = "src/server/file-io/md-parse-worker.ts";
 
 const REACHABLE = [
   "src/server/file-io/block-join.ts",
+  "src/server/file-io/bracket-names.ts",
   "src/server/file-io/code-block.ts",
   "src/server/file-io/escape-noise.ts",
   "src/server/file-io/hardbreak-normalize.ts",
@@ -121,6 +122,7 @@ function reachable(entry: string): string[] {
 const PAGES_ENTRY = "src/server/file-io/pmd-pages-worker.ts";
 const PAGES_REACHABLE = [
   "src/server/file-io/block-join.ts",
+  "src/server/file-io/bracket-names.ts",
   "src/server/file-io/code-block.ts",
   "src/server/file-io/escape-noise.ts",
   "src/server/file-io/hardbreak-normalize.ts",
@@ -187,6 +189,7 @@ const PAGES_REACHABLE = [
   "src/server/file-io/pmd/save-markers.ts",
   "src/server/file-io/pmd/save.ts",
   "src/server/file-io/pmd/signature.ts",
+  "src/server/file-io/pmd/slow-layout.ts",
   "src/server/file-io/pmd/stale-at.ts",
   "src/server/file-io/pmd/stray-closers.ts",
   "src/server/file-io/pmd/table.ts",
@@ -265,6 +268,7 @@ describe("pages worker import graph", () => {
       "src/server/file-io/pmd/pdf-read.ts",
       "src/server/file-io/pmd/record-layout.ts",
       "src/server/file-io/pmd/record-runs.ts",
+      "src/server/file-io/pmd/slow-layout.ts",
       "src/shared/pmd/block-digest.ts",
       "src/shared/pmd/block-map.ts",
     ]);

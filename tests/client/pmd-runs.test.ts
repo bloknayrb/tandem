@@ -238,12 +238,19 @@ describe("fetchModePage", () => {
       return `blob:${made.length}`;
     };
     const get = (f: unknown) => fetchModePage("d", "k", 2, make, f as typeof fetch);
-    expect(await get(reply(200, { svg: "<svg y/>" }))).toEqual({ ok: { url: "blob:1" } });
+    expect(await get(reply(200, { svg: "<svg y/>" }))).toEqual({
+      ok: { url: "blob:1", hits: null },
+    });
     expect(made).toEqual(["<svg y/>"]);
+    // The page's click map, when it carries one (the mode's clicks on collapsed blocks).
+    const hits = { rows: [[1, 2, 3, 0]], paths: [[4]] };
+    expect(await get(reply(200, { svg: "<svg z/>", hits }))).toEqual({
+      ok: { url: "blob:2", hits },
+    });
     expect(await get(reply(200, { svg: "<p/>" }))).toBe("refused");
     expect(await get(reply(409, {}))).toBe("stale");
     expect(await get(reply(503, {}))).toBe("transient");
     expect(await get(reply(400, {}))).toBe("refused");
-    expect(made).toHaveLength(1);
+    expect(made).toHaveLength(2);
   });
 });

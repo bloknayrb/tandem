@@ -13,10 +13,12 @@
 import type { Editor } from "@tiptap/core";
 import type { Selection } from "@tiptap/pm/state";
 import type { HighlightColor } from "../../../shared/types";
+import { menuPopup } from "../../context-menu/menu-popup-pair.svelte";
 import { showContextMenu } from "../../context-menu/show-menu";
-import { closeThemedMenuIn } from "../../context-menu/themed-menu.svelte";
+import { closeThemedMenuIn, themedMenu } from "../../context-menu/themed-menu.svelte";
 import { isTauriRuntime } from "../../tauri/runtime";
 import { isEditingFrozen } from "../../updates/update-lock.svelte";
+import { clickedLine } from "./clicked-line";
 import { readWithPermission } from "./clipboard";
 import { detectContext, normalizePlatform, type Platform } from "./detect";
 import { dispatchContextAction } from "./dispatch";
@@ -119,7 +121,8 @@ export function installContextMenu(editor: Editor, deps: ContextMenuHostDeps): (
       isEditable: editor.isEditable,
       aiDisabled: deps.isAiDisabled(),
     });
-    if (!req) return; // native WebView menu — selection untouched
+    const onNative = () => menuPopup.besideSystemMenu?.(e.clientX, e.clientY);
+    if (!req) return onNative(); // native WebView menu — selection untouched
 
     e.preventDefault();
 
@@ -158,6 +161,9 @@ export function installContextMenu(editor: Editor, deps: ContextMenuHostDeps): (
       platform,
       event: e,
       run: (id) => runAction(id, target),
+      onNative,
+      line: () =>
+        editor.isDestroyed ? null : clickedLine(editor.view, { x: e.clientX, y: e.clientY }),
       edit: {
         enabled: (command) => canRunEditCommand(command, editor),
         run: (command) => void runEditCommand(command, editor, () => deps.onPasteBlocked?.()),
@@ -166,6 +172,7 @@ export function installContextMenu(editor: Editor, deps: ContextMenuHostDeps): (
         if (!editor.isDestroyed) editor.view.focus();
       },
     });
+    if (!themedMenu.expected) menuPopup.unhold?.();
   };
 
   dom.addEventListener("contextmenu", onContextMenu);

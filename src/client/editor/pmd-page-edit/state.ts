@@ -15,6 +15,7 @@ import { blockKeys, ChangeLog, changedStarts, touchedRanges } from "./changed-bl
 import { type DecorationSpec, PE_BREAK } from "./decoration-specs.js";
 import {
   across,
+  columnTail,
   disturbersAcross,
   type Middle,
   middlePages,
@@ -49,6 +50,8 @@ export interface PageEditApply {
   underlay: Underlay | null;
   /** By the editor's top-level block index at dispatch, the pages it lies on; null if unknown. */
   blockPages: ReadonlyMap<number, readonly number[]> | null;
+  /** The layout's top-level block index to the editor's at dispatch (`blockMap`); null if unknown. */
+  blockMap: readonly number[] | null;
 }
 
 /** `rebuild`: decorations mapped through a composition are built again once it ends. */
@@ -61,6 +64,12 @@ export interface PageEditState {
   collapsed: (number | null)[];
   /** Per collapsed block, the pages it lies on (null: unknown, so it counts as on every one). */
   collapsedPages: (readonly number[] | null)[];
+  /**
+   * Per collapsed block, its top-level index in the layout (the hits' paths
+   * name it so); null when unknown. Fixed at dispatch: it names the layout's
+   * block, whatever edits move it in the editor.
+   */
+  collapsedIds: (number | null)[];
   /** The mapped run spans of each block that stopped pairing (see `nextRuns`). */
   runs: Map<string, RunSpec[]>;
   decos: DecorationSet;
@@ -85,6 +94,7 @@ export const EMPTY: PageEditState = {
   runs: new Map(),
   collapsed: [],
   collapsedPages: [],
+  collapsedIds: [],
   decos: DecorationSet.empty,
   mapped: false,
   log: new ChangeLog(),
@@ -276,6 +286,7 @@ export function applyTr(
     flowing,
     collapsed,
     collapsedPages: old.collapsedPages,
+    collapsedIds: old.collapsedIds,
     runs,
     decos,
     mapped,
@@ -331,6 +342,20 @@ function placedOf(paired: readonly PairedBlock[]): ReadonlySet<string> {
   return out;
 }
 
+/** Whether a block of `paired` (in document order) starts at `pos`. */
+function pairedAt(paired: readonly PairedBlock[], pos: number): boolean {
+  let lo = 0;
+  let hi = paired.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const at = paired[mid].pos;
+    if (at === pos) return true;
+    if (at < pos) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  return false;
+}
+
 /** The state after `tr` on the fast path (`fast-path.ts`): the pairing carried across `m`. */
 function carried(
   tr: Transaction,
@@ -343,12 +368,30 @@ function carried(
   const before = pairedBlocks(tr.before, layout.applied);
   const paired = pairedAcross(m, before);
   seedPaired(tr.doc, layout.applied, paired);
-  const flowing = new Map([...old.flowing].map(([p, pos]) => [p, across(m, pos, moveBlock)]));
+  const newTo = m.oldTo + m.delta;
+  // One walk carries the flowing starts and notes whether one is in the middle.
+  let flowed = false;
+  const flowingAt = new Set<number>();
+  const flowing = new Map<string, number | null>();
+  for (const [p, pos] of old.flowing) {
+    const next = across(m, pos, moveBlock);
+    flowing.set(p, next);
+    if (pos !== null && pos >= m.from && pos < m.oldTo) flowed = true;
+    if (next === null) continue;
+    if (next >= m.from && next < newTo) flowed = true;
+    flowingAt.add(next);
+  }
   const collapsed = old.collapsed.map((pos) => across(m, pos, move));
   const placed = placedOf(before);
   if (paired !== before) placedMemo.set(paired, placed);
   const runs = nextRuns(tr, old, layout, flowing, placed, false);
   const starts = middleStarts(m, tr.doc);
+  if (flowed) {
+    // Asked only of the few blocks after the middle, up to the next drawn one.
+    const drawn = (pos: number) =>
+      pairedAt(paired, pos) || (flowingAt.has(pos) && !collapsed.includes(pos));
+    for (const pos of columnTail(m, tr.doc, drawn)) starts.add(pos);
+  }
   const set = old.decos.map(tr.mapping, tr.doc);
   const specs = layoutSpecs(tr.doc, layout.applied, flowing, collapsed, runs, paired, starts);
   const next: PageEditState = {
@@ -356,6 +399,7 @@ function carried(
     flowing,
     collapsed,
     collapsedPages: old.collapsedPages,
+    collapsedIds: old.collapsedIds,
     runs,
     decos: replaceBlocks(set, tr.doc, starts, specs, spacers),
     mapped: false,
@@ -523,7 +567,10 @@ function applied(
   const flowing = startsOf(doc, layout);
   const collapsed = unsupportedStarts(doc, layout.applied);
   const located = layout.blockPages;
-  const collapsedPages = collapsed.map((at) => located?.get(topIndex(doc, at)) ?? null);
+  const tops = collapsed.map((at) => topIndex(doc, at));
+  const collapsedPages = tops.map((top) => located?.get(top) ?? null);
+  const layoutIndex = new Map(layout.blockMap?.map((editor, i) => [editor, i]) ?? []);
+  const collapsedIds = tops.map((top) => layoutIndex.get(top) ?? null);
   const runs = new Map<string, RunSpec[]>();
   const paired = pairedBlocks(doc, layout.applied);
   const re =
@@ -535,6 +582,7 @@ function applied(
     flowing,
     collapsed,
     collapsedPages,
+    collapsedIds,
     runs,
     decos: re ? re.decos : build(doc, layout, flowing, collapsed, runs, spacers, paired),
     mapped: false,

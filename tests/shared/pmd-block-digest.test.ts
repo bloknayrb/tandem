@@ -108,6 +108,35 @@ describe("headingIdTail", () => {
       ]),
     );
     expect(para && headingIdTail(para)).toBe(12);
+    // A heading that is only an attribute block is shown as text: no tail.
+    const bare = h([{ text: "{.cover}", marks: ["rawMarkdown"] }]);
+    expect(headingIdTail(bare)).toBe(bare.text.length);
+  });
+
+  it("finds a whole attribute block: a class, several, key=value (fault 8)", () => {
+    for (const attrs of [
+      " {#top .title}",
+      " {.title}",
+      " {#id key=value}",
+      "{.a .b}",
+      " {}",
+      ' {title="a}b"}',
+    ]) {
+      const t = h([
+        { text: "Title", marks: [] },
+        { text: attrs, marks: ["rawMarkdown"] },
+      ]);
+      expect(headingIdTail(t), attrs).toBe(5);
+    }
+    // What the editor's parser (parseAttrBlock) refuses: two blocks, a brace
+    // inside, a line end, two ids, a bare word.
+    for (const attrs of [" {#a} {#b}", " {#a{b}}", " {#a\n.b}", " {#a #b}", " {x}"]) {
+      const t = h([
+        { text: "Title", marks: [] },
+        { text: attrs, marks: ["rawMarkdown"] },
+      ]);
+      expect(headingIdTail(t), JSON.stringify(attrs)).toBe(t.text.length);
+    }
   });
 });
 

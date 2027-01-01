@@ -1003,6 +1003,12 @@ describe("corrupt ydocState quarantine (#1800)", () => {
         "A ![b](u?a=1&b=2&c=3) c.\n\n| a | b |\n|---|---|\n| 1 |",
         "A ![b](u?a=1\\&b=2\\&c=3) c.\na\nb\n1",
       ],
+      // As 1.6.1 stored it.
+      [
+        "a name that is an address",
+        "x[^1]\n\n[^1]: a&b [[c@d.example]] [[e@f.example]]",
+        "x[^1]\n[^1]: a&b \\[\\[<c@d.example>]] \\[\\[<e@f.example>]]",
+      ],
       // As 1.3 to 1.6.0 stored it.
       ["a note link", "x[^1]\n\n[^1]: a&b [[N]]", "x[^1]\n[^1]: a&b \\[[N]]"],
       ["an escaped one", "x[^1]\n\n[^1]: a&b \\[\\[N]]", "x[^1]\n[^1]: a&b \\[[N]]"],

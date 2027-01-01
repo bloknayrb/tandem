@@ -23,6 +23,42 @@ function run(
 }
 
 describe("blockModel", () => {
+  it("admits a soft line end between words only where the editor draws it as a space (fault 7)", () => {
+    const text = "ab\ncd";
+    const two = [run(0, 10_000, [[0, 2, 0]]), run(0, 24_000, [[3, 2, 0]])];
+    const one = [
+      run(0, 10_000, [
+        [0, 2, 0],
+        [3, 2, 20_000],
+      ]),
+    ];
+    // Not named as soft: refused, across a line end and on one line.
+    expect(blockModel(text, two)).toBeNull();
+    expect(blockModel(text, one)).toBeNull();
+    expect(blockModel(text, two, { softs: [2] })).not.toBeNull();
+    expect(blockModel(text, one, { softs: [2] })).not.toBeNull();
+    // An offset that doesn't hold a line end is ignored.
+    expect(blockModel("ab cd", one, { softs: [1] })).not.toBeNull();
+    expect(blockModel("ab\tcd", one, { softs: [2] })).toBeNull();
+    // Never at either end of the block, soft or not.
+    expect(blockModel("\nab", [run(0, 10_000, [[1, 2, 0]])], { softs: [0] })).toBeNull();
+    expect(blockModel("ab\n", [run(0, 10_000, [[0, 2, 0]])], { softs: [2] })).toBeNull();
+    // Inside a gap of two: the first keeps its glyph, the rest draw with no width.
+    const gap = blockModel(
+      "ab \ncd",
+      [
+        run(0, 10_000, [
+          [0, 2, 0],
+          [4, 2, 20_000],
+        ]),
+      ],
+      {
+        softs: [3],
+      },
+    );
+    expect(pieces(gap!, "k")).toContainEqual({ kind: "zero", at: 3 });
+  });
+
   it("refuses a run whose language is not a tag", () => {
     for (const lang of ['en" onclick="x', "x-private", "en_US", ""])
       expect(blockModel("ab", [{ ...run(0, 10_000, [[0, 2, 0]]), lang }])).toBeNull();

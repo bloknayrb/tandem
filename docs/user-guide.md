@@ -76,6 +76,10 @@ When text is selected, a floating popup appears with two parts:
 
 The popup also includes a toggle to show or hide the formatting bar, and mirrors the bar's **Decorations** and **Display** menus so both stay reachable while the bar is hidden.
 
+**With the right-click menu.** In the desktop app on Windows, right-clicking text shows the popup above the menu, so formatting and colors are one press away. With nothing selected, it shows the formatting part only. On macOS and Linux, and in the browser, the popup moves above the words you right-click if they are selected and there is room.
+
+**By touch.** Hold a finger on a word to select it and get both: the popup above the word and the menu below, with larger buttons and rows.
+
 If you'd rather not see the popup at all, turn off **Settings → Editor → Show toolbar when I select text**. The formatting bar still works; `Ctrl+Alt+M` (comment on selection) needs the popup, so it stops working while the popup is off.
 
 ### Slash Menu
@@ -145,11 +149,15 @@ Hover over a heading and a small chevron appears to its left. Click it to collap
 - **On a tab:** Close, Close Tabs to the Left / Others / to the Right, Rename, Save or Save As…, **Save a Copy as Portable Markdown…** (Markdown documents), View Markdown Source, Copy File Name, Copy Path, and Reveal in Finder / Show in File Explorer / Show in File Manager (macOS / Windows / Linux).
 - **On an annotation card** (side panel or margin): Accept, Dismiss, **Resolve** (your own comments), Reply…, Edit…, **Send to Claude**, Copy text, and Remove (or Archive, for notes). Each item appears only where it applies: Accept is left out while a suggestion [can't be applied](#one-at-a-time), and Remove is left out for a comment of yours that has replies, so the card's **Delete thread?** two-step is the only way to delete a conversation (see [Your own comments](#your-own-comments)). The card's own button and this menu item read **Send to Claude**; the annotate popup's outbound choice reads **Claude**. While Tandem runs OpenCode or Codex, all three name that instead. They also follow what you connect yourself: with only Codex connected they say **Codex**, and with an app Tandem doesn't know, **Assistant**. If Claude is connected too, or Tandem's own Claude is on, they say **Claude**.
 
+Holding a finger on text opens the same menu. In the document, the [selection popup](#selection-popup) stands above the menu on Windows; press `Tab` to go from the menu to it.
+
 Right-clicking empty app chrome — rails, panel padding, the status bar — deliberately does nothing.
 
 ### Scroll Pill
 
 The editor replaces the usual scrollbar with a slim pill in the right gutter. It fades in as your pointer approaches and flashes briefly whenever you scroll, so it stays out of the way while reading. Drag it to scrub through the document; it isn't a click-to-jump target, and it hides entirely when the document fits on screen. Turn it off in **Settings → Editor → Use the slim scrollbar** to get the system scrollbar back. A `.pmd`'s Pages view has one too, and when its pages are beside the text each side has its own.
+
+In the Console theme the pill is part of a scale that stands for the whole document: the light part is what is on screen, the small blocks are open comments, the numbers are your sections, and the bar across it is your cursor.
 
 ### Outline Panel (left)
 
@@ -805,7 +813,7 @@ Many sections end with a link to a related one on another page. The bottom of th
 ### Editor settings
 
 - **Text size** and **Editor font** — Small, Medium or Large, or one step at a time with **Smaller** and **Larger** (12 to 28 px), in Sans-serif, Serif or Monospace. They change how the formatted editor reads, not the file.
-- **Line width** — Narrow (58 characters), Comfortable (68), Wide (82), or Full (fills the editor; while annotation cards show in the margins it stops at about 100 characters, so that the cards stand next to the text). A fixed width keeps lines readable no matter which panels are open, and grows with text larger than Medium where there is room (a `.pmd` file keeps its page width). The formatting bar's **Display** menu sets the text size and line width too.
+- **Line width** — Narrow, Comfortable, Wide, or Full (fills the editor; while annotation cards show in the margins it stops short of that, so that the cards stand next to the text). A fixed width keeps lines readable no matter which panels are open, and grows with text larger than Medium where there is room (a `.pmd` file keeps its page width). The formatting bar's **Display** menu sets the text size and line width too.
 - **Font by file type** — Overrides the editor font per format (`.md`, `.html`, `.txt`). Anything you don't set falls back to the editor font; **Reset to defaults** clears every override at once.
 - **Show formatting bar** — The bar that stays above the document. `Ctrl+Alt+F` turns it on and off.
 - **Show toolbar when I select text** — The [selection popup](#selection-popup). On by default. With it off, `Ctrl+Alt+M` (comment on selection) also stops working, and Tandem tells you so when you press it.

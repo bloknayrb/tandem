@@ -852,3 +852,31 @@ export async function dragSelectFirstLine(
   await page.mouse.move(releaseX ?? box.x + Math.min(box.width - 4, 220), y, { steps: 8 });
   await page.mouse.up();
 }
+
+/** What Rust returns for the editor's right-click menu; a Rust test holds the file to it. */
+export const EDITOR_CONTEXT_MENU_ITEMS = JSON.parse(
+  fs.readFileSync(path.join(import.meta.dirname, "../fixtures/editor-context-menu.json"), "utf8"),
+);
+
+/**
+ * Stand in for the Windows desktop shell, before the page loads: each named command
+ * answers with its value, and every other command is refused.
+ */
+export async function standInForDesktopShell(
+  page: Page,
+  answers: Record<string, unknown>,
+): Promise<void> {
+  await page.addInitScript((known) => {
+    Object.defineProperty(navigator, "platform", { get: () => "Win32" });
+    Object.assign(window, {
+      __TAURI_INTERNALS__: {
+        transformCallback: () => 0,
+        metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
+        invoke: async (command: string) => {
+          if (command in known) return known[command];
+          throw new Error(`${command} is not available in this test`);
+        },
+      },
+    });
+  }, answers);
+}

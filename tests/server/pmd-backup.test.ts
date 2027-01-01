@@ -253,6 +253,17 @@ describe("a .pmd's unsaved-edits backup", () => {
     },
   );
 
+  // What the Markdown writer does for other apps would change these in a `.pmd`.
+  it.each([
+    "[[<a@b.example>]]",
+    "![$a\\*b$ and \\\\*c](p.png)",
+    "| h |\n| - |\n| ![a\\|100](p.png) |",
+    "[[p@2x.png]] and ~x~ \\~y\\~",
+  ])("keeps %j as the file had it", (body) => {
+    const doc = fromPmd(fileOf(body));
+    expect(held(restored(pmdBackupText(doc)))).toBe(held(doc));
+  });
+
   it("keeps braces typed after a key as text", () => {
     const key = { type: "html", value: ":kbd[x]" };
     const doc = typed({

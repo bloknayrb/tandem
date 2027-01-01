@@ -271,13 +271,9 @@ const TEXT_GROUNDS: Ground[] = [
  * NON-TEXT, 3:1 (SC 1.4.11). Card-header dot and note ring and the reply's dot
  * (on the card tints, covered above at 4.5 already); peek-strip dot (rail,
  * `--tandem-surface-muted`); margin leader and decoration underline (the page:
- * `--tandem-page-paper`, and `--tandem-page-bg` around it).
+ * `--tandem-page-paper`, and `--tandem-bg` around it, a text ground above).
  */
-const NON_TEXT_GROUNDS: Ground[] = [
-  plain("--tandem-surface-muted"),
-  plain("--tandem-page-paper"),
-  plain("--tandem-page-bg"),
-];
+const NON_TEXT_GROUNDS: Ground[] = [plain("--tandem-surface-muted"), plain("--tandem-page-paper")];
 
 const THEME_NAMES: Theme[] = ["light", "warm", "dark", "console", "slate"];
 
@@ -390,8 +386,10 @@ describe("agent colour consumers (ADR-039 item 20 inventory)", () => {
       "src/client/panels/AnnotationCardHeader.svelte", // dot + note ring (non-text, card)
       "src/client/panels/ChatPanel.svelte", // author label (text, bubble)
       "src/client/panels/CommentThread.svelte", // reply byline (text, card) + dot
-      "src/client/panels/PeekStrip.svelte", // dot (non-text, rail)
       "src/client/panels/marginLeaderGeometry.ts", // leader (non-text, page)
+      // The peek strip's dot (non-text, rail) and the mark on Console's scale
+      // (non-text; an edge of --tandem-lcars-ink, the page's black, is its ground).
+      "src/client/panels/peek-preview.ts",
     ]);
     const direct = files
       .filter((f) => readFileSync(f, "utf-8").includes("--tandem-agent-local-"))

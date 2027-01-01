@@ -12,7 +12,12 @@ import {
   wasm,
 } from "../../../src/server/file-io/pmd/layout-engine.js";
 import { bodyPaths } from "../../../src/server/file-io/pmd/layout-hits.js";
-import { stripPage } from "../../../src/server/file-io/pmd/page-strip.js";
+import {
+  blockedOwners,
+  STRIP_BUDGET,
+  StripBudget,
+  stripPage,
+} from "../../../src/server/file-io/pmd/page-strip.js";
 import type { RecordPage } from "../../../src/server/file-io/pmd/record-runs.js";
 import { editorBlocks } from "../../../src/server/file-io/pmd-block-text.js";
 
@@ -401,5 +406,122 @@ describe("stripPage cost", () => {
     expect(stripPage(svg, page, new Map([[N, 9]])).removed).toEqual([9]);
     // Generous for a loaded runner: the unbudgeted pass took about 8 s here.
     expect(performance.now() - t0).toBeLessThan(3_000);
+  });
+});
+
+describe("blockedOwners: the blocks a page can't be drawn without, known before it is drawn", () => {
+  const both = new Map([
+    [0, 5],
+    [1, 6],
+  ]);
+  const subsets = [new Map([[0, 5]]), new Map([[1, 6]]), both];
+  /** A page whose blocked set is empty strips whole for no subset of it. */
+  function agrees(page: RecordPage, svg: string, left: Map<number, number>) {
+    const blocked = blockedOwners(page, left);
+    for (const sub of subsets) {
+      const asked = new Map([...sub].filter(([, o]) => !blocked.has(o)));
+      if (asked.size === 0) continue;
+      expect(stripPage(svg, page, asked).removed, JSON.stringify([...asked])).not.toBeNull();
+    }
+    return blocked;
+  }
+
+  it("names nothing on a plain page", () => {
+    const { page, svg } = twoLines([]);
+    expect([...agrees(page, svg, both)]).toEqual([]);
+  });
+
+  it("names a block with a strike-through or a :mark, and only it", () => {
+    const strike = { x: 70000, y: 96619, w: 20000, h: 525 };
+    const s = twoLines(
+      [{ kind: "rect", ...strike, colour: "000000", comment: false }],
+      [rect(strike.x, strike.y, strike.w, strike.h, "000000")],
+    );
+    expect([...agrees(s.page, s.svg, both)]).toEqual([5]);
+    const mark = { x: 70000, y: 89000, w: 20000, h: 14000 };
+    const m = twoLines(
+      [{ kind: "rect", ...mark, colour: "ffe98a", comment: false }],
+      [rect(mark.x, mark.y, mark.w, mark.h, "ffe98a")],
+    );
+    expect([...agrees(m.page, m.svg, both)]).toEqual([5]);
+  });
+
+  it("names both blocks of a rect they share, and a left-out block sharing one with a kept block", () => {
+    const span = { x: 70000, y: 99000, w: 20000, h: 17000 };
+    const { page, svg } = twoLines(
+      [{ kind: "rect", ...span, colour: "ffe98a", comment: false }],
+      [rect(span.x, span.y, span.w, span.h, "ffe98a")],
+    );
+    expect([...agrees(page, svg, both)].sort()).toEqual([5, 6]);
+    expect([...blockedOwners(page, new Map([[0, 5]]))]).toEqual([5]);
+  });
+
+  it("names the owners of the lines a box no line owns reaches over", () => {
+    const box = { x: 70000, y: 95000, w: 20000, h: 5000 };
+    const { page, svg } = twoLines(
+      [{ kind: "rect", ...box, colour: "ffe98a", comment: true }],
+      [rect(box.x, box.y, box.w, box.h, "ffe98a")],
+    );
+    expect([...agrees(page, svg, both)]).toEqual([5]);
+  });
+
+  it("keeps a link's underline and a file comment's highlight editable", () => {
+    const box = { x: 70000, y: 89000, w: 40000, h: 14000 };
+    const under = { x: 70000, y: 101050, w: 15000, h: 525 };
+    const { page, svg } = twoLines(
+      [
+        { kind: "link", ...box },
+        { kind: "rect", ...under, colour: "000000", comment: false },
+      ],
+      [rect(under.x, under.y, under.w, under.h, "000000")],
+    );
+    expect([...agrees(page, svg, both)]).toEqual([]);
+    const hl = { x: 60000, y: 90000, w: 30000, h: 12000 };
+    const c = twoLines(
+      [{ kind: "rect", ...hl, colour: "ffe98a", comment: true }],
+      [rect(hl.x, hl.y, hl.w, hl.h, "ffe98a")],
+    );
+    expect([...agrees(c.page, c.svg, both)]).toEqual([]);
+  });
+
+  it("names a block whose run or dropped rect is not opaque", () => {
+    const { page } = twoLines([]);
+    page.runs[1].colour = "00000080";
+    expect([...blockedOwners(page, both)]).toEqual([6]);
+    const hl = { x: 60000, y: 90000, w: 30000, h: 12000 };
+    const c = twoLines([{ kind: "rect", ...hl, colour: "ffe98a80", comment: true }]);
+    expect([...blockedOwners(c.page, both)]).toEqual([5]);
+  });
+
+  it("names every left-out block once the document's budget is spent", () => {
+    const hl = { x: 60000, y: 90000, w: 30000, h: 12000 };
+    const { page } = twoLines([{ kind: "rect", ...hl, colour: "ffe98a", comment: true }]);
+    const spent = new StripBudget(0);
+    expect([...blockedOwners(page, both, spent)].sort()).toEqual([5, 6]);
+    expect([...blockedOwners(page, both, new StripBudget(STRIP_BUDGET))]).toEqual([]);
+  });
+
+  it("names every block on a page whose marks could not be read", () => {
+    const { page } = twoLines(null);
+    expect([...blockedOwners(page, both)].sort()).toEqual([5, 6]);
+    expect([...blockedOwners(page, new Map())]).toEqual([]);
+  });
+
+  it("the worker withholds a blocked block's runs on every page (the everyday plan's strike-through)", () => {
+    const path = "tests/fixtures/pmd-samples/7-everyday-plan.pmd";
+    const { layout, runs } = laidOut(path);
+    // The struck paragraph is withheld, and only what shares its fate with it.
+    const doc = new Y.Doc();
+    mdastToYDoc(doc, loadPmd(readFileSync(path, "utf8")).tree);
+    const texts = editorBlocks(doc).texts.filter((t) => t !== null);
+    const struck = texts.find((t) => t.text.includes("try again"));
+    expect(struck).toBeDefined();
+    const kept = new Set(runs.blocks.map((b) => b.digest));
+    expect(kept.has(struck!.digest)).toBe(false);
+    expect(runs.blocks.length).toBeGreaterThan(texts.length / 2);
+    for (let n = 0; n < layout.info.pages; n++) {
+      const out = stripPage(layout.page(n), runs.pages[n], leftOn(runs, n));
+      expect(out.removed, `page ${n}`).not.toBeNull();
+    }
   });
 });
