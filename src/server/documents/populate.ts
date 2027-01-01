@@ -443,7 +443,6 @@ async function replaceFromSource(
         console.error("[Tandem] clearAndReload: annotation capture failed for %s:", id, err);
       }
       opts?.atSwap?.(doc);
-      if (opts?.diskHash !== undefined) forgetBase(id); // Set below, unless this fails half way.
       const { savedAt, lineEnding } = opts?.keepFileFacts ? fileFactsOf(doc) : {};
       // #2070: a parked local-model turn that captured the old generation sees
       // the replacement through this, since the Y.Doc instance is unchanged.
@@ -507,6 +506,7 @@ async function replaceFromSource(
     if (opts?.markCleanAfter !== false) markClean(id);
     if (opts?.diskHash !== undefined) setBase(id, opts.diskHash);
   } catch (err) {
+    forgetBase(id); // The text may be neither version's.
     // Static format literal; id/format pass as args (not interpolated into the
     // format position) so a user-supplied documentId reaching this sink via
     // reloadDocumentFromMarkdown can't be treated as a printf format string.
