@@ -46,25 +46,20 @@ export function png(w: number, h: number): Uint8Array {
     ...chunk("IEND"),
   );
 }
-/** An empty PNG chunk (its CRC is not checked). */
-function chunk(type: string): number[] {
-  return [0, 0, 0, 0, ...[...type].map((c) => c.charCodeAt(0)), 0, 0, 0, 0];
+/** A PNG chunk, empty unless given `data` (its CRC is not checked). */
+function chunk(type: string, data: number[] = []): number[] {
+  return [...be32(data.length), ...[...type].map((c) => c.charCodeAt(0)), ...data, 0, 0, 0, 0];
 }
-/** A GIF: header (no colour table), one image of one data sub-block, the trailer. */
-const gif = (w: number, h: number) =>
-  bytes(
-    ...[..."GIF89a"].map((c) => c.charCodeAt(0)),
-    ...le16(w),
-    ...le16(h),
-    0,
-    0,
-    0,
-    ...[0x2c, 0, 0, 0, 0, ...le16(w), ...le16(h), 0],
-    2,
-    ...[2, 0x4c, 0x01],
-    0,
-    0x3b,
-  );
+const text = (s: string) => [...s].map((c) => c.charCodeAt(0));
+/** A GIF frame of one data sub-block. */
+const frame = (w: number, h: number, x = 0, y = 0) => [
+  ...[0x2c, ...le16(x), ...le16(y), ...le16(w), ...le16(h), 0],
+  ...[2, 2, 0x4c, 0x01, 0],
+];
+/** A GIF: a screen (no colour table), the given blocks, the trailer. */
+const gifOf = (w: number, h: number, ...blocks: number[][]) =>
+  bytes(...text("GIF89a"), ...le16(w), ...le16(h), 0, 0, 0, ...blocks.flat(), 0x3b);
+const gif = (w: number, h: number) => gifOf(w, h, frame(w, h));
 function jpeg(w: number, h: number, sofs = 1): Uint8Array {
   const app0 = [0xff, 0xe0, 0, 4, 0, 0];
   const sof = [
@@ -151,6 +146,58 @@ describe("imageSize", () => {
       h: 100,
     });
   });
+
+  // The size browsers gave each of these on 2027-01-01 (naturalWidth x
+  // naturalHeight), Chromium 159 then WebKitGTK 2.52. Only a browser can say
+  // what it draws, so look again before changing an expectation.
+  it.each([
+    ["a first frame larger than the screen", gifOf(1, 1, frame(90, 60)), 90, 60], // 90x60, 90x60
+    ["a first frame set off the corner", gifOf(10, 10, frame(100, 100, 50, 20)), 150, 120], // 150x120, 100x100
+    ["a first frame larger one way only", gifOf(40, 300, frame(90, 30)), 90, 300], // 90x300, 90x30
+    ["a screen of nothing", gifOf(0, 0, frame(90, 30)), 90, 30], // 90x30, 90x30
+    ["a later frame larger than the screen", gifOf(40, 30, frame(40, 30), frame(90, 60)), 40, 30], // 40x30, 40x30
+  ])("gives a GIF the size it is drawn at: %s", (_, b, w, h) => {
+    expect(imageSize("image/gif", b)).toEqual({ w, h });
+  });
+
+  it("refuses a GIF with a later frame past the limits, and one with no frame", () => {
+    expect(imageSize("image/gif", gifOf(4, 4, frame(4, 4), frame(20000, 1)))).toBeNull();
+    expect(imageSize("image/gif", gifOf(4, 4))).toBeNull();
+  });
+
+  it("refuses a GIF extension shorter than WebKit takes it to be", () => {
+    const control = (...data: number[]) => [0x21, 0xf9, data.length, ...data, 0];
+    const loop = (name: string, ...data: number[]) => [
+      ...[0x21, 0xff, 11, ...text(name)],
+      ...[data.length, ...data, 0],
+    ];
+    const size = (...blocks: number[][]) =>
+      imageSize("image/gif", gifOf(4, 4, ...blocks, frame(4, 4)));
+    expect(size(control(0, 10, 0, 0))).toEqual({ w: 4, h: 4 });
+    expect(size([0x21, 0xfe, 1, 65, 0])).toEqual({ w: 4, h: 4 }); // a comment of any length
+    for (const data of [[], [0], [0, 10], [0, 10, 0], [0, 10, 0, 0, 0]]) {
+      expect(size(control(...data))).toBeNull();
+    }
+    for (const name of ["NETSCAPE2.0", "ANIMEXTS1.0"]) {
+      expect(size(loop(name, 1, 0, 0))).toEqual({ w: 4, h: 4 });
+      expect(size(loop(name, 1))).toBeNull();
+      expect(size(loop(name, 1, 0))).toBeNull();
+    }
+    expect(size(loop("XMP DataXMP", 1))).toEqual({ w: 4, h: 4 });
+  });
+
+  it("refuses an animated PNG that claims more frames than it holds", () => {
+    const animated = (claimed: number, frames: number) => {
+      const p = [...png(4, 4)];
+      const fctl = Array.from({ length: frames }, () => chunk("fcTL", Array(26).fill(0))).flat();
+      p.splice(33, 0, ...chunk("acTL", [...be32(claimed), ...be32(0)]), ...fctl);
+      return Uint8Array.from(p);
+    };
+    expect(imageSize("image/png", animated(2, 2))).toEqual({ w: 4, h: 4 });
+    expect(imageSize("image/png", animated(3, 2))).toBeNull();
+    expect(imageSize("image/png", animated(0xffffffff, 1))).toBeNull();
+  });
+
   it("swaps a JPEG's width and height when its EXIF orientation turns it (5-8)", () => {
     const exif = (o: number, le: boolean) => {
       const u16 = (n: number) => (le ? [n & 255, n >> 8] : [n >> 8, n & 255]);
@@ -251,6 +298,7 @@ describe("readImageAssets", () => {
         ["%PMD:asset lie image/png base64", [b64(gif(1, 1))]],
         ["%PMD:asset huge image/png base64", [b64(png(20000, 1))]],
         ["%PMD:asset many image/png base64", [b64(png(10000, 10000))]],
+        ["%PMD:asset grown image/gif base64", [b64(gifOf(1, 1, frame(20000, 1)))]],
         ["%PMD:asset zero image/gif base64", [b64(gif(0, 5))]],
         ["%PMD:asset extra image/png base64 x", [b64(png(1, 1))]],
       ),
@@ -285,6 +333,12 @@ describe("readImageAssets", () => {
     ]);
     // 32 Mpx each: a seventh would pass 200 Mpx, so it is left out.
     expect(readImageAssets(container(...big)).assets).toHaveLength(6);
+    // A GIF counts at the size it is drawn, not its screen's.
+    const grown = Array.from({ length: 7 }, (_, i): [string, string[]] => [
+      `%PMD:asset g${i} image/gif base64`,
+      [b64(gifOf(1, 1, frame(8000, 4000)))],
+    ]);
+    expect(readImageAssets(container(...grown)).assets).toHaveLength(6);
     // Nothing after the budget is reached, even a small one: the cut is in file order.
     const after: [string, string[]] = ["%PMD:asset small image/gif base64", [b64(gif(1, 1))]];
     expect(readImageAssets(container(...big, after)).assets.map((a) => a.id)).not.toContain(

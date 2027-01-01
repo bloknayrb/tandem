@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Arrow keys pressed right after a click near a formula or a link count.** Tandem could draw the text again a moment after the click and put the cursor back where it was.
+- **Tandem measures animated pictures in a `.pmd` the way they are drawn.** Some GIFs and animated PNGs are larger, or need more memory, than their first lines say, and could slow or freeze the window when the file was opened. One past the limits now shows its description instead, like any other picture that is too large, and the space kept for a GIF matches its real proportions.
 - **Undo no longer brings back parts of the old text after a document's whole content was replaced.** After you edited the source, restored a version, or reloaded the file, Undo could put a paragraph you had deleted before that beside the new text. Undo now starts fresh there.
 
 ## [1.6.2] - 2027-01-02
