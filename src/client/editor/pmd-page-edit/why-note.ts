@@ -1,11 +1,12 @@
 /**
- * The note the Pages view shows when editing on the page can't start, one per
- * reason `editWhyNot` gives (PR 2954's owed list: every reason the view did not
- * name used to read "at this zoom"). The switch is exhaustive over `EditWhy`, so
- * a new reason without a note fails the typecheck.
+ * The notes the Pages view shows about editing on the page: when it can't
+ * start, one per reason `editWhyNot` gives (PR 2954's owed list: every reason
+ * the view did not name used to read "at this zoom"), and when it ends by
+ * itself, one per `EditEnd`. Both switches are exhaustive, so a new reason
+ * without a note fails the typecheck.
  */
 import { MAX_EDIT_PAGES } from "./apply-layout.js";
-import type { EditWhy } from "./mode.js";
+import type { EditEnd, EditWhy } from "./mode.js";
 
 export const TOO_LONG_NOTE = `Editing on the page is available for documents of up to ${MAX_EDIT_PAGES} pages.`;
 export const SLOW_NOTE = "This file takes too long to lay out for editing on the page.";
@@ -50,6 +51,69 @@ export function editWhyNote(why: EditWhy): string {
       return "This window can't run editing on the page.";
     default: {
       const never: never = head;
+      return never;
+    }
+  }
+}
+
+const PAGES_UNAVAILABLE_NOTE = "Pages aren't available right now.";
+
+export const FACES_NOTE =
+  "This document's fonts can't be used for editing on the page, so it's back in the Text view.";
+export const NOT_EXACT_NOTE =
+  "This page couldn't be drawn exactly for editing, so it's back in the Text view.";
+
+type Refusal = Extract<EditEnd, { kind: "refused" }>["reason"];
+
+/**
+ * The note for the mode ending by itself. Exhaustive over `EditEnd` and its
+ * refusal reasons, so a new reason without a note fails the typecheck (a
+ * refused font set once fell through to "couldn't be drawn exactly").
+ */
+export function editEndNote(why: EditEnd): string {
+  switch (why.kind) {
+    case "display":
+      return "Editing on the page isn't available on this display: it draws letters at whole-pixel widths, so words can't be placed exactly.";
+    case "pages-unavailable":
+      return PAGES_UNAVAILABLE_NOTE;
+    case "failed":
+      return NOT_EXACT_NOTE;
+    case "refused":
+      return refusalNote(why.reason);
+    default: {
+      const never: never = why;
+      return never;
+    }
+  }
+}
+
+function refusalNote(reason: Refusal): string {
+  switch (reason) {
+    case "not-live":
+      return NOT_LIVE_NOTE;
+    // The mode maps a layout with no hits to "not-offered" (apply-layout.ts).
+    case "not-offered":
+    case "no-pages":
+      return NOT_AVAILABLE_NOTE;
+    case "too-long":
+      return TOO_LONG_NOTE;
+    case "too-many-words":
+      return "This document has too many words for editing on the page.";
+    case "faces-refused":
+      return FACES_NOTE;
+    case "pages-busy":
+      return PAGES_UNAVAILABLE_NOTE;
+    // Fonts that kept failing to load, a layout that kept changing under it,
+    // or drawings that did not match: the page can't be drawn exactly now.
+    case "faces":
+    case "behind":
+    case "runs":
+    case "underlay":
+    case "not-exact":
+    case "stale":
+      return NOT_EXACT_NOTE;
+    default: {
+      const never: never = reason;
       return never;
     }
   }

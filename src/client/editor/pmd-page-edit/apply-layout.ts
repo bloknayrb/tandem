@@ -65,6 +65,8 @@ export type ApplyResult =
         | "behind"
         | "no-pages"
         | "faces"
+        /** The server or this window turned the document's fonts down (not TrueType, too big). */
+        | "faces-refused"
         | "runs"
         | "underlay"
         | "pages-busy"
@@ -73,6 +75,12 @@ export type ApplyResult =
         | "too-many-words"
         | "stale";
     };
+
+/** A top-level block's own font size in CSS px, as drawn now (NaN when it has no element). */
+function ownFontSize(editor: Editor, pos: number): number {
+  const el = editor.view.nodeDOM(pos);
+  return el instanceof HTMLElement ? Number.parseFloat(getComputedStyle(el).fontSize) : Number.NaN;
+}
 
 /** Whether the server offers editing on pages to `engine`. */
 export function offeredTo(pages: PmdPages, engine: PmdPagesEngine | null): boolean {
@@ -146,7 +154,11 @@ export async function applyPageLayout(
   if (!alive() || editor.isDestroyed) return refuse("stale");
   const families = familiesOf(documentId, runs);
   const blocks = runs.blocks.filter((b) => families.has(b.ordinal));
-  const applied = { key: pages.key, blocks, models: modelsFor(editor.state.doc, blocks) };
+  const applied = {
+    key: pages.key,
+    blocks,
+    models: modelsFor(editor.state.doc, blocks, (pos) => ownFontSize(editor, pos)),
+  };
   // Each page without exactly the blocks paired on it now (plan §1).
   // By ordinal only: prefixes are given to the state's own copy of the
   // layout (`withIds`), and working them out here would be thrown away.
@@ -344,6 +356,7 @@ async function loadFaces(
   // Overtaken by another sync of the same document's faces (the pages
   // session's, on its own new layout): asked again, not counted as a refusal.
   if (faces === "stale") return alive() ? { kind: "busy" } : { kind: "refused", reason: "stale" };
+  if (faces === "refused") return { kind: "refused", reason: "faces-refused" };
   if (faces !== "loaded") return { kind: "refused", reason: "faces" };
   // A swap before dispatch is caught against this.
   const set = heldFaceSet(documentId);

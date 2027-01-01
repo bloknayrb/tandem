@@ -109,6 +109,24 @@ describe("headingIdTail", () => {
     );
     expect(para && headingIdTail(para)).toBe(12);
   });
+
+  it("finds a whole attribute block: a class, several, key=value (fault 8)", () => {
+    for (const attrs of [" {#top .title}", " {.title}", " {#id key=value}", "{.a .b}"]) {
+      const t = h([
+        { text: "Title", marks: [] },
+        { text: attrs, marks: ["rawMarkdown"] },
+      ]);
+      expect(headingIdTail(t), attrs).toBe(5);
+    }
+    // Two blocks, a brace inside, or a line end: not one attribute block.
+    for (const attrs of [" {#a} {#b}", " {#a{b}}", " {#a\n.b}", " {}"]) {
+      const t = h([
+        { text: "Title", marks: [] },
+        { text: attrs, marks: ["rawMarkdown"] },
+      ]);
+      expect(headingIdTail(t), JSON.stringify(attrs)).toBe(t.text.length);
+    }
+  });
 });
 
 describe("topBlockMap", () => {

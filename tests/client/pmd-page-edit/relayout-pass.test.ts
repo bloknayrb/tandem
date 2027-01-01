@@ -115,7 +115,9 @@ function answer(e: Editor, i: number, page = i): RunBlock {
     runs: [
       {
         page,
-        baseline: 20_000,
+        // Lower on its page for each block: a block placed on the same page
+        // as the one before must start below it (`reachable`).
+        baseline: 20_000 + i * 30_000,
         face: 0,
         size: 11_000,
         colour: "000000",

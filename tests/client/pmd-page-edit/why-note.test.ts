@@ -2,8 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import { MAX_EDIT_PAGES } from "../../../src/client/editor/pmd-page-edit/apply-layout";
 import { editWhyNot } from "../../../src/client/editor/pmd-page-edit/mode";
 import {
+  editEndNote,
   editWhyNote,
+  FACES_NOTE,
   NOT_AVAILABLE_NOTE,
+  NOT_EXACT_NOTE,
   NOT_LIVE_NOTE,
   SLOW_NOTE,
   TOO_LONG_NOTE,
@@ -70,5 +73,18 @@ describe("editWhyNote", () => {
 
   it("never judges the layout time while the mode runs", () => {
     expect(editWhyNot({ ...base, layoutMs: 5000 }, "msedge", 1, false)).toBeNull();
+  });
+});
+
+describe("editEndNote", () => {
+  it("says the fonts can't be used when they were turned down (fault 9), not that the page failed", () => {
+    expect(editEndNote({ kind: "refused", reason: "faces-refused" })).toBe(FACES_NOTE);
+    expect(editEndNote({ kind: "refused", reason: "faces" })).toBe(NOT_EXACT_NOTE);
+    expect(editEndNote({ kind: "failed" })).toBe(NOT_EXACT_NOTE);
+    expect(editEndNote({ kind: "refused", reason: "not-live" })).toBe(NOT_LIVE_NOTE);
+    expect(editEndNote({ kind: "refused", reason: "too-long" })).toBe(TOO_LONG_NOTE);
+    expect(editEndNote({ kind: "refused", reason: "not-offered" })).toBe(NOT_AVAILABLE_NOTE);
+    expect(editEndNote({ kind: "display" })).toMatch(/whole-pixel/);
+    expect(editEndNote({ kind: "pages-unavailable" })).toBe("Pages aren't available right now.");
   });
 });

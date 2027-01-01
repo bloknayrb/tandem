@@ -13,8 +13,14 @@
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { headingIdTail } from "../../../shared/pmd/block-digest.js";
-import { blockModel, type ModelBlock } from "../../../shared/pmd/page-model.js";
+import {
+  blockModel,
+  type ModelBlock,
+  type ModelLine,
+  PX_PER_PT,
+} from "../../../shared/pmd/page-model.js";
 import { type PmNodeLike, pairRuns, type RunBlock, textOfNode } from "../../utils/pmd-runs.js";
+import { paragraphSoftOffsets } from "../extensions/soft-offsets.js";
 import { type BlockIds, ordinalOf, prefixOf } from "./block-ids.js";
 import { blockSpecs, type DecorationSpec, PE_FLOW, PE_FREE } from "./decoration-specs.js";
 import type { Spacers } from "./spacers.js";
@@ -31,10 +37,16 @@ export interface AppliedLayout {
   ids?: BlockIds;
 }
 
-/** The model for each answer block, built once from its own text when the layout is applied. */
+/**
+ * The model for each answer block, built once from its own text when the
+ * layout is applied. `fontSize` gives a top-level block's own font size in
+ * CSS px, by its start (the column-order rule below; anything not a finite
+ * positive number counts as none).
+ */
 export function modelsFor(
   doc: PmNode,
   blocks: readonly RunBlock[],
+  fontSize: (pos: number) => number = () => Number.NaN,
 ): Map<number, ModelBlock | null> {
   const top = topBlocks(doc);
   const pairs = pairRuns(
@@ -42,15 +54,45 @@ export function modelsFor(
     blocks,
   );
   const out = new Map<number, ModelBlock | null>();
-  for (const [index, rb] of pairs) {
-    const text = textOfNode(top[index].node as unknown as PmNodeLike);
+  let before: ModelBlock | null = null;
+  for (const [index, rb] of [...pairs].sort(([a], [b]) => a - b)) {
+    const { node, pos } = top[index];
+    const text = textOfNode(node as unknown as PmNodeLike);
     const breaks = text?.parts.flatMap((p) => (p.leaf === "hardBreak" ? [p.from] : []));
-    out.set(
-      rb.ordinal,
-      text ? blockModel(text.text, rb.runs, { drawn: headingIdTail(text), breaks }) : null,
-    );
+    const softs = paragraphSoftOffsets(node);
+    const model = text
+      ? blockModel(text.text, rb.runs, { drawn: headingIdTail(text), breaks, softs })
+      : null;
+    const placed: ModelBlock | null =
+      model && (!before || reachable(before, model, () => fontSize(pos))) ? model : null;
+    out.set(rb.ordinal, placed);
+    if (placed) before = placed;
   }
   return out;
+}
+
+/**
+ * Whether a block's first line can be placed after the block placed before it
+ * in the editor's order (fault 6 of the 01-01 findings: a second column starts
+ * above the first one's end). Blocks stack in flow and a spacer never goes
+ * below zero, so a line above, or too little below, the line before cannot be
+ * reached: such a block is left to the page's drawing rather than ending the
+ * mode. "Too little" is less than the largest of the two lines' sizes and the
+ * block's own font size (its strut): a line box at line-height 0.5 reaches
+ * about 0.64 of its size above its baseline for common faces, and under one
+ * size for any face whose ascent less descent is at most 1.5. A block that
+ * passes and still cannot be reached ends the mode, as before.
+ */
+export function reachable(before: ModelBlock, next: ModelBlock, fontSize: () => number): boolean {
+  const last = before.lines[before.lines.length - 1];
+  const first = next.lines[0];
+  if (first.page !== last.page) return first.page > last.page;
+  const size = (m: ModelBlock, l: ModelLine) => (m.runs[l.words[0].run]?.size ?? 0) * PX_PER_PT;
+  const gap = first.baseline - last.baseline;
+  if (gap < Math.max(size(before, last), size(next, first))) return false;
+  // Read only when the lines alone allow it: it is a style read per block.
+  const own = fontSize();
+  return !(Number.isFinite(own) && own > 0 && gap < own);
 }
 
 export function topBlocks(doc: PmNode): { node: PmNode; pos: number }[] {

@@ -9,6 +9,7 @@ import {
   mapRuns,
   modelsFor,
   PE_FLOW,
+  reachable,
   toDecorationSet,
   topBlocks,
 } from "../../../src/client/editor/pmd-page-edit/layout-decorations";
@@ -60,6 +61,48 @@ function apply(e: Editor): AppliedLayout {
   const blocks = [answer(e, 0, 0), answer(e, 1, 1)];
   return { key: "k", blocks, models: modelsFor(e.state.doc, blocks) };
 }
+
+describe("modelsFor: a block that starts above, or too little below, the one placed before it (fault 6)", () => {
+  /** Top-level block `i` answered on `page` with its one line at `baseline` (1/1000 pt). */
+  function at(e: Editor, i: number, page: number, baseline: number): RunBlock {
+    const a = answer(e, i, i);
+    return { ...a, runs: [{ ...a.runs[0], page, baseline }] };
+  }
+
+  it("leaves a second column's block to the drawing, and keeps the next one that is below", () => {
+    const e = editor("<p>one</p><p>two</p><p>three</p>");
+    // 11 pt is 14.7 px; a line at 20 pt, then one above it, then one 30 pt below.
+    const blocks = [at(e, 0, 0, 20_000), at(e, 1, 0, 10_000), at(e, 2, 0, 50_000)];
+    const models = modelsFor(e.state.doc, blocks);
+    expect(models.get(0)).not.toBeNull();
+    expect(models.get(1)).toBeNull();
+    expect(models.get(2)).not.toBeNull();
+  });
+
+  it("compares pages first, and a block's own font size raises the bound", () => {
+    const e = editor("<p>one</p><p>two</p>");
+    expect(modelsFor(e.state.doc, [at(e, 0, 1, 90_000), at(e, 1, 0, 95_000)]).get(1)).toBeNull();
+    expect(
+      modelsFor(e.state.doc, [at(e, 0, 0, 90_000), at(e, 1, 1, 10_000)]).get(1),
+    ).not.toBeNull();
+    // 12 pt below: enough for 11 pt text (14.7 px < 16 px), not for a 24 px strut.
+    const near = [at(e, 0, 0, 20_000), at(e, 1, 0, 32_000)];
+    expect(modelsFor(e.state.doc, near).get(1)).not.toBeNull();
+    expect(modelsFor(e.state.doc, near, () => 24).get(1)).toBeNull();
+    // A size that can't be read counts as none.
+    expect(modelsFor(e.state.doc, near, () => Number.NaN).get(1)).not.toBeNull();
+    expect(modelsFor(e.state.doc, near, () => 0).get(1)).not.toBeNull();
+  });
+
+  it("reachable: the larger of the two lines' sizes counts", () => {
+    const e = editor("<p>one</p><p>two</p>");
+    const models = modelsFor(e.state.doc, [at(e, 0, 0, 20_000), at(e, 1, 0, 40_000)]);
+    const [a, b] = [models.get(0)!, models.get(1)!];
+    const big = { ...a, runs: [{ ...a.runs[0], size: 30 }] };
+    expect(reachable(a, b, () => Number.NaN)).toBe(true);
+    expect(reachable(big, b, () => Number.NaN)).toBe(false);
+  });
+});
 
 describe("layoutSpecs", () => {
   it("marks every block but the paired ones, which the default rule draws", () => {

@@ -545,6 +545,11 @@ describe("pmdPageEditPlugin", () => {
       "caret-color",
       // ...and forced colours must not turn that ink to the system text colour.
       "forced-color-adjust",
+      // Paired blocks only: lines start where their margin puts them (a caption is centred).
+      "text-align",
+      "text-indent",
+      // A soft line end among a gap's zero-width characters draws as a space.
+      "white-space",
     ]);
     const bare = MODE_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
     const found = [...bare.matchAll(/([a-z-]+)\s*:\s*[^;{}]+;/g)].map((m) => m[1]);

@@ -62,11 +62,15 @@ export interface BlockText {
 /** What an inline leaf stands as in `BlockText.text`. */
 export const LEAF_CHAR = "\ufffc";
 
-/** A heading's trailing `{#id}`: raw source, in the editor's text, never drawn by the layout. */
-const HEADING_ID = /^\s*\{#[^}\s]+\}\s*$/;
+/**
+ * A heading's trailing attribute block (`{#id}`, `{#top .title}`, `{.title}`,
+ * `{#id key=value}`): raw source, in the editor's text, never drawn by the
+ * layout. One block: no brace or line end inside it.
+ */
+const HEADING_ID = /^\s*\{[^{}\n]+\}\s*$/;
 
 /**
- * Where a heading's trailing `{#id}` starts (its last part, marked
+ * Where a heading's trailing attribute block starts (its last part, marked
  * `rawMarkdown`, holding only the id), or the text's length when it has
  * none. The server's word walk stops here, and the window draws what follows
  * with no width.

@@ -26,13 +26,8 @@ import { problemPlace } from "../utils/pmd-pages-problem.js";
 import { attachPmdPages, type PmdPagesSession } from "../utils/pmd-pages-session.svelte.js";
 import { exportPmdPdf, type PmdPdfOutcome, pdfOutcomeText } from "../utils/pmd-pdf.js";
 import PmdPagesProblem from "./PmdPagesProblem.svelte";
-import { cssZoom, type EditEnd, editWhyNot, startPageEdit } from "./pmd-page-edit/mode.js";
-import {
-  editWhyNote,
-  NOT_AVAILABLE_NOTE,
-  NOT_LIVE_NOTE,
-  TOO_LONG_NOTE,
-} from "./pmd-page-edit/why-note.js";
+import { cssZoom, editWhyNot, startPageEdit } from "./pmd-page-edit/mode.js";
+import { editEndNote, editWhyNote } from "./pmd-page-edit/why-note.js";
 import ScrollPill from "./ScrollPill.svelte";
 import { DRAGGING_CLASS } from "./scroll-pill-controller.js";
 
@@ -155,19 +150,6 @@ $effect(() => {
 /** How long a passing note (a deletion refused on a page still loading) stays. */
 const PASSING_NOTE_MS = 3000;
 
-function endNote(why: EditEnd): string {
-  if (why.kind === "display")
-    return "Editing on the page isn't available on this display: it draws letters at whole-pixel widths, so words can't be placed exactly.";
-  if (why.kind === "refused" && why.reason === "not-live") return NOT_LIVE_NOTE;
-  // The mode maps a layout with no hits to "not-offered" (apply-layout.ts).
-  if (why.kind === "refused" && why.reason === "not-offered") return NOT_AVAILABLE_NOTE;
-  if (why.kind === "refused" && why.reason === "too-long") return TOO_LONG_NOTE;
-  if (why.kind === "refused" && why.reason === "too-many-words")
-    return "This document has too many words for editing on the page.";
-  if (why.kind === "pages-unavailable") return "Pages aren't available right now.";
-  return "This page couldn't be drawn exactly for editing, so it's back in the Text view.";
-}
-
 function setMode(next: PmdViewMode): void {
   setPmdPagesMode(documentId, next);
 }
@@ -250,7 +232,7 @@ $effect(() => {
     ydoc,
     (why) => {
       if (!alive) return;
-      editNote = endNote(why);
+      editNote = editEndNote(why);
       setPmdPagesMode(id, "text");
     },
     // Called a microtask after the refused transaction, never inside it.

@@ -114,6 +114,22 @@ function strip(svg: string, page: StripPage, left: Map<number, number>): Strippe
   return { svg: out, removed: removed.sort((a, b) => a - b) };
 }
 
+/** Every run's line, with its owner: the left-out block its first word names, else `KEPT`. */
+function linesOf(runs: StripRun[], left: Map<number, number>): Line[] {
+  const out: Line[] = [];
+  let w = 0;
+  for (const run of runs) {
+    out.push({
+      baseline: run.baseline,
+      size: run.size,
+      firstX: run.words[0].x,
+      owner: left.get(w) ?? KEPT,
+    });
+    w += run.words.length;
+  }
+  return out;
+}
+
 /** Mark the left-out runs' glyph lines, checked word by word; every run's line, with its owner. */
 function dropWords(
   lines: string[],
@@ -124,11 +140,10 @@ function dropWords(
 ): Line[] {
   const words = runs.reduce((n, r) => n + r.words.length, 0);
   if (words !== runLines.length) whole();
-  const out: Line[] = [];
+  const out = linesOf(runs, left);
   let w = 0;
-  for (const run of runs) {
-    const owner = left.get(w) ?? KEPT;
-    out.push({ baseline: run.baseline, size: run.size, firstX: run.words[0].x, owner });
+  runs.forEach((run, i) => {
+    const owner = out[i].owner;
     for (const word of run.words) {
       if (owner !== KEPT) {
         const at = runLines[w];
@@ -144,7 +159,7 @@ function dropWords(
       }
       w++;
     }
-  }
+  });
   return out;
 }
 
@@ -260,20 +275,36 @@ function linksAround(
  * background); false only for a known decoration of one left-out block
  * alone; anything else draws the page whole.
  */
-function keepsRect(rect: RecordRect, link: RecordBox[], index: Lines): boolean {
+function keepsRect(
+  rect: RecordRect,
+  link: RecordBox[],
+  index: Lines,
+  refuse: (owners: Iterable<number>) => never | undefined = whole,
+): boolean {
   const near = index.around(rect);
   // The rect's own owners always count, so one inside a kept block's link is
   // still judged against a left-out line it reaches.
   const own = ownersOf(rect, near);
   const owned = new Set(own);
   for (const l of link) for (const o of ownersOf(l, index.around(l))) owned.add(o);
-  if (own.size === 0 && near.some((l) => l.owner !== KEPT && touches(rect, l))) whole();
+  if (own.size === 0) {
+    const reached = near.filter((l) => l.owner !== KEPT && touches(rect, l)).map((l) => l.owner);
+    if (reached.length) {
+      refuse(reached);
+      return true;
+    }
+  }
   // A file comment's highlight is never a background, however it is padded.
   if (![...owned].some((o) => o !== KEPT) || (!rect.comment && isBackground(rect, near)))
     return true;
-  if (owned.size > 1) whole();
-  if (link.length && !isUnderline(rect, near, owned)) whole();
-  if (!link.length && !rect.comment) whole();
+  if (
+    owned.size > 1 ||
+    (link.length && !isUnderline(rect, near, owned)) ||
+    (!link.length && !rect.comment)
+  ) {
+    refuse(owned);
+    return true;
+  }
   return false;
 }
 
@@ -310,6 +341,31 @@ function inside(a: RecordBox, b: RecordBox): boolean {
   return a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
 }
 
+/**
+ * Each rect mark in order, with the links inside it and the lines' index, on
+ * one budget: the walk `dropRects` and `blockedOwners` judge `keepsRect` in.
+ */
+function eachRect(
+  marks: RecordMark[],
+  owners: Line[],
+  visit: (rect: RecordRect, link: RecordBox[], index: Lines, k: number) => void,
+): void {
+  const budget = new Budget();
+  const index = new Lines(owners, budget);
+  const links = marks.filter((m) => m.kind === "link").sort((a, b) => a.y - b.y);
+  const maxLinkH = links.reduce((m, l) => Math.max(m, l.h), 0);
+  let k = 0;
+  for (const rect of marks) {
+    if (rect.kind !== "rect") continue;
+    visit(
+      rect,
+      linksAround(links, rect, maxLinkH, budget).filter((l) => inside(rect, l)),
+      index,
+      k++,
+    );
+  }
+}
+
 /** Mark the rects a left-out block alone owns as a known decoration; anything else it owns draws the page whole. */
 function dropRects(
   lines: string[],
@@ -318,14 +374,8 @@ function dropRects(
   owners: Line[],
   drop: Set<number>,
 ): void {
-  const rects = marks.filter((m) => m.kind === "rect");
-  if (rects.length !== rectLines.length) whole();
-  const budget = new Budget();
-  const index = new Lines(owners, budget);
-  const links = marks.filter((m) => m.kind === "link").sort((a, b) => a.y - b.y);
-  const maxLinkH = links.reduce((m, l) => Math.max(m, l.h), 0);
-  rects.forEach((rect, k) => {
-    const link = linksAround(links, rect, maxLinkH, budget).filter((l) => inside(rect, l));
+  if (marks.filter((m) => m.kind === "rect").length !== rectLines.length) whole();
+  eachRect(marks, owners, (rect, link, index, k) => {
     if (keepsRect(rect, link, index)) return;
     const m = RECT_LINE.exec(lines[rectLines[k]]);
     if (
@@ -339,4 +389,46 @@ function dropRects(
       whole();
     drop.add(rectLines[k]);
   });
+}
+
+/**
+ * The left-out blocks of `left` that would make `stripPage` draw this page
+ * whole, worked out from the record alone (fault 5 of the 01-01 findings:
+ * one strike-through ended the mode for the whole file). The pages worker
+ * withholds their runs, so the window never pairs them: the drawing shows
+ * them, as it shows a list. Every rule of `keepsRect` is judged with every
+ * block of `left` left out at once, and each failure names the blocks it is
+ * about instead of the page: a rect one block owns that is not a known
+ * decoration, every owner of a shared rect (a kept block's included), the
+ * owners of the lines a rect no line owns reaches over, and a block whose
+ * run or dropped rect is not opaque. Marks that could not be read, or the
+ * budget spent, name every block on the page.
+ *
+ * A window asking for fewer blocks later only turns some owners to `KEPT`,
+ * which makes no rule fail that passed here (a rect shared by two of these
+ * blocks names both). What only the drawn SVG can show (its line counts and
+ * texts) is not known here and still draws the page whole.
+ */
+export function blockedOwners(page: StripPage, left: Map<number, number>): Set<number> {
+  const out = new Set<number>();
+  if (left.size === 0) return out;
+  const add = (owners: Iterable<number>): undefined => {
+    for (const o of owners) if (o !== KEPT) out.add(o);
+    return undefined;
+  };
+  try {
+    const lines = linesOf(page.runs, left);
+    page.runs.forEach((run, i) => {
+      if (lines[i].owner !== KEPT && fill(run.colour) === null) out.add(lines[i].owner);
+    });
+    if (!page.marks) whole();
+    eachRect(page.marks, lines, (rect, link, index) => {
+      if (keepsRect(rect, link, index, add)) return;
+      if (fill(rect.colour) === null) add(ownersOf(rect, index.around(rect)));
+    });
+  } catch (err) {
+    if (!(err instanceof Whole)) throw err;
+    add(left.values());
+  }
+  return out;
 }
