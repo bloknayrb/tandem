@@ -4,6 +4,8 @@
   background: var(--tandem-swatch-console);
 }
 :root[data-theme="console"] {
+  /* The other themes' character width, so the line widths are the same size here. */
+  --tandem-measure-char: 0.6em;
   --console-band: 32px;
   --console-edge: clamp(6px, 1.1vw, 16px);
   --console-inset: var(--console-edge);

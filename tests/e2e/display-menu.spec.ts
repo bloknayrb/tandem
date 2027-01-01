@@ -256,7 +256,7 @@ test("measure quick → Settings: picking Wide applies, persists and shows in Se
   const menu = await openMenu(page, BAR);
   await menu.locator("[data-testid='display-menu-measure-wide']").click();
 
-  await expect.poll(() => measureVar(page)).toContain("82ch");
+  await expect.poll(() => measureVar(page)).toContain("calc(82 *");
   await expect.poll(async () => (await storedSettings(page)).editorMeasure).toBe("wide");
 
   await openSettingsModal(page);
@@ -294,7 +294,7 @@ test("a measure pick keeps the editor view, the scroll position and the document
 
   const menu = await openMenu(page, BAR);
   await menu.locator("[data-testid='display-menu-measure-wide']").click();
-  await expect.poll(() => measureVar(page)).toContain("82ch");
+  await expect.poll(() => measureVar(page)).toContain("calc(82 *");
 
   await expectDocumentStatePreserved(page, docId);
 });
@@ -339,7 +339,7 @@ test("rails open: measure picks move neither rail handle", async ({ page }) => {
 
   for (const [preset, expected] of [
     ["full", "100%"],
-    ["narrow", "58ch"],
+    ["narrow", "calc(58 *"],
   ] as const) {
     const menu = await openMenu(page, BAR);
     await menu.locator(`[data-testid='display-menu-measure-${preset}']`).click();
@@ -363,7 +363,7 @@ test("rails closed: a measure pick does not open either rail", async ({ page }) 
 
   const menu = await openMenu(page, BAR);
   await menu.locator("[data-testid='display-menu-measure-wide']").click();
-  await expect.poll(() => measureVar(page)).toContain("82ch");
+  await expect.poll(() => measureVar(page)).toContain("calc(82 *");
 
   await expect(page.locator(`[data-testid='${RAIL_HANDLE_TESTID.left}']`)).toHaveCount(0);
   await expect(page.locator(`[data-testid='${RAIL_HANDLE_TESTID.right}']`)).toHaveCount(0);
@@ -376,7 +376,7 @@ test("narrow viewport: the trigger stays reachable and a pick applies", async ({
 
   const menu = await openMenu(page, BAR);
   await menu.locator("[data-testid='display-menu-measure-wide']").click();
-  await expect.poll(() => measureVar(page)).toContain("82ch");
+  await expect.poll(() => measureVar(page)).toContain("calc(82 *");
 });
 
 test("text size steps: the shortcuts, the menu and Settings move one size, with the caret in the document", async ({

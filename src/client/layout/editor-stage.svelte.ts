@@ -32,11 +32,12 @@ import { EDITOR_MEASURE_CH, type EditorMeasure } from "../hooks/useTandemSetting
 import { keyColumnReserve } from "../shell/key-column.js";
 
 /**
- * "Full" while annotation cards show: the text stops at about 100 characters, and
+ * "Full" while annotation cards show: the text stops at 100 digits of the app font, and
  * the cards stand beside it instead of across a blank from its short lines. Never
- * below 848px, which a `.pmd` page needs and a narrow app font (Console's) would miss.
+ * below 848px, which a `.pmd` page needs and a narrow app font (Console's) would miss,
+ * nor below "Wide", which Console's large text would otherwise carry past it.
  */
-export const FULL_BESIDE_CARDS = "min(100%, max(calc(100ch * var(--tandem-text-scale, 1)), 848px))";
+export const FULL_BESIDE_CARDS = `min(100%, max(calc(100ch * var(--tandem-text-scale, 1)), 848px, ${EDITOR_MEASURE_CH.wide}))`;
 
 /**
  * The four margin-track density modes along the width continuum. The shrink
