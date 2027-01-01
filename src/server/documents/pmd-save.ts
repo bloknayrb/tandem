@@ -82,8 +82,8 @@ export type PmdSaveOutcome =
       kind: "written" | "unchanged";
       notices: string[];
       hidden: boolean;
-      /** Those of `notices` about form answers that left the file. */
-      answersRemoved?: string[];
+      /** Those of `notices` about form answers that left the file or came back. */
+      answersMoved?: string[];
     }
   | {
       kind: "skipped";
@@ -430,7 +430,9 @@ export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome
   }
   laidOut.written();
   noteAfterWrite(input, generation, payload.answers);
-  const answersRemoved = removedNews(payload, copy);
-  notices.push(...answersRemoved.slice(1));
-  return { kind: "written", notices, hidden, answersRemoved };
+  const removed = removedNews(payload, copy);
+  notices.push(...removed.slice(1));
+  const restored = payload.notices.filter((n) => n.kind === "answers-restored");
+  const answersMoved = [...removed, ...describePmdNotices(restored)];
+  return { kind: "written", notices, hidden, answersMoved };
 }
