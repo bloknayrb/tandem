@@ -147,11 +147,9 @@ function rewriteFlattenedBlock(
   const blocks = collapse ? 1 : lines.length;
 
   // ATTACH FIRST, then populate. A Y.XmlText that is still detached from the
-  // doc reverses the order of successive inserts, so the heading branch below —
-  // which inserts a separator between segment runs — silently produced
-  // `# two one`. That is the documented Y.js invariant, and it only bites when
-  // a node is filled by more than one call, which is why the split branch
-  // appeared to work while the collapse branch did not.
+  // doc reverses the order of successive inserts: a heading filled line by line
+  // once came out as `# two one`. Each text is filled by one call now, but the
+  // order stays the safe one.
   const created: Y.XmlElement[] = [node];
   for (let b = 1; b < blocks; b += 1) {
     const el = new Y.XmlElement(name);
@@ -175,8 +173,8 @@ function rewriteFlattenedBlock(
   for (const [b, el] of created.entries()) {
     const text = new Y.XmlText();
     el.insert(0, [text]);
-    // Called once per text: the separator is a run of its own, without marks, so
-    // the joining space does not arrive bold after bold text.
+    // The separator is a run of its own, without marks, so the joining space does
+    // not arrive bold after bold text.
     const runs = collapse
       ? lines.flatMap((l, i) => (i > 0 ? [{ insert: " " }, ...l] : l))
       : lines[b];

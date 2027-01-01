@@ -14,7 +14,7 @@
  *
  * Covered here:
  *  - round-trip: a read-only document's session records `readOnly: true`, and a
- *    writable one's record stays byte-identical to the pre-fix shape;
+ *    writable one's record leaves the field out;
  *  - a legacy record (field absent) restores writable;
  *  - a record whose `readOnly` is a non-boolean truthy value restores writable —
  *    the `=== true` narrowing, same don't-trust-`JSON.parse` rule as
@@ -140,7 +140,7 @@ describe("read-only survives a session restore", () => {
     expect(stateFor(filePath)?.readOnly).toBe(true);
   });
 
-  it("leaves a writable document's record byte-identical to the pre-fix shape", async () => {
+  it("leaves a writable document's record without the field, as before the fix", async () => {
     const filePath = await writeFixture("notes.md", "# Notes\n\nBody.\n");
     const opened = await openFromDisk(filePath);
     expect(opened.readOnly).toBe(false);
@@ -155,6 +155,7 @@ describe("read-only survives a session restore", () => {
     expect("readOnly" in record).toBe(false);
     expect(Object.keys(record).sort()).toEqual(
       [
+        "baseHash", // Every record since the false "changed on disk" fix, writable or not.
         "filePath",
         "format",
         "lastAccessed",

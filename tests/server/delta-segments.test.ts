@@ -3,6 +3,7 @@ import * as Y from "yjs";
 import { type DeltaSegment, insertDeltaSegments } from "../../src/server/mcp/delta-segments.js";
 import { withInternal } from "../../src/shared/origins.js";
 import { insertPerRun } from "../helpers/per-run-writer.js";
+import { mulberry32 } from "../helpers/prng.js";
 
 function attached(): { doc: Y.Doc; text: Y.XmlText } {
   const doc = new Y.Doc();
@@ -31,13 +32,9 @@ function characters(text: Y.XmlText): string[] {
   });
 }
 
-/** A small repeatable generator: the same cases on every run. */
 function random(seed: number) {
-  let state = seed;
-  return (n: number) => {
-    state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff;
-    return (state >>> 8) % n;
-  };
+  const next = mulberry32(seed);
+  return (n: number) => Math.floor(next() * n);
 }
 
 const VALUES: Record<string, unknown[]> = {

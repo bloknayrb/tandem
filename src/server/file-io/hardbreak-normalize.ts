@@ -1,5 +1,5 @@
 import * as Y from "yjs";
-import { insertDeltaSegments } from "../mcp/delta-segments.js";
+import { type DeltaSegment, insertDeltaSegments } from "../mcp/delta-segments.js";
 import { isHardBreakElement } from "../mcp/document-model.js";
 
 /**
@@ -7,8 +7,8 @@ import { isHardBreakElement } from "../mcp/document-model.js";
  * sibling `Y.XmlElement("hardBreak")` child of the block, splitting the surrounding
  * text into separate Y.XmlText siblings.
  *
- * Why: the importer (`mdast-ydoc.ts`) creates a hard break as
- * `xmlText.insertEmbed(len, new Y.XmlElement("hardBreak"))`. y-prosemirror's
+ * Why: the importer (`mdast-ydoc.ts`) creates a hard break as an
+ * embed, a `new Y.XmlElement("hardBreak")` in the text's delta. y-prosemirror's
  * `createTextNodesFromYText` has no branch for embed inserts — it feeds the embed
  * into `schema.text(...)`, which stringifies the Y.XmlElement (lowercased) to the
  * literal text `<hardbreak></hardbreak>`. y-prosemirror only renders a hardBreak as
@@ -30,8 +30,7 @@ export function normalizeHardBreaks(elements: Iterable<Y.XmlElement>): void {
   }
 }
 
-type DeltaOp = { insert: string | object; attributes?: Record<string, unknown> };
-type Piece = { kind: "text"; segments: DeltaOp[] } | { kind: "break" };
+type Piece = { kind: "text"; segments: DeltaSegment[] } | { kind: "break" };
 type Child = Y.XmlElement | Y.XmlText;
 /** Every child type a Y.XmlElement can hold: a `Y.XmlHook` is a `Y.Map`. */
 type AnyChild = Child | Y.XmlHook;
@@ -71,7 +70,7 @@ function normalizeElement(element: Y.XmlElement): void {
     const next = liveChildFrom(child._item?.right ?? null);
     let last: AnyChild = child;
     if (child instanceof Y.XmlText) {
-      const delta = child.toDelta() as DeltaOp[];
+      const delta = child.toDelta() as DeltaSegment[];
       if (delta.some((op) => isHardBreakElement(op.insert))) {
         const pieces = splitDeltaOnHardBreak(delta);
         last = replaceWithPieces(element, i, prev, pieces);
@@ -126,9 +125,9 @@ function replaceWithPieces(
  * empty leading Y.XmlText, which keeps `getElementTextLength` byte-identical to the
  * embed representation for a paragraph-leading break.
  */
-function splitDeltaOnHardBreak(delta: DeltaOp[]): Piece[] {
+function splitDeltaOnHardBreak(delta: DeltaSegment[]): Piece[] {
   const pieces: Piece[] = [];
-  let current: DeltaOp[] = [];
+  let current: DeltaSegment[] = [];
   const flush = () => {
     pieces.push({ kind: "text", segments: current });
     current = [];

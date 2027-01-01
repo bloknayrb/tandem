@@ -16,7 +16,7 @@ export type DeltaSegment = { insert: string | object; attributes?: Record<string
 
 /** One stretch that carries `value` for a mark, in the target's own offsets. */
 type Span = { from: number; to: number; value: unknown };
-type Run = { insert: string | object; length: number; marks: Map<string, unknown> };
+type Run = { insert: string | object; marks: Map<string, unknown> };
 
 /** Shallow value equality, as yjs `equalFlat`. */
 export function sameMarkValue(a: unknown, b: unknown): boolean {
@@ -47,16 +47,15 @@ function toRuns(segments: Iterable<DeltaSegment>): Run[] {
     const marks = new Map(Object.entries(attributes ?? {}).filter(([, value]) => value != null));
     const last = runs.at(-1);
     if (typeof insert !== "string") {
-      runs.push({ insert: embedOf(insert), length: 1, marks });
+      runs.push({ insert: embedOf(insert), marks });
     } else if (
       typeof last?.insert === "string" &&
       last.marks.size === marks.size &&
       [...marks].every(([name, value]) => shares(last, name, value))
     ) {
       last.insert += insert;
-      last.length += insert.length;
     } else {
-      runs.push({ insert, length: insert.length, marks });
+      runs.push({ insert, marks });
     }
   }
   return runs;
@@ -82,7 +81,7 @@ export function insertDeltaSegments(
   const shared = new Map<string, Span[]>();
   for (const [i, run] of runs.entries()) {
     const own: Record<string, unknown> = {};
-    const end = at + run.length;
+    const end = at + (typeof run.insert === "string" ? run.insert.length : 1);
     for (const [name, value] of run.marks) {
       if (shares(runs[i - 1], name, value)) {
         // The run before opened this span, so it is the last one of its name.

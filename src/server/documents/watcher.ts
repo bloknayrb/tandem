@@ -41,20 +41,25 @@ import { attachObservers } from "../events/queue.js";
 import { getAdapter, type Prepared, readsBytes } from "../file-io/index.js";
 import { isWatched, selfWroteSince, watchFile } from "../file-watcher.js";
 import { pushNotification } from "../notifications.js";
+import { mtimeOf } from "../session/manager.js";
 import { getDocument, getOrCreateDocument } from "../yjs/provider.js";
 import { applyAfterSwap, captureForSwap } from "./attribution.js";
-import { flagExternalConflict, readPendingConflict } from "./conflict.js";
+import {
+  type DiskVersion,
+  forgetBase,
+  hashVersion,
+  readVersion,
+  setBase,
+  standsOn,
+} from "./base-version.js";
+import { changedOnDiskSince, flagExternalConflict, readPendingConflict } from "./conflict.js";
 import { bumpContentGeneration } from "./content-generation.js";
 import { notifyDetached } from "./detached-notice.js";
 import { isDirty, markClean } from "./dirty.js";
 import { noteReplacing, settle } from "./just-opened.js";
 import { syncFileComments } from "./pmd-comments-in.js";
 import { notifyReloadIssues, reloadTargetLost } from "./populate.js";
-import {
-  forgetRefusedVersion,
-  isRefusedVersion,
-  revokeOverwriteApproval,
-} from "./read-only-file.js";
+import { revokeOverwriteApproval } from "./read-only-file.js";
 import { getOpenDocs } from "./registry.js";
 import type { ReloadRemap } from "./reload-remap.js";
 import { assertReloadFits, fileTooLargeError, isTooLargeError } from "./sync-state-cap.js";
@@ -93,6 +98,38 @@ export function acquireReloadGuard(id: string): boolean {
 /** When each document's watcher last delivered another program's change (self-writes filtered). */
 const externalChangeAt = new Map<string, number>();
 
+/** Each document's watcher callback, for a change that no event is going to report. */
+const deliverers = new Map<string, () => Promise<void>>();
+
+/**
+ * Look at the document's file as if an event had just arrived. For an open,
+ * forced or not: what another program wrote while it was parsing (seconds for a
+ * large file) came before the watch, or was loaded and then replaced by it.
+ */
+export async function checkFileAgain(id: string): Promise<void> {
+  await deliverers.get(id)?.();
+}
+
+/** `checkFileAgain`, when the file's modified time is no longer `before`. */
+export async function checkAgainIfModified(
+  id: string,
+  filePath: string,
+  before: number | null,
+): Promise<void> {
+  const now = await mtimeOf(filePath);
+  if (now !== null && now !== before) await checkFileAgain(id);
+}
+
+/** `checkFileAgain`, when an event came since `since`. */
+export async function checkAgainIfDelivered(id: string, since: number): Promise<void> {
+  if (changeDeliveredSince(id, since)) await checkFileAgain(id);
+}
+
+/** Has the watcher delivered another program's change since `since`? */
+function changeDeliveredSince(id: string, since: number): boolean {
+  return (externalChangeAt.get(id) ?? 0) >= since;
+}
+
 /**
  * For a guard holder about to save (a source-view commit): did the watcher
  * deliver another program's write since `since`? A large `.md` parse holds the
@@ -108,7 +145,9 @@ export function flagIfChangedSince(
   filePath: string,
   since: number,
 ): boolean {
-  if ((externalChangeAt.get(id) ?? 0) < since) return false;
+  if (!changeDeliveredSince(id, since)) return false;
+  // That write's own delivery says which version it is.
+  forgetBase(id);
   flagExternalConflict(id, doc, filePath, {
     kind: "external-edit",
     diskChanged: true,
@@ -248,8 +287,6 @@ export function swapContent(
     }
   });
 
-  forgetRefusedVersion(id);
-
   // 3. Reattach event queue observers (idempotent)
   attachObservers(id, doc);
 
@@ -352,13 +389,16 @@ export async function reloadFromDisk(
     // invert that — a baseline newer than the loaded content masks the
     // interleaved write and lets a save overwrite it.
     const resolvedPath = path.resolve(filePath);
+    // Until the swap: a file put back to the old version while this one is being
+    // parsed must not pass for the version the document stands on.
+    forgetBase(id);
     const diskStat = await fs.stat(resolvedPath).catch(() => null);
     // #1982: a file over MAX_FILE_SIZE is refused before it is read. (A
     // failed stat falls through to the read, which reports it.)
     if ((diskStat?.size ?? 0) > MAX_FILE_SIZE) throw fileTooLargeError(path.basename(filePath));
-    const fileContent = readsBytes(format)
-      ? await fs.readFile(resolvedPath)
-      : await fs.readFile(resolvedPath, "utf-8");
+    const read = await fs.readFile(resolvedPath);
+    const hash = hashVersion(read);
+    const fileContent = readsBytes(format) ? read : read.toString("utf-8");
     const reloadAdapter = getAdapter(format);
     const checked = opts?.checked;
     noteReplacing(filePath);
@@ -379,7 +419,9 @@ export async function reloadFromDisk(
     if (opts?.abortIf?.()) return false;
 
     const swap = reloadSwap(opts, diskStat, rawConflictBeforeReload);
-    notifyDetached(id, doc, swapContent(id, doc, filePath, reloadPrepared, swap));
+    const remapped = swapContent(id, doc, filePath, reloadPrepared, swap);
+    setBase(id, hash); // No await since the swap.
+    notifyDetached(id, doc, remapped);
     notifyReloadIssues(doc, reloadPrepared, filePath);
     syncFileComments(id, filePath);
     console.error("[FileWatcher] reloadFromDisk: complete for %s", id);
@@ -447,20 +489,25 @@ export async function reloadFromDisk(
 export function wireFileWatcher(id: string, filePath: string, format: string): void {
   try {
     let busyRetries = 0;
+    /** Counts this watcher's events, so a slow one can tell that it is no longer the latest. */
+    let deliveries = 0;
     // A close and reopen at the same path arms a new watch: the old one's reruns stop (#2610
     // review). A call for a path already watched keeps that watch's callback, and its generation.
     let generation = watcherGeneration.get(id) ?? 0;
-    if (!isWatched(filePath)) watcherGeneration.set(id, (generation = ++generations));
+    const fresh = !isWatched(filePath);
+    if (fresh) watcherGeneration.set(id, (generation = ++generations));
     // `rerun`: a deferred delivery or a retry, which may outlive this watcher
     // (a rename unwatches the old path and keeps the id), so it first checks
     // the document still lives at this path (#2610 review).
     const onChange = async (rerun = false): Promise<void> => {
       const doc = getDocument(id);
       if (!doc) return; // closed between arrival and delivery (or already evicted)
-      if (rerun && goneFrom(id, filePath, generation)) return;
+      const isGone = (wasOpen: boolean) => wasOpen && goneFrom(id, filePath, generation);
+      if (isGone(rerun)) return;
       // The Y.Doc read when asked: Hocuspocus can swap it during the reload's
       // parse, and edits typed since live in the new one (#2610 review).
       const live = () => getDocument(id) ?? doc;
+      const registered = getOpenDocs().has(id);
       // An unregistered id keeps the old `!undefined` answer: flag rather than
       // reload, the non-destructive direction when we cannot tell the tier.
       // Asked again after the reload's parse (#2610), which can take seconds.
@@ -471,28 +518,23 @@ export function wireFileWatcher(id: string, filePath: string, format: string): v
           (isDirty(id) && (openDoc === undefined || mayHoldUnsavedWork(openDoc)))
         );
       };
+      const delivery = deliveries;
+      const version = await readVersion(filePath);
+      if (isGone(registered)) return; // Closed meanwhile.
+      if (isNoEdit(id, live(), version)) return;
       const flag = () => {
-        forgetRefusedVersion(id);
+        askedAbout(id, delivery === deliveries ? version : null);
         flagExternalConflict(id, live(), filePath, {
           kind: "external-edit",
           diskChanged: true,
           detectedAt: Date.now(),
         });
       };
-      // True when this delivery needs nothing more. Clearing Read-only, as the
-      // read-only banner asks, is reported as a change although the file is the
-      // one the refused save would have replaced: no conflict then.
-      const guardEdits = async (): Promise<boolean> => {
-        const registered = getOpenDocs().has(id);
-        const pending = readPendingConflict(live()) !== undefined;
-        if (!pending && (await isRefusedVersion(id, filePath))) return true;
-        if (registered && goneFrom(id, filePath, generation)) return true; // Closed meanwhile.
-        if (!holdsEdits()) return false; // Saved meanwhile.
-        flag();
-        return true;
-      };
       try {
-        if (holdsEdits() && (await guardEdits())) return;
+        if (holdsEdits()) {
+          flag();
+          return;
+        }
         // Another reload holds the guard: run this delivery when it releases
         // (#2610 review), rather than drop a write the holder never read.
         // Skipped when the holder's own save has replaced the change since.
@@ -566,17 +608,41 @@ export function wireFileWatcher(id: string, filePath: string, format: string): v
       return true;
     };
     // A fresh delivery gets the full retry budget (#2610 review).
-    watchFile(filePath, () => {
+    const deliver = (): Promise<void> => {
       busyRetries = 0;
+      deliveries++;
       externalChangeAt.set(id, Date.now());
       // Self-writes are filtered before this callback, so this is another program's change: an
       // Overwrite approval no longer covers the file. Not on a rerun, which comes after (#2610).
       revokeOverwriteApproval(id);
       return onChange();
-    });
+    };
+    if (fresh) deliverers.set(id, deliver);
+    watchFile(filePath, deliver);
   } catch (err) {
     console.error("[FileWatcher] wireFileWatcher failed for %s:", filePath, err);
   }
+}
+
+/**
+ * The event was about an attribute alone (Read-only, a mode, a sync program's
+ * flag). Only when the next save would be accepted too: refused for a newer
+ * modified time, it needs the banner to say why.
+ */
+function isNoEdit(id: string, doc: Y.Doc, version: DiskVersion | null): boolean {
+  if (version === null || !standsOn(id, version.hash)) return false;
+  const savedAt = doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_SAVED_AT_VERSION);
+  return !changedOnDiskSince(version.mtimeMs, savedAt);
+}
+
+/**
+ * The user is being asked about `version`, so its next event is no news. Null
+ * when it could not be read, or a later event has arrived: the banner is about
+ * that one by now.
+ */
+function askedAbout(id: string, version: DiskVersion | null): void {
+  if (version) setBase(id, version.hash);
+  else forgetBase(id);
 }
 
 /**
@@ -634,6 +700,7 @@ let generations = 0;
 export function forgetWatcher(id: string): void {
   watcherGeneration.delete(id);
   externalChangeAt.delete(id);
+  deliverers.delete(id);
 }
 
 /** Busy, or its Y.Doc was swapped during the parse (`reloadTargetLost`). */

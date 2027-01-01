@@ -379,6 +379,9 @@ const FAN_IN = [
   // `Y_MAP_EXTERNAL_CONFLICT` through a helper it owned, so the watcher had to
   // import document-service to ask a question about a map it writes itself.
   "server/mcp/document-service.ts -> server/documents/annotation-wiring.ts (value) x1",
+  "server/mcp/document-service.ts -> server/documents/base-version.ts (value) x1",
+  // A session records the version of the file its document stood on (`baseHash`), whoever saves it.
+  "server/session/manager.ts -> server/documents/base-version.ts (value) x1",
   "server/mcp/document-service.ts -> server/documents/conflict.ts (value) x1",
   // ADR-057: `tandem_close` keeps the unsaved edits it discards as a backup,
   // and the close lives in document-service.
@@ -538,13 +541,15 @@ const FAN_OUT = [
   // #1863: `annotationsById` names `Annotation` in its return type.
   "server/documents/annotation-wiring.ts -> shared/types.ts (type) x1",
   "server/documents/annotation-wiring.ts -> shared/utils.ts (value) x1",
+  // The version of its file a document stands on, which a session carries over a restart.
+  "server/documents/base-version.ts -> server/file-io/regular-file.ts (value) x1",
+  "server/documents/base-version.ts -> shared/constants.ts (value) x1",
   "server/documents/conflict.ts -> server/notifications.ts (value) x1",
   "server/documents/conflict.ts -> server/session/manager.ts (value) x1",
   "server/documents/conflict.ts -> shared/constants.ts (value) x1",
   "server/documents/conflict.ts -> shared/origins.ts (value) x1",
   "server/documents/conflict.ts -> shared/types.ts (type) x1",
   "server/documents/conflict.ts -> shared/utils.ts (value) x1",
-  "server/documents/read-only-file.ts -> server/file-watcher.ts (value) x1",
   "server/documents/read-only-file.ts -> server/notifications.ts (value) x1",
   "server/documents/read-only-file.ts -> shared/constants.ts (value) x1",
   "server/documents/read-only-file.ts -> shared/origins.ts (value) x1",
@@ -751,6 +756,7 @@ const FAN_OUT = [
   "server/documents/watcher.ts -> server/file-io/index.ts (value) x1",
   "server/documents/watcher.ts -> server/file-watcher.ts (value) x1",
   "server/documents/watcher.ts -> server/notifications.ts (value) x1",
+  "server/documents/watcher.ts -> server/session/manager.ts (value) x1",
   "server/documents/watcher.ts -> server/yjs/provider.ts (value) x1",
   "server/documents/watcher.ts -> shared/constants.ts (value) x1",
   "server/documents/watcher.ts -> shared/origins.ts (value) x1",

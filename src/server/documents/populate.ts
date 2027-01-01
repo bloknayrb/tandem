@@ -32,6 +32,7 @@ import { getAdapter, type LoadIssue, type Prepared } from "../file-io/index.js";
 import { pushNotification } from "../notifications.js";
 import { deleteSession } from "../session/manager.js";
 import { applyAfterSwap, captureForSwap } from "./attribution.js";
+import { hashVersion, setBase } from "./base-version.js";
 import { bumpContentGeneration } from "./content-generation.js";
 import { markClean } from "./dirty.js";
 import { hiddenTextIsNews, toldInWindow } from "./hidden-text-told.js";
@@ -125,6 +126,7 @@ export async function loadContentIntoDoc(
     displayName: path.basename(resolved),
     dedupSource: resolved,
   });
+  setBase(docId, hashVersion(buffer));
 }
 
 /**
@@ -336,6 +338,8 @@ async function replaceFromSource(
     atSwap?: (doc: Y.Doc) => void;
     /** `source` as a check already parsed it (#2610 review): not parsed again. */
     prepared?: Prepared;
+    /** When `source` is what the file held: its `hashVersion`, which the document then stands on. */
+    diskHash?: string;
   },
 ): Promise<ReloadRemap | undefined> {
   console.error("[Tandem] clearAndReload: reloading %s from disk", id);
@@ -474,6 +478,7 @@ async function replaceFromSource(
     // edited string that does NOT yet match disk, so the doc must stay dirty
     // until the caller persists it.
     if (opts?.markCleanAfter !== false) markClean(id);
+    if (opts?.diskHash !== undefined) setBase(id, opts.diskHash);
   } catch (err) {
     // Static format literal; id/format pass as args (not interpolated into the
     // format position) so a user-supplied documentId reaching this sink via

@@ -544,10 +544,10 @@ export interface SessionData {
    * This CANNOT be re-derived on reopen: `saveSession` stats the file at save
    * time, so `sourceFileMtime` records the EXTERNAL write's mtime and
    * `sourceFileChanged` reads false — the divergence becomes invisible exactly
-   * when it matters most. Absent on sessions written before this field existed,
-   * and on any session whose document had no pending conflict.
+   * when it matters most. Absent when none was pending, and on older sessions.
    */
   conflict?: ExternalConflictState;
+  baseHash?: string; // The file version it stood on, never derived: `documents/base-version.ts`.
   /**
    * `DOCUMENT_MODEL_REVISION` at session-save time (#1448). A session stamped
    * below the current revision holds a document parsed by a load path that has
