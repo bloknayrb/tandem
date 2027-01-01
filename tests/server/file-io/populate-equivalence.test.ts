@@ -64,22 +64,28 @@ function freshDoc(): Y.Doc {
 
 type Node = Y.XmlElement | Y.XmlText | Y.XmlHook;
 
+/** Keys in order: a run's marks are a set, and the order Yjs lists them in means nothing. */
+const sortKeys = <T>(o: Record<string, T> | undefined) =>
+  o &&
+  Object.fromEntries(
+    Object.keys(o)
+      .sort()
+      .map((k) => [k, o[k]]),
+  );
+
 function dumpNode(node: Node): unknown {
   if (node instanceof Y.XmlText) {
     return {
-      text: (node.toDelta() as Array<{ insert: unknown; attributes?: unknown }>).map((op) => ({
+      text: (
+        node.toDelta() as Array<{ insert: unknown; attributes?: Record<string, unknown> }>
+      ).map((op) => ({
         insert: op.insert instanceof Y.XmlElement ? { embed: op.insert.nodeName } : op.insert,
-        attributes: op.attributes,
+        attributes: sortKeys(op.attributes),
       })),
     };
   }
   if (node instanceof Y.XmlElement) {
-    const attrs = node.getAttributes();
-    const sorted = Object.fromEntries(
-      Object.keys(attrs)
-        .sort()
-        .map((k) => [k, attrs[k]]),
-    );
+    const sorted = sortKeys(node.getAttributes());
     return { name: node.nodeName, attrs: sorted, children: node.toArray().map(dumpNode) };
   }
   return { hook: true };

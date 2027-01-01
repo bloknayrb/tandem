@@ -400,7 +400,7 @@ exports[`populate goldens (#2610) > md adapter > corpus roundtrip/nested-marks.m
 {
   "blockCount": 4,
   "blocksSha": "9ca8a175e16989b42bafd62d023d4255e06576e367cd31c5449b3e97a7195297",
-  "structure": "3b584ec0a98bd431128d067f683f1432b9c2b85da62d8cd7a4329b2e6a85867e",
+  "structure": "1c7269f99c5d049f561895bfb94417f55610e9055516502de06872decfe88b5c",
   "textLength": 450,
   "textSha": "739d38ef23632005ac6f74c90a35536ece7115bc76aa87534ecdd908341feadc",
   "update": "d0f26ee7949168f2b4811f874836bed83778844078f7f3297d2c8c6e6c448f12",
