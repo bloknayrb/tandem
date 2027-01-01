@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Scrollbars in the Console theme are flat blocks in the theme's colors**, cut into pieces like the rest of the frame. Firefox keeps its thin bar.
 - **The selection popup stands above the right-click menu, as in Word.** On Windows, right-click text and you get formatting, highlight colors, and comments above the menu, without covering the words. With nothing selected, it shows the formatting buttons. Pressing one closes the menu and keeps the popup. In the browser, on macOS, and on Linux, the popup moves above the words you right-click if they are selected and there is room.
 - **Larger buttons for fingers.** When you open the popup or a right-click menu by holding a finger on the screen, its buttons and rows are larger.
+- **By finger, the popup stands above the words you select.** Double-tap a word, and the popup comes up above it, where your hand doesn't cover it. Near the top of the window it stands below the words instead.
+- **The arrows that fold a section show when you use a finger.** They used to show only under a mouse. Each one can be tapped a little to its side too.
 
 ### Fixed
 
@@ -26,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A finger can resize the side panels.** Only a mouse could drag the strip beside a panel. On a touch screen the strip now also takes a press a little to the document's side of it.
 - **One tap opens the closed right panel once.** It used to open and lie over the document at the same time.
 - **A swipe scrolls the tabs.** By finger, every swipe used to drag a tab instead. Now hold a tab until it lifts, then drag it. In the Windows app, keep holding a moment longer and let go for its menu.
+- **You can dismiss one item in the activity list by finger.** Its × showed only under a mouse. Now it always shows.
+- **The fold arrow of a large heading is no longer cut off** where the text starts near the window's edge. It is a little smaller.
 
 ## [1.6.1] - 2027-01-01
 

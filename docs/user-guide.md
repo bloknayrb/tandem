@@ -78,7 +78,7 @@ The popup also includes a toggle to show or hide the formatting bar, and mirrors
 
 **With the right-click menu.** In the desktop app on Windows, right-clicking text shows the popup above the menu, so formatting and colors are one press away. With nothing selected, it shows the formatting part only. On macOS and Linux, and in the browser, the popup moves above the words you right-click if they are selected and there is room.
 
-**By touch.** Hold a finger on a word to select it and get both: the popup above the word and the menu below, with larger buttons and rows.
+**By touch.** Hold a finger on a word to select it and get both: the popup above the word and the menu below, with larger buttons and rows. Double-tap a word for the popup alone. It stands above the words you select, or below them near the top of the window.
 
 If you'd rather not see the popup at all, turn off **Settings → Editor → Show toolbar when I select text**. The formatting bar still works; `Ctrl+Alt+M` (comment on selection) needs the popup, so it stops working while the popup is off.
 
@@ -139,7 +139,7 @@ Clicking a link to a web page opens it in your default browser. A relative link 
 
 ### Collapsing Sections
 
-Hover over a heading and a small chevron appears to its left. Click it to collapse everything under that heading, down to the next heading of the same or a higher level; click it again to expand. A collapsed heading keeps its chevron visible so you can find your way back. Collapsing is a personal view: it only hides the section on your screen, doesn't change the file, and isn't shared with the AI. Tandem remembers which sections you collapsed in each file (not in scratchpads or uploaded files).
+Hover over a heading and a small chevron appears to its left. Click it to collapse everything under that heading, down to the next heading of the same or a higher level; click it again to expand. By finger, the chevrons show all the time. A collapsed heading keeps its chevron visible so you can find your way back. Collapsing is a personal view: it only hides the section on your screen, doesn't change the file, and isn't shared with the AI. Tandem remembers which sections you collapsed in each file (not in scratchpads or uploaded files).
 
 ### Right-Click Menus
 

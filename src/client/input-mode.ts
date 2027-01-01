@@ -23,10 +23,11 @@ const AFTER_CLICK_MS = 400;
 /**
  * Installed once, in main.ts. A pen is as exact as a mouse.
  *
- * Also keeps `data-finger` on the page while a finger is the last thing used. It is only
- * for areas nobody sees, such as a wider place to press. It comes on after a tap has
- * ended and goes with the mouse's first move, so such an area never costs the mouse
- * anything. What can be seen must follow the rule above instead.
+ * Also keeps `data-finger` on the page while a finger is the last thing used. It comes on
+ * after a tap has ended and goes with the mouse's first move. It may only widen an area
+ * nobody sees, which then never costs the mouse anything, or show what a mouse would
+ * uncover by hovering. Whatever changes the size or place of something must follow the
+ * rule above instead.
  */
 export function installInputMode(doc: Document = document): () => void {
   const root = doc.documentElement;

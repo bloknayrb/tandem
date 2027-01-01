@@ -70,10 +70,13 @@ function onPointerEnter(e: PointerEvent) {
 }
 
 /** For a finger the strip also lies over the document's side padding, where a heading's
-    fold arrow can hang. A tap there is for the arrow; only a drag is for the strip. */
+    fold arrow can hang. A tap there is for the arrow; only a drag is for the strip.
+    Looked up where the finger came down: Chromium moves a tap's click some px, toward
+    the middle of what it takes as its target, and that can be off the arrow. */
+let pressed = { x: 0, y: 0 };
 function onHandleClick(e: MouseEvent) {
   if (!(e instanceof PointerEvent) || isHoverPointer(e.pointerType)) return;
-  const [, ...beneath] = document.elementsFromPoint(e.clientX, e.clientY);
+  const [, ...beneath] = document.elementsFromPoint(pressed.x, pressed.y);
   beneath[0]?.closest("button")?.click();
 }
 
@@ -154,7 +157,10 @@ function onHandleKeydown(e: KeyboardEvent) {
     aria-valuemin={0}
     aria-valuemax={100}
     tabindex="0"
-    onpointerdown={(e) => drag.handleResizeStart(e)}
+    onpointerdown={(e) => {
+      pressed = { x: e.clientX, y: e.clientY };
+      drag.handleResizeStart(e);
+    }}
     onmousedown={(e) => e.preventDefault()}
     onclick={onHandleClick}
     onkeydown={onHandleKeydown}
