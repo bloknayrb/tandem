@@ -10,6 +10,7 @@ import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensi
 import type { PageTrouble } from "../../../src/client/editor/pmd-page-edit/page-images";
 import type { PageEditOptions } from "../../../src/client/editor/pmd-page-edit/plugin";
 import { type PageEditMeta, pmdPageEditKey } from "../../../src/client/editor/pmd-page-edit/plugin";
+import { Y_MAP_DOCUMENT_META, Y_MAP_EXTERNAL_CONFLICT } from "../../../src/shared/constants";
 
 const seen: { opts: PageEditOptions | null } = { opts: null };
 const applied = vi.fn(async () => ({ kind: "applied" }) as const);
@@ -29,7 +30,9 @@ vi.mock("../../../src/client/editor/pmd-page-edit/plugin", async (actual) => {
   };
 });
 
-const { startPageEdit } = await import("../../../src/client/editor/pmd-page-edit/mode");
+const { RELAYOUT_AFTER_MS, startPageEdit } = await import(
+  "../../../src/client/editor/pmd-page-edit/mode"
+);
 
 const editors: Editor[] = [];
 beforeEach(() => {
@@ -49,7 +52,8 @@ async function started(instance = 7) {
   const e = new Editor({ element, content: "<p>one</p>", extensions: buildSchemaExtensions() });
   editors.push(e);
   const ends: unknown[] = [];
-  startPageEdit(e, "doc", new Y.Doc(), (why) => ends.push(why));
+  const ydoc = new Y.Doc();
+  startPageEdit(e, "doc", ydoc, (why) => ends.push(why));
   await vi.advanceTimersByTimeAsync(0);
   const show = (inst: number) => {
     const images = {
@@ -78,7 +82,7 @@ async function started(instance = 7) {
     seen.opts?.onPageTrouble?.(kind, n, inst);
     await vi.advanceTimersByTimeAsync(0);
   };
-  return { e, ends, trouble, show };
+  return { e, ends, trouble, show, ydoc };
 }
 
 describe("the mode and its page drawings", () => {
@@ -97,6 +101,27 @@ describe("the mode and its page drawings", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(applied.mock.calls.length).toBe(1);
     expect(a.ends).toEqual([{ kind: "refused", reason: "conflict" }]);
+  });
+
+  // PR 3005 review 5: a conflict is written to the meta, not the text, so no
+  // editor update follows; the mode asks for a layout of its own.
+  it("a change to the document's meta asks for a layout, and none once ended", async () => {
+    const a = await started();
+    const calls = applied.mock.calls.length;
+    a.ydoc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_EXTERNAL_CONFLICT, true);
+    await vi.advanceTimersByTimeAsync(RELAYOUT_AFTER_MS);
+    expect(applied.mock.calls.length).toBe(calls + 1);
+    await a.trouble("conflict");
+    a.ydoc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_EXTERNAL_CONFLICT, false);
+    await vi.advanceTimersByTimeAsync(RELAYOUT_AFTER_MS);
+    expect(applied.mock.calls.length).toBe(calls + 1);
+  });
+
+  it("a server too busy for ~30 s ends as pages unavailable, not undrawable", async () => {
+    applied.mockImplementation(async () => ({ kind: "busy" }) as never);
+    const a = await started();
+    await vi.advanceTimersByTimeAsync(RELAYOUT_AFTER_MS * 25);
+    expect(a.ends).toEqual([{ kind: "pages-unavailable" }]);
   });
 
   it("a busy server before a layout is asked again, then ends as pages unavailable", async () => {
