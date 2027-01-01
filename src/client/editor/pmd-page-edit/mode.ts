@@ -244,7 +244,12 @@ export function startPageEdit(
 ): () => void {
   let live = true;
   let timer: ReturnType<typeof setTimeout> | null = null;
-  /** The layout due once markers are covered, which typing does not put off (PR 3027 review 10, finding 3). */
+  /**
+   * The layout due after any structural edit, own or not, which typing does
+   * not put off: moved markers stay covered, and a moved leaf keeps its old
+   * place, only until then (PR 3027 review 10, finding 3; review 12,
+   * findings 1 and 2).
+   */
   let coverDue: ReturnType<typeof setTimeout> | null = null;
   let running: Promise<void> | null = null;
   let again = false;
@@ -405,8 +410,6 @@ export function startPageEdit(
     // Starting now, no quiet-time layout is pending.
     if (timer) clearTimeout(timer);
     timer = null;
-    if (coverDue) clearTimeout(coverDue);
-    coverDue = null;
     running = applyPageLayout(editor, documentId, ydoc, () => live)
       .then((res) => {
         // A race (another face sync, an edit or a new layout during the fetch,
@@ -423,6 +426,9 @@ export function startPageEdit(
         if (res.kind === "applied") {
           staleRuns = 0;
           onScreen = true;
+          // Laid out as the document stands: nothing is due any more.
+          if (coverDue) clearTimeout(coverDue);
+          coverDue = null;
         }
         lastStale = res.kind === "refused" && res.reason === "stale";
       })
@@ -472,11 +478,11 @@ export function startPageEdit(
     if (structural) {
       const st = pmdPageEditKey.getState(editor.state);
       const applied = st?.layout?.applied;
-      const covered = !!applied && coverMovedMarkers(editor.view, transaction, applied, st.flowing);
-      // Covered markers wait for the next layout, which typing elsewhere
-      // would put off for as long as it goes on: it comes at the quiet time
-      // after the cover at the latest.
-      if (covered && !own && !coverDue)
+      if (applied) coverMovedMarkers(editor.view, transaction, applied, st.flowing);
+      // Typing would put the next layout off for as long as it goes on (an
+      // own edit's soon layout is refused as stale while the new item is
+      // typed): it comes at the quiet time after the edit at the latest.
+      if (!coverDue)
         coverDue = setTimeout(() => {
           coverDue = null;
           soon();

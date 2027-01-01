@@ -52,8 +52,9 @@ export function remapBlocks(before: PmNode, after: PmNode): BlockRemap {
   }
   // In between, in order: each old block takes the next equal new one. Its
   // containers may differ (a sunk or lifted item): it is still that block, on
-  // its own place, and the change is structural, so a layout follows soon
-  // and sets its column (`syncStructural`; PR 3027 review 3, finding 2).
+  // its own place, and the change is structural, so a layout follows within
+  // the quiet time, typing or not, and sets its column (`syncStructural`;
+  // PR 3027 review 3, finding 2; the mode's `coverDue`, review 12).
   let next = head;
   for (let i = head; i < a.length - tail; i++) {
     for (let j = next; j < b.length - tail; j++) {

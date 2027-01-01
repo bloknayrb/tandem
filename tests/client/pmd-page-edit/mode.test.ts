@@ -409,6 +409,35 @@ describe("the mode and its page drawings", () => {
     expect(calls()).toBe(before + 1);
   });
 
+  it("after a structural edit, lays out at the quiet time though typing goes on (PR 3027 review 12, findings 1 and 2)", async () => {
+    const a = await started(7, true, "<ul><li><p>one</p></li></ul><p>tail</p>");
+    const state = a.e.state;
+    let enter: Transaction | null = null;
+    splitListItem(state.schema.nodes.listItem)(
+      state.apply(state.tr.setSelection(TextSelection.create(state.doc, 6))), // selection-ok: test
+      (tr) => (enter = tr),
+    );
+    const hear = async (transaction: Transaction) => {
+      a.e.emit("update", { editor: a.e, transaction, appendedTransactions: [] });
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    for (const remote of [false, true]) {
+      // Each soon layout is overtaken by the new item's typing.
+      applied.mockImplementation(async () => ({ kind: "refused", reason: "stale" }) as never);
+      const tr = enter as unknown as Transaction;
+      await hear(remote ? tr.setMeta(ySyncPluginKey, {}) : tr);
+      const before = applied.mock.calls.length;
+      for (let i = 0; i < 3; i++) {
+        await vi.advanceTimersByTimeAsync(RELAYOUT_AFTER_MS / 3);
+        await hear(state.tr.insertText("x", 4));
+      }
+      // Typing never paused for the quiet time, yet a layout came.
+      expect(applied.mock.calls.length, remote ? "remote" : "own").toBeGreaterThan(before);
+      applied.mockImplementation(async () => ({ kind: "applied" }) as const);
+      await vi.advanceTimersByTimeAsync(RELAYOUT_AFTER_MS * 2);
+    }
+  });
+
   it("a page that keeps failing to load lays out again, and past the limit ends the mode", async () => {
     const a = await started();
     const before = applied.mock.calls.length;

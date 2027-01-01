@@ -206,6 +206,15 @@ export function pageEditView(inputs: PageEditInputs) {
     },
     /** The user's own pick of a view: an old note about the mode no longer applies. */
     pick(next: PmdViewMode): void {
+      // The depth is read again after an edit settles: an edit in that wait
+      // may have nested past the cap, so the button checks it itself (PR 3027
+      // review 12, finding 3).
+      const doc = inputs.editor?.state.doc;
+      if (next === "edit" && doc && tooDeep(doc)) {
+        settled++;
+        editNote = editWhyNote("too-deep", false);
+        return;
+      }
       editNote = "";
       setPmdPagesMode(inputs.documentId, next);
     },

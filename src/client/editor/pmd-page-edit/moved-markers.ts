@@ -122,16 +122,15 @@ function markersOf(block: RunBlock | undefined): PageCover[] {
   return out;
 }
 
-/** Papers over the markers `tr` moved, on `view`'s drawings (none when no layer is shown); whether it did. */
+/** Papers over the markers `tr` moved, on `view`'s drawings (none when no layer is shown). */
 export function coverMovedMarkers(
   view: EditorView,
   tr: Transaction,
   applied: AppliedLayout,
   flowing?: ReadonlyMap<string, number | null>,
-): boolean {
+): void {
   const layer = layerOf(view);
-  if (!layer) return false;
+  if (!layer) return;
   const covers = movedMarkers(tr, applied, flowing);
   if (covers.length > 0) layer.cover(covers);
-  return covers.length > 0;
 }
