@@ -295,7 +295,7 @@ export function importComments(
       next.status = "pending";
       delete next.dismissReason;
     }
-    const anchor = anchors.update(note, place);
+    const anchor = anchors.update(note, place, place && c.guessed);
     if (anchor) {
       for (const f of ANCHOR) delete next[f];
       Object.assign(next, anchor);
@@ -454,9 +454,18 @@ function anchorMaker(doc: Y.Doc) {
   return {
     make,
     /** The note's new anchor, or undefined to leave the one it has. */
-    update(note: Annotation, place: TreePlace | undefined): Anchor | undefined {
+    update(
+      note: Annotation,
+      place: TreePlace | undefined,
+      guessed?: FileComment["guessed"],
+    ): Anchor | undefined {
       const now = read(note);
+      // Re-made where the file says, as a new note would be.
       if (now.kind === "degraded" || now.kind === "failed") return make(place);
+      // A guess from a stale `at` never moves a note that has a place of its
+      // own. The next save that changes the file writes that place in as a real `at`, and
+      // the read after it moves the note there (plan I3).
+      if (guessed) return undefined;
       const { from, to } = now.annotation.range;
       const found = place && find(place);
       if (!found) return undefined;
