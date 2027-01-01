@@ -160,8 +160,8 @@ export function makeEditorProps(
       spellcheck: String(spellcheckOnValue),
     },
     handleDOMEvents: {
-      // Holding a finger on selected text starts a drag in Chromium, and then the
-      // right-click menu never comes.
+      // By finger, Chromium starts a drag only from a long press on selected text, and
+      // then the right-click menu never comes. A press can't do both: the menu wins.
       dragstart: (_view, e) => {
         if (!lastPressWasTouch()) return false;
         e.preventDefault();

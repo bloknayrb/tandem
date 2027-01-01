@@ -303,23 +303,17 @@ function armDwell(from: number, to: number, byPointer: boolean) {
 
 const sendHintKbd = composerSendHint(isMacPlatform());
 
-// A26 morph (#798). The popup's two content blocks are ALWAYS mounted (so the
-// unfurl has a "from" value and so focus/draft handlers never race a swap-mount);
-// the inactive one is collapsed via `grid-template-rows: 0fr` and made `inert`.
-// The unfurl animates grid rows 0fr→1fr (to the natural content height, with a
-// correct ease-out settle, tracking textarea growth for free — no measurement,
-// no max-height cap, no clip-on-typing). CSS transitions never fire on an
-// element's initial computed value, so the popup mounts in format state with no
-// animation — no `.ready` gate needed. See the scoped style block and morphTiming.css.
+// A26 morph (#798). The popup's two content blocks are ALWAYS mounted, so focus and draft
+// handlers never race a mount; the inactive one is collapsed (`grid-template-rows: 0fr`)
+// and `inert`. The unfurl animates 0fr→1fr, which tracks the textarea's growth for free.
+// See the scoped style block and morphTiming.css.
 
-// Render anchor: `below` is top-anchored (grows down); `above` is bottom-anchored
-// (grows up) so the popup never repositions or grows over the selection as its
-// height animates. Placement is decided with a constant height-reserve (see
-// updateSelectionAffordance) so it can't flip mid-morph.
+// `below` is top-anchored and `above` bottom-anchored, so it never grows over the selection.
+// A constant height-reserve decides which (updateSelectionAffordance): no flip mid-morph.
 const popupPlace = $derived(menuPopup.place ?? selectionPosition);
 const popupPositionStyle = $derived.by(() => {
   const p = popupPlace;
-  if (!p) return "visibility: hidden;"; // until the menu under it says where
+  if (!p || pair.away) return "visibility: hidden;"; // until the menu under it says where
   const vertical =
     p.placement === "above"
       ? `bottom: ${p.bottom}px; top: auto;`
@@ -352,6 +346,11 @@ const pair = createPopupMenuPair({
     pointerSelecting = false;
   },
   show: showWithMenu,
+  unhold: () => {
+    if (!hasSelection || dwellSatisfied) return;
+    armDwell(lastDwellFrom, lastDwellTo, pointerUpSinceDwellArm);
+  },
+  composing: () => composing,
 });
 // `showPopup` is the popup of a selection. It also shows above the right-click menu with
 // nothing selected, and then only its format row makes sense.
@@ -621,8 +620,9 @@ $effect(() => {
       if (!scrollMovesSelection(event.target, editorDom)) return;
       // Don't dismiss while the user is working in the popup. This is the guard
       // the draft-loss bug ran through — see popupHasFocus().
-      if (popupHasFocus() || annotationTextTrimmed) return;
-      dismissPopup();
+      if (popupHasFocus()) return;
+      if (annotationTextTrimmed) pair.follow();
+      else dismissPopup();
     },
   );
   return () => {

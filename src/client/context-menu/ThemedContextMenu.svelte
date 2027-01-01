@@ -220,7 +220,7 @@ function onKeyDown(e: KeyboardEvent) {
   if (e.key === "Escape") {
     if (inSubmenu) closeSubmenu();
     else dismissThemedMenu();
-  } else if (e.key === "Tab") {
+  } else if (e.key === "Tab" && !e.shiftKey) {
     tabToPopup();
   } else if (e.key === "ArrowLeft") {
     if (inSubmenu) closeSubmenu();

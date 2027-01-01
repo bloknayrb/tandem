@@ -295,11 +295,108 @@ test("a swatch pressed while the menu is open highlights and closes both", async
   await expect(firstParagraph(page).locator("[data-annotation-id]")).toHaveText("first");
 });
 
+/** A right-click put the popup over the word, and Escape took the menu again. */
+async function popupByTheWord(page: Page) {
+  const at = await selectWord(page);
+  await page.mouse.click(at.x, at.y, { button: "right" });
+  await expectPair(page);
+  await page.keyboard.press("Escape");
+  await expect(menu(page)).toHaveCount(0);
+}
+
+/** The popup is in the window and touches the word's row from above or below. */
+async function expectByTheWord(page: Page) {
+  await expect
+    .poll(async () => {
+      const at = await word(page);
+      const now = await box(popup(page));
+      const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
+      const inWindow = now.x >= 0 && now.y >= 0 && now.right <= width && now.bottom <= height;
+      const apart = now.y > at.top ? now.y - at.bottom : at.top - now.bottom;
+      return inWindow && apart >= 0 && apart < 20;
+    })
+    .toBe(true);
+}
+
+/** An edit by the AI makes the heading over the word longer. */
+async function pushTheWordDown(page: Page, by: number) {
+  const before = await word(page);
+  await mcp.callTool("tandem_edit", { from: 2, to: 2, newText: "A longer heading, ".repeat(by) });
+  await expect.poll(async () => (await word(page)).top).toBeGreaterThan(before.top + 20);
+}
+
+test("the popup goes along when an edit from elsewhere moves the words", async ({ page }) => {
+  await boot(page);
+  await popupByTheWord(page);
+  await pushTheWordDown(page, 12);
+  await expectByTheWord(page);
+});
+
+test("a comment being written stays by its words and in a smaller window", async ({ page }) => {
+  await boot(page);
+  await pushTheWordDown(page, 16);
+  const at = await selectWord(page);
+  await page.mouse.click(at.x, at.y, { button: "right" });
+  await page.getByRole("menuitem", { name: "Private Note…" }).click();
+  const draft = page.getByTestId("popup-annotation-input");
+  await draft.fill("half a thought");
+  await page.setViewportSize({ width: 820, height: 600 });
+  await expectByTheWord(page);
+  await expect(draft).toBeFocused();
+  await expect(draft).toHaveValue("half a thought");
+});
+
+test("a comment left half-written goes with its words as the text scrolls", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await boot(page);
+  await selectWord(page);
+  await page.getByTestId("popup-annotate-btn").click();
+  const draft = page.getByTestId("popup-annotation-input");
+  await draft.fill("half a thought");
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  const scrollBy = (by: number) =>
+    editor(page).evaluate((el, by) => {
+      let box: HTMLElement | null = el as HTMLElement;
+      while (box && box.scrollHeight <= box.clientHeight + 1) box = box.parentElement;
+      if (!box) throw new Error("nothing scrolls");
+      box.scrollTop += by;
+    }, by);
+  await scrollBy(30);
+  await expectByTheWord(page);
+  await scrollBy(2000);
+  await expect(popup(page)).toBeHidden();
+  await scrollBy(-5000);
+  await expect(draft).toBeVisible();
+  await expect(draft).toHaveValue("half a thought");
+  await expectByTheWord(page);
+});
+
+test("a menu that opens without the popup gives it back as it closes", async ({ page }) => {
+  await boot(page);
+  await firstParagraph(page).click();
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Shift+ArrowRight");
+  // The menu key before the popup is there, with the row under the title bar.
+  await firstParagraph(page).evaluate((p) => {
+    (p as HTMLElement).style.transform = "translateY(-2000px)";
+    p.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 300, clientY: 1 }),
+    );
+  });
+  await expect(menu(page)).toBeVisible();
+  await expect(popup(page)).toHaveCount(0);
+  await firstParagraph(page).evaluate((p) => (p as HTMLElement).style.removeProperty("transform"));
+  await page.keyboard.press("Escape");
+  await expect(popup(page)).toBeVisible();
+});
+
 test("Tab goes from the menu to the popup, and Escape back to the text", async ({ page }) => {
   await boot(page);
   const at = await word(page);
   await page.mouse.click(at.x, at.y, { button: "right" });
   await expectPair(page);
+  await page.keyboard.press("Shift+Tab");
+  await expect(menu(page)).toBeVisible();
   await page.keyboard.press("Tab");
   await expect(menu(page)).toHaveCount(0);
   await expect(popup(page).getByRole("button").first()).toBeFocused();

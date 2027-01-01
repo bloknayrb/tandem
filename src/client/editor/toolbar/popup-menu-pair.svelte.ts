@@ -11,9 +11,10 @@
  */
 
 import type { Editor as TiptapEditor } from "@tiptap/core";
+import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { tick, untrack } from "svelte";
 import { menuPopup, pairWindow } from "../../context-menu/menu-popup-pair.svelte";
-import { type ClickedLine, placeAboveLine } from "../../context-menu/menu-position";
+import { type ClickedLine, pairPosition, placeAboveLine } from "../../context-menu/menu-position";
 import { themedMenu } from "../../context-menu/themed-menu.svelte";
 import { lastPressWasTouch } from "../../input-mode";
 import { isTauriRuntime } from "../../tauri/runtime";
@@ -41,6 +42,10 @@ export function createPopupMenuPair(opts: {
   hold: () => void;
   /** Bring the popup up for the selection as it is now, if there is one. */
   show: (line: ClickedLine, x: number) => void;
+  /** Let the popup that `hold` stopped appear after all, at its usual place. */
+  unhold: () => void;
+  /** A comment is being written in it. */
+  composing: () => boolean;
 }) {
   const paired = $derived(Boolean(themedMenu.current?.line));
   const onCaret = $derived(
@@ -51,13 +56,46 @@ export function createPopupMenuPair(opts: {
   );
   let touch = $state(false);
   let placing = $state(false);
-  const release = () => menuPopup.release();
+  /** The text it belongs to is scrolled out of sight. */
+  let away = $state(false);
+  const release = () => {
+    away = false;
+    menuPopup.release();
+  };
+
+  /**
+   * The text moved under it, so it goes along: above the row of the selection's moving
+   * end, or under that row where there is no room. It keeps its side-to-side place
+   * while that still touches the selected words.
+   */
+  function follow() {
+    const ed = opts.editor();
+    const el = opts.popupEl();
+    if (!ed || ed.isDestroyed || !el || themedMenu.current) return;
+    const line = clickedLine(ed.view, -1, -1); // no such point, so the selection's end
+    // Hiding it would take the focus from someone who is typing in it.
+    away = !line && !opts.popupHasFocus();
+    if (!line) return;
+    const { left, right, width, height } = el.getBoundingClientRect();
+    const size = {
+      width,
+      height: opts.composing() ? Math.max(height, SELECTION_POPUP_HEIGHT_RESERVE) : height,
+    };
+    const x = left <= line.right && right >= line.left ? left : line.left;
+    const noMenu = { width: 0, height: 0 };
+    menuPopup.place = pairPosition(line, x, size, noMenu, pairWindow()).popup;
+  }
+  // After layout, and after the menu has closed itself for the same resize.
+  const followSoon = createCoalescingTick(follow, requestAnimationFrame);
 
   $effect(() => {
     const menu = themedMenu.current;
     untrack(() => {
       if (menu?.line) opts.show(menu.line, menu.x);
-      else if (!menu && !opts.hasSelection() && !menuPopup.pressed) release();
+      else if (!menu) {
+        if (!opts.hasSelection() && !menuPopup.pressed) release();
+        opts.unhold(); // the row was out of sight, so the menu opened without it
+      }
     });
   });
 
@@ -88,7 +126,7 @@ export function createPopupMenuPair(opts: {
     async function placeBesideSystemMenu(x: number, y: number) {
       if (!ed || ed.isDestroyed || ed.state.selection.empty) return;
       const line = clickedLine(ed.view, x, y);
-      if (!line) return;
+      if (!line) return opts.unhold();
       placing = true;
       opts.show(line, x);
       await tick();
@@ -110,12 +148,19 @@ export function createPopupMenuPair(opts: {
     };
     // A key can be in use in it, as when a link is being typed.
     const onResize = () => {
-      if (!opts.popupHasFocus()) release();
+      if (opts.popupHasFocus()) followSoon();
+      else release();
     };
-    // An edit moves the selection's positions too, and the popup made most of those.
     const releaseSoon = createCoalescingTick(release);
     const stopListening = attachSelectionToolbarListener(ed, ({ transaction }) => {
-      if (!transaction.docChanged && !themedMenu.current) releaseSoon();
+      if (!transaction.docChanged) {
+        if (!themedMenu.current) releaseSoon();
+        return;
+      }
+      // An edit moves the selection's positions too. One made with the popup's own keys
+      // leaves it where the pointer is; one from elsewhere, or an undo, moves the text.
+      const own = !transaction.getMeta(ySyncPluginKey) && (ed.isFocused || opts.popupHasFocus());
+      if (!own) followSoon();
     });
     menuPopup.besideSystemMenu = besideSystemMenu;
     dom.addEventListener("contextmenu", onContextMenu);
@@ -166,7 +211,12 @@ export function createPopupMenuPair(opts: {
     settleSize() {
       touch = lastPressWasTouch();
     },
+    /** What it stands by is out of sight, so it is too. */
+    get away() {
+      return away;
+    },
     release,
+    follow,
     /** The composer opens in it. Give up the place if that is too tight for one. */
     makeRoom() {
       const at = menuPopup.place;
