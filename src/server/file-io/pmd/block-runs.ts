@@ -315,12 +315,64 @@ function groupByBlock(
   });
   if (words > maxWords) return null;
   for (const [key, g] of out) if (skipped.has(g.path[0])) out.delete(key);
+  placeMarkers(out, read, nested);
+  return out;
+}
+
+/** Each item's drawn marker box, and none on a shaded ground. */
+function placeMarkers(
+  out: Map<string, Grouped>,
+  read: RecordRuns,
+  nested: ReadonlyMap<string, readonly string[]>,
+): void {
   for (const g of out.values()) {
+    // Only with no marker run: the engine draws an ordered task item
+    // (`1. [x]`) with its checkbox alone, no number (measured 2027-01-01).
     if (g.markers.length > 0 || !itemFirst(g.path, nested)) continue;
-    const box = drawnMarker(g, read.pages[g.runs[0]?.page ?? -1]?.marks ?? null);
+    const box = drawnMarker(g, marksOf(read, g.runs[0]?.page));
     if (box) g.drawn = box;
   }
-  return out;
+  // A marker on a shaded ground is left as drawn: its cover is plain paper,
+  // which would cut a hole in the shading (PR 3027 review 6, finding 6).
+  for (const g of out.values()) {
+    if (shaded(g, marksOf(read, g.markers[0]?.page ?? g.runs[0]?.page))) {
+      g.markers = [];
+      g.drawn = undefined;
+    }
+  }
+}
+
+function marksOf(read: RecordRuns, page: number | undefined): RecordMark[] | null {
+  return page === undefined ? null : (read.pages[page]?.marks ?? null);
+}
+
+/**
+ * Whether the item's marker (its marker run, else its drawn box) lies inside
+ * a larger rect of the page: a box fence's or a table cell's shading.
+ */
+function shaded(g: Grouped, marks: RecordMark[] | null): boolean {
+  const box = markerExtent(g);
+  if (!marks || !box) return false;
+  const [x0, x1, y0, y1] = box;
+  const area = 4 * Math.max(1, (x1 - x0) * (y1 - y0));
+  return marks.some(
+    (m) =>
+      m.kind === "rect" &&
+      !m.comment &&
+      m.x <= x0 &&
+      m.x + m.w >= x1 &&
+      m.y <= y0 &&
+      m.y + m.h >= y1 &&
+      m.w * m.h > area,
+  );
+}
+
+/** The item's marker as `[left, right, top, bottom]`: its run's first glyph, else its drawn box. */
+function markerExtent(g: Grouped): [number, number, number, number] | null {
+  const run = g.markers[0]?.run;
+  const x = run?.words[0]?.x;
+  if (run && x !== undefined) return [x, x + run.size, run.baseline - run.size, run.baseline];
+  return g.drawn ? [g.drawn[1], g.drawn[2], g.drawn[3], g.drawn[4]] : null;
 }
 
 /**

@@ -101,6 +101,44 @@ describe("a block in a list that is no leaf", () => {
   });
 });
 
+/** Each leaf's marker boxes, by its text, in the layout of `src`. */
+function markersIn(src: string) {
+  const prepared = prepareForLayout(src);
+  if (!prepared.ok) throw new Error("not laid out");
+  const parsed = parseContainer(prepared.text);
+  if (!parsed.ok) throw new Error("not a container");
+  const doc = new Y.Doc();
+  mdastToYDoc(doc, loadPmd(src).tree);
+  const editor = editorBlocks(doc);
+  const runs = runsOf(
+    new PmdLayout(module, prepared.text).record(),
+    bodyPaths(bodyText(parsed.container)),
+    editor,
+  );
+  const byDigest = new Map(runs?.blocks.map((b) => [b.digest, b]));
+  return (text: string) => {
+    const l = leavesOf(editor.nodes ?? [], EDITOR_NODES).find((x) => x.node.text?.text === text);
+    const b = l && byDigest.get(unitDigest(l.node.text!.digest, l.context));
+    expect(b, text).toBeDefined();
+    return b!.markers;
+  };
+}
+
+describe("a list item's marker on a shaded ground", () => {
+  it("gets no box, so no paper cover cuts the shading (PR 3027 review 6, finding 6)", () => {
+    const gloves =
+      "**Bring gloves.** The timber is rough and we only have six pairs that fit anybody.\n";
+    let src = readFileSync("tests/fixtures/pmd-samples/2-garden-newsletter.pmd", "utf8");
+    expect(src).toContain(gloves);
+    src = src.replace(gloves, `${gloves}\n- first shaded item\n- second shaded item\n`);
+    const markersOf = markersIn(src);
+    expect(markersOf("first shaded item")).toBeUndefined();
+    expect(markersOf("second shaded item")).toBeUndefined();
+    // Outside the box, on plain paper, as before.
+    expect(markersOf("Order seed potatoes")?.length).toBe(1);
+  });
+});
+
 describe("a list item's marker goes with its leaf (option C)", () => {
   it("gives drawn list items their marker's box, and nothing else one", () => {
     const src = readFileSync("tests/fixtures/pmd-samples/7-everyday-plan.pmd", "utf8");

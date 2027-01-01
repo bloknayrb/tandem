@@ -410,6 +410,22 @@ describe("the fast path", () => {
     });
   }
 
+  it("builds again a free paragraph after a list when a join changes its column (PR 3027 review 6, finding 1)", () => {
+    const { e, stats } = setup({
+      html: "<p>first para</p><p>second para</p><ul><li><p>an item</p></li></ul><p>free after</p>",
+      answered: [0, 1, 2],
+    });
+    const leafAt = (i: number) => topBlocks(e.state.doc)[i].pos;
+    // Both paragraphs flow once typed in.
+    e.view.dispatch(e.state.tr.insertText("x", leafAt(0) + 2));
+    e.view.dispatch(e.state.tr.insertText("y", leafAt(1) + 2));
+    compare(e, "typed");
+    // Backspace at the start of the second: joined into the first.
+    e.view.dispatch(e.state.tr.join(leafAt(1)));
+    compare(e, "joined");
+    expect(stats).toEqual({ fast: 1, all: 3 }); // the join took the fast path
+  });
+
   it("takes typing in one list item as that item alone", () => {
     const { e, stats } = setup(NESTED);
     // Leaf 3, a nested item: the first key unpairs it (the full path).

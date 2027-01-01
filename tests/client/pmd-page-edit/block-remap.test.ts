@@ -170,4 +170,13 @@ describe("blockRemap and syncStepMap across a wrap (PR 3027 review 1, finding 2)
     expect(docLeaves(a).map((l) => m(l.pos))).toEqual(docLeaves(b).map((l) => l.pos));
     expect(syncStructural(a, b)).toBe(true);
   });
+
+  it("starts a y-sync change's range where the unchanged leaves end, in both documents (PR 3027 review 6, finding 2)", () => {
+    const a = doc("<p>one</p><ul><li><p>two</p></li></ul><p>three</p>");
+    const b = doc("<p>one</p><p>three</p>");
+    const ranges: number[][] = [];
+    syncStepMap(a, b).forEach((f, t, fB, tB) => ranges.push([f, t, fB, tB]));
+    const end = docLeaves(a)[0].pos + docLeaves(a)[0].node.nodeSize;
+    expect(ranges).toEqual([[end, docLeaves(a)[2].pos, end, docLeaves(b)[1].pos]]);
+  });
 });

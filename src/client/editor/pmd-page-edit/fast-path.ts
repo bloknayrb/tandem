@@ -147,8 +147,8 @@ export function middleStarts(m: Middle, doc: PmNode): Set<number> {
 }
 
 /**
- * The free textblocks right after the middle, up to the next paired or
- * flowing leaf (`drawn`, new starts): each takes its column from the drawn
+ * The free textblocks after the middle, up to the next paired or flowing
+ * top-level leaf (`drawn`, new starts): each takes its column from a drawn
  * leaf before it (`layoutSpecs`), which may now be another when a flowing
  * leaf in the middle was joined or split. The caller asks only when the
  * middle held a flowing leaf, before or after.
@@ -156,8 +156,17 @@ export function middleStarts(m: Middle, doc: PmNode): Set<number> {
 export function columnTail(m: Middle, doc: PmNode, drawn: (pos: number) => boolean): number[] {
   const leaves = docLeaves(doc);
   const out: number[] = [];
-  for (let i = m.newEnd; i < leaves.length && !drawn(leaves[i].pos); i++)
-    if (leaves[i].node.isTextblock) out.push(leaves[i].pos);
+  // Up to the next drawn top-level leaf: a top-level free leaf past a drawn
+  // list item still takes the column of the last drawn top-level leaf, which
+  // may be in the middle (`Columns.for`; PR 3027 review 6, finding 1).
+  for (let i = m.newEnd; i < leaves.length; i++) {
+    const l = leaves[i];
+    if (drawn(l.pos)) {
+      if (l.context.length === 0) break;
+      continue;
+    }
+    if (l.node.isTextblock) out.push(l.pos);
+  }
   return out;
 }
 

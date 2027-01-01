@@ -128,8 +128,18 @@ export function pageEditView(inputs: PageEditInputs) {
     const doc = inputs.editor?.state.doc;
     return doc ? tooDeep(doc) : false;
   });
+  // Too deep only keeps the mode from being offered: a running mode refuses
+  // it itself, through the end that waits out a composition (PR 3027
+  // review 6, finding 5).
   const editWhy = $derived(
-    editWhyNot(known, engine, scale, timeJudgedFor !== inputs.documentId, conflicted, deep),
+    editWhyNot(
+      known,
+      engine,
+      scale,
+      timeJudgedFor !== inputs.documentId,
+      conflicted,
+      deep && inputs.mode !== "edit",
+    ),
   );
   const canEdit = $derived(editWhy === null);
   let editNote = $state("");

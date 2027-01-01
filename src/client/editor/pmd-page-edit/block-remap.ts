@@ -280,8 +280,11 @@ export function syncStepMap(before: PmNode, after: PmNode): StepMap {
     sameAt(a[a.length - 1 - tail], b[b.length - 1 - tail], shift)
   )
     tail++;
-  const from = head < a.length ? a[head].pos : before.content.size;
+  // From the end of the last unchanged leaf, the same place in both: the
+  // container tokens before the first changed leaf can differ (PR 3027
+  // review 6, finding 2).
+  const from = head > 0 ? a[head - 1].pos + a[head - 1].node.nodeSize : 0;
   const oldEnd = tail > 0 ? a[a.length - tail].pos : before.content.size;
   const newEnd = tail > 0 ? b[b.length - tail].pos : after.content.size;
-  return new StepMap([from, oldEnd - from, newEnd - from]);
+  return new StepMap([from, Math.max(0, oldEnd - from), Math.max(0, newEnd - from)]);
 }
