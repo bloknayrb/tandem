@@ -1,0 +1,74 @@
+import { describe, expect, it, vi } from "vitest";
+import { MAX_EDIT_PAGES } from "../../../src/client/editor/pmd-page-edit/apply-layout";
+import { editWhyNot } from "../../../src/client/editor/pmd-page-edit/mode";
+import {
+  editWhyNote,
+  NOT_AVAILABLE_NOTE,
+  NOT_LIVE_NOTE,
+  SLOW_NOTE,
+  TOO_LONG_NOTE,
+} from "../../../src/client/editor/pmd-page-edit/why-note";
+import type { PmdPages } from "../../../src/client/utils/pmd-pages";
+
+const base: PmdPages = {
+  key: "k",
+  pages: 2,
+  width: 612,
+  height: 792,
+  labels: ["1", "2"],
+  problems: [],
+  carriesFonts: true,
+  replacedImages: 0,
+  live: true,
+  unmerged: false,
+  hits: true,
+  kinds: [],
+  editOnPages: ["msedge"],
+  layoutMs: 40,
+};
+
+const ZOOM_NOTE = "Editing on the page isn't available at this zoom.";
+
+describe("editWhyNote", () => {
+  it("gives each reason editWhyNot finds its own note, the zoom note for scale only", () => {
+    const cases: [PmdPages, "msedge" | null, number, string][] = [
+      [base, null, 1, NOT_AVAILABLE_NOTE],
+      [{ ...base, editOnPages: [] }, "msedge", 1, NOT_AVAILABLE_NOTE],
+      [{ ...base, live: false }, "msedge", 1, NOT_LIVE_NOTE],
+      [{ ...base, unmerged: true }, "msedge", 1, NOT_LIVE_NOTE],
+      [
+        { ...base, hits: false },
+        "msedge",
+        1,
+        "Your edits can't be matched to the page yet, so it's back in the Text view.",
+      ],
+      [{ ...base, pages: 0 }, "msedge", 1, "This document has no pages to edit on."],
+      [{ ...base, pages: MAX_EDIT_PAGES + 1 }, "msedge", 1, TOO_LONG_NOTE],
+      [{ ...base, layoutMs: 1200 }, "msedge", 1, SLOW_NOTE],
+      [{ ...base, layoutMs: null }, "msedge", 1, SLOW_NOTE],
+      [base, "msedge", 1.23, ZOOM_NOTE],
+    ];
+    for (const [pages, engine, scale, note] of cases) {
+      const why = editWhyNot(pages, engine, scale);
+      expect(why, JSON.stringify([engine, scale])).not.toBeNull();
+      expect(editWhyNote(why!)).toBe(note);
+      if (!why!.startsWith("scale ")) expect(editWhyNote(why!)).not.toBe(ZOOM_NOTE);
+    }
+    expect(editWhyNote("no-layout")).toBe(NOT_AVAILABLE_NOTE);
+  });
+
+  it("names a missing :has, not the zoom", () => {
+    vi.stubGlobal("CSS", { supports: () => false });
+    try {
+      const why = editWhyNot(base, "msedge", 1);
+      expect(why).toBe("no :has");
+      expect(editWhyNote(why!)).toBe("This window can't run editing on the page.");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("never judges the layout time while the mode runs", () => {
+    expect(editWhyNot({ ...base, layoutMs: 5000 }, "msedge", 1, false)).toBeNull();
+  });
+});

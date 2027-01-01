@@ -71,6 +71,19 @@ function readsHas(): boolean {
     : false;
 }
 
+/** Every reason `editWhyNot` gives; `editWhyNote` (why-note.ts) has a note for each. */
+export type EditWhy =
+  | "no-layout"
+  | "no-engine"
+  | "not-offered"
+  | "not-live"
+  | "unmerged"
+  | "no-hits"
+  | `pages ${number}`
+  | `slow ${number | "unknown"} ms`
+  | `scale ${number}`
+  | "no :has";
+
 /**
  * Why the mode may not be offered, or `null` when it may: the first condition
  * that fails, in the order below (`editOffered` is `editWhyNot(...) === null`).
@@ -87,7 +100,7 @@ export function editWhyNot(
    * slower re-layout does not end it (rule 7 judges the file, not one edit).
    */
   judgeTime = true,
-): string | null {
+): EditWhy | null {
   if (!pages) return "no-layout";
   if (engine === null) return "no-engine";
   if (!offeredTo(pages, engine)) return "not-offered";

@@ -26,15 +26,13 @@ import { problemPlace } from "../utils/pmd-pages-problem.js";
 import { attachPmdPages, type PmdPagesSession } from "../utils/pmd-pages-session.svelte.js";
 import { exportPmdPdf, type PmdPdfOutcome, pdfOutcomeText } from "../utils/pmd-pdf.js";
 import PmdPagesProblem from "./PmdPagesProblem.svelte";
-import { MAX_EDIT_PAGES, offeredTo } from "./pmd-page-edit/apply-layout.js";
+import { cssZoom, type EditEnd, editWhyNot, startPageEdit } from "./pmd-page-edit/mode.js";
 import {
-  cssZoom,
-  type EditEnd,
-  editWhyNot,
-  layoutTimeOffered,
-  pageCountOffered,
-  startPageEdit,
-} from "./pmd-page-edit/mode.js";
+  editWhyNote,
+  NOT_AVAILABLE_NOTE,
+  NOT_LIVE_NOTE,
+  TOO_LONG_NOTE,
+} from "./pmd-page-edit/why-note.js";
 import ScrollPill from "./ScrollPill.svelte";
 import { DRAGGING_CLASS } from "./scroll-pill-controller.js";
 
@@ -154,18 +152,15 @@ $effect(() => {
   return () => a.session.need(a.viewer, null);
 });
 
-const TOO_LONG_NOTE = `Editing on the page is available for documents of up to ${MAX_EDIT_PAGES} pages.`;
-const SLOW_NOTE = "This file takes too long to lay out for editing on the page.";
 /** How long a passing note (a deletion refused on a page still loading) stays. */
 const PASSING_NOTE_MS = 3000;
 
 function endNote(why: EditEnd): string {
   if (why.kind === "display")
     return "Editing on the page isn't available on this display: it draws letters at whole-pixel widths, so words can't be placed exactly.";
-  if (why.kind === "refused" && why.reason === "not-live")
-    return "Your edits can't be laid out on the page yet (unsaved changes from elsewhere, or a conflict), so it's back in the Text view.";
-  if (why.kind === "refused" && why.reason === "not-offered")
-    return "Editing on the page isn't available for this document now.";
+  if (why.kind === "refused" && why.reason === "not-live") return NOT_LIVE_NOTE;
+  // The mode maps a layout with no hits to "not-offered" (apply-layout.ts).
+  if (why.kind === "refused" && why.reason === "not-offered") return NOT_AVAILABLE_NOTE;
   if (why.kind === "refused" && why.reason === "too-long") return TOO_LONG_NOTE;
   if (why.kind === "refused" && why.reason === "too-many-words")
     return "This document has too many words for editing on the page.";
@@ -224,16 +219,8 @@ const editWhy = $derived(editWhyNot(known, engine, scale, timeJudgedFor !== docu
 const canEdit = $derived(editWhy === null);
 let editNote = $state("");
 $effect(() => {
-  if (mode === "edit" && !canEdit && known) {
-    editNote = !offeredTo(known, engine)
-      ? "Editing on the page isn't available for this document now."
-      : known.pages > MAX_EDIT_PAGES
-        ? TOO_LONG_NOTE
-        : !pageCountOffered(known)
-          ? "Editing on the page isn't available for this document now."
-          : timeJudgedFor !== documentId && !layoutTimeOffered(known)
-            ? SLOW_NOTE
-            : "Editing on the page isn't available at this zoom.";
+  if (mode === "edit" && editWhy !== null && known) {
+    editNote = editWhyNote(editWhy);
     setMode("text");
   } else if (mode === "edit" && !known && refusal && refusal !== "unavailable") {
     // A document reopened in the mode whose first answer is refused: no
