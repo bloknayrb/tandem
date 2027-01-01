@@ -176,14 +176,27 @@ function dropWords(
  * page looks at a few per box (the 20,000-run sample, under 100,000).
  */
 export const STRIP_BUDGET = 2_000_000;
+/**
+ * What `blockedOwners` may look at over a whole document, since the pages
+ * worker judges every page on every layout (the users wait for it, and it is
+ * in rule 7's layout time). Past it, a page's left-out blocks are left to the
+ * drawing: they can't be edited on the page, and nothing ends the mode.
+ */
+export const DOC_STRIP_BUDGET = 2 * STRIP_BUDGET;
 
-class Budget {
-  private left = STRIP_BUDGET;
+/** Lines and links looked at: a page's own limit, and a document's when it has one. */
+export class StripBudget {
+  constructor(
+    private left = STRIP_BUDGET,
+    private readonly whole?: StripBudget,
+  ) {}
   spend(n = 1): void {
     this.left -= n;
+    this.whole?.spend(n);
     if (this.left < 0) whole();
   }
 }
+type Budget = StripBudget;
 
 class Lines {
   readonly sorted: Line[];
@@ -351,8 +364,8 @@ function eachRect(
   marks: RecordMark[],
   owners: Line[],
   visit: (rect: RecordRect, link: RecordBox[], index: Lines, k: number) => void,
+  budget: Budget = new StripBudget(),
 ): void {
-  const budget = new Budget();
   const index = new Lines(owners, budget);
   const links = marks.filter((m) => m.kind === "link").sort((a, b) => a.y - b.y);
   const maxLinkH = links.reduce((m, l) => Math.max(m, l.h), 0);
@@ -409,9 +422,14 @@ function dropRects(
  * A window asking for fewer blocks later only turns some owners to `KEPT`,
  * which makes no rule fail that passed here (a rect shared by two of these
  * blocks names both). What only the drawn SVG can show (its line counts and
- * texts) is not known here and still draws the page whole.
+ * texts) is not known here and still draws the page whole. `doc`, the
+ * document's budget (`DOC_STRIP_BUDGET`), once spent names every block too.
  */
-export function blockedOwners(page: StripPage, left: Map<number, number>): Set<number> {
+export function blockedOwners(
+  page: StripPage,
+  left: Map<number, number>,
+  doc?: StripBudget,
+): Set<number> {
   const out = new Set<number>();
   if (left.size === 0) return out;
   const add = (owners: Iterable<number>): undefined => {
@@ -424,10 +442,15 @@ export function blockedOwners(page: StripPage, left: Map<number, number>): Set<n
       if (lines[i].owner !== KEPT && fill(run.colour) === null) out.add(lines[i].owner);
     });
     if (!page.marks) whole();
-    eachRect(page.marks, lines, (rect, link, index) => {
-      if (keepsRect(rect, link, index, add)) return;
-      if (fill(rect.colour) === null) add(ownersOf(rect, index.around(rect)));
-    });
+    eachRect(
+      page.marks,
+      lines,
+      (rect, link, index) => {
+        if (keepsRect(rect, link, index, add)) return;
+        if (fill(rect.colour) === null) add(ownersOf(rect, index.around(rect)));
+      },
+      new StripBudget(STRIP_BUDGET, doc),
+    );
   } catch (err) {
     // A page this can't judge withholds its own blocks only, as `stripPage`
     // draws only that page whole.

@@ -555,26 +555,21 @@ function layOutText(
   const paths = bodyPaths(parsed.ok ? bodyText(parsed.container) : "");
   let hits: HitRow[][] | null = null;
   let ranges: PageRanges | null = null;
-  // The mode's runs (and their strip check on every page) are read from the
-  // record here, but they are not the layout: rule 7's time leaves them out.
-  let runsMs = 0;
+  // The mode's runs (and their strip check on every page, bounded by
+  // DOC_STRIP_BUDGET) are read from the record here. The reply waits for them,
+  // so rule 7's time counts them (PR 3006 review 3).
   if (wantHits) {
     try {
       const record = layout.record();
       hits = pageHits(record, paths);
       ranges = pageRanges(record, paths, layout.info.pages);
-      const runsFrom = performance.now();
-      try {
-        onRecord?.(record, paths);
-      } finally {
-        runsMs = performance.now() - runsFrom;
-      }
+      onRecord?.(record, paths);
     } catch (err) {
       // The pages still draw: clicks on them just find nothing.
       if (!(err instanceof PmdEngineError) || err.kind === "trap") throw err;
     }
   }
-  const layoutMs = Math.round(performance.now() - startedAt - runsMs);
+  const layoutMs = Math.round(performance.now() - startedAt);
   keep(key, { layout, hits, paths, ...(fontsWanted ? { fonts: readFonts(parsed) } : {}) });
   const { hadLayout, replacedImages } = prepared;
   const laidOut = {
