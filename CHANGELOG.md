@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### What's New
 
-- Your AI gets all of the text you select, not just the first line or two
+- Select a few paragraphs, and your AI gets all of them, not just the first line or two
 - Saving a Markdown file keeps the line under a table's header, and no longer breaks tables with sized pictures or more kinds of `[[links]]`
 - A kept copy of unsaved edits to a `.pmd` comes back with its boxes and form fields
 - Tandem starts on the newest Linux versions
