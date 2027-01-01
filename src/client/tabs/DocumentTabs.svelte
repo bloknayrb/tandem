@@ -642,10 +642,8 @@ function abandonDrag() {
 }
 function onWindowKeyDown(e: KeyboardEvent) {
   if (e.key !== "Escape") return;
-  // clearDragState() nulls pointerId, so the real pointerup early-returns and
-  // never installs this — the trailing click reaches onswitch and the tab
-  // activates. Under A30 that reads as "I cancelled, it flew back, and then
-  // it switched anyway."
+  // clearDragState() nulls pointerId, so the real pointerup never installs this, and
+  // the click after it would switch to the tab that has just flown back.
   if (dragging) installClickSuppressor({ stillDown: true });
   abandonDrag();
 }
