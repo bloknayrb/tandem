@@ -7,6 +7,7 @@ import {
   cleanupFixtureDir,
   createFixtureDir,
   createImportedNotesFixture,
+  enableForcedColors,
   McpTestClient,
   nextFrames,
   openAnnotatePopup,
@@ -304,6 +305,20 @@ for (const [whose, sel] of Object.entries(PICKS)) {
     expect(got).toEqual({ inBar: true, clear: true, atEdge: 0 });
   });
 }
+
+test("with forced colors, Self and Claude keep the dots whose shape tells them apart", async ({
+  page,
+}) => {
+  await openSample();
+  await enableForcedColors(page);
+  await boot(page, "classic");
+  await selectTextStable(page.locator(".tiptap p").first());
+  await openAnnotatePopup(page);
+  await expect(page.locator(".selection-popup .audience-seg .composer-dest")).toHaveCount(2);
+  for (const dot of await page.locator(".selection-popup .audience-seg .composer-dest").all()) {
+    await expect(dot).toBeVisible();
+  }
+});
 
 /** The most the box may take up is the room selection-toolbar.ts keeps for it
     (held in toolbar-redesign.spec.ts); this is that it's drawn whole. */

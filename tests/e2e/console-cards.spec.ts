@@ -134,6 +134,7 @@ const look = (page: Page, id: string) =>
       ),
       word: css(".ach-badge-word")?.position,
       row: css(".aca-row")?.display,
+      underKeys: css(".aca-row")?.marginBottom,
       thread: css(".art-root")?.display,
       snippet: css('[data-testid^="annotation-snippet-"]')?.display,
       key: css(".aca-btn")?.borderTopLeftRadius,
@@ -186,6 +187,8 @@ for (const colors of ["classic", "slate"]) {
     }
     expect(full.band).not.toBe("rgba(0, 0, 0, 0)");
     expect(compact).toMatchObject({ row: "flex", key: full.key, keyCase: "uppercase" });
+    // Reply's place, which only the full card shows.
+    expect([full.underKeys, compact.underKeys]).toEqual(["30px", "0px"]);
     expect(clamped.row).toBe("none");
 
     // The other card is short now, and its text is a list run together on one line.

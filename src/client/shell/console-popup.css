@@ -249,10 +249,14 @@
 }
 /* The chosen one is lit, and says so to a screen reader (aria-pressed). Add's own
    name still gives its shortcut. */
-:root[data-theme="console"]
-  .selection-popup
-  :is(.audience-thumb, .audience-seg .composer-dest, .composer-kbd) {
+:root[data-theme="console"] .selection-popup :is(.audience-thumb, .composer-kbd) {
   display: none;
+}
+/* With forced colors the dots' shapes tell the two apart. */
+@media (forced-colors: none) {
+  :root[data-theme="console"] .selection-popup .audience-seg .composer-dest {
+    display: none;
+  }
 }
 :root[data-theme="console"] .selection-popup :is(.audience-seg, .composer-btn) {
   --popup-key: var(--tandem-lcars-bluegrey);

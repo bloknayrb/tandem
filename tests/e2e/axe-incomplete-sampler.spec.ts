@@ -208,6 +208,11 @@ test.describe("axe incomplete sampler — a background image behind a solid key"
     expect((await sample(page, null)).unresolvable).toEqual([]);
   });
 
+  test("so does a round one with room for its words", async ({ page }) => {
+    await page.setContent(at(STRIPES, "background: #ddd; border-radius: 99px; padding: 6px 16px"));
+    expect((await sample(page, null)).unresolvable).toEqual([]);
+  });
+
   for (const [what, frame, key] of [
     ["a see-through key", STRIPES, "background: rgba(255, 255, 255, 0.5)"],
     ["a faded key", STRIPES, "background: #ddd; opacity: 0.5"],
@@ -217,6 +222,12 @@ test.describe("axe incomplete sampler — a background image behind a solid key"
       "background: #ddd; width: 10px; overflow: visible; white-space: nowrap; text-align: left",
     ],
     ["a key with an image of its own", "", STRIPES],
+    [
+      "a round key whose words reach its corners",
+      STRIPES,
+      "background: #ddd; border: 0; border-radius: 99px; padding: 0 1px",
+    ],
+    ["a clipped key", STRIPES, "background: #ddd; clip-path: inset(50%)"],
   ]) {
     test(`${what} doesn't`, async ({ page }) => {
       await page.setContent(at(frame, key));

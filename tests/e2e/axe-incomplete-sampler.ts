@@ -209,14 +209,45 @@ export async function sampleIncompleteNodes(
         // Is an ancestor's background image under a flat, opaque fill that holds all
         // the text? Then it can't reach the glyphs: a solid key on a drawn frame.
         // Its filter, blend or mask still can, so those stay reasons.
+        // Round corners count: every corner of the text has to be inside them.
         const holdsText = (n: Element) => {
           const box = n.getBoundingClientRect();
-          return result.rects.every(
-            (r) =>
-              r.x >= box.left - 0.5 &&
-              r.x + r.width <= box.right + 0.5 &&
-              r.y >= box.top - 0.5 &&
-              r.y + r.height <= box.bottom + 0.5,
+          const ncs = getComputedStyle(n);
+          if (ncs.clipPath !== "none") return false;
+          const radius = (value: string) => {
+            const [x] = value.split(" ");
+            return x.endsWith("%")
+              ? (Number.parseFloat(x) / 100) * box.width
+              : Number.parseFloat(x);
+          };
+          const corners = [
+            [-1, -1, radius(ncs.borderTopLeftRadius)],
+            [1, -1, radius(ncs.borderTopRightRadius)],
+            [1, 1, radius(ncs.borderBottomRightRadius)],
+            [-1, 1, radius(ncs.borderBottomLeftRadius)],
+          ];
+          const r = corners.map((c) => c[2]);
+          // As CSS does, shrink them all until no two on a side overlap.
+          const fit = Math.min(
+            1,
+            box.width / (r[0] + r[1] || 1),
+            box.width / (r[2] + r[3] || 1),
+            box.height / (r[1] + r[2] || 1),
+            box.height / (r[3] + r[0] || 1),
+          );
+          const inside = (x: number, y: number) =>
+            x >= box.left - 0.5 &&
+            x <= box.right + 0.5 &&
+            y >= box.top - 0.5 &&
+            y <= box.bottom + 0.5 &&
+            corners.every(([sideX, sideY, full]) => {
+              const size = full * fit;
+              const dx = sideX * (x - (sideX < 0 ? box.left : box.right)) + size;
+              const dy = sideY * (y - (sideY < 0 ? box.top : box.bottom)) + size;
+              return dx <= 0 || dy <= 0 || Math.hypot(dx, dy) <= size + 0.5;
+            });
+          return result.rects.every((t) =>
+            [t.x, t.x + t.width].every((x) => [t.y, t.y + t.height].every((y) => inside(x, y))),
           );
         };
         const hiddenUnderFill = (n: Element) =>

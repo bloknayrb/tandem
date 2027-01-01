@@ -2137,8 +2137,14 @@
   border: 0;
   border-radius: 0 !important;
 }
-:root[data-theme="console"] .console-card :is(.ach-dot, .aca-dest) {
+:root[data-theme="console"] .console-card .ach-dot {
   display: none;
+}
+/* With forced colors its shape tells Claude's key from the others. */
+@media (forced-colors: none) {
+  :root[data-theme="console"] .console-card .aca-dest {
+    display: none;
+  }
 }
 :root[data-theme="console"] .console-card :is(.art-root, .card-form) textarea {
   background: var(--tandem-surface-muted) !important;
@@ -2197,6 +2203,7 @@
     }
     :root[data-theme="console"] .console-card .ach-edited::after {
       content: "*";
+      content: "*" / "";
       font-size: 14px;
     }
   }
@@ -2260,9 +2267,10 @@
   flex-wrap: nowrap;
   gap: 4px;
 }
-/* Reply is the last key, in a part of the card of its own. */
+/* Reply is the last key, in a part of the card of its own. The short forms keep
+   it in the page but hide it. */
 :root[data-theme="console"]
-  .console-card:has(> .art-root > .art-reply)
+  .console-card[data-density="full"]:has(> .art-root > .art-reply)
   > :is(.aca-row, .aca-undo-row, .aca-standalone) {
   margin-bottom: 30px !important;
 }
