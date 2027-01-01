@@ -205,7 +205,7 @@ $effect(() => {
 });
 // While editing on the page, the last good answer stands when the session
 // drops one (a refusal mid-typing) or gives one that waiting clears (not live,
-// unmerged): the mode asks for its own layout and retries its own refusals,
+// no hits, no pages): the mode asks for its own layout and retries its own refusals,
 // so it, not this view, decides when to give up. A document reopened in the
 // mode has no good answer to keep yet and no mode running to retry, so a
 // passing first answer ends it with its note (below), as any first refusal does.

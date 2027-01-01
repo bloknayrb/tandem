@@ -47,7 +47,7 @@ describe("editOffered", () => {
 
   it("offers no button for a layout applyPageLayout would refuse for good", () => {
     expect(editOffered({ ...base, live: false }, "msedge", 1)).toBe(false);
-    expect(editOffered({ ...base, unmerged: true }, "msedge", 1)).toBe(false);
+    expect(editOffered({ ...base, live: false, unmerged: true }, "msedge", 1)).toBe(false);
     expect(editOffered({ ...base, hits: false }, "msedge", 1)).toBe(false);
     expect(editOffered({ ...base, editOnPages: [] }, "msedge", 1)).toBe(false);
   });
@@ -71,7 +71,7 @@ describe("editWhyNot", () => {
       [base, null, "no-engine"],
       [{ ...base, editOnPages: [] }, "msedge", "not-offered"],
       [{ ...base, live: false }, "msedge", "not-live"],
-      [{ ...base, unmerged: true }, "msedge", "unmerged"],
+      [{ ...base, live: false, unmerged: true }, "msedge", "unmerged"],
       [{ ...base, hits: false }, "msedge", "no-hits"],
       [{ ...base, pages: 0 }, "msedge", "pages 0"],
       [{ ...base, pages: MAX_EDIT_PAGES + 1 }, "msedge", `pages ${MAX_EDIT_PAGES + 1}`],
@@ -86,7 +86,9 @@ describe("editWhyNot", () => {
     // The saved file's count waits behind a reason that the answer isn't the
     // editor's text, as applyPageLayout orders them.
     expect(editWhyNot({ ...base, live: false, pages: 500 }, "msedge", 1)).toBe("not-live");
-    expect(editWhyNot({ ...base, unmerged: true, layoutMs: 9000 }, "msedge", 1)).toBe("unmerged");
+    expect(editWhyNot({ ...base, live: false, unmerged: true, layoutMs: 9000 }, "msedge", 1)).toBe(
+      "unmerged",
+    );
     // Once the mode runs, the layout time does not count.
     expect(editWhyNot({ ...base, layoutMs: 1200 }, "msedge", 1, false)).toBeNull();
     expect(editWhyNot(base, "msedge", 1.23)).toBe("scale 1.23");

@@ -13,6 +13,7 @@
 import type { Editor } from "@tiptap/core";
 import type { Node as PmNode } from "@tiptap/pm/model";
 import * as Y from "yjs";
+import { Y_MAP_DOCUMENT_META, Y_MAP_EXTERNAL_CONFLICT } from "../../../shared/constants.js";
 import type { PmdPagesEngine } from "../../../shared/pmd/edit-on-pages.js";
 import {
   familyFor,
@@ -108,6 +109,9 @@ async function livePages(
   // merge): never waited out, so it ends the mode at once (PR 3005 review 5).
   if (pages.unmerged) return "conflict";
   if (!pages.live) return "not-live";
+  // Under an external conflict the server answers live but with no hits
+  // (mergeLive): the flag, not the missing hits, names it (PR 3005 review 6).
+  if (ydoc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_EXTERNAL_CONFLICT)) return "conflict";
   // No hit data: nothing to pair words against, for this layout.
   if (!pages.hits) return "no-hits";
   return pages;

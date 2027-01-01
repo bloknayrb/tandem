@@ -10,7 +10,11 @@ import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensi
 import type { PageTrouble } from "../../../src/client/editor/pmd-page-edit/page-images";
 import type { PageEditOptions } from "../../../src/client/editor/pmd-page-edit/plugin";
 import { type PageEditMeta, pmdPageEditKey } from "../../../src/client/editor/pmd-page-edit/plugin";
-import { Y_MAP_DOCUMENT_META, Y_MAP_EXTERNAL_CONFLICT } from "../../../src/shared/constants";
+import {
+  Y_MAP_DOCUMENT_META,
+  Y_MAP_EXTERNAL_CONFLICT,
+  Y_MAP_SAVED_AT_VERSION,
+} from "../../../src/shared/constants";
 
 const seen: { opts: PageEditOptions | null } = { opts: null };
 const applied = vi.fn(async () => ({ kind: "applied" }) as const);
@@ -108,6 +112,10 @@ describe("the mode and its page drawings", () => {
   it("a change to the document's meta asks for a layout, and none once ended", async () => {
     const a = await started();
     const calls = applied.mock.calls.length;
+    // A save's own meta writes are no reason (review 6).
+    a.ydoc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_SAVED_AT_VERSION, 3);
+    await vi.advanceTimersByTimeAsync(RELAYOUT_AFTER_MS);
+    expect(applied.mock.calls.length).toBe(calls);
     a.ydoc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_EXTERNAL_CONFLICT, true);
     await vi.advanceTimersByTimeAsync(RELAYOUT_AFTER_MS);
     expect(applied.mock.calls.length).toBe(calls + 1);

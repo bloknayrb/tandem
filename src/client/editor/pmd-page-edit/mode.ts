@@ -9,7 +9,7 @@ import type { Editor } from "@tiptap/core";
 import type { Transaction } from "@tiptap/pm/state";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import type * as Y from "yjs";
-import { Y_MAP_DOCUMENT_META } from "../../../shared/constants.js";
+import { Y_MAP_DOCUMENT_META, Y_MAP_EXTERNAL_CONFLICT } from "../../../shared/constants.js";
 import type { PmdPagesEngine } from "../../../shared/pmd/edit-on-pages.js";
 import { editScaleChecked } from "../../../shared/pmd/edit-scales.js";
 import type { PmdPages } from "../../utils/pmd-pages.js";
@@ -122,8 +122,9 @@ export function editWhyNot(
   // What applyPageLayout refuses first, in its order: no button for a layout
   // the mode would end on at once. Before the page count and the time, which
   // describe the saved file, not the editor's text, while these hold.
-  if (!pages.live) return "not-live";
+  // Unmerged first: the server sends it with live false (PR 3005 review 6).
   if (pages.unmerged) return "unmerged";
+  if (!pages.live) return "not-live";
   if (!pages.hits) return "no-hits";
   if (!pageCountOffered(pages)) return `pages ${pages.pages}`;
   if (judgeTime && !layoutTimeOffered(pages)) return `slow ${pages.layoutMs ?? "unknown"} ms`;
@@ -191,8 +192,11 @@ export function startPageEdit(
   // update follows, so the mode asks for a layout itself, and the Pages view,
   // which keeps its last good answer meanwhile, is not left holding it
   // (PR 3005 review 5). Debounced with the edits' own re-layout.
+  // Only the conflict flag: a save's dirty and saved-at writes are no reason.
   const meta = ydoc.getMap(Y_MAP_DOCUMENT_META);
-  const onMeta = () => onUpdate();
+  const onMeta = (event: Y.YMapEvent<unknown>) => {
+    if (event.keysChanged.has(Y_MAP_EXTERNAL_CONFLICT)) onUpdate();
+  };
   const end = (why: EditEnd | null) => {
     if (!live) return;
     live = false;
@@ -304,7 +308,7 @@ export function startPageEdit(
         else if (res.kind === "busy" && live && ++busyRuns <= MAX_BUSY) onUpdate();
         // Too busy for ~30 s (a long composition, overtaken face syncs): the
         // pages are not available, not undrawable (PR 3005 review 5).
-        else if (res.kind === "busy" && live) end({ kind: "pages-unavailable" });
+        else if (res.kind === "busy" && live) endSoon({ kind: "pages-unavailable" });
         if (res.kind !== "busy") busyRuns = 0;
         if (res.kind === "applied") {
           staleRuns = 0;
@@ -328,8 +332,9 @@ export function startPageEdit(
     const waits = TRANSIENT.has(reason) && (onScreen || !ONCE_SHOWN.has(reason));
     if (waits && ++staleRuns <= MAX_STALE) onUpdate();
     // A server too busy to send drawings is not a page that can't be drawn.
-    else if (reason === "pages-busy") end({ kind: "pages-unavailable" });
-    else end({ kind: "refused", reason });
+    // Never mid-composition, which would lose the composed text (endSoon).
+    else if (reason === "pages-busy") endSoon({ kind: "pages-unavailable" });
+    else endSoon({ kind: "refused", reason });
   }
   function onUpdate(): void {
     if (timer) clearTimeout(timer);

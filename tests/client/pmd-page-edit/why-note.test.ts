@@ -37,7 +37,7 @@ describe("editWhyNote", () => {
       [base, null, 1, WINDOW_NOTE],
       [{ ...base, editOnPages: [] }, "msedge", 1, NOT_AVAILABLE_NOTE],
       [{ ...base, live: false }, "msedge", 1, NOT_LIVE_NOTE],
-      [{ ...base, unmerged: true }, "msedge", 1, NOT_LIVE_NOTE],
+      [{ ...base, live: false, unmerged: true }, "msedge", 1, NOT_LIVE_NOTE],
       [{ ...base, hits: false }, "msedge", 1, NO_HITS_NOTE],
       [{ ...base, pages: 0 }, "msedge", 1, NOT_AVAILABLE_NOTE],
       [{ ...base, pages: MAX_EDIT_PAGES + 1 }, "msedge", 1, TOO_LONG_NOTE],
@@ -66,7 +66,7 @@ describe("editWhyNote", () => {
   });
 
   it("doesn't blame the file while the answer isn't the editor's text", () => {
-    const why = editWhyNot({ ...base, pages: 500, unmerged: true }, "msedge", 1);
+    const why = editWhyNot({ ...base, live: false, pages: 500, unmerged: true }, "msedge", 1);
     expect(editWhyNote(why!)).toBe(NOT_LIVE_NOTE);
   });
 
