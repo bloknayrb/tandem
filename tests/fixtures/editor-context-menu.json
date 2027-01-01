@@ -1,11 +1,17 @@
 [
   {
-    "type": "edit",
-    "command": "undo"
+    "type": "item",
+    "id": "ctx:undo",
+    "label": "Undo",
+    "enabled": true,
+    "accelerator": "CmdOrCtrl+Z"
   },
   {
-    "type": "edit",
-    "command": "redo"
+    "type": "item",
+    "id": "ctx:redo",
+    "label": "Redo",
+    "enabled": true,
+    "accelerator": "CmdOrCtrl+Y"
   },
   {
     "type": "separator"
@@ -33,8 +39,11 @@
     "type": "separator"
   },
   {
-    "type": "edit",
-    "command": "selectAll"
+    "type": "item",
+    "id": "ctx:selectAll",
+    "label": "Select All",
+    "enabled": true,
+    "accelerator": "CmdOrCtrl+A"
   },
   {
     "type": "separator"

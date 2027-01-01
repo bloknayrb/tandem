@@ -31,6 +31,7 @@ import {
   classifyFailure,
   createLocalModelCollaborator,
   RUN_FAILURE_TEXT,
+  SELECTION_TEXT_CAP,
   UNUSABLE_NOTICE,
 } from "../../../src/server/local-model/collaborator.js";
 import type { LocalModelConfig } from "../../../src/server/local-model/config.js";
@@ -284,7 +285,7 @@ describe("collaborator — dispatch", () => {
     expect(seenTask).toContain('The user has selected: "Hello"');
   });
 
-  it("truncates selection text to SELECTION_TEXT_CAP before embedding in the prompt", async () => {
+  it("passes several paragraphs whole, and cuts a selection at SELECTION_TEXT_CAP before embedding in the prompt", async () => {
     setupDoc("doc-selcap", "Hello world");
     let seenTask = "";
     const collab = createLocalModelCollaborator(
@@ -295,7 +296,14 @@ describe("collaborator — dispatch", () => {
         },
       }),
     );
-    const longSel = "x".repeat(600);
+    const paragraphs = Array.from({ length: 5 }, (_, i) => `${i}`.repeat(600)).join("\n");
+    collab.onEvent(
+      chatEvent("Shorten", { documentId: "doc-selcap", selection: { selectedText: paragraphs } }),
+    );
+    await drain(collab);
+    expect(seenTask).toContain(`The user has selected: "${paragraphs}"`);
+
+    const longSel = "x".repeat(SELECTION_TEXT_CAP + 100);
     collab.onEvent(
       chatEvent("Summarize", {
         documentId: "doc-selcap",
@@ -308,8 +316,7 @@ describe("collaborator — dispatch", () => {
     // The embedded selection must not exceed the cap + the "..." suffix
     const match = seenTask.match(/The user has selected: "([^"]*)"/);
     expect(match).not.toBeNull();
-    expect(match![1].length).toBeLessThanOrEqual(503); // 500 chars + "..."
-    expect(seenTask).not.toContain("x".repeat(600)); // raw oversized text never reaches the prompt
+    expect(match![1]).toHaveLength(SELECTION_TEXT_CAP); // the "..." included
   });
 
   it("answers in Solo mode, in the chat tier, with editing switched on (#1123 R3.1)", async () => {

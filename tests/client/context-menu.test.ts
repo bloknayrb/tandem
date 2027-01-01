@@ -197,6 +197,25 @@ async function run(
 }
 
 describe("dispatchContextAction", () => {
+  it("undoes and redoes with the editor's own history, never in a read-only or closed document", async () => {
+    for (const command of ["undo", "redo"] as const) {
+      const { chainCalls } = await run(`ctx:${command}`);
+      expect(chainCalls).toEqual(["focus", command]);
+      for (const editorOptions of [{ editable: false }, { destroyed: true }]) {
+        const refused = await run(`ctx:${command}`, {}, editorOptions);
+        expect(refused.chainCalls).toEqual([]);
+      }
+    }
+  });
+
+  it("selects everything in a read-only document too, and in no closed one", async () => {
+    expect((await run("ctx:selectAll", {}, { editable: false })).chainCalls).toEqual([
+      "focus",
+      "selectAll",
+    ]);
+    expect((await run("ctx:selectAll", {}, { destroyed: true })).chainCalls).toEqual([]);
+  });
+
   it("leaves the table alone once the document is read-only or closed (#1370)", async () => {
     for (const editorOptions of [{ editable: false }, { destroyed: true }]) {
       expect((await run("ctx:table:deleteTable", {}, editorOptions)).chainCalls).toEqual([]);

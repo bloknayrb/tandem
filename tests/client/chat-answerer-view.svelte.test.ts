@@ -49,6 +49,7 @@ function initial() {
     sentLocal: new Set<string>() as ReadonlySet<string>,
     // The window.
     held: false,
+    heldKnown: true,
     aiOff: false,
     activeTabId: "doc-1" as string | null,
     bootstrapYdoc: null as Y.Doc | null,
@@ -101,6 +102,9 @@ function setup(over: Partial<ReturnType<typeof initial>> = {}) {
           get launcherHeldForLocalModel() {
             return s.held;
           },
+          get launcherHeldKnown() {
+            return s.heldKnown;
+          },
         },
         aiOff: () => s.aiOff,
         activeOwnerFields: () => undefined,
@@ -144,6 +148,21 @@ describe("the local period", () => {
     expect(view.localPeriodNow).toBe(true);
     s.status = "failed";
     expect(view.localPeriodNow).toBe(true);
+  });
+});
+
+describe("the local period, or not known", () => {
+  it("is null only while neither the read nor the launcher poll answers", () => {
+    const { s, view } = setup({ status: "failed", held: true });
+    expect(view.localPeriodKnown).toBe(true);
+    // A page that may not read who answers: the poll alone says it was switched back.
+    s.held = false;
+    expect(view.localPeriodKnown).toBe(false);
+    s.heldKnown = false;
+    expect(view.localPeriodKnown).toBeNull();
+    s.status = "known";
+    s.answerer = "local";
+    expect(view.localPeriodKnown).toBe(true);
   });
 });
 

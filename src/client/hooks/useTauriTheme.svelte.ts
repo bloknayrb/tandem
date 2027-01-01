@@ -850,8 +850,8 @@ function pushNativeTheme(pref: ThemePreference, viaRetry: boolean, bypassDedupe 
       // of any kind: `getInvoke()` never caches a rejection, so a failed
       // `import("@tauri-apps/api/core")` or a renamed command rejects all four rungs
       // on EVERY platform — Linux included, where `set_native_theme` resolves to a
-      // no-op action by design (#1363). Naming menus here would assert a degradation
-      // that on Linux is the permanent designed state. The menus sentence belongs
+      // no-op for now (#1363). Naming menus here would assert a degradation
+      // that on Linux is the usual state. The menus sentence belongs
       // only where `applied` is available, i.e. the resolved `.then` above.
       //
       // Raised at exhaustion rather than on the first rejection because the ladder

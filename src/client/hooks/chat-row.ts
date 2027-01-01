@@ -28,7 +28,7 @@ export function writeUserChat(
     text,
     timestamp,
     ...(documentId ? { documentId } : {}),
-    ...(anchor ? { anchor } : {}),
+    ...(anchor ? { anchor } : { noQuote: true as const }),
     read: false,
   };
   const fileName = safeFileName(documentName);

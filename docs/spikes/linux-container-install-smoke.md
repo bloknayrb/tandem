@@ -30,6 +30,8 @@ performance, accessibility. Those stay VM- or hardware-gated.
 
 ### Finding: shipped Linux packages omit the `libxdo` runtime dependency
 
+> Since Tauri 2.13 the app no longer links `libxdo` at all, and the packages no longer declare it.
+
 **`tandem-desktop` links `libxdo.so.3`, and neither the `.deb` nor the `.rpm`
 declares it. The installed app is dead on arrival on both — verified on Fedora
 39 and Ubuntu 22.04.** Install succeeds, and then the binary refuses to start:

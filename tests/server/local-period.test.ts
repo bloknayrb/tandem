@@ -326,6 +326,30 @@ const TAKE_BACK_SCHEMA_CHANGES: ReadonlyArray<readonly [string, string]> = [
 ];
 
 /**
+ * A long selection reaches the AI whole (2027-01-01), flag on or off: both texts
+ * say where a cut is and how to read past it, and `activity` gains
+ * `selectionRange`.
+ */
+const WHOLE_SELECTION_SCHEMA_CHANGES: ReadonlyArray<readonly [string, string]> = [
+  [
+    "Text selection the user attached to this message",
+    "Text the user selected and attached to this message: that text is what the message is about. A `textSnapshot` ending in `...` may have been cut (at 10,000 characters): tandem_getContext with this `from` and `to` and the message's `documentId` returns all of it as `selection`, unless the document changed since, so check that it starts the same",
+  ],
+  [
+    "or chat anchor (≤100 chars). While",
+    "or chat anchor, cut with a closing `...` past 4,000 characters (`selectionRange` has all of it). While",
+  ],
+  [
+    '"selectionAt": {',
+    '"selectionRange": {"anyOf": [{"type": "object", "properties": {"from": {"type": "number"}, "to": {"type": "number"}}, "required": ["from", "to"], "additionalProperties": false}, {"type": "null"}], "description": "Where the whole of that selection is, in flat text offsets, for tandem_getContext; null exactly when selectedText is null"},\n        "selectionAt": {',
+  ],
+  [
+    '"selectedText",\n        "selectionAt"',
+    '"selectedText",\n        "selectionRange",\n        "selectionAt"',
+  ],
+];
+
+/**
  * #2358 PR 3b-2b4c's change to the flag-on schema: one new cause word, a
  * terminal's loss to Tandem's Claude, in the enum and in the cause
  * description.
@@ -1520,7 +1544,7 @@ describe("before the answerer is primed", () => {
       // ed035a8 (master after #2423), before the local-period field, dumped once with ownership off and once on. Which
       // one applies is read from the schema itself, never from the flag (only
       // ownership-anchor.test.ts may key on it). Flag off it must equal master's
-      // bytes; flag on it is master's bytes with exactly #2358's chat owners PR's
+      // bytes but for the whole-selection changes; flag on also #2358's chat owners PR's
       // changes applied (a new cause word, and three reworded descriptions),
       // spelled out here so any other difference fails.
       const isOwnership = Object.hasOwn(schema.properties ?? {}, "ownership");
@@ -1531,17 +1555,18 @@ describe("before the answerer is primed", () => {
         path.join(process.cwd(), "tests/fixtures/local-period", frozen),
         "utf8",
       );
-      if (isOwnership) {
-        for (const [before, after] of [
-          ...CHAT_OWNERS_SCHEMA_CHANGES,
-          ...POSTS_SCHEMA_CHANGES,
-          ...TAKE_BACK_SCHEMA_CHANGES,
-          ...TAKE_BACK_CAUSE_SCHEMA_CHANGES,
-          ...RELEASE_ASSIGN_CAUSE_SCHEMA_CHANGES,
-        ]) {
-          expect(masterText.split(before), `master carries: ${before}`).toHaveLength(2);
-          masterText = masterText.replace(before, after);
-        }
+      const changes = isOwnership
+        ? [
+            ...CHAT_OWNERS_SCHEMA_CHANGES,
+            ...POSTS_SCHEMA_CHANGES,
+            ...TAKE_BACK_SCHEMA_CHANGES,
+            ...TAKE_BACK_CAUSE_SCHEMA_CHANGES,
+            ...RELEASE_ASSIGN_CAUSE_SCHEMA_CHANGES,
+          ]
+        : [];
+      for (const [before, after] of [...changes, ...WHOLE_SELECTION_SCHEMA_CHANGES]) {
+        expect(masterText.split(before), `master carries: ${before}`).toHaveLength(2);
+        masterText = masterText.replace(before, after);
       }
       expect(schema).toEqual(JSON.parse(masterText));
     } finally {

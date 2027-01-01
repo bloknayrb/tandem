@@ -21,14 +21,19 @@ import type { ContextMenuActionId } from "./types";
 // pure-`.ts` tsc program — so we intersect them onto the chain here rather than
 // pulling the extensions in at runtime. `.focus()` is applied in the helper.
 type CtxChain = ReturnType<Editor["chain"]> &
-  Record<TableCommand, () => CtxChain> & {
+  Record<EditorCommand, () => CtxChain> & {
     extendMarkRange: (markName: string) => CtxChain;
     unsetLink: () => CtxChain;
   };
 
-type TableActionId = Extract<ContextMenuActionId, `ctx:table:${string}`>;
-
-const TABLE_COMMANDS = {
+/**
+ * The items that run one editor command. Undo, redo and select all are the
+ * editor's own, as their keys run them, and never the webview's.
+ */
+const EDITOR_COMMANDS = {
+  "ctx:undo": "undo",
+  "ctx:redo": "redo",
+  "ctx:selectAll": "selectAll", // selection-ok: user command
   "ctx:table:insertRowAbove": "addRowBefore",
   "ctx:table:insertRowBelow": "addRowAfter",
   "ctx:table:insertColLeft": "addColumnBefore",
@@ -38,11 +43,21 @@ const TABLE_COMMANDS = {
   "ctx:table:mergeCells": "mergeCells",
   "ctx:table:splitCell": "splitCell",
   "ctx:table:deleteTable": "deleteTable",
-} as const satisfies Record<TableActionId, string>;
-type TableCommand = (typeof TABLE_COMMANDS)[TableActionId];
+} as const satisfies Record<EditorActionId, string>;
+type EditorActionId = Extract<
+  ContextMenuActionId,
+  "ctx:undo" | "ctx:redo" | "ctx:selectAll" | `ctx:table:${string}`
+>;
+type EditorCommand = (typeof EDITOR_COMMANDS)[EditorActionId];
 
-function isTableAction(id: ContextMenuActionId): id is TableActionId {
-  return id.startsWith("ctx:table:");
+function isEditorAction(id: ContextMenuActionId): id is EditorActionId {
+  return id in EDITOR_COMMANDS;
+}
+
+/** The menu can be held open while the document closes or turns read-only. */
+function runEditorAction(id: EditorActionId, editor: Editor): void {
+  if (editor.isDestroyed || !(editor.isEditable || id === "ctx:selectAll")) return;
+  ctxChain(editor)[EDITOR_COMMANDS[id]]().run();
 }
 
 function ctxChain(editor: Editor): CtxChain {
@@ -78,8 +93,8 @@ export interface DispatchDeps {
  * Ask-AI items, and annotating a read-only document is the point of opening one
  * (decision 2, #1798 — `.html` now opens read-only precisely so it can be read
  * and annotated rather than silently edited). `isEditable` stays on the arms
- * that actually mutate the document: `ctx:pastePlain`, `ctx:link:edit` and
- * `ctx:link:remove` each carry their own check.
+ * that actually mutate the document: undo, redo, `ctx:pastePlain`,
+ * `ctx:link:edit` and `ctx:link:remove` each carry their own check.
  */
 function hasLiveSelection(editor: Editor): boolean {
   return !editor.isDestroyed && !editor.state.selection.empty;
@@ -163,11 +178,7 @@ export async function dispatchContextAction(
     return;
   }
 
-  if (isTableAction(id)) {
-    // The menu can be held open while the document closes or turns read-only.
-    if (!editor.isDestroyed && editor.isEditable) ctxChain(editor)[TABLE_COMMANDS[id]]().run();
-    return;
-  }
+  if (isEditorAction(id)) return runEditorAction(id, editor);
 
   switch (id) {
     case "ctx:pastePlain":

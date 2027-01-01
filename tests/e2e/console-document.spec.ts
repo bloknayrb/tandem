@@ -294,7 +294,7 @@ for (const colors of COLOR_SETS) {
 
     for (const width of [200, 288, 420]) {
       const bad = await page.getByTestId("chat-panel").evaluate((panel, w) => {
-        panel.style.cssText += `;width:${w}px;max-width:none;flex:none`;
+        panel.style.cssText += `;width:${w}px;height:600px;max-width:none;flex:none`;
         const row = panel.querySelector(".chat-head-row") as HTMLElement;
         // A long first key too, which makes the row wrap in a narrow panel.
         if (!row.querySelector(".long")) {
@@ -322,8 +322,15 @@ for (const colors of COLOR_SETS) {
       expect(bad, `${width}px`).toEqual([]);
     }
 
-    await page.setViewportSize({ width: 1440, height: 560 });
-    await expect(head).toBeHidden();
+    for (const [height, shown] of [
+      [360, true],
+      [359, false],
+    ] as const) {
+      await page
+        .getByTestId("chat-panel")
+        .evaluate((panel, h) => void (panel.style.height = `${h}px`), height);
+      await expect(head).toBeVisible({ visible: shown });
+    }
   });
 }
 
