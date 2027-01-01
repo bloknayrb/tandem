@@ -23,6 +23,7 @@ let { label, children }: { label?: string; children: Snippet } = $props();
 
 <style>
   .rail-tabs-row {
+    container: rail-tabs / inline-size;
     display: flex;
     align-items: center;
     gap: var(--tandem-space-2);
