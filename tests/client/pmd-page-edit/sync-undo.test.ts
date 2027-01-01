@@ -161,4 +161,22 @@ describe("undo of Enter (a y-sync replace)", () => {
     // keeps its own letters, the last one included.
     expect(runTexts(e, prefix)).toEqual(["alpha betaX ", "gamma delta"]);
   });
+
+  it("moves a lone block's runs by its start when the change runs past it", () => {
+    // PR 3025 review 4, finding 1: top|A|end becomes top|end|A', so the one
+    // changed range spans both blocks. Through it, A's runs would land on
+    // "end"; by its start, they stay on A's letters.
+    const e = setup("<p>top</p><p>alpha beta gamma delta</p><p>end</p>");
+    const st0 = pmdPageEditKey.getState(e.state)!;
+    const p1 = topBlocks(e.state.doc)[1].pos;
+    const prefix = [...st0.flowing].find(([, p]) => p === p1)![0];
+    const json = e.state.doc.toJSON();
+    json.content[1].content[0].text = "alpha beta gamma deltaX";
+    json.content = [json.content[0], json.content[2], json.content[1]];
+    const next = e.schema.nodeFromJSON(json);
+    e.view.dispatch(
+      e.state.tr.replaceWith(0, e.state.doc.content.size, next.content).setMeta(ySyncPluginKey, {}),
+    );
+    expect(runTexts(e, prefix)).toEqual(["alpha beta ", "gamma delta"]);
+  });
 });
