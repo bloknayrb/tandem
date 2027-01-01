@@ -83,13 +83,21 @@ async function started(instance = 7) {
 }
 
 describe("the mode and its page drawings", () => {
-  it("a page that cannot be drawn exactly ends the mode; a conflict says not live", async () => {
+  it("a page that cannot be drawn exactly ends the mode; a conflict ends it at once", async () => {
     const a = await started();
     await a.trouble("refused");
     expect(a.ends).toEqual([{ kind: "failed" }]);
     const b = await started();
     await b.trouble("conflict");
-    expect(b.ends).toEqual([{ kind: "refused", reason: "not-live" }]);
+    expect(b.ends).toEqual([{ kind: "refused", reason: "conflict" }]);
+  });
+
+  it("a conflict found while a layout loads ends the mode at once, never asked again (rule 1)", async () => {
+    applied.mockImplementation(async () => ({ kind: "refused", reason: "conflict" }) as never);
+    const a = await started();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applied.mock.calls.length).toBe(1);
+    expect(a.ends).toEqual([{ kind: "refused", reason: "conflict" }]);
   });
 
   it("a click on a collapsed block, or a layout collapsing the caret's block, opens the Text view there", async () => {
@@ -132,18 +140,36 @@ describe("the mode and its page drawings", () => {
   });
 
   // The Pages view keeps its last good answer for these (`waitClears`), so the
-  // mode must really ask again, not end on the first (PR 3005 review 3).
+  // mode must really ask again, not end on the first (PR 3005 review 3), once
+  // a layout of its own is on screen (review 4).
   it.each(["not-live", "no-hits", "no-pages"] as const)(
-    "a %s refusal is asked again after the quiet time, then ends with its reason",
+    "a %s refusal after a layout is asked again after the quiet time, then ends with its reason",
     async (reason) => {
-      applied.mockImplementation(async () => ({ kind: "refused", reason }) as never);
       const a = await started();
+      expect(applied.mock.calls.length).toBe(1);
+      applied.mockClear();
+      applied.mockImplementation(async () => ({ kind: "refused", reason }) as never);
+      // A page's drawing failing once asks for a re-layout after the quiet time.
+      await a.trouble("transient");
+      await vi.advanceTimersByTimeAsync(1600);
+      expect(applied.mock.calls.length).toBe(1);
+      expect(a.ends).toEqual([]);
       await vi.advanceTimersByTimeAsync(1600);
       expect(a.ends).toEqual([]);
       expect(applied.mock.calls.length).toBe(2);
       await vi.advanceTimersByTimeAsync(60_000);
-      // The first ask and MAX_STALE (5) more.
+      // The first refusal and MAX_STALE (5) more.
       expect(applied.mock.calls.length).toBe(6);
+      expect(a.ends).toEqual([{ kind: "refused", reason }]);
+    },
+  );
+
+  it.each(["not-live", "no-hits"] as const)(
+    "a %s refusal before any layout is on screen ends the mode at once",
+    async (reason) => {
+      applied.mockImplementation(async () => ({ kind: "refused", reason }) as never);
+      const a = await started();
+      expect(applied.mock.calls.length).toBe(1);
       expect(a.ends).toEqual([{ kind: "refused", reason }]);
     },
   );
