@@ -635,7 +635,7 @@ describe("SourceView exact-document commands", () => {
           "# From the file\n",
         ),
       );
-      expect(onDraftChange).toHaveBeenCalledWith("draft-doc", null);
+      expect(onDraftChange).toHaveBeenCalledWith("draft-doc", null, MINE);
       expect(queryByTestId("source-view-kept")).toBeNull();
 
       await commands.current!.exit();

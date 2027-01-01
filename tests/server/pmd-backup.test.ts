@@ -8,7 +8,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { Root, RootContent } from "mdast";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { openFromDisk } from "../../src/server/documents/open.js";
 import { restoreDocumentFromBackup } from "../../src/server/documents/reload-family.js";
@@ -17,7 +17,7 @@ import { loadMarkdown, pmdBackupText, saveMarkdown } from "../../src/server/file
 import { mdastToYDoc, yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js";
 import { backupAsPmd } from "../../src/server/file-io/pmd/backup.js";
 import { loadPmd } from "../../src/server/file-io/pmd/file.js";
-import { saveDocumentToDisk } from "../../src/server/mcp/document-service.js";
+import { closeDocumentById, saveDocumentToDisk } from "../../src/server/mcp/document-service.js";
 import { resolveAppDataDir } from "../../src/server/platform.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import { withBrowser, withInternal } from "../../src/shared/origins.js";
@@ -275,10 +275,17 @@ describe("a .pmd's unsaved-edits backup", () => {
 });
 
 describe("restoring it into the open document", () => {
+  const cleanups: (() => Promise<unknown>)[] = [];
+  afterEach(async () => {
+    for (const undo of cleanups.splice(0).reverse()) await undo();
+  });
   const opened = async (body: string) => {
-    const file = path.join(await fs.mkdtemp(path.join(os.tmpdir(), "pmd-backup-")), "a.pmd");
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "pmd-backup-"));
+    cleanups.push(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 3 }));
+    const file = path.join(dir, "a.pmd");
     await fs.writeFile(file, fileOf(body).replace("%PMD:end\n", "%PMD:form\nwho: Ann\n%PMD:end\n"));
     const { documentId: id } = await openFromDisk(file);
+    cleanups.push(() => closeDocumentById(id));
     const doc = getOrCreateDocument(id);
     return { file, id, doc, fragment: doc.getXmlFragment("default") };
   };

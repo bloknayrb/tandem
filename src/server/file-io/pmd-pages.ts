@@ -17,7 +17,9 @@
  *    `too-large`, the file's own failure: `crashed` has the window ask again.
  *  - **Unsaved edits** are laid out from the merge a save would write
  *    (`layOutLive`), run in this worker beside the layout, so a page view that
- *    follows typing never queues ahead of a Save.
+ *    follows typing never queues ahead of a Save. The source view's check does
+ *    use that queue, for the few problems an apply corrects (`mends`,
+ *    `documents/pmd-source.ts`).
  *  - **Time.** A request past its limit terminates the worker, which drops every
  *    kept file; the next request starts a new one.
  *  - **stdout is reserved (Critical Rule 3).** The worker's streams are piped to
@@ -29,6 +31,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Worker } from "node:worker_threads";
 import { MAX_FILE_SIZE } from "../../shared/constants.js";
+import type { SourceCheck } from "../../shared/pmd/source-check.js";
 import { type HeapWatch, isOutOfMemory, startBoundedWorker } from "./bounded-worker.js";
 import { MAX_PMD_SAVE_COMMENTS } from "./md-parse.js";
 import type { EditorBlocks } from "./pmd/block-runs.js";
@@ -234,7 +237,7 @@ function post(w: Worker, body: Body, limitMs: number): Promise<PagesReply> {
       // A runaway layout holds the worker: end it, and every kept file with it.
       if (worker === w) stopWorker(new PmdPagesError("time"));
     }, limitMs);
-    if (body.kind === "layout" || body.kind === "live") filesGiven++;
+    if (body.kind === "layout" || body.kind === "live" || body.kind === "check") filesGiven++;
     pending.set(id, { onlyFile: filesGiven === 1, resolve, reject, timer });
     heapWatch?.start();
     w.postMessage({ ...body, id });
@@ -307,6 +310,25 @@ export async function layOutLive(
   );
   if (!reply.laidOut || typeof reply.key !== "string") throw new PmdPagesError("crashed");
   return { key: reply.key, laidOut: reply.laidOut };
+}
+
+/**
+ * What stops the file `diskText` from having pages with `body` as its body
+ * (the source view's text). Its time-outs are remembered like a
+ * layout's, so text that takes too long is not laid out again and again.
+ */
+export async function checkSource(
+  diskText: string,
+  body: string,
+  kept: readonly FormAnswer[],
+): Promise<SourceCheck> {
+  const reply = await timeLimited(
+    () => inputId("check", diskText, body, JSON.stringify(kept)),
+    () =>
+      ask({ kind: "check", diskText, body, kept, maxBytes: MAX_FILE_SIZE }, LAYOUT_TIME_LIMIT_MS),
+  );
+  if (!reply.check) throw new PmdPagesError("crashed");
+  return reply.check;
 }
 
 /** Page `index` of the file kept under `key`, as checked SVG; `gone` when it was not kept. */

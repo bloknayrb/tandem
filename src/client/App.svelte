@@ -2203,7 +2203,7 @@ const tutorial = createTutorial(
            a fresh SourceView with that tab's own text or draft, never a shared one. -->
       {#key activeTab.id}
         <SourceView
-          documentId={activeTab.id}
+          documentId={activeTab.id} format={activeTab.format}
           ydoc={activeYdoc!}
           provider={activeTab.provider}
           initialDraft={documentWorkspace.sourceDrafts.get(activeTab.id)}

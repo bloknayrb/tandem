@@ -60,14 +60,15 @@ import PropertiesPanel from "./properties/PropertiesPanel.svelte";
 import { readSelectionNow } from "./read-selection-now";
 import { SlashCommandExtension } from "./slash-menu";
 import { restoreHeldCaret, setLiveEditor, startsAtTop } from "./swap-caret";
+import { clearUndoOnReplace } from "./text-undo-manager";
 import { applyLink, getInitialLinkHref } from "./toolbar/handlers";
 import { canClearRange, highlightRange } from "./toolbar/highlight-range";
 import type { RemoveHighlights } from "./toolbar/highlight-toggle";
 import LinkEditor from "./toolbar/LinkEditor.svelte";
+import { interceptAnchorGesture } from "./utils/anchor-intercept";
 // resolveRelativeLink + INTERNAL_LINK_EXTS hoisted to ./utils/relative-link.ts:
 // module-private here, it had zero test coverage, and its fail-closed traversal
 // guards are exactly the kind of thing that has to be tested.
-import { interceptAnchorGesture } from "./utils/anchor-intercept";
 import {
   linkRefusalMessage,
   resolveRelativeLink,
@@ -399,6 +400,11 @@ $effect(() => {
   if (editor && isPlaintextFormat(format ?? undefined)) {
     yUndoPluginKey.getState(editor.state)?.undoManager.clear();
   }
+});
+
+$effect(() => {
+  const ed = editor;
+  if (ed) return clearUndoOnReplace(ydoc, () => yUndoPluginKey.getState(ed.state)?.undoManager);
 });
 
 // #2167: a change of holder can change whether Claude's focus marker shows,

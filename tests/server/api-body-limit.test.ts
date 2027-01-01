@@ -672,6 +672,8 @@ describe("#2304 F — every /api POST names one body parser, after its gates", (
   const OWN_LIMIT = new Map<string, unknown>([
     [apiPaths.API_UPLOAD, uploadBody],
     [apiPaths.API_DOCUMENT_RELOAD, reloadBody],
+    [apiPaths.API_PMD_SOURCE, reloadBody],
+    [apiPaths.API_PMD_SOURCE_CHECK, reloadBody],
     [apiPaths.API_SCRATCHPAD, scratchpadJsonBody],
     [apiPaths.API_WINDOW_COPY, windowCopyBody],
     [apiPaths.API_LICENSE_ACTIVATE, licenseBody],
@@ -704,6 +706,8 @@ describe("#2304 F — every /api POST names one body parser, after its gates", (
       apiPaths.API_PMD_COPY_SAVE,
       apiPaths.API_PMD_COPY_TEXT,
       apiPaths.API_PMD_COPY_OPEN,
+      apiPaths.API_PMD_SOURCE,
+      apiPaths.API_PMD_SOURCE_CHECK,
       codexContract.API_CODEX_WAKE,
     ];
     // Any route with the refusal in one of its handlers, so a new one that has
