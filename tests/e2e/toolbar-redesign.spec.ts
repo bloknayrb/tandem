@@ -181,44 +181,47 @@ test("floating selection toolbar stays within a short viewport", async ({ page }
  * spacious is the binding case. The assertion discriminates at cozy too, but
  * seeding keeps it honest about which case it guards.
  */
-test("the annotate composer never exceeds its placement reserve", async ({ page }) => {
-  await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample.md") });
+for (const theme of ["light", "console"]) {
+  test(`the annotate composer never exceeds its placement reserve (${theme})`, async ({ page }) => {
+    await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample.md") });
 
-  await page.addInitScript(
-    ([key, density]) => {
-      const raw = window.localStorage.getItem(key);
-      const parsed = raw ? JSON.parse(raw) : {};
-      window.localStorage.setItem(key, JSON.stringify({ ...parsed, density }));
-    },
-    [TANDEM_SETTINGS_KEY, "spacious"] as const,
-  );
+    await page.addInitScript(
+      ([key, density, theme]) => {
+        localStorage.setItem("tandem:console-unlocked", "1");
+        const raw = window.localStorage.getItem(key);
+        const parsed = raw ? JSON.parse(raw) : {};
+        window.localStorage.setItem(key, JSON.stringify({ ...parsed, density, theme }));
+      },
+      [TANDEM_SETTINGS_KEY, "spacious", theme] as const,
+    );
 
-  await page.goto("/");
-  const editor = page.locator(".tiptap");
-  await expect(editor).toBeVisible({ timeout: 10_000 });
-  await expect(editor.locator("p").first()).toContainText("first paragraph", {
-    timeout: 10_000,
+    await page.goto("/");
+    const editor = page.locator(".tiptap");
+    await expect(editor).toBeVisible({ timeout: 10_000 });
+    await expect(editor.locator("p").first()).toContainText("first paragraph", {
+      timeout: 10_000,
+    });
+    await expect(page.locator("html")).toHaveAttribute("data-density", "spacious", {
+      timeout: 5_000,
+    });
+
+    await editor.click();
+    await selectTextStable(editor.locator("p").first());
+    await openAnnotatePopup(page);
+
+    // Overfill so `field-sizing: content` pins the textarea at its max-height —
+    // the worst case the reserve has to cover. Fewer lines would measure a card
+    // that has not finished growing and pass against a too-small reserve.
+    const input = page.locator("[data-testid='popup-annotation-input']");
+    await input.fill(Array.from({ length: 15 }, (_, i) => `line ${i + 1}`).join("\n"));
+    await expect(page.locator("[data-testid='popup-comment-submit']")).toBeVisible();
+
+    const toolbar = page.getByRole("toolbar", { name: "Selection tools" });
+    const composerBox = await toolbar.boundingBox();
+    expect(composerBox).not.toBeNull();
+    expect(composerBox!.height).toBeLessThanOrEqual(SELECTION_POPUP_HEIGHT_RESERVE);
   });
-  await expect(page.locator("html")).toHaveAttribute("data-density", "spacious", {
-    timeout: 5_000,
-  });
-
-  await editor.click();
-  await selectTextStable(editor.locator("p").first());
-  await openAnnotatePopup(page);
-
-  // Overfill so `field-sizing: content` pins the textarea at its max-height —
-  // the worst case the reserve has to cover. Fewer lines would measure a card
-  // that has not finished growing and pass against a too-small reserve.
-  const input = page.locator("[data-testid='popup-annotation-input']");
-  await input.fill(Array.from({ length: 15 }, (_, i) => `line ${i + 1}`).join("\n"));
-  await expect(page.locator("[data-testid='popup-comment-submit']")).toBeVisible();
-
-  const toolbar = page.getByRole("toolbar", { name: "Selection tools" });
-  const composerBox = await toolbar.boundingBox();
-  expect(composerBox).not.toBeNull();
-  expect(composerBox!.height).toBeLessThanOrEqual(SELECTION_POPUP_HEIGHT_RESERVE);
-});
+}
 
 /**
  * A sibling panel scrolling must not dismiss the selection popup; the editor

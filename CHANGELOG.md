@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The Console theme's selection popup has a frame of its own**, with a sweep at the top and the foot like the theme's menus and windows, and its keys are lit blocks in the theme's colors. The box you write a comment in has the same frame. There, **Self** and **Claude** are one rounded pair, without the dots, and **Add** no longer shows its shortcut; Ctrl+Enter still works.
+- **Comment cards in the Console theme have a whole frame.** It runs down the side and sweeps into a foot, and the bar on top is in several colors: the kind of comment, who wrote it, and when. Who and when stay in that bar at any width, and the card's buttons stand in a column at its right edge.
+- **Scrollbars in the Console theme are flat blocks in the theme's colors**, cut into pieces like the rest of the frame. Firefox keeps its thin bar.
+
 ## [1.6.1] - 2027-01-01
 
 ### What's New
