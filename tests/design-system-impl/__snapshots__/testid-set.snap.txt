@@ -302,6 +302,7 @@ harness-acknowledge
 harness-banner-dismiss
 harness-banner-install
 harness-banner-update
+harness-version
 heading-chevron
 help-modal
 help-modal-close

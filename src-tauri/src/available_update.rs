@@ -34,6 +34,9 @@ pub(crate) enum Known {
 
 impl Known {
     fn new(app: &tauri::AppHandle, version: String) -> Self {
+        if replaced::is_replaced() {
+            return Self::Replaced;
+        }
         match package_manager::by_hand(app) {
             Some(ByHand { command }) => Self::ByHand { version, command },
             None => Self::Install { version },

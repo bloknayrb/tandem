@@ -195,7 +195,7 @@ describe("Tauri command registration, which only source-scanning can pin", () =>
     const defined = new Map<string, string>();
     for (const { rel, code } of rustSources()) {
       for (const m of code.matchAll(
-        /#\[tauri::command\][\s\n]*(?:#\[[^\]]*\][\s\n]*)*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+([a-z_0-9]+)\s*\(/g,
+        /#\[tauri::command(?:\([^)]*\))?\][\s\n]*(?:#\[[^\]]*\][\s\n]*)*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+([a-z_0-9]+)\s*\(/g,
       )) {
         defined.set(m[1], rel);
       }
@@ -211,8 +211,8 @@ describe("Tauri command registration, which only source-scanning can pin", () =>
     // unit may move it again for free.
     expect(
       [...defined.keys()],
-      "the #[tauri::command] regex must still match a `pub(crate)` command",
-    ).toContain("restart_sidecar");
+      "the #[tauri::command] regex must still match a `pub(crate)` command, and one with `(async)`",
+    ).toEqual(expect.arrayContaining(["restart_sidecar", "get_available_update"]));
 
     const registered = new Set(registeredCommands());
     for (const [name, rel] of [...defined].sort()) {

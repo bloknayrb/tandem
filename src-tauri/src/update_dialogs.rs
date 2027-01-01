@@ -143,7 +143,7 @@ const SERVER_STOPPED_HINT: &str =
 /// Fedora 45 refuses ours from `rpm`, which the updater runs, as it isn't signed;
 /// `dnf` takes it. The updater's error doesn't say which failure this was.
 fn rpm_hint() -> String {
-    format!("Your system may refuse an update that has no signature. If so, download the .rpm from {DOWNLOAD_PAGE}, and install it with: sudo dnf install ./ and the file's name.")
+    format!("Your system may refuse an update that has no signature. If so, download the .rpm from {DOWNLOAD_PAGE}, and install it with \"sudo dnf install ./\" and the file's name, or on openSUSE \"sudo zypper install ./\" and the name.")
 }
 
 /// What the dialog says when the install itself failed. `server_stopped` is false

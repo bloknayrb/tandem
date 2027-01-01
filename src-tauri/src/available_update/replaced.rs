@@ -69,8 +69,11 @@ mod tests {
     fn the_kernel_names_a_replaced_program_that_way() {
         let dir = tempfile::tempdir().unwrap();
         let (exe, new) = (dir.path().join("sleep"), dir.path().join("new"));
-        std::fs::copy("/bin/sleep", &exe).unwrap();
-        std::fs::copy("/bin/sleep", &new).unwrap();
+        // `cp`, not `fs::copy`: a program can't start while anyone has it open to
+        // write, and another test's child could inherit that from this process.
+        for to in [&exe, &new] {
+            assert!(std::process::Command::new("cp").arg("/bin/sleep").arg(to).status().unwrap().success());
+        }
         let mut running = std::process::Command::new(&exe).arg("30").spawn().unwrap();
         let link = || std::fs::read_link(format!("/proc/{}/exe", running.id())).unwrap();
         let untouched = another_took_its_place(&link());

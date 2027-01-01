@@ -22,6 +22,7 @@ use std::time::Duration;
 use tauri::Emitter;
 use tokio::sync::oneshot;
 
+use crate::available_update::replaced;
 use crate::sidecar::ShuttingDownGuard;
 use crate::{pending_update, quit_guard, sidecar, update_dialogs};
 
@@ -125,8 +126,13 @@ async fn lock(app: &tauri::AppHandle, restart_only: bool) -> LockedWindow {
 }
 
 /// Start an install the user asked for, or say why not: a package manager looks
-/// after Tandem, or what [`claim`] refuses.
+/// after Tandem, or what [`claim`] refuses. If one has updated Tandem already,
+/// perhaps while the check or the dialog was open, this restarts it instead.
 pub(crate) fn claim_install(app: &tauri::AppHandle, version: &str) -> Option<ShuttingDownGuard> {
+    if replaced::is_replaced() {
+        tauri::async_runtime::spawn(restart_to_finish(app.clone()));
+        return None;
+    }
     // The bar and the tray don't offer it then, but the source can be added after they asked.
     if update_dialogs::show_update_by_hand_instead(app, version) {
         log::warn!("Update install to v{version} refused: a package manager looks after Tandem");
