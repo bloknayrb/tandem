@@ -182,7 +182,7 @@ if (LEG === "msedge") {
       test.setTimeout(90_000);
       const copy = path.join(dir, "2-garden-newsletter.pmd");
       fs.copyFileSync(path.join(FIXTURES, "pmd-samples/2-garden-newsletter.pmd"), copy);
-      await openSample(mcp, copy);
+      const documentId = await openSample(mcp, copy);
       await page.goto("/");
       await enterMode(page);
       await settle(page, 30_000);
@@ -223,6 +223,12 @@ if (LEG === "msedge") {
       const zoomed = await expectInPlace(page, "zqs");
       expect(zoomed.right, JSON.stringify(zoomed)).toBeLessThanOrEqual(zoomed.width / 2 + 2);
       await expectInPlace(page, "zqc");
+      // And the blocks still paired were measured again at the new scale (review 3):
+      // their words start on the record, as at the first. (Not their baselines: the
+      // typed blocks grew, and only the next layout moves what is below them.)
+      await expect(page.locator(".pmd-pe-on")).toHaveCount(1);
+      const p = await placement(page, documentId);
+      expect(p.worstStart, p.worstStartAt).toBeLessThanOrEqual(PMD_EDIT_START_PT);
     });
 
     test("samples: a click on a list opens the Text view with the caret in that list", async ({

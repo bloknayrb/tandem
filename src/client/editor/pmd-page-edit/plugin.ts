@@ -691,7 +691,7 @@ class PageEditView {
       relaid && caughtUp && this.measuredAt === scale && st.relaid?.from === this.measuredLayout;
     const base = diffed ? (st.relaid?.pages ?? null) : null;
     if (this.measuredAt !== scale) {
-      this.forget(st.flowing);
+      this.forget(st.runs); // only the blocks that stopped pairing: `flowing` holds every one
       this.spacers.keepOnly(new Set(idsOf(applied).keys.keys()));
     } else if (relaid) this.relaid(applied, base !== null);
     this.measuredAt = scale;

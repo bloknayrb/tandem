@@ -336,9 +336,10 @@ function dispatchLayout(
 
 /**
  * The caret, when a re-layout would collapse the block it is in and that
- * block was on the page before (a paragraph turned into a list): the mode
- * then opens the Text view there rather than hide what the person is typing
- * in. Only a text caret's head, only with focus, never on the first layout.
+ * block was not collapsed before: paired, flowing or new (a paragraph turned
+ * into a list, or a new paragraph the layout can't place). The mode then
+ * opens the Text view there rather than hide what the person is typing in.
+ * Only a text caret's head, only with focus, never on the first layout.
  */
 function caretCollapsing(editor: Editor, applied: AppliedLayout): number | null {
   const st = pmdPageEditKey.getState(editor.state);

@@ -45,12 +45,12 @@ export function clickOnCollapsed(
   const path = hits ? nearBlock(hits, spot.x, spot.y) : null;
   if (!path) return false;
   const k = st.collapsedIds.indexOf(path[0]);
-  if (k < 0) return false;
+  // A collapsed block whose start was deleted: the click goes on, as if no block were named.
+  const pos = k < 0 ? null : st.collapsed[k];
+  if (pos === null) return false;
   event.preventDefault();
-  // A collapsed block whose start was deleted: the click goes nowhere.
-  const pos = st.collapsed[k];
   // In a microtask: ending the mode unregisters the plugin, never inside its own handler.
-  if (pos !== null) queueMicrotask(() => onCollapsed(pos + 1));
+  queueMicrotask(() => onCollapsed(pos + 1));
   return true;
 }
 

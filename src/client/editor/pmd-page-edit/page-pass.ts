@@ -24,7 +24,13 @@ import type { ModelBlock } from "../../../shared/pmd/page-model.js";
 import { readBack } from "../../../shared/pmd/page-readback.js";
 import { PE_MARK } from "./decoration-specs.js";
 import type { BlockDesc, DescState } from "./descs.js";
-import { bodyLeftOf, centredBlock, columnOf, flowLengths } from "./flow-lengths.js";
+import {
+  bodyLeftOf,
+  centredBlock,
+  columnOf,
+  type FlowColumn,
+  flowLengths,
+} from "./flow-lengths.js";
 import { type BlockLengths, pageSheetText } from "./page-sheet.js";
 import { probeScale, probeWholePixel, WholePixelAdvances } from "./probes.js";
 import {
@@ -70,6 +76,12 @@ export interface Lengths extends BlockLengths {
   dom?: DescState;
   /** Its lines' pages and record baselines when last read (`wantsOf`). */
   wants?: string;
+  /**
+   * The column its first segment was measured in (`columnOf`), kept with
+   * its other lengths so a later pass that measures only a neighbour still
+   * knows this block's column.
+   */
+  column?: FlowColumn | null;
 }
 
 /**
@@ -349,10 +361,14 @@ export function runPass(
           )
         : null,
     );
-    const columns = blocks.flatMap((b, bi) => {
-      const c = rights[bi] && columnOf(b.model, rights[bi]);
-      return c ? [c] : [];
+    // Every known block's column, not only this pass's: after a re-layout
+    // only the changed blocks are measured, and a one-line block needs its
+    // neighbours' columns to know which one it is in.
+    blocks.forEach((b, bi) => {
+      const own = rights[bi];
+      if (own) lengths[bi].column = columnOf(b.model, own);
     });
+    const columns = [...all.values()].flatMap((l) => (l.column ? [l.column] : []));
     blocks.forEach((b, bi) => {
       const own = rights[bi];
       if (!own) return;
