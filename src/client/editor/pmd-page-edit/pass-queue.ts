@@ -21,7 +21,6 @@
 
 import type { EditorView } from "@tiptap/pm/view";
 import { anchorOf, restore } from "../reading-place";
-import { anchoringOff } from "./underlay.js";
 import { currentSerial, foreign, ours } from "./work.js";
 
 /** Meta of the transaction dispatched after a queued pass that moved text. */
@@ -80,11 +79,11 @@ export class PassQueue {
   private flush(): void {
     const scroll = this.scrollOwed;
     this.scrollOwed = false;
-    // The browser holds the place unless it can't, or a layer turned its
-    // anchoring off in this scroller (underlay.ts): then the queue does.
-    const scroller = this.scroller();
-    const browserHolds = this.anchors && !anchoringOff(scroller);
-    const keep = scroll || browserHolds ? null : anchorOf(this.view.dom, scroller);
+    // Where the browser can't anchor, the queue holds the place. Where a page
+    // layer turned anchoring off (underlay.ts), nothing does, on purpose: the
+    // drawings stay put in the scroller and the pass puts the text back on
+    // them, so holding the first visible block would move the view off its page.
+    const keep = scroll || this.anchors ? null : anchorOf(this.view.dom, this.scroller());
     let moved = false;
     try {
       moved = this.run();

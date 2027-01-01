@@ -1180,18 +1180,24 @@ body.tandem-reduce-motion .tandem-editor .pmd-id-tag {
     inset 0 8px 8px -8px rgba(0, 0, 0, 0.18),
     inset 0 -8px 8px -8px rgba(0, 0, 0, 0.18);
 }
-/* The bands follow the ground's fade (App.svelte's .editor-scroll transition). */
-.tandem-paged .tandem-editor :is(.pmd-page-break:not(.pmd-reveal), .pmd-sheet-gap) {
+/* The bands follow the ground's fade (App.svelte's .editor-scroll transition).
+ * Not while editing on the page, where a band has no fill (mode-css.ts): it
+ * would linger over the page drawing as the mode turns on. */
+.tandem-paged
+  .tandem-editor:where(:not(.pmd-pe-on))
+  :is(.pmd-page-break:not(.pmd-reveal), .pmd-sheet-gap) {
   transition: background 0.15s;
 }
 @media (prefers-reduced-motion: reduce) {
-  .tandem-paged .tandem-editor :is(.pmd-page-break:not(.pmd-reveal), .pmd-sheet-gap) {
+  .tandem-paged
+    .tandem-editor:where(:not(.pmd-pe-on))
+    :is(.pmd-page-break:not(.pmd-reveal), .pmd-sheet-gap) {
     transition: none;
   }
 }
 body.tandem-reduce-motion
   .tandem-paged
-  .tandem-editor
+  .tandem-editor:where(:not(.pmd-pe-on))
   :is(.pmd-page-break:not(.pmd-reveal), .pmd-sheet-gap) {
   transition: none;
 }

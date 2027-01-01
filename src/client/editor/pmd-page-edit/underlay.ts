@@ -45,11 +45,6 @@ export function releaseAnchor(scroller: Element): void {
     scroller.removeAttribute(NO_ANCHOR);
   }
 }
-
-/** Whether the browser's scroll anchoring is off in this scroller, as a layer turns it off. */
-export function anchoringOff(scroller: Element | null): boolean {
-  return scroller?.hasAttribute(NO_ANCHOR) ?? false;
-}
 /** The gap between pages, in CSS px; the pass places page n at n·(H+G). */
 export const PAGE_GAP_PX = 24;
 
