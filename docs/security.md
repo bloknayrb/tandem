@@ -318,7 +318,8 @@ text of the file's body section, and nothing else of the file.
   window shows sentences of its own instead, and nothing may log the messages.
 - **The copy of unsaved edits an apply keeps is the whole file**, form answers and comments included, where other
   copies of a `.pmd`'s unsaved edits hold its text alone. It sits with the other backups, readable by the user's account only.
-  A restore, `tandem_restoreBackup` included, puts back the text alone, and Compare doesn't open it.
+  A restore, `tandem_restoreBackup` included, puts back the text, and keeps the copy's answers for the next Save, each only
+  where the file has no answer to that field, as a restore of any whole `.pmd` does. Compare doesn't open it.
 
 **Save a copy as Portable Markdown** (`POST /api/pmd/copy`, then `/save` or `/text` and `/open` below it) reads the
 pictures a document names and writes a new file from text anyone may have written. What bounds that:

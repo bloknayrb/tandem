@@ -364,6 +364,16 @@ describe("checkPmdSource", () => {
     expect(check.mended).toBeUndefined();
   });
 
+  it("does not say so when something else would still stop the pages", async () => {
+    const { entry } = await open(await fs.readFile(path.join(FIXTURES, "form.pmd"), "utf-8"));
+    const check = await checkPmdSource(entry, "| a |\n|---|\n| b | c |\n\n::: note\nIn.");
+    expect(check.problems.length).toBeGreaterThan(0);
+    expect(check.mended).toBeUndefined();
+    const boxFirst = await checkPmdSource(entry, "::: note\nIn.\n\n| a |\n|---|\n| b | c |");
+    expect(boxFirst.problems[0].code).toBe("unclosed-directive");
+    expect(boxFirst.mended).toBeUndefined();
+  });
+
   it("says nothing of an answer whose field the text leaves out: a save takes it out", async () => {
     const { entry } = await open(await fs.readFile(path.join(FIXTURES, "form.pmd"), "utf-8"));
     expect((await checkPmdSource(entry, "No fields now.")).problems).toEqual([]);

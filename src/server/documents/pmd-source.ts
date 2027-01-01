@@ -228,7 +228,8 @@ const applied = new WeakMap<Y.Doc, string>();
  * for a text that came from this view itself: Version history has room for three
  * such copies, and going back and forth would push out the one from before. Nor
  * for an apply that was refused, which is why it is written after the swap. A
- * failure does not stop the user's own edit, but they are told.
+ * failure does not stop the user's own edit, but they are told: the refusal
+ * `snapshotUnsavedEdits` asks for is for edits someone else would discard.
  */
 async function keepWhatWas(entry: OpenDoc, now: Reading): Promise<void> {
   const { outcome } = await snapshotUnsavedEdits(entry.filePath, now.text, {
@@ -293,9 +294,10 @@ export async function applyPmdSource(
 /**
  * What stops the document from having pages with `markdown` as its body, and
  * whether an apply would put that right: a box never closed is given an end, and
- * a stray `:::` is left out, perhaps not as the user meant. Only ever advice beside the text, never a reason to refuse it, so a check that
- * can't be made is an answer (`unchecked`) and not an error. `gone`: nobody
- * waits for the answer any more.
+ * a stray `:::` is left out, perhaps not as the user meant. Only ever advice
+ * beside the text, never a reason to refuse it, so a check that can't be made is
+ * an answer (`unchecked`) and not an error. `gone`: nobody waits for the answer
+ * any more.
  */
 export async function checkPmdSource(
   entry: OpenDoc,
@@ -313,8 +315,8 @@ export async function checkPmdSource(
   try {
     const diskText = await readDiskText(entry.filePath);
     const check = await checkSource(entry.id, diskText, markdown, keptAnswers(doc));
-    const code = MENDABLE.find((c) => c === check.problems[0]?.code);
-    if (!code || gone() || !(await mends(entry.id, doc, diskText, markdown, code))) return check;
+    const mendable = MENDABLE.some((c) => c === check.problems[0]?.code);
+    if (!mendable || gone() || !(await mends(entry.id, doc, diskText, markdown))) return check;
     return { ...check, mended: true };
   } catch (err) {
     if (err instanceof PmdPagesError || err instanceof PmdSourceRefusal) return unchecked;
@@ -323,22 +325,17 @@ export async function checkPmdSource(
 }
 
 /**
- * Whether the document would be without the problem `code` once `markdown` is
- * applied. A whole dry run, in the queue saves use: for the few codes it can be
- * true of, never for one that stands at every pause in the typing.
+ * Whether nothing would stop the document's pages once `markdown` is applied.
+ * All of it, not only the problem that was found: what else is wrong must not go
+ * unsaid. A whole dry run, in the queue saves use: for the few codes it can be
+ * true of, for which the window also waits longer between its checks.
  */
-async function mends(
-  id: string,
-  doc: Y.Doc,
-  diskText: string,
-  markdown: string,
-  code: string,
-): Promise<boolean> {
+async function mends(id: string, doc: Y.Doc, diskText: string, markdown: string): Promise<boolean> {
   try {
     const { source } = await dryRun(doc, diskText, markdown);
     if (source.markdown === markdown) return false;
     const after = await checkSource(id, diskText, source.markdown, keptAnswers(doc));
-    return !after.problems.some((p) => p.code === code);
+    return after.problems.length === 0;
   } catch {
     // The text can't be applied as it is, and applying it says why.
     return false;

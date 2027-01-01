@@ -23,6 +23,10 @@ const {
 
 /** How long the typing must pause before the text is laid out. */
 const PAUSE_MS = 700;
+/** The same while the text has a problem an apply may correct. Each such check
+ * costs the server a whole save without writing, and a box has one all the time
+ * it is being typed. */
+const MENDABLE_PAUSE_MS = 2500;
 
 /** How often a check that could not be made is asked again, and how long after. */
 const MAX_RETRIES = 4;
@@ -38,9 +42,12 @@ const announced = $derived(
 const stop = new AbortController();
 let asking = false;
 let retries = 0;
+let mendable = false;
+
+const mendableIn = (answer: SourceCheck) => MENDABLE.find((c) => c === answer.problems[0]?.code);
 
 function sentenceFor(answer: SourceCheck): string | undefined {
-  const mended = answer.mended && MENDABLE.find((c) => c === answer.problems[0]?.code);
+  const mended = answer.mended && mendableIn(answer);
   return mended ? MENDED_PROBLEMS[mended] : pagesProblem({ pages: 0, ...answer })?.sentence;
 }
 
@@ -51,7 +58,7 @@ async function check(asked: string): Promise<void> {
   asking = false;
   if (stop.signal.aborted) return;
   if (answer) {
-    retries = 0;
+    mendable = mendableIn(answer) !== undefined;
     const sentence = sentenceFor(answer);
     found = sentence ? { text: asked, sentence, line: answer.problems[0].line } : null;
   }
@@ -60,16 +67,25 @@ async function check(asked: string): Promise<void> {
   else if (!answer && retries++ < MAX_RETRIES) again(asked);
 }
 
-const later = debounce((asked: string) => void check(asked), PAUSE_MS);
+const soon = debounce((asked: string) => void check(asked), PAUSE_MS);
+const inAWhile = debounce((asked: string) => void check(asked), MENDABLE_PAUSE_MS);
 const again = debounce((asked: string) => void check(asked), RETRY_MS);
+
+function later(asked: string): void {
+  soon.cancel();
+  inAWhile.cancel();
+  (mendable ? inAWhile : soon)(asked);
+}
 
 $effect(() => {
   again.cancel();
+  retries = 0;
   later(text);
 });
 
 $effect(() => () => {
-  later.cancel();
+  soon.cancel();
+  inAWhile.cancel();
   again.cancel();
   stop.abort();
 });

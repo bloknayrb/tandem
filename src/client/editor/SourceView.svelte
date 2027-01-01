@@ -337,6 +337,7 @@ async function settleText(): Promise<CommitOutcome> {
 async function discard(): Promise<CommitOutcome> {
   // Gone before the first wait: a save that waits for this, or a view of the
   // document opened meanwhile, would apply text that is still here.
+  const wasKept = kept;
   currentMarkdown = base?.markdown ?? "";
   review = undefined;
   kept = false;
@@ -352,6 +353,15 @@ async function discard(): Promise<CommitOutcome> {
     return "applied";
   } catch (err) {
     const why = err instanceof Error ? err.message : "";
+    if (wasKept) {
+      // From before the question about the file: a reload may have replaced it.
+      base = null;
+      currentMarkdown = "";
+      nothingToEdit = true;
+      errorMessage =
+        `Your changes are discarded. Tandem couldn't read the document's text again. ${why}`.trim();
+      return "applied";
+    }
     errorMessage =
       `Your changes are discarded. This may not be the document's newest text, because Tandem couldn't read it again. ${why}`.trim();
     return "applied";

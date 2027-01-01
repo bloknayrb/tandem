@@ -13,7 +13,7 @@ export interface SourceCheck {
   }[];
   /** As `PmdPages.carriesFonts`. */
   carriesFonts: boolean;
-  /** Applying the text corrects the first problem, so that one would not stop the pages. */
+  /** Applying the text corrects the first problem, and nothing else would stop the pages. */
   mended?: true;
   /** The check could not be made, so `problems` says nothing. */
   unchecked?: true;

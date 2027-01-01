@@ -91,7 +91,9 @@ describe("a .pmd's source", () => {
     expect(line.textContent).not.toMatch(/can't be laid out/);
   });
 
-  it("names no line once the text has changed, until it is checked again", async () => {
+  it("names no line once the text has changed, until it is checked again", {
+    timeout: 15_000,
+  }, async () => {
     problemsIn = () => unclosed(3);
     const { box, findByTestId, queryByTestId } = await view("pmd");
     await findByTestId("source-view-problem-go", {}, { timeout: 3000 });
@@ -100,7 +102,7 @@ describe("a .pmd's source", () => {
     expect(queryByTestId("source-view-problem-go")).toBeNull();
     await waitFor(
       () => expect(queryByTestId("source-view-problem-go")?.textContent).toMatch(/line 7/),
-      { timeout: 3000 },
+      { timeout: 8000 },
     );
   });
 
@@ -126,13 +128,31 @@ describe("a .pmd's source", () => {
     try {
       problemsIn = () => ({ problems: [], carriesFonts: true, unchecked: true });
       await fireEvent.input(box, { target: { value: `${TEXT}!` } });
+      // Longer than for other text: a box is never closed while it is typed.
       await vi.advanceTimersByTimeAsync(1000);
+      expect(checks()).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1600);
       expect(checks()).toHaveLength(2);
       expect(queryByTestId("source-view-problem")).not.toBeNull();
       problemsIn = () => ({ problems: [], carriesFonts: true });
       await vi.advanceTimersByTimeAsync(5000);
       expect(checks()).toHaveLength(3);
       expect(queryByTestId("source-view-problem")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("goes on asking again for new text after giving up on the last", async () => {
+    problemsIn = () => ({ problems: [], carriesFonts: true, unchecked: true });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { box } = await view("pmd");
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(checks()).toHaveLength(5);
+      await fireEvent.input(box, { target: { value: "New." } });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(checks()).toHaveLength(10);
     } finally {
       vi.useRealTimers();
     }
