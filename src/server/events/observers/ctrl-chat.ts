@@ -42,8 +42,8 @@ function quotedSelection(
   fallback: PushedSelection | undefined,
 ): PushedSelection | undefined {
   const quote: Partial<NonNullable<ChatMessage["anchor"]>> | undefined = msg.anchor ?? undefined;
-  const selectedText = quote?.textSnapshot;
-  if (typeof selectedText !== "string" || selectedText === "") return fallback;
+  if (typeof quote?.textSnapshot !== "string" || quote.textSnapshot === "") return fallback;
+  const selectedText = cutQuote(quote.textSnapshot, CHAT_QUOTE_CAP);
   const { from, to } = quote ?? {};
   const doc = msg.documentId ? getDocument(msg.documentId) : undefined;
   if (!doc || typeof from !== "number" || typeof to !== "number") return { selectedText };

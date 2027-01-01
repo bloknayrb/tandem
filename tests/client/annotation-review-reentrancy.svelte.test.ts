@@ -184,7 +184,7 @@ describe("useAnnotationReview auto-advance — through the real rail-content mod
         getFindBarOpen: () => false,
         getEditor: () => null,
         getActiveTabId: () => "doc-1",
-        isDocumentOpen: () => true,
+        getOpenDocumentIds: () => [],
         getVisibleAnnotations: () => annotations,
         getFirstReviewTarget: () => annotations.find((a) => a.status === "pending"),
       });

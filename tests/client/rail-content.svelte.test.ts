@@ -42,7 +42,7 @@ afterEach(() => {
 
 /** `$state`-backed stand-ins for everything the model reads through a thunk. */
 function railStubs(overrides: Partial<RailContentOptions> = {}) {
-  let closed = $state<string[]>([]);
+  let openDocuments = $state(["doc-1", "doc-2", "doc-3"]);
   let rightVisible = $state(false);
   let findBarOpen = $state(false);
   let activeTabId = $state<string | null>("doc-1");
@@ -54,7 +54,7 @@ function railStubs(overrides: Partial<RailContentOptions> = {}) {
     getFindBarOpen: () => findBarOpen,
     getEditor: () => null,
     getActiveTabId: () => activeTabId,
-    isDocumentOpen: (id) => !closed.includes(id),
+    getOpenDocumentIds: () => openDocuments,
     getVisibleAnnotations: () => annotations,
     getFirstReviewTarget: () => firstTarget,
     ...overrides,
@@ -62,8 +62,8 @@ function railStubs(overrides: Partial<RailContentOptions> = {}) {
 
   return {
     opts,
-    closeDocument(id: string) {
-      closed = [...closed, id];
+    setOpenDocuments(...ids: string[]) {
+      openDocuments = ids;
       flushSync();
     },
     setRightVisible(next: boolean) {
@@ -464,7 +464,7 @@ describe("createRailContentModel — captured anchor", () => {
     const h = withEditor("<p>hello world</p>");
     h.select(1, 6);
     h.model.captureSelectionForChat();
-    h.model.setCapturedAnchor(null);
+    h.model.quoteSent();
 
     h.model.captureSelectionForChat();
     expect(h.quote()).toBeNull();
@@ -500,10 +500,12 @@ describe("createRailContentModel — captured anchor", () => {
     h.select(1, 6);
     h.model.captureSelectionForChat();
     h.setActiveTabId("doc-2");
-    h.closeDocument("doc-3");
+    h.setOpenDocuments("doc-1", "doc-2");
+    // A server restart takes every tab away for a moment.
+    h.setOpenDocuments();
     expect(h.quote()).toBe("hello");
 
-    h.closeDocument("doc-1");
+    h.setOpenDocuments("doc-2");
     expect(h.quote()).toBeNull();
     h.editor.destroy();
   });
@@ -514,9 +516,11 @@ describe("createRailContentModel — captured anchor", () => {
     h.model.captureSelectionForChat();
     h.select(7, 12);
     expect(h.model.chatContext().anchor?.textSnapshot).toBe("hello");
-    // Going back to the message box shows the new one, and then that one goes.
-    h.model.captureSelectionForChat();
+    // The new one has not gone yet, so the next message takes it, once.
+    h.model.quoteSent();
     expect(h.model.chatContext().anchor?.textSnapshot).toBe("world");
+    h.model.quoteSent();
+    expect(h.model.chatContext().anchor).toBeNull();
     h.editor.destroy();
   });
 

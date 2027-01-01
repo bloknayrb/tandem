@@ -285,7 +285,7 @@ const railContent = createRailContentModel({
   getFindBarOpen: () => findBarOpen,
   getEditor: () => editor,
   getActiveTabId: () => yjsSync.activeTabId,
-  isDocumentOpen: (id) => yjsSync.tabs.some((t) => t.id === id),
+  getOpenDocumentIds: () => yjsSync.tabs.map((t) => t.id),
   getVisibleAnnotations: () => visibleAnnotations,
   getFirstReviewTarget: () => review.getReviewTargets()[0],
   getLocalPeriodNow: () => chatAnswererView.localPeriodNow,
@@ -1487,7 +1487,7 @@ function sendChatMessage(text: string): boolean {
   if (licenseStore.ui.aiOff) return false;
   const { documentId, anchor } = railContent.chatContext();
   if (!chatState.send(text, documentId ?? undefined, anchor)) return false;
-  railContent.setCapturedAnchor(null);
+  railContent.quoteSent();
   // Before the dispatch below, whose no-agent toast reads it (#2196).
   claudeControls.resume.noteSent();
   window.dispatchEvent(new CustomEvent("tandem:addressed-ai", { detail: { via: "chat" } }));

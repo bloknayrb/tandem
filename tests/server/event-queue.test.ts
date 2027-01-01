@@ -1706,6 +1706,13 @@ describe("chat attaches buffered selection", () => {
       });
     });
 
+    it("cuts a quote longer than the editor would send", () => {
+      const long = "l".repeat(CHAT_QUOTE_CAP * 2);
+      expect(pushedWith({ from: 0, to: long.length, textSnapshot: long })).toEqual({
+        selectedText: cutQuote(long, CHAT_QUOTE_CAP),
+      });
+    });
+
     it("drops offsets that no longer name the quoted text", () => {
       expect(pushedWith({ from: from - 3, to: to - 3, textSnapshot: quote })).toEqual({
         selectedText: quote,
