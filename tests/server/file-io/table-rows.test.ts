@@ -53,7 +53,7 @@ describe("short table rows", () => {
   it("are filled up inside a list item, a quote and an inserted list item", () => {
     const inList = mdParser.parse("- | a | b |\n  |---|---|\n  | 1 |\n");
     const doc = new Y.Doc();
-    doc.getXmlFragment("default").insert(0, buildListItemsFromTree(inList).items);
+    doc.getXmlFragment("default").insert(0, buildListItemsFromTree(doc, inList).items);
     const quoted = new Y.Doc();
     loadMarkdown(quoted, "> | a | b |\n> |---|---|\n> | 1 |\n");
     for (const d of [doc, quoted]) {

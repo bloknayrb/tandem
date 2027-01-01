@@ -171,6 +171,7 @@ pub fn refuse_if_below_macos_floor(
                 let (title, message) = copy(&refusal, &update.version, &update.current_version);
                 crate::update_dialogs::show_update_below_floor_dialog(app, title, message);
             }
+            crate::available_update::forget();
             return true;
         }
     }

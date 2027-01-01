@@ -62,6 +62,7 @@ batch-promote-clear
 batch-promote-commit
 batch-promote-confirm
 batch-promote-count
+brand-menu-console-colors-{*}
 brand-menu-settings
 brand-menu-shortcuts
 brand-menu-theme-{*}
@@ -298,6 +299,7 @@ formatting-bar-track
 formatting-bar-wrap
 harness-acknowledge
 harness-banner-dismiss
+harness-banner-install
 harness-banner-version
 harness-version
 heading-chevron
@@ -720,9 +722,13 @@ slash-command-menu
 source-view-annotation-warning
 source-view-container
 source-view-copy-btn
+source-view-discard-btn
 source-view-error
 source-view-exit-btn
+source-view-kept
 source-view-live
+source-view-review
+source-view-switch-side-btn
 source-view-textarea
 status-ai-indicator
 status-ai-session-count

@@ -1,10 +1,13 @@
 <script lang="ts">
 import { createRadioGroup } from "../hooks/useRadioGroup.svelte";
 import { sectionHeadingId } from "../settings/destinations";
-import { CONSOLE_COLORS, type ConsoleColors, consoleColors } from "../shell/console-colors.svelte";
+import {
+  CONSOLE_COLORS,
+  CONSOLE_COLORS_LABEL,
+  type ConsoleColors,
+  consoleColors,
+} from "../shell/console-colors.svelte";
 import "./settings-card.css";
-
-const LABEL: Record<ConsoleColors, string> = { classic: "Classic", slate: "Slate" };
 
 const rg = createRadioGroup<ConsoleColors>(
   () => consoleColors.current,
@@ -30,7 +33,7 @@ const rg = createRadioGroup<ConsoleColors>(
       onclick={() => rg.activate(colors)}
       class="settings-card"
     >
-      {LABEL[colors]}
+      {CONSOLE_COLORS_LABEL[colors]}
     </button>
   {/each}
 </div>

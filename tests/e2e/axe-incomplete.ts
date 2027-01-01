@@ -141,7 +141,7 @@ function luminance([r, g, b]: Rgba): number {
 }
 
 /** WCAG 2.x contrast ratio, unrounded — what a threshold is compared against. */
-function rawContrastRatio(a: Rgba, b: Rgba): number {
+export function rawContrastRatio(a: Rgba, b: Rgba): number {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
 }

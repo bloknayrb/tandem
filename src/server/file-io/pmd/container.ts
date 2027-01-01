@@ -193,17 +193,18 @@ export function getSection(c: PmdContainer, name: SectionName): PmdSection | und
 }
 
 /**
- * Where a file's `%PMD:layout` section stands, marker and line ends included,
+ * Where a file's `name` section first stands, marker and line ends included,
  * without splitting the file: it can be megabytes, and this runs on the main
- * thread. No line inside another section starts with `%PMD:`.
+ * thread. No line inside another section starts with `%PMD:`. For LF line ends.
  */
-export function layoutSpan(
+export function sectionSpan(
   text: string,
+  name: SectionName,
 ): { from: number; to: number; firstLine: string } | undefined {
   const lineAt = (from: number) => text.slice(from, text.indexOf("\n", from));
-  const opener = `\n${MARKER_PREFIX}layout`;
+  const opener = `\n${MARKER_PREFIX}${name}`;
   let at = text.indexOf(opener);
-  while (at !== -1 && sectionNameOf(lineAt(at + 1)) !== "layout") {
+  while (at !== -1 && sectionNameOf(lineAt(at + 1)) !== name) {
     at = text.indexOf(opener, at + 1);
   }
   if (at === -1) return undefined;
@@ -214,6 +215,8 @@ export function layoutSpan(
   const firstLine = marker === end ? "" : text.slice(marker + 1, firstEnd);
   return { from: at + 1, to: end + 1, firstLine };
 }
+
+export const layoutSpan = (text: string) => sectionSpan(text, "layout");
 
 /** The file without its `%PMD:layout` section, to the byte. */
 export function withoutLayout(text: string): string {

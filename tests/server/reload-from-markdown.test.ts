@@ -70,6 +70,10 @@ vi.mock(import("../../src/server/notifications.js"), async (importOriginal) => {
 });
 
 import { readPendingConflict } from "../../src/server/documents/conflict.js";
+import {
+  assertSourceUnchanged,
+  readMarkdownSource,
+} from "../../src/server/documents/markdown-source.js";
 import { openFromDisk, openScratchpad } from "../../src/server/documents/open.js";
 import { broadcastOpenDocs } from "../../src/server/documents/registry.js";
 import { removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
@@ -91,7 +95,7 @@ import {
 } from "../../src/server/session/manager.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import { Y_MAP_ANNOTATION_REPLIES, Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
-import { MCP_ORIGIN, withBrowser } from "../../src/shared/origins.js";
+import { MCP_ORIGIN, withBrowser, withMcp } from "../../src/shared/origins.js";
 import { toFlatOffset } from "../../src/shared/positions/types.js";
 import type { Annotation, AnnotationReply } from "../../src/shared/types.js";
 import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
@@ -312,6 +316,105 @@ describe("reloadDocumentFromMarkdown — round-trip + disk persistence", () => {
     expect(onDisk.startsWith(BOM), "the commit dropped the file's BOM").toBe(true);
     expect(onDisk.slice(1)).not.toContain(BOM);
     expect(onDisk).toContain("X# Title");
+  });
+});
+
+describe("reloadDocumentFromMarkdown — a document that changed meanwhile", () => {
+  const BODY = "# Title\n\nOriginal body.\n";
+
+  /** An edit made in the open document, as Claude's tools make one. */
+  function editInTandem(doc: Y.Doc, text: string): void {
+    const paragraph = doc.getXmlFragment("default").get(1) as Y.XmlElement;
+    withMcp(doc, () => (paragraph.get(0) as Y.XmlText).insert(0, text));
+  }
+
+  it("refuses text that started from an older version, and changes nothing", async () => {
+    const { id, doc, filePath } = await openMdFile(BODY);
+    const { revision } = readMarkdownSource(doc);
+    editInTandem(doc, "Claude's words. ");
+
+    const refused = reloadDocumentFromMarkdown(id, "# Title\n\nMine.\n", revision);
+
+    await expect(refused).rejects.toMatchObject({ code: "DOCUMENT_CHANGED" });
+    expect(extractText(doc)).toContain("Claude's words. Original body.");
+    expect(await fs.readFile(filePath, "utf-8")).toBe(BODY);
+    expect(isReloadInProgress(id), "the refusal must let go of the document").toBe(false);
+  });
+
+  it("reads a document again only after something in it changed", async () => {
+    const { doc } = await openMdFile(BODY);
+    const first = readMarkdownSource(doc);
+    expect(readMarkdownSource(doc)).toBe(first);
+    for (const said of ["One. ", "Two. "]) {
+      editInTandem(doc, said);
+      expect(readMarkdownSource(doc).markdown).toContain(said);
+    }
+    const paragraph = doc.getXmlFragment("default").get(1) as Y.XmlElement;
+    withMcp(doc, () => (paragraph.get(0) as Y.XmlText).delete(0, 10));
+    expect(readMarkdownSource(doc)).toEqual(first);
+  });
+
+  it("refuses when the edit lands while the text is being parsed", async () => {
+    const { id, doc, filePath } = await openMdFile(BODY);
+    const { revision } = readMarkdownSource(doc);
+    const adapter = getAdapter("md");
+    const realParse = adapter.parse.bind(adapter);
+    const parseSpy = vi.spyOn(adapter, "parse").mockImplementation(async (content) => {
+      const parsed = await realParse(content);
+      editInTandem(doc, "Claude's words. ");
+      return parsed;
+    });
+    try {
+      await expect(
+        reloadDocumentFromMarkdown(id, "# Title\n\nMine.\n", revision),
+      ).rejects.toMatchObject({ code: "DOCUMENT_CHANGED" });
+      expect(parseSpy).toHaveBeenCalled();
+    } finally {
+      parseSpy.mockRestore();
+    }
+    expect(extractText(doc)).toContain("Claude's words. Original body.");
+    expect(await fs.readFile(filePath, "utf-8")).toBe(BODY);
+  });
+
+  it("applies text whose version still stands, though a comment was added", async () => {
+    const { id, doc } = await openMdFile(BODY);
+    const { revision } = readMarkdownSource(doc);
+    seedAnnotation(doc, "Original");
+
+    const after = await reloadDocumentFromMarkdown(id, "# Title\n\n* one\n* two\n", revision);
+
+    // As Tandem writes it, and the version the next commit starts from.
+    expect(after.markdown).toBe("# Title\n\n- one\n- two\n");
+    expect(() => assertSourceUnchanged(doc, after.revision)).not.toThrow();
+  });
+
+  it("asks when another program wrote the file and the watcher has not said so", async () => {
+    const { id, doc, filePath } = await openMdFile(BODY);
+    await fs.writeFile(filePath, "# Title\n\nWritten by git.\n", "utf-8");
+    const later = new Date(Date.now() + 5000);
+    await fs.utimes(filePath, later, later);
+
+    await reloadDocumentFromMarkdown(id, "# Title\n\nMine.\n");
+
+    expect(await fs.readFile(filePath, "utf-8")).toBe("# Title\n\nWritten by git.\n");
+    expect(extractText(doc)).toContain("Mine.");
+    expect(readPendingConflict(doc)).toMatchObject({ kind: "external-edit", diskChanged: true });
+  });
+
+  it.each([
+    ["several lines", "# Title\n\nEdited.\n", "# Title\r\n\r\nEdited.\r\n"],
+    // Nothing in this text says which ending the file has.
+    ["one line and no line ending", "Edited.", "Edited.\r\n"],
+  ])("keeps a Windows file's line endings: %s", async (_name, markdown, onDisk) => {
+    const { id, doc, filePath } = await openMdFile("# Title\r\n\r\nBody.\r\n");
+    const source = readMarkdownSource(doc);
+    // What a textarea holds, so that opening the view is not an edit.
+    expect(source.markdown).toBe("# Title\n\nBody.\n");
+
+    const after = await reloadDocumentFromMarkdown(id, markdown, source.revision);
+
+    expect(await fs.readFile(filePath, "utf-8")).toBe(onDisk);
+    expect(after.markdown).not.toContain("\r");
   });
 });
 
