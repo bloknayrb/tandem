@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Click a `[[link]]` in a Markdown file to open the note it names**, as in Obsidian. `[[Note|other words]]` and `[[Folder/Note]]` work too. Tandem looks in your Obsidian folder when the document is inside one, and otherwise in the document's own folder and those below it. If two notes have the same name, it asks which. `Alt+Enter` follows the link at the caret, ordinary links included.
+- **Mermaid diagrams are drawn in Markdown files**, as on GitHub and in Obsidian. Click one to edit its source, with the drawing under it. A mistake in the source is named with its line. **Diagram** in the slash menu starts a new one. Diagrams are drawn on your computer, follow the theme, and leave the file as you wrote it.
 - **Edit the source of a Portable Markdown (`.pmd`) file.** `Ctrl+Shift+E` and the `</>` button now work in a `.pmd`, so you can add a box, a page break, or a form field by typing it. You see the file's text, not its styles or pictures. Your changes go into the document when you leave the source, and into the file when you save. If something you typed would leave the file with no pages, a line below the text says what it is and takes you there.
 - **Discard changes** in the source view drops what you typed there and shows the document's text again.
 - **On Linux, Tandem notices when a package manager updates it while it is open**, and offers the restart that finishes the update. Your open documents are saved first.

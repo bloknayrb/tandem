@@ -1,0 +1,40 @@
+/**
+ * What a finished drawing may hold. Mermaid bounds its own work, but not what the
+ * browser then has to paint, which nothing can stop: dashes of 0.001 in a source of
+ * 983 characters kept Chromium from painting the window for 88 seconds.
+ */
+
+export const TOO_LARGE = "This diagram is too large to draw.";
+
+const MAX_SIDE = 20_000;
+const DASHES = /stroke-dasharray\s*[:=]\s*(?:"([^"]*)"|'([^']*)'|([^;"'<>]*))/gi;
+const ANIMATION = /<(animate(?:Motion|Transform)?|set)\b[^>]*?(?:\/>|>[\s\S]*?<\/\1\s*>)/gi;
+
+/** Whether one dash and its gap are together at least a pixel long. */
+function longEnough(pattern: string): boolean {
+  const value = pattern.replace(/!important/i, "").trim();
+  if (value === "" || value === "none") return true;
+  const lengths = value.split(/[\s,]+/);
+  if (!lengths.every((l) => /^\d*\.?\d+(?:px)?$/.test(l))) return false;
+  const period = lengths.reduce((sum, l) => sum + Number.parseFloat(l), 0);
+  // All zero means a line without dashes. An odd number of lengths is used twice over.
+  return period === 0 || period >= lengths.length / 2;
+}
+
+export function gateSvg(
+  svg: string,
+  width: number,
+  height: number,
+): { svg: string } | { error: string } {
+  if (!(width > 0 && height > 0)) return { error: "There is nothing to draw." };
+  if (width > MAX_SIDE || height > MAX_SIDE) return { error: TOO_LARGE };
+  // A picture written into the source gets through `stricter`.
+  if (/<image\b/i.test(svg)) return { error: "Tandem does not draw pictures inside a diagram." };
+  for (const [, double, single, bare] of svg.matchAll(DASHES)) {
+    if (!longEnough(double ?? single ?? bare ?? "")) {
+      return { error: "The dashes in this diagram are too fine to draw." };
+    }
+  }
+  // It would run for as long as the document is open.
+  return { svg: svg.replace(ANIMATION, "") };
+}

@@ -332,6 +332,34 @@ Known and left as it is: listing a folder kept in the cloud may make its provide
 and a program already running as the user can swap a folder for a link between the check and the
 listing, which shows names it could have read itself.
 
+### A diagram drawn from a document
+
+A `mermaid` block in a Markdown document is drawn by Mermaid, a 2.6 MB library, as soon as the document
+opens (`src/client/editor/diagram/`). The source may be a stranger's or a model's. What bounds that:
+
+- **The drawing is an image.** The SVG reaches the page as the `data:` address of an `<img>` and no other
+  way. There it runs no script, loads nothing, and can't reach the page. Mermaid's `stricter` level takes
+  links and web pictures out before that.
+- **Mermaid runs in a worker**, which has no page, no Yjs document, and no token, and is given the source
+  and two colors. The source can't change its level or its limits.
+- **The worker has no network.** A worker goes by the content policy of its own file, and the desktop app
+  sends one with pages only, so `no-network.ts` removes `fetch`, `WebSocket`, and the rest before Mermaid
+  loads. That holds a library led astray by a document, not one that means harm: `import()` can't be
+  removed, and a worker on Tandem's origin that got code of its own to run could call `/api` as any
+  package in the window could.
+- **It ends.** 4 seconds a diagram, 1 second once three have run out of it, and then the worker is
+  stopped. Some of Mermaid's layouts need it: 120 overlapping sets took 23 seconds. Within that time
+  a diagram can take much memory (1.3 GB for a 200-box `swimlane-beta`).
+- **What it drew can be painted.** Nothing can stop the window from painting, so a drawing over 20,000
+  pixels on a side or with dashes finer than a pixel is refused, and animations are taken out
+  (`gate-svg.ts`).
+
+**Void if** the SVG is put into the page itself, or given a `blob:` address, which opened in a tab runs as
+Tandem; the level is lowered or `imageLabels` turned on; a diagram plugin or icon pack is registered; or
+the worker, its time limit, `no-network.ts` as its first import, or the gate goes. **Residual**: a source
+nobody has found yet that is small, draws in time, passes the gate, and is slow to paint. It would hold
+the window up, not leak or change anything.
+
 ### A Markdown file copied to a `.pmd`
 
 **The source view of a `.pmd`** (`GET` and `POST /api/pmd/source`, `POST /api/pmd/source/check`) shows and replaces the

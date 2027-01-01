@@ -1,5 +1,6 @@
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import { formatHasMath, NEW_MATH_BLOCK } from "../../../shared/math/scan";
+import { isMarkdown } from "../extensions/wikilink-items";
 import { requestNewProperty } from "../properties/properties-commands";
 
 export type SlashCommandId =
@@ -13,6 +14,7 @@ export type SlashCommandId =
   | "quote"
   | "code-block"
   | "math-block"
+  | "diagram"
   | "horizontal-rule"
   | "table"
   | "property";
@@ -83,6 +85,25 @@ function runParagraph(editor: TiptapEditor): boolean {
   return $from.parent.type.name === "paragraph" && listDepth >= 2
     ? chain(editor).lift("listItem").run()
     : chain(editor).setParagraph().run();
+}
+
+/** Something to see at once, and to change. */
+const NEW_DIAGRAM = "flowchart LR\n    A[Start] --> B[Finish]";
+
+/** On an empty line, in its place. Words that stand there are no part of a diagram: below them. */
+function runDiagram(editor: TiptapEditor): boolean {
+  const { $from } = editor.state.selection;
+  const block = {
+    type: "codeBlock",
+    attrs: { language: "mermaid" },
+    content: [{ type: "text", text: NEW_DIAGRAM }],
+  };
+  const to = $from.after();
+  const from = $from.parent.content.size === 0 ? $from.before() : to;
+  return chain(editor)
+    .insertContentAt({ from, to }, block)
+    .setTextSelection(from + 1 + NEW_DIAGRAM.length) // selection-ok: collapsed caret, user command
+    .run();
 }
 
 // SVG primitives lifted verbatim from the B3 bundle mockup
@@ -257,6 +278,21 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     icon: { kind: "glyph", glyph: "∑" },
     inFormat: formatHasMath,
     run: (editor) => chain(editor).setCodeBlock(NEW_MATH_BLOCK).run(),
+  },
+  {
+    id: "diagram",
+    label: "Diagram",
+    keywords: ["diagram", "mermaid", "flowchart", "chart", "graph", "sequence"],
+    hint: "mermaid",
+    icon: {
+      kind: "svg",
+      els: [
+        { tag: "path", attrs: { d: "M2 3h5v3.5H2zM9 9.5h5V13H9z" } },
+        { tag: "path", attrs: { d: "M4.5 6.5v4.75H9" } },
+      ],
+    },
+    inFormat: isMarkdown,
+    run: runDiagram,
   },
   {
     id: "horizontal-rule",

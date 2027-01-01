@@ -1,21 +1,14 @@
-import type { Mark, Node as PmNode } from "@tiptap/pm/model";
+import type { Node as PmNode } from "@tiptap/pm/model";
 import { RAW_MARKDOWN_MARK } from "../../../shared/constants";
 import { scanMath } from "../../../shared/math/scan";
+import type { SourceItem } from "./drawn-source";
 
 /**
  * Where a document's formulas are. The rule is the parser's and the save's
  * (`shared/math/scan.ts`), so what is drawn is what a save writes as math.
  */
-export interface MathItem {
-  /** The formula with its `$`, or a math block's whole text. */
-  from: number;
-  to: number;
-  /** The LaTeX, delimiters taken off. */
-  source: string;
+export interface MathItem extends SourceItem {
   display: boolean;
-  /** Set for a `$$` or ```` ```math ```` block: the block node's position. */
-  block?: number;
-  marks: readonly Mark[];
 }
 
 export function isMathBlock(node: PmNode): boolean {
