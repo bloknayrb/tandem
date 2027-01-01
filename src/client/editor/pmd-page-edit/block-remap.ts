@@ -159,6 +159,16 @@ function within(
   return out;
 }
 
+/**
+ * Whether a leaf ending at `end` runs to `endB`: past it, or short of it by
+ * closing tokens only (a leaf in a list item whose join the diff ends after
+ * the list; PR 3025 review 6, finding 2).
+ */
+function runsTo(doc: PmNode, end: number, endB: number): boolean {
+  for (let p = end; p < endB; p++) if (doc.resolve(p).nodeAfter) return false;
+  return true;
+}
+
 /** The range where `before` and `after` differ, as one step; null when they are equal. */
 function changeStep(before: PmNode, after: PmNode): StepMap | null {
   const start = before.content.findDiffStart(after.content);
@@ -198,7 +208,7 @@ function joined(
     out =
       x.pos + 1 < start &&
       x.pos + x.node.nodeSize <= endA &&
-      x.pos + there.nodeSize >= endB &&
+      runsTo(docs.after, x.pos + there.nodeSize, endB) &&
       joinsText(docs, x.pos, there, start, endA);
   });
   return out;

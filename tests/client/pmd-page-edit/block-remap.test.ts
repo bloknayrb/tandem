@@ -94,7 +94,8 @@ describe("blockRemap across one changed range (Windows fault 1)", () => {
     // PR 3025 review 6, finding 2: the list's own breaks stay in both texts.
     const a = doc("<ul><li><p>x</p></li><li><p>abc</p></li></ul><p> def</p><p> ghi</p><p>end</p>");
     const b = doc("<ul><li><p>x</p></li><li><p>abc def ghi</p></li></ul><p>end</p>");
-    expect(blockRemap(a, b)(starts(a)[0])).toBe(starts(b)[0]);
+    // Here blocks are leaves: the last item's paragraph keeps its start.
+    expect(blockRemap(a, b)(docLeaves(a)[1].pos)).toBe(docLeaves(b)[1].pos);
   });
 
   it("keeps it too when the undo also takes out the text typed before the Enter", () => {
