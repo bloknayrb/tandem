@@ -623,7 +623,8 @@ describe("POST /api/backups/acknowledge", () => {
     const { filePath, id } = await openWithUnsavedEdits("ackfail.md", "disk\n", "edits\n");
     const kept = await claudeForceOpen(filePath);
     const locked = Object.assign(new Error("locked"), { code: "EPERM" });
-    const spy = failNextRenameTo("kept-unseen.json", () => Promise.reject(locked));
+    const unseen = path.join(docHash(filePath), "kept-unseen.json");
+    const spy = failNextRenameTo(unseen, () => Promise.reject(locked));
     try {
       const res = mockRes();
       await handleAcknowledgeKeptEdits(req({ body: { documentId: id, backups: [kept] } }), res);
