@@ -158,8 +158,9 @@ export function createPopupMenuPair(opts: {
         return;
       }
       // An edit moves the selection's positions too. One made with the popup's own keys
-      // leaves it where the pointer is; one from elsewhere, or an undo, moves the text.
-      const own = !transaction.getMeta(ySyncPluginKey) && (ed.isFocused || opts.popupHasFocus());
+      // leaves it where the pointer is, and someone typing in it keeps it still. One from
+      // elsewhere, or an undo, moves the text.
+      const own = opts.popupHasFocus() || (ed.isFocused && !transaction.getMeta(ySyncPluginKey));
       if (!own) followSoon();
     });
     menuPopup.besideSystemMenu = besideSystemMenu;

@@ -16,9 +16,8 @@ import {
  * and it is always the same one popup (Bryan 2026-12-31). Like
  * `themed-context-menu.spec.ts`, this stands in for the desktop shell.
  *
- * Chromium on Linux makes no long press from scripted touches, so a long press is the
- * events of one, in both orders: Windows sends `contextmenu` after the finger lifts,
- * the others before.
+ * A long press here is the events of one, in both orders: Windows sends `contextmenu`
+ * after the finger lifts, the others before. `long-press.spec.ts` has the browser's own.
  */
 
 let mcp: McpTestClient;
