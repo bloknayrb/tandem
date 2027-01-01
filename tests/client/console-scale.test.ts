@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alongLane, apart, numbered } from "../../src/client/shell/console-scale";
+import { alongLane, apart, found, numbered } from "../../src/client/shell/console-scale";
 
 describe("places on the Console scale", () => {
   it("puts the document's top, middle, and end on the lane's", () => {
@@ -24,5 +24,17 @@ describe("places on the Console scale", () => {
       { at: 60, level: 3 },
     ];
     expect(numbered(ticks, 16)).toEqual([true, false, true, true]);
+  });
+
+  it("leaves out one thing it can't find, and keeps the rest", () => {
+    const reads = [
+      () => alongLane(100, 1000, 100),
+      () => {
+        throw new RangeError("Position 900 out of range");
+      },
+      () => alongLane(Number.NaN, 1000, 100),
+      () => alongLane(500, 1000, 100),
+    ];
+    expect(reads.map(found)).toEqual([10, null, null, 50]);
   });
 });

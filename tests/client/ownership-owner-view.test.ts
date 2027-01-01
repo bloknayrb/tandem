@@ -411,6 +411,11 @@ describe("answererName", () => {
       expect(answererName(composerLine(fields({ stale }), summary()))).toBe("Terminal owner-k7qx");
     }
     expect(answererName({ kind: "to", text: "→ Your local model" })).toBe("Local model");
+    const line = "→ terminal owner (laptop)";
+    expect(answererName({ kind: "to", text: line })).toBe("Terminal owner (laptop)");
+    expect(answererName({ kind: "to", text: `${line} (disconnected)` })).toBe(
+      "Terminal owner (laptop)",
+    );
   });
 
   it("is null where no one is named", () => {

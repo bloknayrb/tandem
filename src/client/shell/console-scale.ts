@@ -92,3 +92,13 @@ export function consoleScale(node: HTMLElement) {
     },
   };
 }
+
+/** Where `read` finds something on screen, or null: it throws on a stale position. */
+export function found(read: () => number): number | null {
+  try {
+    const y = read();
+    return Number.isFinite(y) ? y : null;
+  } catch {
+    return null;
+  }
+}

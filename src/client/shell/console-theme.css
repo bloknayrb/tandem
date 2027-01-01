@@ -1094,6 +1094,9 @@
 .console-scale .mark[data-kind="suggest"] {
   background: var(--tandem-suggestion);
 }
+.console-scale .mark[data-kind="hl"] {
+  background: var(--tandem-highlight-yellow);
+}
 .console-scale .mark[data-kind="import"] {
   background: var(--tandem-fg-muted);
 }
@@ -2487,6 +2490,12 @@
       font: 500 13px / 18px var(--tandem-font-sans);
       text-align: right;
       text-transform: uppercase;
+    }
+    /* One line each: the thread's own tab is placed by how many there are. */
+    :root[data-theme="console"] .console-card .console-card-tab {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     :root[data-theme="console"] .console-card .console-card-tab[data-kind="mark"] {
       background: var(--tandem-warning);

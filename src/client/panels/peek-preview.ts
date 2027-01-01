@@ -65,7 +65,9 @@ function peekKind(a: Annotation): string {
   if (a.type === "comment" && a.suggestedText != null) return "suggest";
   // The DISPLAY author: the sliver previews the rail it is hiding, so its dot must agree with the
   // card behind it — a promoted import keeps the import dot (#1714).
-  return getDisplayAuthor(a);
+  // A stored author is not checked against its type; anything else is drawn as the user's.
+  const author = getDisplayAuthor(a);
+  return author === "claude" || author === "import" ? author : "user";
 }
 
 /** The mark for one annotation: its kind, and the color of a named agent's own. */

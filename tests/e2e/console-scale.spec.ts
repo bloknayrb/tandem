@@ -205,12 +205,13 @@ test("no scale without its colors, in another theme, or in the source view", asy
   await expect(html).not.toHaveAttribute("data-console-scale");
 });
 
-test("the cursor's mark keeps up with typing that never pauses", async ({ page }) => {
+test("the scale keeps up with typing that never pauses", async ({ page }) => {
   await open();
   await boot(page);
   const marker = page.locator(".console-scale .marker");
   await page.locator(".tiptap p").nth(2).click();
   await expect(marker).toHaveAttribute("style", /translate/);
+  await expect(page.locator(".console-scale .tick").first()).toBeAttached();
   await marker.evaluate((el) => {
     const seen = new Set<string>();
     new MutationObserver(() => {
@@ -219,8 +220,12 @@ test("the cursor's mark keeps up with typing that never pauses", async ({ page }
     }).observe(el, { attributeFilter: ["style"] });
   });
   // Faster than the pause that the sections and comments wait for, all in the page.
-  const moves = await page.locator(".tiptap").evaluate(async (el) => {
-    for (let i = 0; i < 12; i++) {
+  const { moves, ticks } = await page.locator(".tiptap").evaluate(async (el) => {
+    const last = () =>
+      ([...document.querySelectorAll(".console-scale .tick")].at(-1) as HTMLElement).style.top;
+    const before = last();
+    let moves = 0;
+    for (let i = 0; i < 30; i++) {
       el.dispatchEvent(
         new KeyboardEvent("keydown", {
           key: "Enter",
@@ -230,8 +235,10 @@ test("the cursor's mark keeps up with typing that never pauses", async ({ page }
         }),
       );
       await new Promise((done) => setTimeout(done, 50));
+      if (i === 11) moves = (window as unknown as { moves?: number }).moves ?? 0;
     }
-    return (window as unknown as { moves?: number }).moves ?? 0;
+    return { moves, ticks: last() !== before };
   });
   expect(moves).toBeGreaterThan(4);
+  expect(ticks, "the sections moved before the typing ended").toBe(true);
 });

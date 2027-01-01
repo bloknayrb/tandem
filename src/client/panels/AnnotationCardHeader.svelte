@@ -1,5 +1,6 @@
 <script lang="ts">
 import type { Snippet } from "svelte";
+import { isHeldInSoloMarker } from "../../shared/sanitize";
 import type { Annotation } from "../../shared/types";
 import { isAnnotationUnsent } from "../hooks/unsent-changes.svelte";
 import { createAgentLabel } from "../hooks/useAgentLabel.svelte";
@@ -131,7 +132,7 @@ const glyphFill = $derived(glyph.filled ? getHighlightSwatchColor(annotation) : 
       <span class="console-badge-short" hidden>{glyph.short}</span>
     </span>
     {#if extraPill}{@render extraPill()}{/if}
-    {#if annotation.heldInSolo}
+    {#if isHeldInSoloMarker(annotation.heldInSolo)}
       <span
         class="ach-held-pill"
         data-testid="annotation-held-pill-{annotation.id}"
