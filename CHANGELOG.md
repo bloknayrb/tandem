@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Comment cards in the Console theme have a whole frame.** It runs down the side and sweeps into a foot, and the bar on top is in several colors: the kind of comment, who wrote it, and when. Who and when stay in that bar at any width, and the card's buttons stand in a column at its right edge.
 - **Scrollbars in the Console theme are flat blocks in the theme's colors**, cut into pieces like the rest of the frame. Firefox keeps its thin bar.
 
+### Fixed
+
+- **Saving a Markdown file no longer breaks a table that holds a picture with a size.** In `![photo\|100](p.png)`, as Obsidian writes it in a table, a save dropped the backslash, and the next one split the row into an extra column. The same happened to a bar in a picture's title, in a link or a picture written by reference, and in a web address.
+- **Saving leaves `[[logo@2x.png]]` and `[[www.example.com]]` as you wrote them.** A name that looks like an email or web address was saved as a link inside the brackets, so Obsidian no longer found the file. Opening and saving a file an earlier version changed puts the name back. An address you put in double brackets on purpose is now plain text too. A name with `://` in it is still saved as a link.
+- **A few more saves that changed text.** An address such as `bob@example.com_x` got another pair of `<` and `>` on every save. In a picture's description, each backslash in a formula doubled on every save. Text in single tildes, `\~like this\~`, lost its backslashes and came back struck through. `a\\@b` lost a backslash. `[[Smith 2020]][^1]`, a note link beside a footnote mark, got a backslash that broke it.
+
 ## [1.6.1] - 2027-01-01
 
 ### What's New
