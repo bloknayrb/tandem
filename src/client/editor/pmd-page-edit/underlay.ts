@@ -25,6 +25,9 @@ import {
 } from "./page-images.js";
 
 const PX = 96 / 72;
+
+/** On the scroller while page drawings show: `editor.css` turns its overflow-anchor off. */
+export const NO_ANCHOR = "data-pmd-no-anchor";
 /** The gap between pages, in CSS px; the pass places page n at n·(H+G). */
 export const PAGE_GAP_PX = 24;
 
@@ -86,7 +89,6 @@ export class UnderlayLayer {
   private shown: Underlay | null = null;
   private watch: ResizeObserver | null = null;
   private scroller: HTMLElement | null = null;
-  private anchorWas = "";
   private lastTop = 0;
   private dir: -1 | 0 | 1 = 0;
   private asked = 0;
@@ -142,9 +144,11 @@ export class UnderlayLayer {
       });
       this.scroller = scrollerOf(el);
       if (this.scroller) {
-        // Images arriving above the view must never scroll it.
-        this.anchorWas = this.scroller.style.overflowAnchor;
-        this.scroller.style.overflowAnchor = "none";
+        // Images arriving above the view must never scroll it. An attribute
+        // and a stylesheet rule, not an inline style: the app rewrites the
+        // scroller's whole inline style (a file dragged over it), which would
+        // drop an inline overflow-anchor.
+        this.scroller.setAttribute(NO_ANCHOR, "");
         this.lastTop = this.scroller.scrollTop;
       }
       document.addEventListener("scroll", this.onScroll, { capture: true, passive: true });
@@ -242,7 +246,7 @@ export class UnderlayLayer {
     document.removeEventListener("scroll", this.onScroll, { capture: true });
     if (this.asked) cancelAnimationFrame(this.asked);
     this.asked = 0;
-    if (this.scroller) this.scroller.style.overflowAnchor = this.anchorWas;
+    this.scroller?.removeAttribute(NO_ANCHOR);
     this.scroller = null;
     this.shown?.images.listen(null);
     this.el?.remove();

@@ -7,7 +7,7 @@
  * are near the same shade in several themes; the page-editing mode's white page
  * boxes carry the theme's page edge, since no darker backing frames them.
  */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { bundledCssFiles, cssRulesBySelector, stripCssComments } from "../helpers/css-source.js";
@@ -48,12 +48,28 @@ describe("the .pmd sheet's ground", () => {
   });
 
   it("the backing's token is gone from the app", () => {
+    // TypeScript too: inline styles are built there (underlay.ts's cssText).
+    const scripts = (readdirSync(path.join(root, "src/client"), { recursive: true }) as string[])
+      .filter((f) => /\.ts$/.test(f))
+      .map((f) => path.join(root, "src/client", f));
+    expect(scripts.length).toBeGreaterThan(100);
     const files = [
       ...bundledCssFiles(path.join(root, "src/client")),
+      ...scripts,
       path.join(root, "index.html"),
     ];
     for (const file of files)
       expect(readFileSync(file, "utf8"), file).not.toContain("--tandem-page-bg");
+  });
+
+  it("page-editing mode turns overflow-anchor off by an attribute, not an inline style", () => {
+    // The app rewrites the scroller's whole inline style during a file drag.
+    const underlay = read("src/client/editor/pmd-page-edit/underlay.ts");
+    expect(underlay).not.toMatch(/style\.overflowAnchor/);
+    expect(underlay).toContain('NO_ANCHOR = "data-pmd-no-anchor"');
+    expect(stripCssComments(read("src/client/editor/editor.css"))).toMatch(
+      /\[data-pmd-no-anchor\]\s*\{\s*overflow-anchor: none;/,
+    );
   });
 
   it("page-editing mode's page boxes keep the theme's page edge", () => {

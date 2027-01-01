@@ -779,8 +779,10 @@ body.tandem-reduce-motion .tandem-annotation-ping::before {
  * (`--tandem-bg`, the `.editor-scroll` behind it); the inner `.tandem-editor`
  * (Tiptap's content DOM) renders as a centered sheet at 8.5×11in
  * (816×1056px @ 96dpi). No DOM injection — purely a CSS class on existing
- * Tiptap nodes. A page break band paints `--tandem-bg` across the sheet, so it
- * reads as the gap between two sheets.
+ * Tiptap nodes. A page break band paints the scroller's ground across the
+ * sheet (`--tandem-editor-ground`, which App.svelte sets: `--tandem-bg`, or
+ * the accent tint while a file is dragged over it; `--tandem-bg` when unset),
+ * so it reads as the gap between two sheets.
  *
  * The gutter ::before anchors to its own paragraph/heading (made `position:
  * relative` above); since a block's left edge aligns with the sheet's content
@@ -1173,6 +1175,26 @@ body.tandem-reduce-motion .tandem-editor .pmd-id-tag {
   box-shadow:
     inset 0 8px 8px -8px rgba(0, 0, 0, 0.18),
     inset 0 -8px 8px -8px rgba(0, 0, 0, 0.18);
+}
+/* The bands follow the ground's fade (App.svelte's .editor-scroll transition). */
+.tandem-paged .tandem-editor :is(.pmd-page-break:not(.pmd-reveal), .pmd-sheet-gap) {
+  transition: background 0.15s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tandem-paged .tandem-editor :is(.pmd-page-break:not(.pmd-reveal), .pmd-sheet-gap) {
+    transition: none;
+  }
+}
+body.tandem-reduce-motion
+  .tandem-paged
+  .tandem-editor
+  :is(.pmd-page-break:not(.pmd-reveal), .pmd-sheet-gap) {
+  transition: none;
+}
+/* Page drawings show under the editor (page-editing mode, underlay.ts): images
+   arriving above the view must never scroll it. */
+[data-pmd-no-anchor] {
+  overflow-anchor: none;
 }
 .tandem-editor:where(:not(.pmd-pe-on)) .pmd-field-field:not(:empty) {
   color: var(--tandem-fg);
