@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **A `.pmd` file's sheet sits straight on the editor's background.** The text side drew a second, lighter backing behind the sheet, which in the dark theme read as a gray box behind a dark page. It is gone. A page break still shows as a gap between two sheets, now in the editor's own background colour, and the pages of the page-editing mode keep the theme's page edge.
+- **A `.pmd` file's sheet sits straight on the editor's background.** The text side drew a second, lighter backing behind the sheet, which in the dark theme read as a gray box behind a dark page. It is gone. A page break still shows as a gap between two sheets, now in the editor's own background colour with each sheet's edge drawn, and the pages of the page-editing mode keep the theme's page edge.
 
 ### Fixed
 

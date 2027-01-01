@@ -1039,10 +1039,13 @@ body.tandem-reduce-motion .tandem-editor .tandem-heading-chevron {
   color: var(--tandem-fg-subtle);
 }
 .tandem-paged .tandem-editor .pmd-page-break:not(.pmd-reveal) {
-  border-top: 0;
   margin: var(--tandem-space-7) calc(-1 * var(--tandem-space-6));
   padding: var(--tandem-space-2) 0;
-  background: var(--tandem-bg);
+  /* The ground around the sheet shows through (the scroller's, accent-tinted
+     while a file is dragged over it), and each sheet's edge is drawn, since the
+     ground and the paper are near the same shade in several themes. */
+  background: var(--tandem-editor-ground, var(--tandem-bg));
+  border-block: 1px solid var(--tandem-border-strong);
   box-shadow:
     inset 0 8px 8px -8px rgba(0, 0, 0, 0.18),
     inset 0 -8px 8px -8px rgba(0, 0, 0, 0.18);
@@ -1160,10 +1163,13 @@ body.tandem-reduce-motion .tandem-editor .pmd-id-tag {
   user-select: none;
 }
 .tandem-paged .tandem-editor .pmd-sheet-gap {
-  border-top: 0;
   height: var(--tandem-space-6);
   margin: var(--tandem-space-7) calc(-1 * var(--tandem-space-6));
-  background: var(--tandem-bg);
+  /* The ground around the sheet shows through (the scroller's, accent-tinted
+     while a file is dragged over it), and each sheet's edge is drawn, since the
+     ground and the paper are near the same shade in several themes. */
+  background: var(--tandem-editor-ground, var(--tandem-bg));
+  border-block: 1px solid var(--tandem-border-strong);
   box-shadow:
     inset 0 8px 8px -8px rgba(0, 0, 0, 0.18),
     inset 0 -8px 8px -8px rgba(0, 0, 0, 0.18);
