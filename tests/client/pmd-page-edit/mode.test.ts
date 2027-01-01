@@ -15,6 +15,7 @@ import {
   Y_MAP_EXTERNAL_CONFLICT,
   Y_MAP_SAVED_AT_VERSION,
 } from "../../../src/shared/constants";
+import { withInternal } from "../../../src/shared/origins";
 
 const seen: { opts: PageEditOptions | null } = { opts: null };
 const applied = vi.fn(async () => ({ kind: "applied" }) as const);
@@ -140,19 +141,21 @@ describe("the mode and its page drawings", () => {
   });
 
   // PR 3005 review 5: a conflict is written to the meta, not the text, so no
-  // editor update follows; the mode asks for a layout of its own.
-  it("a change to the document's meta asks for a layout, and none once ended", async () => {
+  // editor update follows; the mode asks for a layout of its own, at once
+  // (review 7: the quiet time would wait out a person typing).
+  it("a conflict flag asks for a layout at once, a save's meta writes none, and none once ended", async () => {
     const a = await started();
+    const meta = a.ydoc.getMap(Y_MAP_DOCUMENT_META);
     const calls = applied.mock.calls.length;
     // A save's own meta writes are no reason (review 6).
-    a.ydoc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_SAVED_AT_VERSION, 3);
+    withInternal(a.ydoc, () => meta.set(Y_MAP_SAVED_AT_VERSION, 3));
     await vi.advanceTimersByTimeAsync(RELAYOUT_AFTER_MS);
     expect(applied.mock.calls.length).toBe(calls);
-    a.ydoc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_EXTERNAL_CONFLICT, true);
-    await vi.advanceTimersByTimeAsync(RELAYOUT_AFTER_MS);
+    withInternal(a.ydoc, () => meta.set(Y_MAP_EXTERNAL_CONFLICT, true));
+    await vi.advanceTimersByTimeAsync(0);
     expect(applied.mock.calls.length).toBe(calls + 1);
     await a.trouble("conflict");
-    a.ydoc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_EXTERNAL_CONFLICT, false);
+    withInternal(a.ydoc, () => meta.set(Y_MAP_EXTERNAL_CONFLICT, false));
     await vi.advanceTimersByTimeAsync(RELAYOUT_AFTER_MS);
     expect(applied.mock.calls.length).toBe(calls + 1);
   });

@@ -151,6 +151,11 @@ const BEHIND_WAIT_MS = 250;
 
 type Reason = Extract<ApplyResult, { kind: "refused" }>["reason"];
 
+/** The external-conflict flag on the client's copy of the document's meta. */
+function conflicted(ydoc: Y.Doc): boolean {
+  return !!ydoc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_EXTERNAL_CONFLICT);
+}
+
 /** The live pages for the editor's state, waiting out `behind`; a reason on any refusal. */
 async function livePages(
   documentId: string,
@@ -173,11 +178,11 @@ async function livePages(
   // merge): never waited out, so it ends the mode at once (PR 3005 review 5).
   if (pages.unmerged) return "conflict";
   if (!pages.live) return "not-live";
-  // Under an external conflict the server answers live but with no hits
-  // (mergeLive): the flag, not the missing hits, names it (PR 3005 review 6).
-  if (ydoc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_EXTERNAL_CONFLICT)) return "conflict";
   // No hit data: nothing to pair words against, for this layout.
-  if (!pages.hits) return "no-hits";
+  // Under an external conflict the server answers live with no hits
+  // (mergeLive). The flag names it only then: the server's hits outrank a
+  // flag whose removal hasn't synced yet (PR 3005 reviews 6 and 7).
+  if (!pages.hits) return conflicted(ydoc) ? "conflict" : "no-hits";
   return pages;
 }
 
@@ -240,7 +245,16 @@ export async function applyPageLayout(
   }
   // Nothing awaited from here to the dispatch: a block typed during the
   // wait has refused the layout as stale.
-  const reason = stillGood(editor, documentId, fetchedDoc, applied, before, faceSet.set, alive);
+  const reason = stillGood(
+    editor,
+    documentId,
+    ydoc,
+    fetchedDoc,
+    applied,
+    before,
+    faceSet.set,
+    alive,
+  );
   if (reason) {
     images.destroy();
     return refuse(reason);
@@ -467,6 +481,7 @@ async function loadFaces(
 function stillGood(
   editor: Editor,
   documentId: string,
+  ydoc: Y.Doc,
   fetchedDoc: PmNode,
   applied: AppliedLayout,
   before: readonly { ordinal: number }[],
@@ -474,6 +489,9 @@ function stillGood(
   alive: () => boolean,
 ): Reason | null {
   if (!alive() || editor.isDestroyed || !editor.state.doc.eq(fetchedDoc)) return "stale";
+  // A conflict flagged while the drawings loaded: no layout under it (rule 1).
+  // Asked again, the server's answer then says no hits, and the mode ends.
+  if (conflicted(ydoc)) return "stale";
   // The drawings were stripped of exactly the blocks paired before they
   // loaded. An edit meanwhile that pairs another (still drawn) or unpairs one
   // (drawn by neither layer, and collapsed at dispatch) makes them wrong.
