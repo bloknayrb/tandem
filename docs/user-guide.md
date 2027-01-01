@@ -431,8 +431,9 @@ things that do change:
   become `-`; `_em_` becomes `*em*`; `1)` becomes `1.`; `~~~` fences become backtick
   fences; indented code becomes fenced; `***` becomes `---`; runs of blank lines collapse
   to one.
-- **Tables.** The line under the header row (`|:---|:---:|`) stays as you wrote it until
-  you add or remove a column, as long as it has a pipe at each end. Hand-aligned cell
+- **Tables.** The line under the header row (`|:---|:---:|`) stays as you wrote it, as long
+  as it has a pipe at each end. While the table has other columns or alignments than that
+  line says, a save writes a new one. Hand-aligned cell
   padding is not kept: cells are written compactly rather than padded to the widest
   value in the column. That is deliberate: with padded cells, editing one word reflows
   every row of the table.

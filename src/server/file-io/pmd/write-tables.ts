@@ -19,7 +19,11 @@ export function withDiskSeparator(lines: string[], e: Entry, mode: Mode): string
   return respells(kept, lines[1] ?? "") ? [lines[0], kept, ...lines.slice(2)] : lines;
 }
 
-/** Drop from `node` what only a `.md` table carries (`../table-separator.ts`), at every depth. */
+/**
+ * Drop from `node` what only a `.md` table carries, at every depth. The whole `data` is
+ * safe to drop: on a table it holds the separator line and nothing else (`TableData`,
+ * `../table-separator.ts`), and no other node's is touched.
+ */
 export function dropSeparators(node: Nodes): void {
   if (node.type === "table") delete node.data;
   else if ("children" in node) for (const child of node.children) dropSeparators(child);

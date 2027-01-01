@@ -6,7 +6,8 @@ import type * as Y from "yjs";
  * spelling no meaning, so the tree has no place for it, and a save wrote every one as
  * `| :- | :-: |`. The reader notes the line on the table (`noteSeparators`, `md-tree.ts`),
  * the document carries it beside the columns' alignment, and a save puts it back while
- * it still says what the columns do.
+ * it still says what the columns do. A table's `data` holds this and nothing else: the
+ * `.pmd` reader drops it whole (`dropSeparators`).
  */
 declare module "mdast" {
   interface TableData {
