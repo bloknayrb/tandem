@@ -29,6 +29,8 @@
  * normalisation is applied: an NFD text and its NFC twin differ.
  */
 
+import { parseAttrBlock } from "./attrs.js";
+
 /** A run of text with the names of its marks, or an inline leaf node. */
 export type NeutralPart = { text: string; marks: readonly string[] } | { leaf: string };
 
@@ -62,24 +64,35 @@ export interface BlockText {
 /** What an inline leaf stands as in `BlockText.text`. */
 export const LEAF_CHAR = "\ufffc";
 
-/** A heading's trailing `{#id}`: raw source, in the editor's text, never drawn by the layout. */
-const HEADING_ID = /^\s*\{#[^}\s]+\}\s*$/;
-
 /**
- * Where a heading's trailing `{#id}` starts (its last part, marked
- * `rawMarkdown`, holding only the id), or the text's length when it has
+ * Where a heading's trailing attribute block starts (its last part, marked
+ * `rawMarkdown`, holding one whole attribute block), or the text's length when it has
  * none. The server's word walk stops here, and the window draws what follows
- * with no width.
+ * with no width. A heading that is only an attribute block (`# {.cover}`) has
+ * no tail: the editor shows it as text (`whole` in pmd-view.ts), so it is paired
+ * as text.
  */
 export function headingIdTail(block: BlockText): number {
   const last = block.parts[block.parts.length - 1];
   const tail =
     block.type === "heading" &&
     last !== undefined &&
+    last.from > 0 &&
     last.leaf === undefined &&
     last.marks.includes("rawMarkdown") &&
-    HEADING_ID.test(block.text.slice(last.from));
+    isAttrBlock(block.text.slice(last.from));
   return tail ? last.from : block.text.length;
+}
+
+/**
+ * Whether a raw run is one whole attribute block (`{#top .title}`, `{.title}`,
+ * `{}`), by the parser the editor reads it with (`readHeadingAttrs`): raw
+ * source, in the editor's text, never drawn by the layout.
+ */
+function isAttrBlock(s: string): boolean {
+  // The space before it is in the raw run too (` {#id}`).
+  const t = s.trim();
+  return parseAttrBlock(t, 0)?.end === t.length;
 }
 
 /** Paragraph attributes that make the block raw source, never laid-out runs. */

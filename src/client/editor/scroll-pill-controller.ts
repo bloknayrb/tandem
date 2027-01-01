@@ -38,7 +38,7 @@ import {
 export const DRAGGING_CLASS = "tandem-scroll-pill-dragging";
 
 /** Marks the trailing-whitespace block so the pill can discount it. */
-const SPACER_SELECTOR = "[data-scroll-spacer]";
+export const SPACER_SELECTOR = "[data-scroll-spacer]";
 
 export interface ScrollPillOptions {
   /**
@@ -51,6 +51,11 @@ export interface ScrollPillOptions {
    * so suppressing it would leave this cohort with nothing.
    */
   reduceMotion: boolean;
+  /**
+   * The thumb never fades: it is the lit part of the Console theme's scale. The
+   * track then says with `data-fits` that there is no thumb, as all is on screen.
+   */
+  always?: boolean;
 }
 
 type ListenerSpec = [EventTarget, string, EventListener, AddEventListenerOptions?];
@@ -180,6 +185,7 @@ export function attachScrollPill(
   }
 
   function paint(): number {
+    if (options.always) track.toggleAttribute("data-fits", !metrics);
     if (!metrics) {
       if (painted) {
         thumb.style.display = "none";
@@ -198,8 +204,9 @@ export function attachScrollPill(
     // cohort least able to work around it.
     const elapsed = performance.now() - flashStart;
     const flash = reduceMotion ? (elapsed <= FLASH_HOLD_MS ? 1 : 0) : flashOpacity(elapsed);
+    const fade = options.always ? 0 : flash;
     const opacity = composeOpacity({
-      proximity: proximityOpacity(distance),
+      proximity: options.always ? 1 : proximityOpacity(distance),
       flash,
       dragging: drag !== null,
     });
@@ -210,7 +217,7 @@ export function attachScrollPill(
       painted.height === metrics.height &&
       painted.top === metrics.top
     ) {
-      return flash;
+      return fade;
     }
 
     thumb.style.display = "block";
@@ -223,7 +230,7 @@ export function attachScrollPill(
     thumb.style.setProperty("--pill-o", String(opacity));
     thumb.style.pointerEvents = opacity >= HIT_TEST_MIN_OPACITY ? "auto" : "none";
     painted = { opacity, height: metrics.height, top: metrics.top };
-    return flash;
+    return fade;
   }
 
   function frame(): void {
@@ -269,7 +276,7 @@ export function attachScrollPill(
     // Touch never produces hover, and a finger lifted after a touch-scroll
     // sends no further moves and no `pointerout` — the pill would stay stuck at
     // whatever opacity that gesture left behind.
-    if (!isHoverPointer(e.pointerType)) return;
+    if (options.always || !isHoverPointer(e.pointerType)) return;
     // Nothing is painted on a document that does not overflow, so skip both the
     // ancestor walk and the frame. This is the common case for short notes, and
     // without it every mouse move anywhere in the app schedules a no-op frame.
@@ -503,6 +510,7 @@ export function attachScrollPill(
     ro?.disconnect();
     mo?.disconnect();
     thumb.style.display = "none";
+    track.removeAttribute("data-fits");
     painted = null;
   };
 }

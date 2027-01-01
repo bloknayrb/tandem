@@ -34,7 +34,30 @@ export type CssKind =
   /** A block the applied layout could not place: its text collapsed, the drawing shows it. */
   | "collapsed"
   /** The editor's own box in the mode: the pages' width and their total height. */
-  | "frame";
+  | "frame"
+  /**
+   * A once-paired block in browser flow (`-f`), or a new block after it
+   * (`-c`, column only): its column, first-line indent and line pitch as it
+   * was last laid out, so typed text stays inside the page until the next
+   * layout. `margin-top` lifts the block by what its taller line box adds
+   * above the first baseline.
+   */
+  | "flow";
+
+/**
+ * A flowing or free block's column left: the mode's CSS forces `margin-left`
+ * to it with `!important` (0 when unset), so no editor rule on the block (a
+ * page break's negative margin) moves it off the page.
+ */
+export const PE_LEFT_VAR = "--pmd-pe-left";
+/**
+ * A flowing block's first-line lift, forced the same way (0 with no rule), so
+ * an editor rule on the block (a heading's top margin) never moves its typed
+ * lines off their place. Its line pitch is forced in its own rule instead
+ * (`flowCss`): with no rule the editor's own pitch must stand, which no
+ * fallback of a variable can say.
+ */
+export const PE_TOP_VAR = "--pmd-pe-top";
 
 export const CSS_ALLOWED: Readonly<Record<CssKind, readonly string[]>> = {
   run: [
@@ -56,6 +79,7 @@ export const CSS_ALLOWED: Readonly<Record<CssKind, readonly string[]>> = {
   mark: ["display", "width", "height"],
   collapsed: ["height", "overflow", "contain"],
   frame: ["width", "min-height"],
+  flow: [PE_LEFT_VAR, PE_TOP_VAR, "width", "text-indent", "line-height"],
 };
 
 /** Never allowed on any kind: each moves a box without moving its line. */
@@ -163,6 +187,38 @@ export function collapsedCss(): Declarations {
     ["height", "0"],
     ["overflow", "clip"],
     ["contain", "strict"],
+  ];
+}
+
+/** A flowing block's place in its column (`flow-lengths.ts` works the values out). */
+export interface FlowBox {
+  /** The column's left, CSS px from the page's left. */
+  left: number;
+  width: number;
+  /** Line 0's start less the column's left; 0 for a centred block. */
+  indent: number;
+  lineHeight: number;
+  /** How far the taller line box pushes line 0's baseline down: the block is lifted by it. */
+  lift: number;
+}
+
+/** The column alone, for a block made after a flowing or paired one. */
+export function columnCss(f: Pick<FlowBox, "left" | "width">): Declarations {
+  if (!(f.width > 0)) throw new RangeError("bad column");
+  return [
+    [PE_LEFT_VAR, px(f.left)],
+    ["width", px(f.width)],
+  ];
+}
+
+export function flowCss(f: FlowBox): Declarations {
+  if (!(f.lineHeight > 0) || f.lift < 0) throw new RangeError("bad flow");
+  return [
+    ...columnCss(f),
+    ["text-indent", px(f.indent)],
+    // Important: a box fence's `line-height: 1` (0,3,0) outranks this rule.
+    ["line-height", `${px(f.lineHeight)} !important`],
+    [PE_TOP_VAR, px(-f.lift)],
   ];
 }
 

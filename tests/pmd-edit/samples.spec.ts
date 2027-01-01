@@ -1,0 +1,327 @@
+/**
+ * 6b on more than the fidelity sample (fault list of 2027-01-01): Bryan's
+ * made-up documents and two of the repo's fixtures, each opened in the mode,
+ * placed against its record, typed into, and laid out again. Before this,
+ * four of them could not open in the mode at all (a picture's caption, a
+ * strike-through, a two-column box) and nothing caught it, because 6b opened
+ * only the fidelity sample and the long one.
+ *
+ * Edge leg only: the chromium leg offers no editing, and the WebKit leg has not
+ * run these yet (owed by the WebKit flip PR). `scripts/ci/pmd-edit-6b-proof.mjs`
+ * names each test on that leg.
+ */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { expect, test } from "@playwright/test";
+import { PMD_EDIT_START_PT } from "../../src/shared/pmd/edit-scales";
+import {
+  closeAll,
+  DRAWN_P,
+  enterMode,
+  LEG,
+  newMcp,
+  openSample,
+  placement,
+  settle,
+} from "./pmd-edit-helpers";
+
+const FIXTURES = path.resolve(import.meta.dirname, "../fixtures");
+
+/**
+ * Each sample, and the fewest words the mode must place on it: what this
+ * check's first run placed, less a tenth (a later layout change may move a
+ * few words either way; a fault that refuses a whole kind of block moves many).
+ */
+const SAMPLES: readonly { file: string; words: number }[] = [
+  { file: "pmd-samples/1-service-agreement.pmd", words: 378 },
+  { file: "pmd-samples/2-garden-newsletter.pmd", words: 171 },
+  { file: "pmd-samples/4-invoice.pmd", words: 56 },
+  { file: "pmd-samples/5-signup-form.pmd", words: 36 },
+  { file: "pmd-samples/7-everyday-plan.pmd", words: 160 },
+  { file: "pmd/article.pmd", words: 679 },
+  { file: "pmd/report.pmd", words: 43 },
+];
+
+/**
+ * Where the block holding `marker` is drawn, in client px from the page's
+ * left: its text's left and right, its text's top and the bottom of the text
+ * of the nearest drawn block before it, and the body's left margin (the
+ * smallest start of a paired block's text). Run in the page.
+ */
+function typedPlace(marker: string) {
+  const root = document.querySelector(".pmd-pe-on");
+  if (!root) return null;
+  const box = root.getBoundingClientRect();
+  const kids = [...root.children];
+  const textRects = (el: Element) => {
+    const out: DOMRect[] = [];
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const r = document.createRange();
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      r.selectNodeContents(n);
+      for (const x of r.getClientRects()) if (x.width > 0 && x.height > 0) out.push(x);
+    }
+    return out;
+  };
+  const at = kids.findIndex((k) => k.textContent?.includes(marker));
+  if (at < 0) return null;
+  const own = textRects(kids[at]);
+  let prevBottom = Number.NEGATIVE_INFINITY;
+  for (let i = at - 1; i >= 0 && prevBottom === Number.NEGATIVE_INFINITY; i--) {
+    const rs = textRects(kids[i]);
+    if (rs.length > 0) prevBottom = Math.max(...rs.map((x) => x.bottom));
+  }
+  const paired = kids.filter(
+    (k) =>
+      k.querySelector(":scope > .pmd-pe-brk") &&
+      !k.classList.contains("pmd-pe-flow") &&
+      !k.classList.contains("pmd-pe-free"),
+  );
+  const bodyLeft = Math.min(...paired.flatMap((k) => textRects(k).map((x) => x.left - box.left)));
+  return {
+    left: Math.min(...own.map((x) => x.left)) - box.left,
+    right: Math.max(...own.map((x) => x.right)) - box.left,
+    top: Math.min(...own.map((x) => x.top)),
+    prevBottom,
+    bodyLeft,
+    width: box.width,
+    classes: kids[at].className,
+  };
+}
+
+/** Typed text stays inside the page's margins, and below the block before it (faults 1 and 2). */
+async function expectInPlace(page: import("@playwright/test").Page, marker: string) {
+  const p = await page.evaluate(typedPlace, marker);
+  expect(p, `a block holding ${marker}`).not.toBeNull();
+  const where = JSON.stringify(p);
+  expect(p!.left, where).toBeGreaterThanOrEqual(p!.bodyLeft - 2);
+  expect(p!.right, where).toBeLessThanOrEqual(p!.width - p!.bodyLeft + 2);
+  expect(p!.top, where).toBeGreaterThanOrEqual(p!.prevBottom - 2);
+  return p!;
+}
+
+let mcp: ReturnType<typeof newMcp>;
+let dir = "";
+
+if (LEG === "msedge") {
+  test.describe("samples", () => {
+    test.beforeEach(async ({ context }) => {
+      // As edit-on-page.spec.ts: a local Chromium run by hand reads as Edge.
+      if (process.env.PMD_EDIT_BROWSER)
+        await context.addInitScript(() => {
+          Object.defineProperty(navigator, "userAgentData", {
+            value: { brands: [{ brand: "Microsoft Edge", version: "159" }] },
+          });
+        });
+      mcp = newMcp();
+      await mcp.connect();
+      await closeAll(mcp);
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), "tandem-pmd-samples-"));
+    });
+    test.afterEach(async () => {
+      await closeAll(mcp).catch(() => {});
+      await mcp.close();
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    });
+
+    for (const { file, words } of SAMPLES)
+      test(`samples: ${path.basename(file)} opens in the mode, places its words, and keeps typing in its block`, async ({
+        page,
+      }) => {
+        // About 13 s each locally: a tight limit keeps the seven inside the leg's budget.
+        test.setTimeout(90_000);
+        const copy = path.join(dir, path.basename(file));
+        fs.copyFileSync(path.join(FIXTURES, file), copy);
+        const documentId = await openSample(mcp, copy);
+        await page.goto("/");
+        await enterMode(page);
+        const placed = async () => {
+          const p = await placement(page, documentId);
+          test.info().annotations.push({
+            type: "placement",
+            description: `${p.words} words in ${p.blocks} blocks; start ${p.worstStart.toFixed(4)} pt, baseline ${p.worstBaseline.toFixed(4)} pt`,
+          });
+          expect(p.issues, p.issues.join("; ")).toEqual([]);
+          expect(p.on).toBe(true);
+          expect(p.words).toBeGreaterThanOrEqual(words);
+          expect(p.worstStart, p.worstStartAt).toBeLessThanOrEqual(PMD_EDIT_START_PT);
+          expect(p.worstBaseline).toBeLessThanOrEqual(PMD_EDIT_START_PT);
+        };
+        await placed();
+        // Typing at the end of the first paired paragraph lands in that paragraph.
+        const target = page.locator(DRAWN_P).first();
+        const before = (await target.textContent()) ?? "";
+        await target.click();
+        await page.keyboard.press("End");
+        await page.keyboard.type(" zqx");
+        await expect(page.locator(".pmd-pe-on")).toHaveCount(1);
+        const blocks = await page.evaluate(() =>
+          [...(document.querySelector(".pmd-pe-on")?.children ?? [])]
+            .map((e) => e.textContent ?? "")
+            .filter((t) => t.includes("zqx")),
+        );
+        expect(blocks).toHaveLength(1);
+        // Wherever End put the caret (a wrapped line's end), the rest is the block's own text.
+        expect(blocks[0].replace(" zqx", "")).toBe(before);
+        await expectInPlace(page, "zqx");
+        // A paragraph made by Enter takes the column of the one before it (R18).
+        await page.keyboard.press("End");
+        await page.keyboard.press("Enter");
+        await page.keyboard.type("nqv");
+        await expectInPlace(page, "nqv");
+        // Taken back out, so the layout after is the one the typing alone makes.
+        for (let i = 0; i < 4; i++) await page.keyboard.press("Backspace");
+        await settle(page, 30_000);
+        await placed();
+      });
+
+    test("samples: a typed caption stays centred, and a first-column paragraph in its column", async ({
+      page,
+    }) => {
+      test.setTimeout(90_000);
+      const copy = path.join(dir, "2-garden-newsletter.pmd");
+      fs.copyFileSync(path.join(FIXTURES, "pmd-samples/2-garden-newsletter.pmd"), copy);
+      const documentId = await openSample(mcp, copy);
+      await page.goto("/");
+      await enterMode(page);
+      await settle(page, 30_000);
+      const typeAtEnd = async (starts: string, marker: string) => {
+        const block = page.locator(DRAWN_P).filter({ hasText: starts }).first();
+        await block.scrollIntoViewIfNeeded();
+        await block.click();
+        // The block's very end, not its line's: the editor's own command.
+        await page.evaluate(() => {
+          // biome-ignore lint/suspicious/noExplicitAny: the Tiptap editor on its own element
+          const ed = (document.querySelector(".ProseMirror") as any)?.editor;
+          const $h = ed.state.selection.$head;
+          ed.commands.setTextSelection($h.end()); // selection-ok: the test's caret at its block's end
+        });
+        await page.keyboard.type(marker);
+        await expect(page.locator(".pmd-pe-on")).toHaveCount(1);
+        return expectInPlace(page, marker.trim());
+      };
+      const caption = await typeAtEnd("What we picked in 2026", " zqc");
+      expect(caption.classes).toContain("pmd-pe-flow");
+      expect(Math.abs((caption.left + caption.right) / 2 - caption.width / 2)).toBeLessThanOrEqual(
+        3,
+      );
+      const column = await typeAtEnd("The spring was wet", " zqs");
+      expect(column.right, JSON.stringify(column)).toBeLessThanOrEqual(column.width / 2 + 2);
+      // A new zoom before the next layout keeps both in place (PR 3010 review):
+      // the pass measures only paired blocks again.
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Emulation.setDeviceMetricsOverride", {
+        width: Math.round(1400 / 1.25),
+        height: Math.round(1000 / 1.25),
+        deviceScaleFactor: 1.25,
+        mobile: false,
+      });
+      await expect.poll(() => page.evaluate(() => window.devicePixelRatio)).toBeCloseTo(1.25, 6);
+      await page.waitForTimeout(300);
+      await expect(page.locator(".pmd-pe-on")).toHaveCount(1);
+      const zoomed = await expectInPlace(page, "zqs");
+      expect(zoomed.right, JSON.stringify(zoomed)).toBeLessThanOrEqual(zoomed.width / 2 + 2);
+      await expectInPlace(page, "zqc");
+      // And the blocks still paired were measured again at the new scale (review 3):
+      // their words start on the record, as at the first. (Not their baselines: the
+      // typed blocks grew, and only the next layout moves what is below them.)
+      await expect(page.locator(".pmd-pe-on")).toHaveCount(1);
+      const p = await placement(page, documentId);
+      expect(p.worstStart, p.worstStartAt).toBeLessThanOrEqual(PMD_EDIT_START_PT);
+    });
+
+    test("samples: a click on a list opens the Text view with the caret in that list", async ({
+      page,
+    }) => {
+      test.setTimeout(90_000);
+      const file = "pmd-samples/7-everyday-plan.pmd";
+      const copy = path.join(dir, path.basename(file));
+      fs.copyFileSync(path.join(FIXTURES, file), copy);
+      await openSample(mcp, copy);
+      await page.goto("/");
+      await enterMode(page);
+      await settle(page, 30_000);
+      // A point on a list's drawing, from the page's own click map.
+      const at = await page.evaluate(async () => {
+        // biome-ignore lint/suspicious/noExplicitAny: modules Vite serves to the page
+        const load = (u: string): Promise<any> => import(/* @vite-ignore */ u);
+        const plugin = await load("/src/client/editor/pmd-page-edit/plugin.ts");
+        const probes = await load("/src/client/editor/pmd-page-edit/probes.ts");
+        // biome-ignore lint/suspicious/noExplicitAny: the Tiptap editor on its own element
+        const ed = (document.querySelector(".ProseMirror") as any)?.editor;
+        const st = plugin.pmdPageEditKey.getState(ed.state);
+        const u = st.layout.underlay;
+        const scale: number = probes.probeScale();
+        const milli = (72 / 96) * 1000;
+        for (let k = 0; k < st.collapsed.length; k++) {
+          const pos = st.collapsed[k];
+          const id = st.collapsedIds[k];
+          if (pos === null || id === null) continue;
+          const node = ed.state.doc.nodeAt(pos);
+          if (!node || !/List$/.test(node.type.name)) continue;
+          for (let n = 0; n < u.images.count; n++) {
+            const hits = u.images.hits(n);
+            const row = hits?.rows.find((r: number[]) => r[3] >= 0 && hits.paths[r[3]][0] === id);
+            if (!row) continue;
+            const top = n * (u.height + u.gap);
+            const pageY = () =>
+              ed.view.dom.getBoundingClientRect().top + (top + (row[0] - 3000) / milli) * scale;
+            const scroller = document.querySelector(".editor-scroll");
+            if (scroller) scroller.scrollTop += pageY() - window.innerHeight / 2;
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+            return {
+              x: ed.view.dom.getBoundingClientRect().left + ((row[1] + 2000) / milli) * scale,
+              y: pageY(),
+            };
+          }
+        }
+        return null;
+      });
+      expect(at, "a list drawn on a page whose click map came").not.toBeNull();
+      await page.mouse.click(at!.x, at!.y);
+      await expect(page.locator(".pmd-pe-on")).toHaveCount(0);
+      await expect(page.getByTestId("pmd-edit-note")).toContainText(
+        "can't be edited on the page yet",
+      );
+      const inList = await page.evaluate(() => {
+        // biome-ignore lint/suspicious/noExplicitAny: the Tiptap editor on its own element
+        const ed = (document.querySelector(".ProseMirror") as any)?.editor;
+        const $head = ed.state.selection.$head;
+        for (let d = $head.depth; d > 0; d--)
+          if (/List$/.test($head.node(d).type.name)) return true;
+        return false;
+      });
+      expect(inList).toBe(true);
+    });
+
+    test("samples: a paragraph turned into a list opens the Text view with the caret in it", async ({
+      page,
+    }) => {
+      test.setTimeout(90_000);
+      const copy = path.join(dir, "report.pmd");
+      fs.copyFileSync(path.join(FIXTURES, "pmd/report.pmd"), copy);
+      await openSample(mcp, copy);
+      await page.goto("/");
+      await enterMode(page);
+      await settle(page, 30_000);
+      await page.locator(DRAWN_P).first().click();
+      await page.keyboard.press("Home");
+      await page.keyboard.press("Control+Shift+8");
+      // The next layout would hide the list being typed in: the Text view instead.
+      await expect(page.locator(".pmd-pe-on")).toHaveCount(0, { timeout: 30_000 });
+      await expect(page.getByTestId("pmd-edit-note")).toContainText(
+        "can't be edited on the page yet",
+      );
+      const inList = await page.evaluate(() => {
+        // biome-ignore lint/suspicious/noExplicitAny: the Tiptap editor on its own element
+        const ed = (document.querySelector(".ProseMirror") as any)?.editor;
+        const $head = ed.state.selection.$head;
+        for (let d = $head.depth; d > 0; d--)
+          if (/List$/.test($head.node(d).type.name)) return true;
+        return false;
+      });
+      expect(inList).toBe(true);
+    });
+  });
+}

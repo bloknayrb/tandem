@@ -337,6 +337,8 @@ export const STALE_TEXT: Record<PublishedOwnerStale, string> = {
   "not-checking-in": "(not checking in)",
 };
 
+const WILL_START_TEXT = "(will start)";
+
 /** The badge's hints (ownership design §10.2). */
 export const HINT_TEXT: Record<PublishedOwnerHint, string> = {
   "unowned-waiting": "Unowned and waiting",
@@ -574,7 +576,7 @@ function tandemLine(summary: OwnershipSummary | null): ComposerLine | null {
 
 function willStart(summary: OwnershipSummary | null): ComposerLine | null {
   if (summary?.tandemStartable === true && !summary.tandemRunning) {
-    return { kind: "to", text: `→ ${tandemAgentName()} (will start)` };
+    return { kind: "to", text: `→ ${tandemAgentName()} ${WILL_START_TEXT}` };
   }
   return null;
 }
@@ -591,6 +593,18 @@ function noAi(summary: OwnershipSummary | null): ComposerLine {
 }
 
 const FIRST_TO_CHECK_IN: ComposerLine = { kind: "to", text: "→ the first session to check in" };
+
+/** Who a composer line names, without the arrow or its state; null when it names nobody. */
+export function answererName(line: ComposerLine | null): string | null {
+  if (line?.kind !== "to" || line.text === FIRST_TO_CHECK_IN.text) return null;
+  // By name: a session's own label may end in brackets too.
+  const state = [...Object.values(STALE_TEXT), WILL_START_TEXT].find((s) => line.text.endsWith(s));
+  const name = line.text
+    .slice(0, state ? -state.length : undefined)
+    .trimEnd()
+    .replace(/^→ (?:Your )?/, "");
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
 
 /**
  * The composer's "who answers" line (ownership design §10.2): from the active
@@ -660,7 +674,7 @@ function whoAnswers(
         if (summary.tandemPresent) {
           return summary.tandemRunning
             ? { kind: "to", text: `→ ${tandemAgentName()}` }
-            : { kind: "to", text: `→ ${tandemAgentName()} (will start)` };
+            : { kind: "to", text: `→ ${tandemAgentName()} ${WILL_START_TEXT}` };
         }
         return noAi(summary);
       }
@@ -676,7 +690,7 @@ function whoAnswers(
   if (summary === null) return null;
   // No tab (ownership design §7.1): Tandem's Claude by presence, else claimable.
   if (summary.tandemPresent) {
-    return tandemLine(summary) ?? { kind: "to", text: `→ ${tandemAgentName()} (will start)` };
+    return tandemLine(summary) ?? { kind: "to", text: `→ ${tandemAgentName()} ${WILL_START_TEXT}` };
   }
   if (summary.otherAiAttached) return FIRST_TO_CHECK_IN;
   return willStart(summary) ?? noAi(summary);

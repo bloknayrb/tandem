@@ -129,6 +129,8 @@ describe("the text size on the page", () => {
     flushSync();
     expect(css("--tandem-text-scale")).toBe("1");
     expect(FULL_BESIDE_CARDS).toContain("var(--tandem-text-scale, 1)");
+    // Beside cards, Full is at least as wide as Wide.
+    expect(FULL_BESIDE_CARDS).toContain(EDITOR_MEASURE_CH.wide);
     for (const [name, width] of Object.entries(EDITOR_MEASURE_CH)) {
       if (name !== "full") expect(width).toContain("var(--tandem-text-scale, 1)");
     }

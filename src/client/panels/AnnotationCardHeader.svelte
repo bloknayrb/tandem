@@ -1,5 +1,6 @@
 <script lang="ts">
 import type { Snippet } from "svelte";
+import { isHeldInSoloMarker } from "../../shared/sanitize";
 import type { Annotation } from "../../shared/types";
 import { isAnnotationUnsent } from "../hooks/unsent-changes.svelte";
 import { createAgentLabel } from "../hooks/useAgentLabel.svelte";
@@ -15,6 +16,7 @@ import {
   getHighlightSwatchColor,
 } from "./annotation-card-helpers";
 import { ANNOTATION_TYPE_GLYPHS } from "./annotation-type-icon";
+import { HELD_TITLE, UNSENT_TITLE } from "./console-card-tabs";
 
 interface Props {
   annotation: Annotation;
@@ -125,13 +127,16 @@ const glyphFill = $derived(glyph.filled ? getHighlightSwatchColor(annotation) : 
            forcing the type has no carrier there either. That is a deliberate
            narrow-margin tradeoff, not a gap this span can close. -->
       <span class="ach-badge-word">{glyph.label}</span>
+      <!-- Console's word where the bar has no room for that one. The name above
+           stays the accessible one: what is inside `role="img"` isn't read. -->
+      <span class="console-badge-short" hidden>{glyph.short}</span>
     </span>
     {#if extraPill}{@render extraPill()}{/if}
-    {#if annotation.heldInSolo}
+    {#if isHeldInSoloMarker(annotation.heldInSolo)}
       <span
         class="ach-held-pill"
         data-testid="annotation-held-pill-{annotation.id}"
-        title="Held while you're in Solo mode. Your AI will see this when you switch back to Tandem."
+        title={HELD_TITLE}
       >
         Held
       </span>
@@ -149,7 +154,7 @@ const glyphFill = $derived(glyph.filled ? getHighlightSwatchColor(annotation) : 
       <span
         class="ach-held-pill"
         data-testid="annotation-unsaved-pill-{annotation.id}"
-        title="Tandem isn't connected, so this hasn't been saved. Keep this window open until it is."
+        title={UNSENT_TITLE}
       >
         Not saved yet
       </span>
@@ -177,10 +182,12 @@ const glyphFill = $derived(glyph.filled ? getHighlightSwatchColor(annotation) : 
         ✎ Edit
       </button>
     {/if}
+    <!-- Console's curve from the bar into the spine. -->
+    <span class="console-bar-curve" aria-hidden="true" hidden></span>
   </span>
   <span class="ach-author">
     {#if annotation.editedAt}
-      <span class="ach-edited">(edited)</span>
+      <span class="ach-edited" title="Edited">(edited)</span>
     {/if}
     <!-- The actual "You" dot gate, and the site the first draft of this fix
          missed: this header is shared by EVERY card variant, so re-keying only
@@ -194,7 +201,7 @@ const glyphFill = $derived(glyph.filled ? getHighlightSwatchColor(annotation) : 
         style="background: {dotColor}; border-color: {dotColor};"
       ></span>
     {/if}
-    {authorLabel}
+    <span class="ach-name" title={authorLabel}>{authorLabel}</span>
     <span class="ach-time" title={new Date(annotation.timestamp).toLocaleString()}>
       {formatRelativeTime(annotation.timestamp)}
     </span>
