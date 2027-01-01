@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **"Start typing…" shows only in a blank document.** It appeared on every empty line you put the cursor on. Now it is only on the first line of a blank file or scratchpad.
+
 ### Fixed
 
 - **A `.pmd` comment stays on its words after lines are added above it in another program.** The file keeps a comment's place as a line number, so after an outside edit added or removed lines above it, the comment landed on a different paragraph, with no word of warning. Now, when the paragraph at that line doesn't hold the quoted words and exactly one other place does, the comment goes there, and the next save that changes the file writes its new place into it. A comment you already have in the margin stays where it is until that save, then moves there too, so the margin and the file agree.
