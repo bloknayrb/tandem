@@ -25,6 +25,26 @@ import {
 } from "./page-images.js";
 
 const PX = 96 / 72;
+
+/** On the scroller while page drawings show: `editor.css` turns its overflow-anchor off. */
+export const NO_ANCHOR = "data-pmd-no-anchor";
+
+/** How many layers show in each scroller: the last to leave turns anchoring back on. */
+const anchorHolds = new WeakMap<Element, number>();
+
+export function holdAnchor(scroller: Element): void {
+  anchorHolds.set(scroller, (anchorHolds.get(scroller) ?? 0) + 1);
+  scroller.setAttribute(NO_ANCHOR, "");
+}
+
+export function releaseAnchor(scroller: Element): void {
+  const left = (anchorHolds.get(scroller) ?? 1) - 1;
+  if (left > 0) anchorHolds.set(scroller, left);
+  else {
+    anchorHolds.delete(scroller);
+    scroller.removeAttribute(NO_ANCHOR);
+  }
+}
 /** The gap between pages, in CSS px; the pass places page n at n·(H+G). */
 export const PAGE_GAP_PX = 24;
 
@@ -86,7 +106,6 @@ export class UnderlayLayer {
   private shown: Underlay | null = null;
   private watch: ResizeObserver | null = null;
   private scroller: HTMLElement | null = null;
-  private anchorWas = "";
   private lastTop = 0;
   private dir: -1 | 0 | 1 = 0;
   private asked = 0;
@@ -122,7 +141,9 @@ export class UnderlayLayer {
         box.style.cssText =
           `position:absolute;left:0;top:${n * (u.height + u.gap)}px;` +
           `width:${u.width}px;height:${u.height}px;background:${PMD_PAGE_PAPER};` +
-          "forced-color-adjust:none;overflow:hidden";
+          // The edge is the theme's chrome, not the file's ink: the page sits
+          // straight on the editor's ground, which may be near white.
+          "box-shadow:var(--tandem-page-shadow);forced-color-adjust:none;overflow:hidden";
         el.append(box);
         this.boxes.push(box);
       }
@@ -140,9 +161,11 @@ export class UnderlayLayer {
       });
       this.scroller = scrollerOf(el);
       if (this.scroller) {
-        // Images arriving above the view must never scroll it.
-        this.anchorWas = this.scroller.style.overflowAnchor;
-        this.scroller.style.overflowAnchor = "none";
+        // Images arriving above the view must never scroll it. An attribute
+        // and a stylesheet rule, not an inline style: the app rewrites the
+        // scroller's whole inline style (a file dragged over it), which would
+        // drop an inline overflow-anchor.
+        holdAnchor(this.scroller);
         this.lastTop = this.scroller.scrollTop;
       }
       document.addEventListener("scroll", this.onScroll, { capture: true, passive: true });
@@ -240,7 +263,7 @@ export class UnderlayLayer {
     document.removeEventListener("scroll", this.onScroll, { capture: true });
     if (this.asked) cancelAnimationFrame(this.asked);
     this.asked = 0;
-    if (this.scroller) this.scroller.style.overflowAnchor = this.anchorWas;
+    if (this.scroller) releaseAnchor(this.scroller);
     this.scroller = null;
     this.shown?.images.listen(null);
     this.el?.remove();

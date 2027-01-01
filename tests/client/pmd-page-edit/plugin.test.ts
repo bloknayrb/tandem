@@ -98,6 +98,7 @@ function apply(e: Editor, extra: Partial<PageEditApply> = {}) {
       ]),
       underlay: null,
       blockPages: null,
+      blockMap: null,
       ...extra,
     },
   };
@@ -162,6 +163,8 @@ describe("pmdPageEditPlugin", () => {
     const kinds = {
       paired: block("", PE_BREAK),
       flow: block(PE_FLOW),
+      // A flowing block keeps line 0's spacer (faults 1 and 2): drawn, never paired.
+      flowSpaced: block(PE_FLOW, PE_BREAK),
       free: block(PE_FREE),
       collapsed: block(""),
       widget: block("ProseMirror-widget"),
@@ -174,9 +177,10 @@ describe("pmdPageEditPlugin", () => {
       Object.entries({ ...kinds, wrapped })
         .filter(([, el]) => el.matches(`.${PE_ON} > ${sel}`))
         .map(([k]) => k);
-    expect(reach(DRAWN)).toEqual(["paired", "flow", "wrapped"]);
+    expect(reach(DRAWN)).toEqual(["paired", "flow", "flowSpaced", "wrapped"]);
     expect(reach(PAIRED)).toEqual(["paired", "wrapped"]);
-    expect(reach(NOT_DRAWN)).toEqual(["free", "collapsed", "widget"]);
+    // A free block has resets of its own, with no left margin forced (R22).
+    expect(reach(NOT_DRAWN)).toEqual(["collapsed", "widget"]);
   });
 
   it("an edited block flows the browser's way; the other stays paired", () => {
@@ -524,7 +528,8 @@ describe("pmdPageEditPlugin", () => {
       "margin-left",
       "margin-right",
       "margin-bottom",
-      // Paired blocks only: their first line is placed by its spacer (PR 4.5).
+      // Paired blocks: their first line is placed by its spacer (PR 4.5);
+      // flowing ones: their lift, from the page sheet's variable (PR 3010).
       "margin-top",
       // The editor's empty-paragraph placeholder, a pseudo-element: none.
       "content",
@@ -545,6 +550,11 @@ describe("pmdPageEditPlugin", () => {
       "caret-color",
       // ...and forced colours must not turn that ink to the system text colour.
       "forced-color-adjust",
+      // Paired blocks only: lines start where their margin puts them (a caption is centred).
+      "text-align",
+      "text-indent",
+      // A soft line end among a gap's zero-width characters draws as a space.
+      "white-space",
     ]);
     const bare = MODE_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
     const found = [...bare.matchAll(/([a-z-]+)\s*:\s*[^;{}]+;/g)].map((m) => m[1]);

@@ -12,8 +12,7 @@
  * asks the whole page), so a block changed since then flows in the editor
  * and its glyphs are absent from the drawing: nothing is drawn twice.
  */
-import type { PmdPages } from "../../utils/pmd-pages.js";
-import { blockMap } from "../../utils/pmd-pages.js";
+import { blockMap, type PmdPageHits, type PmdPages, readHits } from "../../utils/pmd-pages.js";
 import {
   fetchModePage,
   loadStrippedPage,
@@ -34,6 +33,9 @@ export const MAX_FETCHES = 6;
 /** When a page answered `transient` is asked again; past the last, the mode hears of it. */
 export const RETRY_MS: readonly number[] = [1500, 3000, 6000];
 
+/** A page's drawing, with its click map (the Pages view's hits; null when it carried none). */
+type Drawn = { url: string; hits: PmdPageHits | null };
+
 /** Why a page's drawing could not be had (see `PageAnswer`). */
 export type PageTrouble = "stale" | "transient" | "refused" | "conflict";
 
@@ -51,7 +53,7 @@ export interface PageImagesDeps {
     n: number,
     makeUrl: (svg: string) => string,
     signal: AbortSignal,
-  ) => Promise<PageAnswer<{ url: string }>>;
+  ) => Promise<PageAnswer<Drawn>>;
   decode: (url: string) => Promise<HTMLImageElement>;
   makeUrl: (svg: string) => string;
   revoke: (url: string) => void;
@@ -196,6 +198,8 @@ export class PageImages {
   private listener: PageImagesListener | null = null;
   private readonly early: [PageTrouble, number][] = [];
   private readonly waiters = new Set<() => void>();
+  /** Each page's click map, once one of its answers carried it: kept when its drawing is released. */
+  private readonly pageHits = new Map<number, PmdPageHits>();
 
   constructor(
     readonly documentId: string,
@@ -222,6 +226,11 @@ export class PageImages {
 
   image(n: number): HTMLImageElement | null {
     return this.slots[n]?.img ?? null;
+  }
+
+  /** Page `n`'s click map, when an answer for it carried one. */
+  hits(n: number): PmdPageHits | null {
+    return this.pageHits.get(n) ?? null;
   }
 
   drawn(n: number): boolean {
@@ -398,7 +407,7 @@ export class PageImages {
     s.failed = null;
     this.inFlight++;
     const asked = this.lists[n];
-    const answer: PageAnswer<{ url: string }> =
+    const answer: PageAnswer<Drawn> =
       asked.length === 0
         ? await this.deps.whole(this.documentId, this.key, n, this.deps.makeUrl, ctrl.signal)
         : await this.stripped(n, asked, ctrl.signal);
@@ -415,6 +424,7 @@ export class PageImages {
     }
     s.ctrl = null;
     this.inFlight--;
+    if (typeof answer === "object" && answer.ok.hits) this.pageHits.set(n, answer.ok.hits);
     if (typeof answer === "object") await this.show(n, token, answer.ok.url);
     else if (answer !== "aborted") this.fail(n, answer);
     this.wake();
@@ -426,12 +436,12 @@ export class PageImages {
     n: number,
     asked: readonly number[],
     signal: AbortSignal,
-  ): Promise<PageAnswer<{ url: string }>> {
+  ): Promise<PageAnswer<Drawn>> {
     const page = await this.deps.stripped(this.documentId, this.key, n, asked, signal);
     if (typeof page !== "object") return page;
     // A whole page, or one stripped of other blocks, is not this page.
     return removedExactly(page.ok.removed, asked)
-      ? { ok: { url: this.deps.makeUrl(page.ok.svg) } }
+      ? { ok: { url: this.deps.makeUrl(page.ok.svg), hits: readHits(page.ok.hits) } }
       : "refused";
   }
 

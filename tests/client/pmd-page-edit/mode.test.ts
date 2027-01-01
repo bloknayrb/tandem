@@ -10,6 +10,12 @@ import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensi
 import type { PageTrouble } from "../../../src/client/editor/pmd-page-edit/page-images";
 import type { PageEditOptions } from "../../../src/client/editor/pmd-page-edit/plugin";
 import { type PageEditMeta, pmdPageEditKey } from "../../../src/client/editor/pmd-page-edit/plugin";
+import {
+  Y_MAP_DOCUMENT_META,
+  Y_MAP_EXTERNAL_CONFLICT,
+  Y_MAP_SAVED_AT_VERSION,
+} from "../../../src/shared/constants";
+import { withInternal } from "../../../src/shared/origins";
 
 const seen: { opts: PageEditOptions | null } = { opts: null };
 const applied = vi.fn(async () => ({ kind: "applied" }) as const);
@@ -29,7 +35,9 @@ vi.mock("../../../src/client/editor/pmd-page-edit/plugin", async (actual) => {
   };
 });
 
-const { startPageEdit } = await import("../../../src/client/editor/pmd-page-edit/mode");
+const { RELAYOUT_AFTER_MS, startPageEdit } = await import(
+  "../../../src/client/editor/pmd-page-edit/mode"
+);
 
 const editors: Editor[] = [];
 beforeEach(() => {
@@ -49,7 +57,8 @@ async function started(instance = 7) {
   const e = new Editor({ element, content: "<p>one</p>", extensions: buildSchemaExtensions() });
   editors.push(e);
   const ends: unknown[] = [];
-  startPageEdit(e, "doc", new Y.Doc(), (why) => ends.push(why));
+  const ydoc = new Y.Doc();
+  startPageEdit(e, "doc", ydoc, (why) => ends.push(why));
   await vi.advanceTimersByTimeAsync(0);
   const show = (inst: number) => {
     const images = {
@@ -69,6 +78,7 @@ async function started(instance = 7) {
         families: new Map(),
         underlay: { width: 1, height: 1, gap: 0, images } as never,
         blockPages: null,
+        blockMap: null,
       },
     };
     e.view.dispatch(e.state.tr.setMeta(pmdPageEditKey, meta));
@@ -78,17 +88,118 @@ async function started(instance = 7) {
     seen.opts?.onPageTrouble?.(kind, n, inst);
     await vi.advanceTimersByTimeAsync(0);
   };
-  return { e, ends, trouble, show };
+  return { e, ends, trouble, show, ydoc };
 }
 
 describe("the mode and its page drawings", () => {
-  it("a page that cannot be drawn exactly ends the mode; a conflict says not live", async () => {
+  it("a page that cannot be drawn exactly ends the mode; a conflict ends it at once", async () => {
     const a = await started();
     await a.trouble("refused");
     expect(a.ends).toEqual([{ kind: "failed" }]);
     const b = await started();
     await b.trouble("conflict");
-    expect(b.ends).toEqual([{ kind: "refused", reason: "not-live" }]);
+    expect(b.ends).toEqual([{ kind: "refused", reason: "conflict" }]);
+  });
+
+  it("a conflict found while a layout loads ends the mode at once, never asked again (rule 1)", async () => {
+    applied.mockImplementation(async () => ({ kind: "refused", reason: "conflict" }) as never);
+    const a = await started();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applied.mock.calls.length).toBe(1);
+    expect(a.ends).toEqual([{ kind: "refused", reason: "conflict" }]);
+  });
+
+  it("a click on a collapsed block, or a layout collapsing the caret's block, opens the Text view there", async () => {
+    const a = await started();
+    seen.opts?.onCollapsed?.(1);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(a.ends).toEqual([{ kind: "collapsed", pos: 1 }]);
+    expect(a.e.state.selection.head).toBe(1);
+    applied.mockImplementation(async () => ({ kind: "collapsed", pos: 2 }) as never);
+    const b = await started();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(b.ends).toEqual([{ kind: "collapsed", pos: 2 }]);
+  });
+
+  // PR 3009 review: the place is kept in step with the edits made while the
+  // end waits (a composition) and before the Text view is drawn.
+  it("puts the caret where the clicked block is now, after a composition moved it", async () => {
+    const a = await started();
+    a.e.commands.setContent("<p>one</p><p>two</p>");
+    let composing = true;
+    Object.defineProperty(a.e.view, "composing", { get: () => composing, configurable: true });
+    seen.opts?.onCollapsed?.(6);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(a.ends).toEqual([]);
+    a.e.view.dispatch(a.e.state.tr.insertText("abc", 2));
+    composing = false;
+    a.e.view.dom.dispatchEvent(new Event("compositionend"));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(a.ends).toEqual([{ kind: "collapsed", pos: 6 }]);
+    expect(a.e.state.selection.head).toBe(9);
+    expect(a.e.state.doc.resolve(9).parent.textContent).toBe("two");
+  });
+
+  // PR 3005 review 5: a conflict is written to the meta, not the text, so no
+  // editor update follows; the mode asks for a layout of its own, at once
+  // (review 7: the quiet time would wait out a person typing).
+  it("a conflict flag asks for a layout at once, a save's meta writes none, and none once ended", async () => {
+    const a = await started();
+    const meta = a.ydoc.getMap(Y_MAP_DOCUMENT_META);
+    const calls = applied.mock.calls.length;
+    // A save's own meta writes are no reason (review 6).
+    withInternal(a.ydoc, () => meta.set(Y_MAP_SAVED_AT_VERSION, 3));
+    await vi.advanceTimersByTimeAsync(RELAYOUT_AFTER_MS);
+    expect(applied.mock.calls.length).toBe(calls);
+    withInternal(a.ydoc, () => meta.set(Y_MAP_EXTERNAL_CONFLICT, true));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applied.mock.calls.length).toBe(calls + 1);
+    await a.trouble("conflict");
+    withInternal(a.ydoc, () => meta.set(Y_MAP_EXTERNAL_CONFLICT, false));
+    await vi.advanceTimersByTimeAsync(RELAYOUT_AFTER_MS);
+    expect(applied.mock.calls.length).toBe(calls + 1);
+  });
+
+  // PR 3005 review 8.
+  it("a conflict flagged behind a running layout is laid out at once, though the quiet time is armed", async () => {
+    const a = await started();
+    const meta = a.ydoc.getMap(Y_MAP_DOCUMENT_META);
+    let finish: () => void = () => {};
+    // The running layout will be refused as stale, which arms the quiet time.
+    applied.mockImplementationOnce(
+      () => new Promise((r) => (finish = () => r({ kind: "refused", reason: "stale" }))) as never,
+    );
+    const calls = applied.mock.calls.length;
+    withInternal(a.ydoc, () => meta.set(Y_MAP_EXTERNAL_CONFLICT, true));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applied.mock.calls.length).toBe(calls + 1);
+    // While it runs: cleared (the quiet time armed), then flagged again.
+    withInternal(a.ydoc, () => meta.delete(Y_MAP_EXTERNAL_CONFLICT));
+    withInternal(a.ydoc, () => meta.set(Y_MAP_EXTERNAL_CONFLICT, true));
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    // Asked again at once, not after the quiet time that typing keeps pushing back.
+    expect(applied.mock.calls.length).toBe(calls + 2);
+  });
+
+  it("a conflict flag cleared waits for the quiet time", async () => {
+    const a = await started();
+    const meta = a.ydoc.getMap(Y_MAP_DOCUMENT_META);
+    withInternal(a.ydoc, () => meta.set(Y_MAP_EXTERNAL_CONFLICT, true));
+    await vi.advanceTimersByTimeAsync(0);
+    const calls = applied.mock.calls.length;
+    withInternal(a.ydoc, () => meta.delete(Y_MAP_EXTERNAL_CONFLICT));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applied.mock.calls.length).toBe(calls);
+    await vi.advanceTimersByTimeAsync(RELAYOUT_AFTER_MS);
+    expect(applied.mock.calls.length).toBe(calls + 1);
+  });
+
+  it("a server too busy for ~30 s ends as pages unavailable, not undrawable", async () => {
+    applied.mockImplementation(async () => ({ kind: "busy" }) as never);
+    const a = await started();
+    await vi.advanceTimersByTimeAsync(RELAYOUT_AFTER_MS * 25);
+    expect(a.ends).toEqual([{ kind: "pages-unavailable" }]);
   });
 
   it("a busy server before a layout is asked again, then ends as pages unavailable", async () => {
@@ -98,6 +209,41 @@ describe("the mode and its page drawings", () => {
     expect(applied.mock.calls.length).toBeGreaterThan(1);
     expect(a.ends).toEqual([{ kind: "pages-unavailable" }]);
   });
+
+  // The Pages view keeps its last good answer for these (`waitClears`), so the
+  // mode must really ask again, not end on the first (PR 3005 review 3), once
+  // a layout of its own is on screen (review 4).
+  it.each(["not-live", "no-hits", "no-pages"] as const)(
+    "a %s refusal after a layout is asked again after the quiet time, then ends with its reason",
+    async (reason) => {
+      const a = await started();
+      expect(applied.mock.calls.length).toBe(1);
+      applied.mockClear();
+      applied.mockImplementation(async () => ({ kind: "refused", reason }) as never);
+      // A page's drawing failing once asks for a re-layout after the quiet time.
+      await a.trouble("transient");
+      await vi.advanceTimersByTimeAsync(1600);
+      expect(applied.mock.calls.length).toBe(1);
+      expect(a.ends).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1600);
+      expect(a.ends).toEqual([]);
+      expect(applied.mock.calls.length).toBe(2);
+      await vi.advanceTimersByTimeAsync(60_000);
+      // The first refusal and MAX_STALE (5) more.
+      expect(applied.mock.calls.length).toBe(6);
+      expect(a.ends).toEqual([{ kind: "refused", reason }]);
+    },
+  );
+
+  it.each(["not-live", "no-hits"] as const)(
+    "a %s refusal before any layout is on screen ends the mode at once",
+    async (reason) => {
+      applied.mockImplementation(async () => ({ kind: "refused", reason }) as never);
+      const a = await started();
+      expect(applied.mock.calls.length).toBe(1);
+      expect(a.ends).toEqual([{ kind: "refused", reason }]);
+    },
+  );
 
   it("ignores trouble from a layout no longer shown", async () => {
     const a = await started(7);

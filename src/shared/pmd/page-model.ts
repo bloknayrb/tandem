@@ -17,14 +17,17 @@
  * glyph's end).
  *
  * Fails closed: anything the model cannot draw exactly (a word out of order
- * or out of the text, a character between two words that is not a space or
- * a no-break space (a tab or a soft line end, drawn as itself under
- * white-space: pre, would be a tab stop or a line break), a line the engine ends with a
- * hyphen it draws itself) returns null, and the block flows the browser's way.
+ * or out of the text, a character between two words that is not a space,
+ * a no-break space or a soft line end the editor draws as a space (a tab,
+ * drawn as itself under white-space: pre, would be a tab stop), a line the
+ * engine ends with a hyphen it draws itself) returns null, and the block
+ * flows the browser's way.
  */
 
+/** CSS pixels per point. */
+export const PX_PER_PT = 96 / 72;
 /** One record point is a thousandth of a point; one point is 4/3 CSS px. */
-const PX_PER_MILLI = 96 / 72 / 1000;
+const PX_PER_MILLI = PX_PER_PT / 1000;
 
 import { LEAF_CHAR } from "./block-digest.js";
 
@@ -91,13 +94,15 @@ export interface ModelBlock {
 
 /**
  * Characters that may stand between two words (on one line or across a line
- * end). Never a tab or a soft line end: the gap's first character is drawn as
- * itself under `white-space: pre`, where a tab is a tab stop and a line end
- * breaks the line, so a block holding one between words is refused.
+ * end). Never a tab: the gap's first character is drawn as itself under
+ * `white-space: pre`, where a tab is a tab stop. A soft line end (`\n`) may
+ * stand there only at an offset the caller names in `softs`, where the editor
+ * draws it as a space (`.pmd-soft`, `white-space: normal`); anywhere else it
+ * would break the line, and the block is refused.
  */
 const GAP_CHAR = /^[ \u00a0]$/;
-/** Characters that may stand before a block's first word or after its last. */
-const EDGE_CHAR = GAP_CHAR;
+/** Characters that may stand before a block's first word or after its last: never a soft line end. */
+const EDGE_CHAR = /^[ \u00a0]$/;
 
 /**
  * The model of one block from its runs, or null when it cannot be drawn
@@ -116,9 +121,10 @@ const EDGE_CHAR = GAP_CHAR;
 export function blockModel(
   text: string,
   wire: readonly WireRun[],
-  opts: { drawn?: number; breaks?: readonly number[] } = {},
+  opts: { drawn?: number; breaks?: readonly number[]; softs?: readonly number[] } = {},
 ): ModelBlock | null {
   const drawn = opts.drawn ?? text.length;
+  const softs = softSet(text, opts.softs);
   const breaks = [...new Set(opts.breaks ?? [])].sort((a, b) => a - b);
   if (wire.length === 0 || !optsInRange(text, drawn, breaks)) return null;
   const runs: ModelRun[] = [];
@@ -149,9 +155,14 @@ export function blockModel(
   for (const l of lines) l.words.sort((a, b) => a.from - b.from);
   lines.sort((a, b) => a.words[0].from - b.words[0].from);
   if (lines.some((l) => l.words.some((w) => w.to > drawn))) return null;
-  return inOrder(text, lines, drawn, new Set(breaks))
+  return inOrder(text, lines, drawn, new Set(breaks), softs)
     ? { runs, lines, length: text.length, drawn, breaks, text }
     : null;
+}
+
+/** The soft line ends named, only where the text holds a `\n` (the offsets come from another walk). */
+function softSet(text: string, softs: readonly number[] = []): Set<number> {
+  return new Set(softs.filter((i) => text[i] === "\n"));
 }
 
 /** `drawn` inside the text, and every break a leaf character before it. */
@@ -227,9 +238,15 @@ function inOrder(
   lines: readonly ModelLine[],
   drawn: number,
   breaks: ReadonlySet<number>,
+  softs: ReadonlySet<number>,
 ): boolean {
-  const gapsOnly = (from: number, to: number, chars = GAP_CHAR) => {
-    for (let i = from; i < to; i++) if (!chars.test(text[i])) return false;
+  const gap = (i: number) => GAP_CHAR.test(text[i]) || softs.has(i);
+  const gapsOnly = (from: number, to: number) => {
+    for (let i = from; i < to; i++) if (!gap(i)) return false;
+    return true;
+  };
+  const edgesOnly = (from: number, to: number) => {
+    for (let i = from; i < to; i++) if (!EDGE_CHAR.test(text[i])) return false;
     return true;
   };
   // Between two lines: gap characters around at most one hard break.
@@ -237,7 +254,7 @@ function inOrder(
     let seen = 0;
     for (let i = from; i < to; i++) {
       if (breaks.has(i)) seen++;
-      else if (!GAP_CHAR.test(text[i])) return false;
+      else if (!gap(i)) return false;
     }
     return seen <= 1;
   };
@@ -255,9 +272,7 @@ function inOrder(
   }
   // No soft line end at either end: drawn with no width, it could still end a line.
   return (
-    lines.length > 0 &&
-    gapsOnly(0, lines[0].words[0].from, EDGE_CHAR) &&
-    gapsOnly(prev?.to ?? 0, drawn, EDGE_CHAR)
+    lines.length > 0 && edgesOnly(0, lines[0].words[0].from) && edgesOnly(prev?.to ?? 0, drawn)
   );
 }
 

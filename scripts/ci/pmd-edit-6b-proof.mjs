@@ -57,11 +57,28 @@ const FAR_TESTS = [
   "far pages: drawings are released and reloaded, at most 40, every released URL revoked",
 ];
 
+/** The samples (`samples.spec.ts`), on the Edge leg. */
+const SAMPLE_TESTS = [
+  "1-service-agreement.pmd",
+  "2-garden-newsletter.pmd",
+  "4-invoice.pmd",
+  "5-signup-form.pmd",
+  "7-everyday-plan.pmd",
+  "article.pmd",
+  "report.pmd",
+]
+  .map((f) => `samples: ${f} opens in the mode, places its words, and keeps typing in its block`)
+  .concat(
+    "samples: a typed caption stays centred, and a first-column paragraph in its column",
+    "samples: a click on a list opens the Text view with the caret in that list",
+    "samples: a paragraph turned into a list opens the Text view with the caret in it",
+  );
+
 /** What each leg must run, by test title. */
 export const LEG_TESTS = {
   chromium: [ENGINE_TEST, "chromium: no editing is offered, and the probe says why"],
-  msedge: [ENGINE_TEST, ...EDITING_TESTS, ...FAR_TESTS],
-  // Not FAR_TESTS yet: see far-pages.spec.ts (owed by the WebKit flip PR).
+  msedge: [ENGINE_TEST, ...EDITING_TESTS, ...FAR_TESTS, ...SAMPLE_TESTS],
+  // Not FAR_TESTS or SAMPLE_TESTS yet: see far-pages.spec.ts (owed by the WebKit flip PR).
   webkit: [ENGINE_TEST, ...EDITING_TESTS],
 };
 
