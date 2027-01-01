@@ -161,7 +161,9 @@ export function middleStarts(m: Middle, doc: PmNode): Set<number> {
  */
 export function columnTail(m: Middle, doc: PmNode, drawn: (pos: number) => boolean): number[] {
   const leaves = docLeaves(doc);
-  const top = leaves[m.newEnd - 1]?.top ?? -1;
+  // The middle's own top-level block: its last new leaf's, or, when it has
+  // none (a deletion), the next leaf's (PR 3027 review 15, finding 4).
+  const top = (m.newEnd > m.head ? leaves[m.newEnd - 1] : leaves[m.newEnd])?.top ?? -1;
   const out: number[] = [];
   let pastDrawn = false;
   for (let i = m.newEnd; i < leaves.length; i++) {

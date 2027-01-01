@@ -476,4 +476,19 @@ describe("the free blocks after the middle whose column it may give (PR 3027 rev
     expect(columnTail(m, e.state.doc, (p) => drawn.has(p))).toEqual([pos("n1"), pos("t1")]);
     e.destroy();
   });
+
+  it("after a deletion, are judged by the next leaf's top-level block (PR 3027 review 15, finding 4)", () => {
+    const element = document.createElement("div");
+    const e = new Editor({
+      element,
+      content: "<ul><li><p>a0</p></li></ul><ul><li><p>d1</p></li><li><p>n2</p></li></ul>",
+      extensions: buildSchemaExtensions(),
+    });
+    const leaves = docLeaves(e.state.doc);
+    const pos = (t: string) => leaves.find((l) => l.node.textContent === t)?.pos as number;
+    // A flowing leaf before "d1" deleted: the middle is empty in the new document.
+    const m = { head: 1, oldEnd: 2, newEnd: 1, from: pos("d1"), oldTo: pos("d1"), delta: 0 };
+    expect(columnTail(m, e.state.doc, (p) => p === pos("d1"))).toEqual([pos("n2")]);
+    e.destroy();
+  });
 });

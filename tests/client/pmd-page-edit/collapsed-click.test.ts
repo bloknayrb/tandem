@@ -62,6 +62,21 @@ describe("nearBlock", () => {
     expect(nearBlock(flow, 500_000, 96_000)).toEqual([6]);
   });
 
+  it("reaches across a code block's box to its column's right, past its short lines (PR 3027 review 15, finding 1)", () => {
+    const code: PmdPageHits = {
+      rows: [
+        [100_000, 72_000, 90_000, 0],
+        [112_000, 72_000, 90_000, 0],
+        // The column's full line, further down the page.
+        [200_000, 72_000, 400_000, 1],
+      ],
+      paths: [[3], [4]],
+    };
+    expect(nearBlock(code, 300_000, 106_000)).toEqual([3]);
+    // Past the column's reach, as before.
+    expect(nearBlock(code, 20_000, 106_000)).toBeNull();
+  });
+
   it("skips rows that name no block", () => {
     const none: PmdPageHits = { rows: [[100_000, 0, 100_000, -1]], paths: [] };
     expect(nearBlock(none, 50_000, 96_000)).toBeNull();

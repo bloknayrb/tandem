@@ -466,19 +466,27 @@ export function startPageEdit(
   // page, so it does not count towards giving up. Any other refusal (faces,
   // runs) keeps counting however much anyone types, and a remote edit never
   // resets the count.
-  function onEdit({ transaction }: { transaction: Transaction }): void {
+  function onEdit({
+    transaction,
+    appendedTransactions = [],
+  }: {
+    transaction: Transaction;
+    appendedTransactions?: readonly Transaction[];
+  }): void {
     const own = ownEdit(transaction);
     if (lastStale && own) staleRuns = 0;
     // The person's own change to the leaves (a new item, an indent) lays out
     // soon, not at the typing pause; a remote or Claude's edit keeps the pause.
-    const structural = isStructural(transaction);
+    // Another plugin's appended change counts too (PR 3027 review 15, finding 3).
+    const structural = isStructural(transaction) || appendedTransactions.some(isStructural);
     // The items any structural change moved, a remote or Claude's included,
     // lose their drawn markers until the page catches up (option C; PR 3027
     // review 5, finding 4).
     if (structural) {
       const st = pmdPageEditKey.getState(editor.state);
       const applied = st?.layout?.applied;
-      if (applied) coverMovedMarkers(editor.view, transaction, applied, st.flowing);
+      if (applied)
+        coverMovedMarkers(editor.view, transaction, applied, st.flowing, appendedTransactions);
       // Typing would put the next layout off for as long as it goes on (an
       // own edit's soon layout is refused as stale while the new item is
       // typed): it comes at the quiet time after the edit at the latest.

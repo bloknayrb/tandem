@@ -202,6 +202,18 @@ describe("a y-sync change, judged by its leaves (PR 3027 review 1, finding 3)", 
       ),
     ).toBe(true);
   });
+  it("walks only the top-level blocks y-sync changed, and still finds their attributes (PR 3027 review 15, finding 5)", () => {
+    const before = docOf('<ol><li><p>one</p></li></ol><ol start="3"><li><p>two</p></li></ol>');
+    const list = before.child(1);
+    // The first list the same object, as y-sync leaves an unchanged block.
+    const moved = list.type.create({ ...list.attrs, start: 5 }, list.content);
+    const after = before.copy(before.content.replaceChild(1, moved));
+    expect(syncStructural(before, after)).toBe(true);
+    const same = before.copy(
+      before.content.replaceChild(1, list.type.create(list.attrs, list.content)),
+    );
+    expect(syncStructural(before, same)).toBe(false);
+  });
   it("is not when only an item's text changes", () => {
     const edited = "<ul><li><p>one</p></li><li><p>twoX</p></li></ul>";
     expect(syncStructural(docOf(LIST), docOf(edited))).toBe(false);

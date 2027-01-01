@@ -1,7 +1,7 @@
 import { TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { PE_BREAK, PE_MARK } from "./decoration-specs.js";
-import { leafElement, nextLeafElement } from "./leaves.js";
+import { leafElementAt, nextLeafElement } from "./leaves.js";
 import { pmdPageEditKey } from "./state.js";
 import { foreign } from "./work.js";
 
@@ -60,7 +60,8 @@ export function clickOnLine(view: EditorView, event: MouseEvent): boolean {
  * target the block above when a line's glyphs reach over its spacer).
  */
 function clickedBlock(view: EditorView, event: MouseEvent): Element | null {
-  const block = leafElement(event.target instanceof Element ? event.target : null, view.dom);
+  const target = event.target instanceof Element ? event.target : null;
+  const block = leafElementAt(target, view.dom, event.clientY);
   for (const el of [block, block && nextLeafElement(block, view.dom)]) {
     if (!el?.querySelector(`:scope > .${PE_BREAK}`)) continue;
     const r = el.getBoundingClientRect();

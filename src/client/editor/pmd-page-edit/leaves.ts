@@ -219,6 +219,19 @@ export function leafElement(el: Element | null, root: Element): Element | null {
 }
 
 /**
+ * `leafElement`, or, for a click on a list, item or quote itself (the band
+ * between two items), the first leaf in it whose box reaches below `y`
+ * (PR 3027 review 15, finding 6).
+ */
+export function leafElementAt(el: Element | null, root: Element, y: number): Element | null {
+  const leaf = leafElement(el, root);
+  if (leaf || !el || el === root || !root.contains(el) || !isContainerEl(el)) return leaf;
+  for (let l = firstLeafIn(el); l && el.contains(l); l = nextLeafElement(l, root))
+    if (l.getBoundingClientRect().bottom > y) return l;
+  return null;
+}
+
+/**
  * The leaf element after `leaf` in document order: its next sibling, or, at
  * the end of an item or quote, the first leaf of the next one, going up
  * through containers and down into them (PR 3027 review 1, finding 5). A

@@ -138,18 +138,38 @@ export function syncStructural(before: PmNode, after: PmNode): boolean {
   return a.slice(head, a.length - tail).some(inside) || b.slice(head, b.length - tail).some(inside);
 }
 
-/** Whether every list, item or quote keeps its attributes, in order. */
+/**
+ * Whether every list, item or quote keeps its attributes, in order. A
+ * top-level block y-sync left as it was is the same node object, so only
+ * the changed ones are walked (PR 3027 review 15, finding 5).
+ */
 function sameContainerAttrs(before: PmNode, after: PmNode): boolean {
-  const attrs = (doc: PmNode) => {
+  if (before.childCount !== after.childCount) return false;
+  for (let i = 0; i < before.childCount; i++) {
+    const x = before.child(i);
+    const y = after.child(i);
+    if (x !== y && !sameAttrsIn(x, y)) return false;
+  }
+  return true;
+}
+
+function sameAttrsIn(before: PmNode, after: PmNode): boolean {
+  const attrs = (top: PmNode) => {
     const out: PmNode["attrs"][] = [];
-    doc.descendants((n) => {
-      if (!WINDOW_CONTAINERS.has(n.type.name)) return false;
+    const walk = (n: PmNode) => {
+      if (!WINDOW_CONTAINERS.has(n.type.name)) return;
       out.push(n.attrs);
-      return true;
-    });
+      n.forEach(walk);
+    };
+    walk(top);
     return out;
   };
   const x = attrs(before);
   const y = attrs(after);
-  return x.length === y.length && x.every((v, i) => JSON.stringify(v) === JSON.stringify(y[i]));
+  return x.length === y.length && x.every((v, i) => sameAttrs(v, y[i]));
+}
+
+function sameAttrs(a: PmNode["attrs"], b: PmNode["attrs"]): boolean {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k) => a[k] === b[k]);
 }

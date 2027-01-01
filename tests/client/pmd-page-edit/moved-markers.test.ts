@@ -15,7 +15,11 @@ import {
   modelsFor,
 } from "../../../src/client/editor/pmd-page-edit/layout-decorations";
 import { docLeaves, leafDigest } from "../../../src/client/editor/pmd-page-edit/leaves";
-import { COVER_PAD, movedMarkers } from "../../../src/client/editor/pmd-page-edit/moved-markers";
+import {
+  COVER_PAD,
+  flowingBefore,
+  movedMarkers,
+} from "../../../src/client/editor/pmd-page-edit/moved-markers";
 import { type PmNodeLike, type RunBlock, textOfNode } from "../../../src/client/utils/pmd-runs";
 
 const schema = getSchema(buildSchemaExtensions());
@@ -166,6 +170,21 @@ describe("the markers a new item moves", () => {
     expect(movedMarkers(tr, a)).toHaveLength(1); // unknown: no bound
     const flowing = new Map([[prefixOf(a, 1) as string, at]]);
     expect(movedMarkers(tr, a, flowing)).toEqual([]);
+  });
+
+  it("read flowing places back through appended transactions (PR 3027 review 15, finding 3)", () => {
+    const d = parse("<p>one</p><p>two</p>");
+    const state = EditorState.create({ doc: d });
+    const appended = state.tr.insertText("xyz", 1);
+    const flowing = new Map<string, number | null>([
+      ["a", 5 + 3],
+      ["b", null],
+    ]);
+    expect([...flowingBefore(flowing, [appended])]).toEqual([
+      ["a", 5],
+      ["b", null],
+    ]);
+    expect(flowingBefore(flowing, [state.tr])).toBe(flowing);
   });
 
   it("include a flowing item's, which is paired no longer (PR 3027 review 9, finding 3)", () => {

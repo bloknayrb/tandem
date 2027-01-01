@@ -118,12 +118,25 @@ export function nearBlock(hits: PmdPageHits, x: number, y: number): number[] | n
   const near = hits.rows.some((row) => {
     const [baseline, , , path] = row;
     if (path < 0 || Math.abs(y - (baseline - ROW_MIDDLE)) > NEAR_ROW) return false;
-    const [left, right] = rowExtent(row, byPath.get(path) ?? []);
+    const [left, right] = columnReach(hits.rows, rowExtent(row, byPath.get(path) ?? []));
     // `lastX` is a last word's start: on the right, as far as `blockAt`
     // reaches past it (PR 3027 review 4, finding 2).
     return x >= left - NEAR_SIDE && x <= right + Math.max(NEAR_SIDE, PAST_LAST_WORD);
   });
   return near ? blockAt(hits, x, y) : null;
+}
+
+/**
+ * A block's reach widened on the right to its column's: as far as any row
+ * level with its span reaches, so a click in a code block's or table's box
+ * right of its short lines is still on it (PR 3027 review 15, finding 1). A
+ * row in another column does not overlap the span, so the gutter stays out.
+ */
+function columnReach(rows: PmdPageHits["rows"], [left, right]: [number, number]): [number, number] {
+  let reach = right;
+  for (const [, f, l, path] of rows)
+    if (path >= 0 && f <= right && l >= left) reach = Math.max(reach, l);
+  return [left, reach];
 }
 
 /**

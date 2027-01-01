@@ -16,6 +16,7 @@ import {
   leafAt,
   leafDepth,
   leafElement,
+  leafElementAt,
   leafLayoutKeys,
   nextLeafElement,
   tooDeep,
@@ -96,6 +97,25 @@ describe("the window's leaves", () => {
     expect(leafElement(root, root)).toBeNull();
     expect(leafElement(outside, root)).toBeNull();
     expect(leafElement(null, root)).toBeNull();
+  });
+
+  it("finds the leaf under a click that lands on a list or item itself (PR 3027 review 15, finding 6)", () => {
+    const root = document.createElement("div");
+    root.innerHTML = "<ul><li><p>one</p></li><li><p>two</p></li></ul><p>after</p>";
+    const ul = root.children[0];
+    const [one, two] = [...ul.querySelectorAll("p")];
+    const bottom = (el: Element, b: number) => {
+      el.getBoundingClientRect = () => ({ bottom: b }) as DOMRect;
+    };
+    bottom(one, 20);
+    bottom(two, 50);
+    // In the band between the items (y 30): the item below's leaf.
+    expect(leafElementAt(ul, root, 30)).toBe(two);
+    expect(leafElementAt(ul.children[0], root, 10)).toBe(one);
+    // Below every leaf of the list: none of its.
+    expect(leafElementAt(ul, root, 60)).toBeNull();
+    // A leaf's own target is as `leafElement` finds it.
+    expect(leafElementAt(one, root, 999)).toBe(one);
   });
 
   it("gives a click on a task item's checkbox to the item's own leaf (PR 3027 review 9, finding 4)", () => {

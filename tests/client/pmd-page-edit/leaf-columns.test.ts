@@ -115,5 +115,8 @@ describe("a new item's column", () => {
     // No top-level leaf drawn before it: the body's column (no class).
     const lone = doc("<ul><li><p>an item</p></li></ul><p></p>");
     expect(columnOfFree(lone, layout(lone, [0]), 1)).toBeNull();
+    // That leaf pages back, the list ending on a later page: the body's
+    // column, not a column from pages before (PR 3027 review 15, finding 2).
+    expect(columnOfFree(d, layout(d, [0, 1], [0, 4]), 2)).toBeNull();
   });
 });

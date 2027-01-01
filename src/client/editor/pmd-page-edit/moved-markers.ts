@@ -153,9 +153,33 @@ export function coverMovedMarkers(
   tr: Transaction,
   applied: AppliedLayout,
   flowing?: ReadonlyMap<string, number | null>,
+  /** Transactions appended after `tr`: `flowing` is as they left the document. */
+  later: readonly Transaction[] = [],
 ): void {
   const layer = layerOf(view);
   if (!layer) return;
-  const covers = movedMarkers(tr, applied, flowing);
+  const covers = movedMarkers(tr, applied, flowing && flowingBefore(flowing, later));
   if (covers.length > 0) layer.cover(covers);
+}
+
+/**
+ * `flowing`'s positions mapped back through the appended transactions to
+ * the document the root transaction made (PR 3027 review 15, finding 3).
+ */
+export function flowingBefore(
+  flowing: ReadonlyMap<string, number | null>,
+  later: readonly Transaction[],
+): ReadonlyMap<string, number | null> {
+  const changed = later.filter((t) => t.docChanged);
+  if (changed.length === 0) return flowing;
+  const out = new Map<string, number | null>();
+  for (const [prefix, pos] of flowing) {
+    let at = pos;
+    for (let i = changed.length - 1; at !== null && i >= 0; i--) {
+      const r = changed[i].mapping.invert().mapResult(at);
+      at = r.deleted ? null : r.pos;
+    }
+    out.set(prefix, at);
+  }
+  return out;
 }
