@@ -9,8 +9,10 @@
  * at a time, since each worker may take its heap and the engine's memory; a
  * second answers `busy` at once rather than queueing.
  */
+
 import { MAX_FILE_SIZE } from "../../shared/constants.js";
 import { MAX_PMD_SAVE_COMMENTS } from "./md-parse.js";
+import type { FormAnswer } from "./pmd/form-answers.js";
 import {
   deathOf,
   endWorker,
@@ -29,11 +31,15 @@ export type PdfOutcome =
 let running = false;
 
 /** The PDF of `diskText` merged with the editor's tree. Never rejects. */
-export async function exportPmdPdf(diskText: string, editedJson: string): Promise<PdfOutcome> {
+export async function exportPmdPdf(
+  diskText: string,
+  editedJson: string,
+  kept?: readonly FormAnswer[],
+): Promise<PdfOutcome> {
   if (running) return { ok: false, reason: "busy" };
   running = true;
   try {
-    return await run(diskText, editedJson);
+    return await run(diskText, editedJson, kept);
   } catch (err) {
     if (err instanceof PmdPagesError) return { ok: false, reason: err.failure };
     console.error("[PMD] the PDF export failed:", err);
@@ -43,7 +49,11 @@ export async function exportPmdPdf(diskText: string, editedJson: string): Promis
   }
 }
 
-async function run(diskText: string, editedJson: string): Promise<PdfOutcome> {
+async function run(
+  diskText: string,
+  editedJson: string,
+  kept?: readonly FormAnswer[],
+): Promise<PdfOutcome> {
   const { module } = await engineModule();
   const w = spawnPagesWorker();
   try {
@@ -66,6 +76,7 @@ async function run(diskText: string, editedJson: string): Promise<PdfOutcome> {
         module,
         diskText,
         editedJson,
+        kept,
         maxComments: MAX_PMD_SAVE_COMMENTS,
         maxBytes: MAX_FILE_SIZE,
       };

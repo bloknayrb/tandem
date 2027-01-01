@@ -31,6 +31,7 @@ import { type CommentsOut, writeComments } from "./pmd/comments-out.js";
 import { comparableTexts } from "./pmd/compare.js";
 import { getSection, parseContainer } from "./pmd/container.js";
 import { loadPmd, PmdFileError, savePmd } from "./pmd/file.js";
+import type { FormAnswer } from "./pmd/form-answers.js";
 import { fileHoldsHiddenText } from "./pmd/hidden-text.js";
 import { saveBody } from "./pmd/locate.js";
 import { PmdSaveError } from "./pmd/save.js";
@@ -68,6 +69,8 @@ export type WorkerRequest =
       maxComments: number;
       /** Tandem's own comments, when they go into this file. */
       comments?: CommentsOut;
+      /** Form answers earlier saves took out, to go back with their fields. */
+      kept?: readonly FormAnswer[];
     } & Limits)
   | ({
       kind: "pmd-compare";
@@ -117,6 +120,8 @@ export interface PmdSavePayload {
   notices: ReturnType<typeof savePmd>["notices"];
   /** Comments that could not be written, when there were any to write. */
   commentsLeft?: number;
+  /** Form answers taken out or put back. Document text: for the next save only. */
+  answers: ReturnType<typeof savePmd>["answers"];
 }
 
 parentPort?.once("message", (message: WorkerRequest) => {
@@ -281,6 +286,7 @@ function withComments(saved: Merged, edited: Root, want: CommentsOut): Merged {
   if (Buffer.byteLength(text) > MAX_FILE_SIZE) return { ...saved, commentsLeft: want.put.length };
   const kinds = new Set(saved.notices.map((n) => n.kind));
   return {
+    ...saved,
     text,
     changed: true,
     notices: [...saved.notices, ...notices.filter((n) => !kinds.has(n.kind))],
@@ -300,7 +306,7 @@ function pmdSave(message: Extract<WorkerRequest, { kind: "pmd-save" }>): WorkerR
       return { ok: false, pmdSave: "too-many-comments" };
     }
     const edited = JSON.parse(message.editedJson) as Root;
-    const saved = savePmd(message.diskText, edited, saveBody);
+    const saved = savePmd(message.diskText, edited, saveBody, message.kept);
     const payload: Merged = message.comments
       ? withComments(saved, edited, message.comments)
       : saved;

@@ -37,13 +37,14 @@ import {
   Y_MAP_DOCUMENT_META,
   Y_MAP_EXTERNAL_CONFLICT,
 } from "../../shared/constants.js";
-import { snapshotBeforeFirstWrite } from "../file-io/doc-backup.js";
+import { type SnapshotOutcome, snapshotBeforeFirstWrite } from "../file-io/doc-backup.js";
 import { atomicWrite } from "../file-io/index.js";
 import { PmdWorkerRefusal, savePmdInWorker } from "../file-io/md-parse.js";
 import type { PmdSavePayload, PmdSaveRefusalKind } from "../file-io/md-parse-worker.js";
 import { yDocToMdast } from "../file-io/mdast-ydoc.js";
 import type { CommentsOut } from "../file-io/pmd/comments-out.js";
 import type { PmdNotice } from "../file-io/pmd/file.js";
+import type { FormAnswer } from "../file-io/pmd/form-answers.js";
 import { decodePmd } from "../file-io/pmd-adapter.js";
 import { readRegularFile } from "../file-io/regular-file.js";
 import { rearmWatch, recordSelfWrite, suppressNextChange } from "../file-watcher.js";
@@ -52,6 +53,7 @@ import { cellsStillOwed } from "../session/older-cells-owed.js";
 import { getDocument } from "../yjs/provider.js";
 import { contentGeneration } from "./content-generation.js";
 import { mayStillGo } from "./pmd-comments-out.js";
+import { keptAnswers, noteAnswers } from "./pmd-kept-answers.js";
 import { keepLayout } from "./pmd-save-layout.js";
 import { spotMessage, spotRange } from "./pmd-save-spot.js";
 import { getOpenDocs, type OpenDoc } from "./registry.js";
@@ -76,7 +78,13 @@ export class PmdSaveRefusal extends Error {
 
 export type PmdSaveOutcome =
   /** `hidden`: the file holds hidden text (SPEC 4), whoever put it there. */
-  | { kind: "written" | "unchanged"; notices: string[]; hidden: boolean }
+  | {
+      kind: "written" | "unchanged";
+      notices: string[];
+      hidden: boolean;
+      /** Those of `notices` about form answers that left the file. */
+      answersRemoved?: string[];
+    }
   | {
       kind: "skipped";
       skipCode: "FILE_MODIFIED" | "EXTERNAL_CONFLICT" | "SOURCE_MISSING" | "SAVE_IN_PROGRESS";
@@ -199,6 +207,15 @@ type NoticeOf<K extends Told["kind"]> = Extract<Told, { kind: K }>;
 /** "1 table block was" / "2 table blocks were". */
 const counted = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
+/**
+ * Beside `answers-removed`: where else the answers are. Undo is the user's own,
+ * so it does not bring back a field that Claude deleted, and the copy does.
+ */
+const COPY = "The file from before is in Version history.";
+/** The answers are then in the app's memory alone. */
+const NO_COPY =
+  "No backup copy of the file from before could be kept, so they can only come back while this file stays open here.";
+
 const NOTICE_TEXT: { [K in Told["kind"]]: (n: NoticeOf<K>) => string } = {
   "signature-kept": () => "The file's signature no longer matches the edited text.",
   "marks-dropped": () =>
@@ -211,6 +228,12 @@ const NOTICE_TEXT: { [K in Told["kind"]]: (n: NoticeOf<K>) => string } = {
     `${n.count} raw HTML ${counted(n.count, "block that never ended was", "blocks that never ended were")} given an end line, so the text after ${counted(n.count, "it", "them")} stays separate.`,
   "directive-unwrapped": (n) =>
     `${n.count} ${counted(n.count, "closing line left behind by a deleted block was", "closing lines left behind by a deleted block were")} removed.`,
+  "stray-closer": (n) =>
+    `${n.count} closing ${counted(n.count, "line has", "lines have")} no box to close, so the file's pages can't be shown. Delete ${counted(n.count, "the leftover ::: line", "the leftover ::: lines")} and save again.`,
+  "answers-removed": (n) =>
+    `${n.count} form ${counted(n.count, "answer was", "answers were")} left out of the file, because ${counted(n.count, "its field is", "their fields are")} no longer in the document. To bring ${counted(n.count, "it", "them")} back, put the ${counted(n.count, "field", "fields")} back (with undo, if you deleted ${counted(n.count, "it", "them")}) and save again.`,
+  "answers-restored": (n) =>
+    `${n.count} form ${counted(n.count, "answer was", "answers were")} put back with ${counted(n.count, "its field", "their fields")}.`,
   "duplicate-ids": (n) =>
     `${n.count} ${counted(n.count, "id is", "ids are")} now used more than once in the file.`,
   "comments-remapped": (n) => {
@@ -284,20 +307,45 @@ function nullIfMissing(err: unknown): null {
   throw err;
 }
 
-async function merge(diskText: string, edited: string, comments?: CommentsOut): Promise<Merged> {
+async function merge(
+  diskText: string,
+  edited: string,
+  kept: readonly FormAnswer[],
+  comments?: CommentsOut,
+): Promise<Merged> {
   try {
-    return JSON.parse(await savePmdInWorker(diskText, edited, comments)) as PmdSavePayload;
+    return JSON.parse(await savePmdInWorker(diskText, edited, comments, kept)) as PmdSavePayload;
   } catch (err) {
     // A refusal is of the edit, which runs first. Anything else may be the
     // comments, and a comment never costs an edit: once more without them.
     const code = (err as { code?: unknown } | null)?.code;
     if (!comments || err instanceof PmdWorkerRefusal || code === "PARSE_BUSY") throw err;
     return {
-      ...(await merge(diskText, edited)),
+      ...(await merge(diskText, edited, kept)),
       commentsLeft: comments.put.length,
       textOnly: true,
     };
   }
+}
+
+/** What there is to say of the form answers a save took out, given what became of the copy. */
+function removedNews(payload: Merged, copy: SnapshotOutcome): string[] {
+  const told = describePmdNotices(payload.notices.filter((n) => n.kind === "answers-removed"));
+  if (told.length === 0) return told;
+  return [...told, copy === "written" || copy === "skipped-identical" ? COPY : NO_COPY];
+}
+
+/**
+ * Keep what a save took out, unless the file was closed or reloaded while it was
+ * written. The document open now may not be the one that was saved.
+ */
+function noteAfterWrite(
+  { id, doc }: PmdSaveInput,
+  generation: number,
+  answers: Merged["answers"],
+): void {
+  if (!getOpenDocs().has(id) || contentGeneration(doc) !== generation) return;
+  noteAnswers(getDocument(id) ?? doc, answers);
 }
 
 /** Merge the edit into the `.pmd` on disk and write it (see the header for the order). */
@@ -306,6 +354,7 @@ export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome
   // 1. Synchronously, with the caller's dirty snapshot.
   const edited = JSON.stringify(yDocToMdast(doc));
   const generation = contentGeneration(doc);
+  const kept = keptAnswers(doc);
 
   // 2. The disk bytes, unless the file went away since the caller's stat.
   const diskBytes = await readFirst(docState.filePath);
@@ -318,7 +367,7 @@ export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome
   }
   let payload: Merged;
   try {
-    payload = await merge(diskText, edited, input.comments);
+    payload = await merge(diskText, edited, kept, input.comments);
   } catch (err) {
     // Offsets of a document replaced meanwhile would point at other text.
     throw workerFailure(err, getDocument(id) === doc ? doc : undefined, edited);
@@ -357,9 +406,12 @@ export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome
   }
   if (!sameBytes(again, diskBytes)) return modified;
 
-  await snapshotBeforeFirstWrite(docState.filePath, {
+  const copy = await snapshotBeforeFirstWrite(docState.filePath, {
     appDataDir: resolveAppDataDir(),
     documentId: id,
+    // An answer that leaves the file may be in no other copy of it. Bytes
+    // already kept are not kept twice, so a save skipped below costs one copy.
+    ignoreRunGate: payload.answers.removed.length > 0,
   });
 
   // 4. No await from here to the write.
@@ -377,5 +429,8 @@ export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome
     rearmWatch(docState.filePath);
   }
   laidOut.written();
-  return { kind: "written", notices, hidden };
+  noteAfterWrite(input, generation, payload.answers);
+  const answersRemoved = removedNews(payload, copy);
+  notices.push(...answersRemoved.slice(1));
+  return { kind: "written", notices, hidden, answersRemoved };
 }
