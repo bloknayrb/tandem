@@ -615,7 +615,6 @@ const FAN_OUT = [
   "server/documents/open.ts -> server/positions.ts (value) x1",
   "server/documents/open.ts -> server/rel-pos-flat.ts (value) x1",
   "server/documents/open.ts -> server/session/manager.ts (value) x1",
-  "server/documents/open.ts -> server/session/older-cells-owed.ts (value) x1",
   "server/documents/open.ts -> server/yjs/provider.ts (value) x1",
   "server/documents/open.ts -> shared/constants.ts (value) x1",
   "server/documents/open.ts -> shared/cross-basename.ts (value) x1",
@@ -811,6 +810,7 @@ const FAN_OUT = [
   "server/documents/pmd-restore.ts -> server/file-io/pmd/container.ts (value) x1",
   "server/documents/pmd-restore.ts -> server/file-io/pmd/form-answers.ts (value) x1",
   "server/documents/pmd-restore.ts -> server/platform.ts (value) x1",
+  "server/documents/pmd-restore.ts -> server/session/older-cells-owed.ts (value) x1",
   "server/documents/pmd-restore.ts -> server/yjs/provider.ts (value) x1",
   "server/documents/pmd-restore.ts -> shared/constants.ts (value) x1",
   // Keep a .pmd's recorded page layout across a save.
