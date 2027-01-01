@@ -94,7 +94,13 @@ export function strutReach(size: number, ascent: number, descent: number): numbe
 let metrics: CanvasRenderingContext2D | null | undefined;
 const reachMemo = new Map<string, number>();
 
-/** A block's own strut reach, read from its computed face; its font size where no face metrics are read. */
+/**
+ * A block's own strut reach, read from its computed face; a common face's
+ * (ascent 0.93, descent 0.24 of the size) where no metrics are read, never
+ * the whole size, which refuses tight leading (PR 3006 review 4). Kept only
+ * when read from the face itself, once it has loaded: a reading of a fallback
+ * face is not kept for the session.
+ */
 function ownStrutReach(editor: Editor, pos: number): number {
   const el = editor.view.nodeDOM(pos);
   if (!(el instanceof HTMLElement)) return Number.NaN;
@@ -105,13 +111,13 @@ function ownStrutReach(editor: Editor, pos: number): number {
   const known = reachMemo.get(font);
   if (known !== undefined) return known;
   if (metrics === undefined) metrics = document.createElement("canvas").getContext("2d");
-  if (!metrics) return size;
+  const common = strutReach(size, 0.93 * size, 0.24 * size);
+  if (!metrics) return common;
   metrics.font = font;
   const m = metrics.measureText("x");
-  const reach =
-    m.fontBoundingBoxAscent > 0 && Number.isFinite(m.fontBoundingBoxDescent)
-      ? strutReach(size, m.fontBoundingBoxAscent, m.fontBoundingBoxDescent)
-      : size;
+  if (!(m.fontBoundingBoxAscent > 0 && Number.isFinite(m.fontBoundingBoxDescent))) return common;
+  const reach = strutReach(size, m.fontBoundingBoxAscent, m.fontBoundingBoxDescent);
+  if (typeof document.fonts?.check === "function" && !document.fonts.check(font)) return reach;
   if (reachMemo.size > 64) reachMemo.clear();
   reachMemo.set(font, reach);
   return reach;
