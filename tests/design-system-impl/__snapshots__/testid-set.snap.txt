@@ -724,6 +724,8 @@ source-view-copy-btn
 source-view-error
 source-view-exit-btn
 source-view-live
+source-view-review
+source-view-switch-side-btn
 source-view-textarea
 status-ai-indicator
 status-ai-session-count

@@ -22,9 +22,8 @@
  * `saveStore`, and the save-one-incarnation algorithm in `tabs/target-save.ts`.
  * This module orchestrates those; it re-implements none of them.
  *
- * **The four collections are copy-on-write, and nothing but this note enforces
- * it.** `sourceViewTabs`, `sourceDrafts`, `sourceDirtyTabs` and
- * `sourceViewCommands` are plain `$state(new Set()/new Map())`. Svelte 5 boxes
+ * **The three collections are copy-on-write, and nothing but this note enforces it.**
+ * `sourceViewTabs`, `sourceDrafts` and `sourceViewCommands` are plain `$state`. Svelte 5 boxes
  * the *reference*, not the contents — only `svelte/reactivity`'s `SvelteSet` /
  * `SvelteMap` proxy mutations, and only `unsent-changes.svelte.ts` imports those (see
  * `panels/MarginColumn.svelte`'s note on the same rule). So **every mutator here
@@ -60,6 +59,7 @@ import { crossBasename } from "../../shared/cross-basename.js";
 import { isScratchpadPath, isUploadPath, scratchpadUuidFromPath } from "../../shared/paths";
 import { generateNotificationId } from "../../shared/utils";
 import { exportMarkdownCopy } from "../actions/pmd-actions.js";
+import type { SourceDraft } from "../editor/source-draft.js";
 import {
   tabIdsToCloseLeft,
   tabIdsToCloseOthers,
@@ -180,12 +180,12 @@ export interface CreateDocumentWorkspaceOpts {
 
 export interface DocumentWorkspace {
   readonly sourceViewTabs: ReadonlySet<string>;
-  readonly sourceDrafts: ReadonlyMap<string, string>;
+  readonly sourceDrafts: ReadonlyMap<string, SourceDraft>;
   readonly sourceDirtyTabs: ReadonlySet<string>;
   readonly canSourceView: boolean;
   readonly inSourceView: boolean;
   /**
-   * Size of the registered-commands map. Exists so the fourth copy-on-write
+   * Size of the registered-commands map. Exists so the third copy-on-write
    * collection has a reactive observer at all: `sourceCommandsForEvent` is a
    * plain Map lookup and tracks nothing, so without this a mutator rewritten
    * to `.set(...)` in place notified nobody and every spec stayed green. The
@@ -197,13 +197,14 @@ export interface DocumentWorkspace {
   isTabInSourceView: (tabId: string) => boolean;
   updateSourceViewCommands: (documentId: string, commands: SourceViewCommands | null) => void;
   sourceCommandsForEvent: (e: KeyboardEvent) => SourceViewCommands | null;
-  updateSourceDraft: (tabId: string, text: string, dirty: boolean) => void;
+  updateSourceDraft: (tabId: string, draft: SourceDraft | null, applied?: string) => void;
   clearSourceDraft: (tabId: string) => void;
   enterSourceView: () => void;
   enterSourceViewTarget: (documentId: string) => void;
   requestToggleSourceView: () => Promise<void>;
   requestToggleSourceViewTarget: (documentId: string) => Promise<void>;
-  exitSourceView: (tabId: string) => void;
+  exitSourceView: (tabId: string, draft?: "keep-draft") => void;
+  sayMerged: (tabId: string) => void;
 
   // #1824 item H: `boolean` (`true` = closed, `false` = cancelled) so a bulk
   // close loop can abort the rest of its batch on Cancel. A bare call site
@@ -230,12 +231,10 @@ export function createDocumentWorkspace(opts: CreateDocumentWorkspaceOpts): Docu
   // Per-tab raw-markdown source view (#1021). Ephemeral (not persisted): the set
   // of tab IDs currently showing the markdown source editor instead of WYSIWYG.
   let sourceViewTabs = $state(new Set<string>());
-  // In-progress source text + dirty flags, keyed by tab ID, lifted out of
-  // SourceView so uncommitted edits survive a tab switch (which unmounts the
-  // component) and so tab close / app quit can warn before discarding them
-  // (#1021 review SHOULD-FIX).
-  let sourceDrafts = $state(new Map<string, string>());
-  let sourceDirtyTabs = $state(new Set<string>());
+  // Unapplied source text by tab ID (a tab with none has no entry), held here so that it survives
+  // a tab switch, which unmounts SourceView, and so that a close or quit can warn (#1021).
+  let sourceDrafts = $state(new Map<string, SourceDraft>());
+  const sourceDirtyTabs = $derived(new Set(sourceDrafts.keys()));
   let sourceViewCommands = $state(new Map<string, SourceViewCommands>());
 
   // Reopen dedup. Plain Set, deliberately not `$state`: nothing renders it, and
@@ -267,29 +266,16 @@ export function createDocumentWorkspace(opts: CreateDocumentWorkspaceOpts): Docu
     return documentId ? (sourceViewCommands.get(documentId) ?? null) : null;
   }
 
-  function updateSourceDraft(tabId: string, text: string, dirty: boolean): void {
-    const drafts = new Map(sourceDrafts);
-    const dirtyTabs = new Set(sourceDirtyTabs);
-    if (dirty) {
-      drafts.set(tabId, text);
-      dirtyTabs.add(tabId);
-    } else {
-      drafts.delete(tabId);
-      dirtyTabs.delete(tabId);
-    }
-    sourceDrafts = drafts;
-    sourceDirtyTabs = dirtyTabs;
+  function updateSourceDraft(tabId: string, draft: SourceDraft | null, applied?: string): void {
+    const now = sourceDrafts.get(tabId);
+    if (!draft && (!now || (applied !== undefined && now.text !== applied))) return;
+    const next = new Map(sourceDrafts);
+    if (draft) next.set(tabId, draft);
+    else next.delete(tabId);
+    sourceDrafts = next;
   }
 
-  function clearSourceDraft(tabId: string): void {
-    if (!sourceDrafts.has(tabId) && !sourceDirtyTabs.has(tabId)) return;
-    const drafts = new Map(sourceDrafts);
-    const dirtyTabs = new Set(sourceDirtyTabs);
-    drafts.delete(tabId);
-    dirtyTabs.delete(tabId);
-    sourceDrafts = drafts;
-    sourceDirtyTabs = dirtyTabs;
-  }
+  const clearSourceDraft = (tabId: string): void => updateSourceDraft(tabId, null);
 
   function enterSourceView(): void {
     const tab = opts.getActiveTab();
@@ -393,15 +379,28 @@ export function createDocumentWorkspace(opts: CreateDocumentWorkspaceOpts): Docu
     enterSourceView();
   }
 
-  function exitSourceView(id: string): void {
+  function exitSourceView(id: string, draft?: "keep-draft"): void {
     if (!sourceViewTabs.has(id)) return;
     const next = new Set(sourceViewTabs);
     next.delete(id);
     sourceViewTabs = next;
     // Returning to WYSIWYG discards any in-progress draft (a dirty exit commits
-    // first via SourceView.handleExit, which already cleared it).
-    clearSourceDraft(id);
+    // first via SourceView.handleExit, which already cleared it), unless a question
+    // about the file has to be answered before it can be applied.
+    if (draft !== "keep-draft") return clearSourceDraft(id);
+    pushWorkspaceNotification(
+      "warning",
+      "Your Markdown source edits aren't applied yet. Choose what to do about the changed file, then open the Markdown source again: your text is kept there.",
+      `source-view-kept:${id}`,
+    );
   }
+
+  const sayMerged = (id: string): void =>
+    pushWorkspaceNotification(
+      "info",
+      "This document changed while you had its Markdown source open. It has your edits and those changes now.",
+      `source-view-merged:${id}`,
+    );
 
   // Warn before unloading the page (reload / quit) while any source view holds
   // uncommitted edits, or the server is out of reach and hasn't received
@@ -827,6 +826,7 @@ export function createDocumentWorkspace(opts: CreateDocumentWorkspaceOpts): Docu
     requestToggleSourceView,
     requestToggleSourceViewTarget,
     exitSourceView,
+    sayMerged,
 
     closeTabAndRecord,
     closeOtherTabs,

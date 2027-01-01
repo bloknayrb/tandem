@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import SourceView from "../../src/client/editor/SourceView.svelte";
+import type { SourceDraft } from "../../src/client/editor/source-draft";
 import { saveExactTarget } from "../../src/client/tabs/target-save";
 import SourceViewCommandRegistryHarness from "./fixtures/SourceViewCommandRegistryHarness.svelte";
 
@@ -11,11 +12,20 @@ interface SourceCommands {
   exit(): Promise<void>;
 }
 
-const jsonResponse = (body: unknown): Response =>
+const jsonResponse = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), {
-    status: 200,
+    status,
     headers: { "Content-Type": "application/json" },
   });
+
+/** A version of the document, as the server names one. */
+const source = (markdown: string) => ({ markdown, revision: `rev of ${markdown}` });
+const appliedAs = (markdown: string): Response =>
+  jsonResponse({ success: true, ...source(markdown) });
+const changedTo = (markdown: string): Response =>
+  jsonResponse({ error: "DOCUMENT_CHANGED", message: "changed", ...source(markdown) }, 409);
+
+const synced = () => ({ unsyncedChanges: 0, on: vi.fn(), off: vi.fn() });
 
 afterEach(() => {
   cleanup();
@@ -26,7 +36,7 @@ describe("SourceView exact-document commands", () => {
   it("registers commands once when the parent stores them in reactive state", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => jsonResponse({ markdown: "# Original\n" })),
+      vi.fn(async () => jsonResponse(source("# Original\n"))),
     );
 
     const { findByTestId } = render(SourceViewCommandRegistryHarness, {
@@ -47,7 +57,7 @@ describe("SourceView exact-document commands", () => {
             resolveRaw = resolve;
           }),
       )
-      .mockResolvedValueOnce(jsonResponse({ success: true }));
+      .mockResolvedValueOnce(appliedAs("# Original\n"));
     vi.stubGlobal("fetch", fetchMock);
 
     const target = { id: "inactive-source", generation: {} };
@@ -66,6 +76,8 @@ describe("SourceView exact-document commands", () => {
           props: {
             documentId: target.id,
             ydoc: new Y.Doc(),
+            provider: synced(),
+            onMerged: vi.fn(),
             onDraftChange: vi.fn(),
             onSave,
             onCommandsChange: (_documentId: string, next: SourceCommands | null) => {
@@ -88,10 +100,46 @@ describe("SourceView exact-document commands", () => {
     expect(settled).toBe(false);
     expect(onSave).not.toHaveBeenCalled();
 
-    resolveRaw(jsonResponse({ markdown: "# Original\n" }));
+    resolveRaw(jsonResponse(source("# Original\n")));
     await expect(savePromise).resolves.toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(onSave).toHaveBeenCalledWith(target.id, "save", expect.any(Y.Doc));
+  });
+
+  it("goes on saving after its tab was renamed or saved as another file", async () => {
+    let commands: SourceCommands | null = null;
+    const onSave = vi.fn(async () => true);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(source("a\n\nb\n")))
+      .mockResolvedValueOnce(changedTo("a\n\nb by Claude\n"))
+      .mockResolvedValueOnce(appliedAs("a by me\n\nb by Claude\n"));
+    vi.stubGlobal("fetch", fetchMock);
+    const props = {
+      documentId: "renamed-source",
+      ydoc: new Y.Doc(),
+      provider: synced(),
+      onMerged: vi.fn(),
+      onDraftChange: vi.fn(),
+      onSave,
+      onCommandsChange: (_documentId: string, next: SourceCommands | null) => {
+        commands = next;
+      },
+      onExit: vi.fn(),
+    };
+    const { findByTestId, rerender } = render(SourceView, { props });
+    const box = (await findByTestId("source-view-textarea")) as HTMLTextAreaElement;
+    await waitFor(() => expect(box.value).toBe("a\n\nb\n"));
+
+    // The tab object is replaced, and its connection is read from the new one.
+    await rerender({ provider: synced() });
+    await fireEvent.input(box, { target: { value: "a by me\n\nb\n" } });
+
+    await expect(commands!.save("save")).resolves.toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(box.value).toBe("a by me\n\nb by Claude\n");
+    await expect(commands!.save("save")).resolves.toBe(true);
+    expect(onSave).toHaveBeenCalledTimes(2);
   });
 
   it("reports failure instead of saving when source initialization fails", async () => {
@@ -106,6 +154,8 @@ describe("SourceView exact-document commands", () => {
       props: {
         documentId: "failed-source",
         ydoc: new Y.Doc(),
+        provider: synced(),
+        onMerged: vi.fn(),
         onDraftChange: vi.fn(),
         onSave,
         onCommandsChange: (_documentId: string, next: SourceCommands | null) => {
@@ -128,7 +178,7 @@ describe("SourceView exact-document commands", () => {
     let resolveCommit!: (response: Response) => void;
     const fetchMock = vi
       .fn()
-      .mockResolvedValueOnce(jsonResponse({ markdown: "# Original\n" }))
+      .mockResolvedValueOnce(jsonResponse(source("# Original\n")))
       .mockImplementationOnce(
         () =>
           new Promise<Response>((resolve) => {
@@ -141,6 +191,8 @@ describe("SourceView exact-document commands", () => {
       props: {
         documentId: "doc-a",
         ydoc: new Y.Doc(),
+        provider: synced(),
+        onMerged: vi.fn(),
         onDraftChange,
         onSave,
         onCommandsChange: (documentId: string, next: SourceCommands | null) => {
@@ -168,21 +220,21 @@ describe("SourceView exact-document commands", () => {
     expect(textarea.value).toBe("# Edited\n");
     expect(onDraftChange).not.toHaveBeenCalledWith(
       "doc-a",
-      expect.stringContaining("Must be blocked"),
-      expect.anything(),
+      expect.objectContaining({ text: expect.stringContaining("Must be blocked") }),
     );
     const request = fetchMock.mock.calls[1][1] as RequestInit;
     expect(JSON.parse(String(request.body))).toEqual({
       documentId: "doc-a",
       markdown: "# Edited\n",
+      revision: "rev of # Original\n",
     });
 
-    resolveCommit(jsonResponse({ success: true }));
+    resolveCommit(appliedAs("# Edited\n"));
     await expect(savePromise).resolves.toBe(true);
     expect(textarea.readOnly).toBe(false);
     expect(document.activeElement).toBe(textarea);
     expect(onSave).toHaveBeenCalledWith("doc-a", "save", expect.any(Y.Doc));
-    expect(onDraftChange).toHaveBeenLastCalledWith("doc-a", "# Edited\n", false);
+    expect(onDraftChange).toHaveBeenLastCalledWith("doc-a", null, "# Edited\n");
   });
 
   it("exposes a commit-aware exit command for palette and toolbar callers", async () => {
@@ -190,14 +242,16 @@ describe("SourceView exact-document commands", () => {
     const onExit = vi.fn();
     const fetchMock = vi
       .fn()
-      .mockResolvedValueOnce(jsonResponse({ markdown: "# Original\n" }))
-      .mockResolvedValueOnce(jsonResponse({ success: true }));
+      .mockResolvedValueOnce(jsonResponse(source("# Original\n")))
+      .mockResolvedValueOnce(appliedAs("# Palette commit\n"));
     vi.stubGlobal("fetch", fetchMock);
 
     const { findByTestId } = render(SourceView, {
       props: {
         documentId: "palette-doc",
         ydoc: new Y.Doc(),
+        provider: synced(),
+        onMerged: vi.fn(),
         onDraftChange: vi.fn(),
         onSave: vi.fn(async () => true),
         onCommandsChange: (_documentId: string, next: SourceCommands | null) => {
@@ -216,195 +270,303 @@ describe("SourceView exact-document commands", () => {
     expect(onExit).toHaveBeenCalledWith("palette-doc");
   });
 
-  /** A tab whose draft is only in the window, toggled out of source view at once. */
-  function mountWithDraft(raw: Promise<Response>, ...draft: [string?]) {
+  const BASE = "# Title\n\nOne.\n\nTwo.\n";
+  const MINE = "# Title\n\nOne, mine.\n\nTwo.\n";
+  const draftOf = (text: string): SourceDraft => ({ text, base: source(BASE) });
+
+  /** A source view with its answers lined up, over a carried draft or (`null`) none. */
+  function mount(draft: SourceDraft | null, ...answers: (Response | Promise<Response>)[]) {
     const commands: { current: SourceCommands | null } = { current: null };
-    const onExit = vi.fn();
-    const onSave = vi.fn(async () => true);
-    const fetchMock = vi
-      .fn()
-      .mockImplementationOnce(() => raw)
-      .mockResolvedValue(jsonResponse({ success: true }));
+    const calls = {
+      onExit: vi.fn(),
+      onSave: vi.fn(async () => true),
+      onMerged: vi.fn(),
+      onDraftChange: vi.fn(),
+    };
+    const fetchMock = vi.fn();
+    for (const answer of answers) fetchMock.mockImplementationOnce(async () => answer);
     vi.stubGlobal("fetch", fetchMock);
+    const provider = synced();
     const view = render(SourceView, {
       props: {
         documentId: "draft-doc",
         ydoc: new Y.Doc(),
-        initialDraft: draft.length === 0 ? "# Carried draft\n" : draft[0],
-        onDraftChange: vi.fn(),
-        onSave,
+        provider,
+        initialDraft: draft ?? undefined,
         onCommandsChange: (_documentId: string, next: SourceCommands | null) => {
           if (next) commands.current = next;
         },
-        onExit,
+        ...calls,
       },
     });
-    return { ...view, commands, onExit, onSave, fetchMock };
+    const box = async () =>
+      (await view.findByTestId("source-view-textarea")) as HTMLTextAreaElement;
+    const sent = (call: number) =>
+      JSON.parse(String((fetchMock.mock.calls[call][1] as RequestInit).body));
+    return { ...view, ...calls, commands, provider, fetchMock, box, sent };
   }
 
-  const reloadBody = (fetchMock: { mock: { calls: unknown[][] } }, call: number) =>
-    JSON.parse(String((fetchMock.mock.calls[call][1] as RequestInit).body));
-  const carried = { documentId: "draft-doc", markdown: "# Carried draft\n" };
+  /** An answer given by hand, to act while the request is out. */
+  function pending() {
+    let answer!: (response: Response) => void;
+    const response = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
+    return { response, answer };
+  }
 
-  it("applies a carried draft when leaving before the source has loaded", async () => {
-    // Never settles: leaving must not depend on it either.
-    const { commands, onExit, fetchMock } = mountWithDraft(new Promise(() => {}));
+  describe("a carried draft", () => {
+    it("is shown and applied from the version it was made from, reading nothing again", async () => {
+      const { commands, onExit, fetchMock, box, sent } = mount(draftOf(MINE), appliedAs(MINE));
+      expect((await box()).value).toBe(MINE);
+      expect((await box()).readOnly).toBe(false);
 
-    await commands.current!.exit();
+      await commands.current!.exit();
 
-    expect(reloadBody(fetchMock, 1)).toEqual(carried);
-    expect(onExit).toHaveBeenCalledWith("draft-doc");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(sent(0)).toEqual({
+        documentId: "draft-doc",
+        markdown: MINE,
+        revision: source(BASE).revision,
+      });
+      expect(onExit).toHaveBeenCalledWith("draft-doc");
+    });
+
+    it("is kept when it can't be applied, and applied on the next try", async () => {
+      const { commands, onExit, findByTestId, sent, box } = mount(
+        draftOf(MINE),
+        new Response("unavailable", { status: 503 }),
+        appliedAs(MINE),
+      );
+      await commands.current!.exit();
+      expect(onExit).not.toHaveBeenCalled();
+      await findByTestId("source-view-error");
+      expect((await box()).value).toBe(MINE);
+
+      await commands.current!.exit();
+      expect(sent(1).markdown).toBe(MINE);
+      expect(onExit).toHaveBeenCalledWith("draft-doc");
+    });
+
+    it("may empty the document", async () => {
+      const { commands, onExit, sent } = mount(draftOf(""), appliedAs(""));
+      await commands.current!.exit();
+      expect(sent(0).markdown).toBe("");
+      expect(onExit).toHaveBeenCalledWith("draft-doc");
+    });
+
+    it("is applied once by a save, then left without applying it again", async () => {
+      const { commands, onExit, onSave, fetchMock } = mount(draftOf(MINE), appliedAs(MINE));
+      await expect(commands.current!.save("save")).resolves.toBe(true);
+      expect(onSave).toHaveBeenCalledTimes(1);
+      await commands.current!.exit();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(onExit).toHaveBeenCalledWith("draft-doc");
+    });
   });
 
-  it("shows and applies a carried draft when the source can't be loaded", async () => {
-    const { commands, onExit, fetchMock, findByTestId } = mountWithDraft(
-      Promise.resolve(new Response("unavailable", { status: 503 })),
+  it("a source that never arrived can be left and never replaces the document", async () => {
+    const { commands, onExit, fetchMock, box } = mount(
+      null,
+      new Response("unavailable", { status: 503 }),
     );
-    const textarea = (await findByTestId("source-view-textarea")) as HTMLTextAreaElement;
-    expect(textarea.value).toBe("# Carried draft\n");
-    expect(textarea.readOnly).toBe(false);
-
-    fetchMock.mockResolvedValueOnce(new Response("unavailable", { status: 503 }));
+    expect((await box()).readOnly).toBe(true);
     await commands.current!.exit();
-    expect(onExit).not.toHaveBeenCalled();
-    await findByTestId("source-view-error");
-
-    await commands.current!.exit();
-    expect(reloadBody(fetchMock, 2)).toEqual(carried);
-    expect(onExit).toHaveBeenCalledWith("draft-doc");
-  });
-
-  it("without a draft, a source that never arrived can be left and never replaces the document", async () => {
-    const { commands, onExit, fetchMock, findByTestId } = mountWithDraft(
-      Promise.resolve(new Response("unavailable", { status: 503 })),
-      undefined,
-    );
-    const textarea = (await findByTestId("source-view-textarea")) as HTMLTextAreaElement;
-    expect(textarea.readOnly).toBe(true);
-
-    await commands.current!.exit();
-
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(onExit).toHaveBeenCalledWith("draft-doc");
   });
 
-  it("without a draft, leaving does not wait for a source that hangs", async () => {
-    const { commands, onExit, fetchMock } = mountWithDraft(new Promise(() => {}), undefined);
-
+  it("leaving does not wait for a source that hangs", async () => {
+    const { commands, onExit, fetchMock } = mount(null, new Promise<Response>(() => {}));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     await commands.current!.exit();
-
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(onExit).toHaveBeenCalledWith("draft-doc");
-  });
-
-  it("applies a draft that empties the document, though the source never arrived", async () => {
-    const { commands, onExit, fetchMock, findByTestId } = mountWithDraft(
-      Promise.resolve(new Response("unavailable", { status: 503 })),
-      "",
-    );
-    await findByTestId("source-view-textarea");
-
-    await commands.current!.exit();
-
-    expect(reloadBody(fetchMock, 1)).toEqual({ documentId: "draft-doc", markdown: "" });
-    expect(onExit).toHaveBeenCalledWith("draft-doc");
-  });
-
-  it("applies a saved draft once, and a source that arrives late does not undo that", async () => {
-    let resolveRaw!: (response: Response) => void;
-    const { commands, onExit, onSave, fetchMock, findByTestId } = mountWithDraft(
-      new Promise<Response>((resolve) => {
-        resolveRaw = resolve;
-      }),
-    );
-
-    await expect(commands.current!.save("save")).resolves.toBe(true);
-    expect(reloadBody(fetchMock, 1)).toEqual(carried);
-    expect(onSave).toHaveBeenCalledTimes(1);
-
-    resolveRaw(jsonResponse({ markdown: "# Original\n" }));
-    const textarea = (await findByTestId("source-view-textarea")) as HTMLTextAreaElement;
-    expect(textarea.value).toBe("# Carried draft\n");
-    await commands.current!.exit();
-
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(onExit).toHaveBeenCalledWith("draft-doc");
-  });
-
-  it("a source that fails after the draft was applied reports nothing", async () => {
-    let failRaw!: (reason: Error) => void;
-    const { commands, findByTestId, queryByTestId } = mountWithDraft(
-      new Promise<Response>((_resolve, reject) => {
-        failRaw = reject;
-      }),
-    );
-    await expect(commands.current!.save("save")).resolves.toBe(true);
-
-    failRaw(new TypeError("Failed to fetch"));
-    await findByTestId("source-view-textarea");
-
-    expect(queryByTestId("source-view-error")).toBeNull();
-  });
-
-  it("a source that fails while the draft is being applied reports nothing", async () => {
-    let failRaw!: (reason: Error) => void;
-    const { commands, fetchMock, queryByTestId } = mountWithDraft(
-      new Promise<Response>((_resolve, reject) => {
-        failRaw = reject;
-      }),
-    );
-    let applied!: (response: Response) => void;
-    fetchMock.mockImplementationOnce(
-      () =>
-        new Promise<Response>((resolve) => {
-          applied = resolve;
-        }),
-    );
-
-    const saving = commands.current!.save("save");
-    failRaw(new TypeError("Failed to fetch"));
-    await vi.waitFor(() => expect(queryByTestId("source-view-error")).not.toBeNull());
-    applied(jsonResponse({ success: true }));
-    await expect(saving).resolves.toBe(true);
-
-    await vi.waitFor(() => expect(queryByTestId("source-view-error")).toBeNull());
   });
 
   it("names the server when nothing answers", async () => {
-    const { findByTestId } = mountWithDraft(Promise.reject(new TypeError("Failed to fetch")));
-
+    const { findByTestId, fetchMock } = mount(null);
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
     const error = await findByTestId("source-view-error");
     expect(error.textContent).toContain("Tandem's server isn't answering.");
     expect(error.textContent).not.toContain("Failed to fetch");
   });
 
   it("does not blame the server for an error thrown by the save itself", async () => {
-    const { commands, onSave, findByTestId } = mountWithDraft(new Promise(() => {}));
+    const { commands, onSave, findByTestId } = mount(draftOf(MINE), appliedAs(MINE));
     onSave.mockRejectedValueOnce(new TypeError("a bug"));
-
     await expect(commands.current!.save("save")).resolves.toBe(false);
-
     expect((await findByTestId("source-view-error")).textContent).toContain("a bug");
   });
 
   it("leaves after a save that is still applying the text, without applying it twice", async () => {
-    const { commands, onExit, fetchMock } = mountWithDraft(new Promise(() => {}));
-    let applied!: (response: Response) => void;
-    fetchMock.mockImplementationOnce(
-      () =>
-        new Promise<Response>((resolve) => {
-          applied = resolve;
-        }),
-    );
-
+    const { response, answer } = pending();
+    const { commands, onExit, fetchMock } = mount(draftOf(MINE), response);
     const saving = commands.current!.save("save");
     const exiting = commands.current!.exit();
-    await Promise.resolve();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     expect(onExit).not.toHaveBeenCalled();
-    applied(jsonResponse({ success: true }));
+    answer(appliedAs(MINE));
     await Promise.all([saving, exiting]);
-
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(onExit).toHaveBeenCalledWith("draft-doc");
+  });
+
+  it("shows the text as Tandem writes it, with the caret beside the same words", async () => {
+    const { commands, box } = mount(draftOf("* one\n\n\ntwo\n"), appliedAs("- one\n\ntwo\n"));
+    const textarea = await box();
+    textarea.setSelectionRange(9, 9); // after the "t" of "two"
+    await commands.current!.save("save");
+    expect(textarea.value).toBe("- one\n\ntwo\n");
+    expect(textarea.value.slice(textarea.selectionStart)).toBe("wo\n");
+  });
+
+  describe("a document that changed meanwhile", () => {
+    const THEIRS = "# Title\n\nOne.\n\nTwo, theirs.\n";
+    const BOTH = "# Title\n\nOne, mine.\n\nTwo, theirs.\n";
+    const CLASH = "# Title\n\nOne, theirs.\n\nTwo, theirs.\n";
+
+    it("gets both sides' changes when they are apart, and the user is told", async () => {
+      const { commands, onExit, onMerged, sent, queryByTestId } = mount(
+        draftOf(MINE),
+        changedTo(THEIRS),
+        appliedAs(BOTH),
+      );
+      await commands.current!.exit();
+      expect(sent(1)).toEqual({
+        documentId: "draft-doc",
+        markdown: BOTH,
+        revision: source(THEIRS).revision,
+      });
+      expect(onMerged).toHaveBeenCalledWith("draft-doc");
+      expect(onExit).toHaveBeenCalledWith("draft-doc");
+      expect(queryByTestId("source-view-review")).toBeNull();
+    });
+
+    it("asks when both changed the same line, applying nothing until the user goes on", async () => {
+      const { commands, onExit, onMerged, onDraftChange, fetchMock, sent, box, findByTestId } =
+        mount(draftOf(MINE), changedTo(CLASH), appliedAs(BOTH));
+      await commands.current!.exit();
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(onExit).not.toHaveBeenCalled();
+      const panel = await findByTestId("source-view-review");
+      expect(document.activeElement).toBe(panel);
+      expect(panel.textContent).toContain("One, mine.");
+      expect(panel.textContent).toContain("One, theirs.");
+      expect((await box()).value).toBe(BOTH);
+      // A tab switch must not lose the merge, nor the question.
+      expect(onDraftChange).toHaveBeenLastCalledWith(
+        "draft-doc",
+        expect.objectContaining({ text: BOTH, base: source(CLASH), review: expect.anything() }),
+      );
+
+      await commands.current!.exit();
+      expect(sent(1)).toMatchObject({ markdown: BOTH, revision: source(CLASH).revision });
+      expect(onExit).toHaveBeenCalledWith("draft-doc");
+      // Already told.
+      expect(onMerged).not.toHaveBeenCalled();
+    });
+
+    it("can take the document's text there and back, keeping what was typed since", async () => {
+      const { commands, box, findByTestId } = mount(draftOf(MINE), changedTo(CLASH));
+      await commands.current!.exit();
+      const textarea = await box();
+      const typed = (text: string) => `${text}\nMore.\n`;
+      await fireEvent.input(textarea, { target: { value: typed(BOTH) } });
+
+      const button = await findByTestId("source-view-switch-side-btn");
+      await fireEvent.click(button);
+      expect(textarea.value).toBe(typed(CLASH));
+      expect(button.textContent).toContain("my text");
+
+      await fireEvent.click(button);
+      expect(textarea.value).toBe(typed(BOTH));
+    });
+
+    it("shows a merge that may read differently, rather than apply it unseen", async () => {
+      const fenced = `${BASE}\n\`\`\`\ncode\n\`\`\`\n`;
+      const { commands, onExit, fetchMock, findByTestId, queryByTestId } = mount(
+        draftOf(MINE),
+        changedTo(fenced),
+      );
+      await commands.current!.exit();
+      expect((await findByTestId("source-view-review")).textContent).toContain("code fence");
+      expect(queryByTestId("source-view-switch-side-btn")).toBeNull();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(onExit).not.toHaveBeenCalled();
+    });
+
+    it("gives up when it changes under every try, with the user's text as it was", async () => {
+      const { commands, onExit, fetchMock, box, findByTestId } = mount(
+        draftOf(MINE),
+        changedTo(`${BASE}\na\n`),
+        changedTo(`${BASE}\nab\n`),
+        changedTo(`${BASE}\nabc\n`),
+      );
+      await commands.current!.exit();
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect((await findByTestId("source-view-error")).textContent).toContain(
+        "Nothing was applied",
+      );
+      expect((await box()).value).toBe(MINE);
+      expect(onExit).not.toHaveBeenCalled();
+    });
+
+    it("does not merge on another refusal, and leaves for the question about the file", async () => {
+      const refused = () =>
+        jsonResponse({ error: "EXTERNAL_CONFLICT", message: "on disk", ...source(THEIRS) }, 409);
+      const { commands, onExit, onSave, onDraftChange, fetchMock, findByTestId } = mount(
+        draftOf(MINE),
+        refused(),
+        refused(),
+      );
+      await expect(commands.current!.save("save")).resolves.toBe(false);
+      expect(onSave).not.toHaveBeenCalled();
+      expect((await findByTestId("source-view-error")).textContent).toContain("on disk");
+      expect(onExit).not.toHaveBeenCalled();
+
+      await commands.current!.exit();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(onExit).toHaveBeenCalledWith("draft-doc", "keep-draft");
+      expect(onDraftChange).not.toHaveBeenCalled();
+    });
+
+    it("waits for this window's own edits, and applies nothing if they don't get there", async () => {
+      vi.useFakeTimers();
+      try {
+        const { commands, provider, fetchMock, onExit, container } = mount(draftOf(MINE));
+        provider.unsyncedChanges = 1;
+        const exiting = commands.current!.exit();
+        await vi.advanceTimersByTimeAsync(5000);
+        await exiting;
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(onExit).not.toHaveBeenCalled();
+        expect(container.textContent).toContain("haven't reached Tandem's server");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it.each([
+      ["applied", () => appliedAs(MINE)],
+      ["asked to merge", () => changedTo(THEIRS)],
+    ])("a view closed before it was %s leaves the tab's next one alone", async (_name, reply) => {
+      const { response, answer } = pending();
+      const { commands, onExit, onDraftChange, fetchMock, unmount } = mount(
+        draftOf(MINE),
+        response,
+      );
+      const exiting = commands.current!.exit();
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      unmount();
+      answer(reply());
+      await exiting;
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(onExit).not.toHaveBeenCalled();
+      // Clears the draft only while it is still the text that was sent.
+      for (const call of onDraftChange.mock.calls) expect(call).toEqual(["draft-doc", null, MINE]);
+    });
   });
 });

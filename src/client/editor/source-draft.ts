@@ -1,0 +1,135 @@
+import { API_DOCUMENT_RAW, API_DOCUMENT_RELOAD } from "../../shared/api-paths.js";
+import { DOCUMENT_CHANGED, type MarkdownSource } from "../../shared/markdown-source.js";
+import { API_BASE } from "../utils/fileUpload.js";
+import { type Clash, mergeSource } from "../utils/merge-source.js";
+
+/**
+ * What a source view asks the server, and how its edits meet a document that
+ * changed meanwhile. Apart from the view, so that it is tested without one.
+ */
+
+/** Unapplied source text, with the text it was made from and which version that was. */
+export interface SourceDraft {
+  text: string;
+  base: MarkdownSource;
+  /** Set while the text is a merge the user has not applied yet. */
+  review?: SourceReview;
+}
+
+/** A merge put in the box for the user to look at, rather than applied unseen. */
+export interface SourceReview {
+  /** The places both sides changed. None when only the merge's shape is in doubt. */
+  clashes: Clash[];
+  /** Whose text the box has in those places. */
+  prefer: "mine" | "theirs";
+  /** The whole text either way, as it was before the user went on typing. */
+  merged: { mine: string; theirs: string };
+}
+
+export type Applied =
+  | { kind: "applied"; source: MarkdownSource; merged: boolean }
+  | { kind: "review"; draft: SourceDraft }
+  /** The view was closed before an answer that asked for more. */
+  | { kind: "gone" };
+
+/** A refusal, with the server's label for it. */
+export class SourceError extends Error {
+  constructor(
+    message: string,
+    readonly code?: string,
+  ) {
+    super(message);
+  }
+}
+
+/** How often a document may change under an apply before the user is told to wait. */
+const MAX_TRIES = 3;
+
+/** `fetch`, saying in words that nothing answered: its own error text is "Failed to fetch". */
+async function askServer(path: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(`${API_BASE}${path}`, init);
+  } catch {
+    throw new SourceError("Tandem's server isn't answering.");
+  }
+}
+
+function asSource(body: Record<string, unknown>): MarkdownSource | null {
+  const { markdown, revision } = body;
+  return typeof markdown === "string" && typeof revision === "string"
+    ? { markdown, revision }
+    : null;
+}
+
+/** The answer's body, `{}` when it is not an object. */
+async function bodyOf(res: Response): Promise<Record<string, unknown>> {
+  const body: unknown = await res.json().catch(() => null);
+  return typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
+}
+
+function refusal(res: Response, body: Record<string, unknown>): SourceError {
+  const message = typeof body.message === "string" ? body.message : res.statusText;
+  return new SourceError(message, typeof body.error === "string" ? body.error : undefined);
+}
+
+/** The document's source as the server has it now. */
+export async function loadSource(documentId: string): Promise<MarkdownSource> {
+  const res = await askServer(`${API_DOCUMENT_RAW}?documentId=${encodeURIComponent(documentId)}`);
+  const body = await bodyOf(res);
+  const source = res.ok ? asSource(body) : null;
+  if (!source) throw refusal(res, body);
+  return source;
+}
+
+/**
+ * Put a draft into the document. When the document has changed since the draft's
+ * base, the server refuses and says how it reads now; the two are merged and
+ * sent again, unless both changed the same lines or the merge may read
+ * differently from either, which the user decides. Throws {@link SourceError}
+ * with nothing applied.
+ */
+export async function applySource(
+  documentId: string,
+  draft: SourceDraft,
+  isGone: () => boolean,
+): Promise<Applied> {
+  let { text, base } = draft;
+  for (let attempt = 0; attempt < MAX_TRIES; attempt++) {
+    const res = await askServer(API_DOCUMENT_RELOAD, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ documentId, markdown: text, revision: base.revision }),
+    });
+    const body = await bodyOf(res);
+    const source = asSource(body);
+    if (res.ok && source) return { kind: "applied", source, merged: attempt > 0 };
+    // Only this refusal, of the several 409s: the others changed nothing to merge.
+    if (res.ok || !source || body.error !== DOCUMENT_CHANGED) throw refusal(res, body);
+    if (isGone()) return { kind: "gone" };
+
+    const mine = mergeSource(base.markdown, text, source.markdown);
+    if (mine.clashes.length > 0 || mine.reshapes) {
+      const theirs = mergeSource(base.markdown, text, source.markdown, "theirs");
+      const review: SourceReview = {
+        clashes: mine.clashes,
+        prefer: "mine",
+        merged: { mine: mine.text, theirs: theirs.text },
+      };
+      return { kind: "review", draft: { text: mine.text, base: source, review } };
+    }
+    text = mine.text;
+    base = source;
+  }
+  throw new SourceError(
+    "This document keeps changing. Nothing was applied, and your text is still here. Try again in a moment.",
+  );
+}
+
+/** The draft with the other side's text in the clashing places, and all typed since kept. */
+export function switchSide(draft: SourceDraft, review: SourceReview): SourceDraft {
+  const prefer = review.prefer === "mine" ? "theirs" : "mine";
+  const before = review.merged[review.prefer];
+  const after = review.merged[prefer];
+  const text = draft.text === before ? after : mergeSource(before, draft.text, after).text;
+  return { ...draft, text, review: { ...review, prefer } };
+}
