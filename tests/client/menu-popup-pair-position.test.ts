@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   EDGE_GAP_PX,
+  keepInWindow,
   type PairPlace,
   pairPosition,
 } from "../../src/client/context-menu/menu-position";
@@ -102,6 +103,20 @@ describe("pairPosition", () => {
     const small = { width: 800, height: 600, top: TOP, popupWidth: 800 };
     const at = pairPosition(wide, 230, popup, SIZES.console.menu, small);
     expect(at.menu).toEqual({ left: 230, top: 332, maxHeight: 260 });
+  });
+
+  it("moves a popup only as far as a smaller window asks for", () => {
+    const small = { width: 800, height: 500, top: TOP, popupWidth: 800 };
+    const size = { width: 300, height: 200 };
+    const fits = { left: 100, top: 200, bottom: 100, placement: "above" as const };
+    expect(keepInWindow(fits, size, small)).toEqual(fits);
+    const off = { left: 900, top: 450, bottom: 420, placement: "above" as const };
+    expect(keepInWindow(off, size, small)).toEqual({
+      left: 800 - EDGE_GAP_PX - 300,
+      top: 500 - EDGE_GAP_PX - 200,
+      bottom: 500 - TOP - 200,
+      placement: "above",
+    });
   });
 
   it("keeps the popup off the Console keys at the right edge", () => {

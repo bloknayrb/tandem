@@ -101,6 +101,24 @@ function popupPlace(
   };
 }
 
+/** The same place, moved only as far as it takes to fit the window. */
+export function keepInWindow(
+  place: SelectionToolbarPosition,
+  popup: Size,
+  window: PairWindow,
+): SelectionToolbarPosition {
+  const lowest = window.height - EDGE_GAP_PX - popup.height;
+  return {
+    ...place,
+    left: clamp(place.left, popup.width, window.popupWidth),
+    top: Math.max(window.top, Math.min(place.top, lowest)),
+    bottom: Math.max(
+      EDGE_GAP_PX,
+      Math.min(place.bottom, window.height - window.top - popup.height),
+    ),
+  };
+}
+
 /** The popup right above the clicked line, or null where it would reach the title bar. */
 export function placeAboveLine(line: ClickedLine, x: number, popup: Size, window: PairWindow) {
   const top = line.top - EDGE_GAP_PX - popup.height;

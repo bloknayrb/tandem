@@ -19,6 +19,8 @@ class MenuPopup {
   place = $state.raw<SelectionToolbarPosition | null>(null);
   /** The menu gave way to a press on the popup, or to Tab, so the popup is in use. */
   pressed = $state(false);
+  /** The height to keep for it: a comment being written in it makes it grow. */
+  reserve = 0;
   /** Called when the system draws the menu instead: that one can't place the popup. */
   besideSystemMenu: ((x: number, y: number) => void) | null = null;
   /** Called when a right-click brings no menu after all: its popup may appear then. */
@@ -27,6 +29,13 @@ class MenuPopup {
   release(): void {
     this.place = null;
     this.pressed = false;
+  }
+
+  /** The room `el` needs. Caught while it still unrolls, it would be measured too small. */
+  sizeOf(el: HTMLElement) {
+    for (const animation of el.getAnimations?.() ?? []) animation.finish();
+    const { width, height } = el.getBoundingClientRect();
+    return { width, height: Math.max(height, this.reserve) };
   }
 }
 

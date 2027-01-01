@@ -14,7 +14,12 @@ import type { Editor as TiptapEditor } from "@tiptap/core";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { tick, untrack } from "svelte";
 import { menuPopup, pairWindow } from "../../context-menu/menu-popup-pair.svelte";
-import { type ClickedLine, pairPosition, placeAboveLine } from "../../context-menu/menu-position";
+import {
+  type ClickedLine,
+  keepInWindow,
+  pairPosition,
+  placeAboveLine,
+} from "../../context-menu/menu-position";
 import { themedMenu } from "../../context-menu/themed-menu.svelte";
 import { lastPressWasTouch } from "../../input-mode";
 import { isTauriRuntime } from "../../tauri/runtime";
@@ -30,6 +35,12 @@ import "./selection-popup-touch.css";
 
 /** A system menu is about this tall. With less room under the line it opens upward. */
 const SYSTEM_MENU_PX = 400;
+
+/** A selection longer than the window can have both its ends out of sight. */
+function selectionShows({ view }: TiptapEditor): boolean {
+  const { left, width } = view.dom.getBoundingClientRect();
+  return clickedLine(view, { x: left + width / 2, y: window.innerHeight / 2 }) !== null;
+}
 
 export function createPopupMenuPair(opts: {
   editor: () => TiptapEditor | null;
@@ -60,9 +71,12 @@ export function createPopupMenuPair(opts: {
   let away = $state(false);
   /** The text moved while the menu was open. The popup goes along once it closes. */
   let owesFollow = false;
+  /** It went along with its words, so its usual place is where they used to be. */
+  let followed = false;
   const release = () => {
     away = false;
     owesFollow = false;
+    followed = false;
     menuPopup.release();
   };
 
@@ -78,7 +92,8 @@ export function createPopupMenuPair(opts: {
   /**
    * The text moved under it, so it goes along: above the row of the selection's moving
    * end, or under that row where there is no room. It keeps its side-to-side place
-   * while that still touches the selected words.
+   * while that still touches the selected words. With that row out of sight it stays
+   * where it is, and is hidden once no selected words are on screen.
    */
   function follow() {
     const ed = opts.editor();
@@ -87,14 +102,17 @@ export function createPopupMenuPair(opts: {
     if (!ed || ed.isDestroyed || ed !== followIn || !el || themedMenu.current) return;
     owesFollow = false;
     const line = clickedLine(ed.view);
-    // Hiding it would take the focus from someone who is typing in it.
-    away = !line && !opts.popupHasFocus();
-    if (!line) return;
-    const { left, right, width, height } = el.getBoundingClientRect();
-    const size = {
-      width,
-      height: opts.composing() ? Math.max(height, SELECTION_POPUP_HEIGHT_RESERVE) : height,
-    };
+    const size = menuPopup.sizeOf(el);
+    if (!line) {
+      // Hiding it would take the focus from someone who is typing in it.
+      away = !opts.popupHasFocus() && !selectionShows(ed);
+      const { place } = menuPopup;
+      if (place) menuPopup.place = keepInWindow(place, size, pairWindow());
+      return;
+    }
+    away = false;
+    followed = true;
+    const { left, right } = el.getBoundingClientRect();
     const x = left <= line.right && right >= line.left ? left : line.left;
     const noMenu = { width: 0, height: 0 };
     menuPopup.place = pairPosition(line, x, size, noMenu, pairWindow()).popup;
@@ -115,16 +133,18 @@ export function createPopupMenuPair(opts: {
       } else if (!menu) {
         if (!opts.hasSelection() && !menuPopup.pressed) release();
         unhold(); // the row was out of sight, so the menu opened without it
-        if (owesFollow) followSoon();
+        // A comment in it stood clear of the menu. Under a press it must not move.
+        if (!menuPopup.pressed && (owesFollow || opts.composing())) followSoon();
       }
     });
   });
 
   $effect(() => {
-    const el = paired ? opts.popupEl() : null;
-    // Caught while it still unrolls, it would be measured too small.
-    for (const animation of el?.getAnimations?.() ?? []) animation.finish();
-    menuPopup.el = el;
+    menuPopup.reserve = opts.composing() ? SELECTION_POPUP_HEIGHT_RESERVE : 0;
+  });
+
+  $effect(() => {
+    menuPopup.el = paired ? opts.popupEl() : null;
     return () => {
       menuPopup.el = null;
     };
@@ -139,6 +159,11 @@ export function createPopupMenuPair(opts: {
       if (!untrack(() => themedMenu.current)) release();
     }
     hadSelection = has;
+  });
+
+  // Something took its place, as the find bar does. It must not come back by itself.
+  $effect(() => {
+    if (!opts.allowed() && !opts.hasSelection()) untrack(release);
   });
 
   $effect(() => {
@@ -158,9 +183,9 @@ export function createPopupMenuPair(opts: {
       await tick();
       placing = false;
       if (ed.isDestroyed || ed !== opts.editor()) return;
-      const popup = opts.popupEl()?.getBoundingClientRect();
-      if (popup && window.innerHeight - line.bottom >= SYSTEM_MENU_PX) {
-        menuPopup.place = placeAboveLine(line, x, popup, pairWindow());
+      const el = opts.popupEl();
+      if (el && window.innerHeight - line.bottom >= SYSTEM_MENU_PX) {
+        menuPopup.place = placeAboveLine(line, x, menuPopup.sizeOf(el), pairWindow());
       }
     }
     // A moment later: the press may still be selecting the word under it.
@@ -177,7 +202,7 @@ export function createPopupMenuPair(opts: {
     // A key can be in use in it, as when a link is being typed. And a comment begun in it
     // may have gone along with its words, away from its usual place.
     const onResize = () => {
-      if (opts.popupHasFocus() || opts.composing()) followSoon();
+      if (opts.popupHasFocus() || opts.composing() || followed) followSoon();
       else release();
     };
     const releaseSoon = createCoalescingTick(release);
@@ -185,7 +210,7 @@ export function createPopupMenuPair(opts: {
       if (!transaction.docChanged) {
         if (themedMenu.current) return;
         // A comment begun in it goes to the words it is about now.
-        if (opts.composing() && !ed.state.selection.empty) followSoon();
+        if ((opts.composing() || followed) && !ed.state.selection.empty) followSoon();
         else releaseSoon();
         return;
       }
@@ -261,6 +286,7 @@ export function createPopupMenuPair(opts: {
     follow: followSoon,
     /** The composer opens in it. The place may be too tight, or have left room for a menu. */
     makeRoom() {
+      away = false; // or the box couldn't take the focus
       if (menuPopup.place) followSoon();
     },
   };

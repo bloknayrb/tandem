@@ -478,23 +478,156 @@ test("a half-written comment goes to the words it is about when the selection ch
   await expect(draft).toHaveValue("half a thought");
 });
 
-test("a popup hidden with its words comes back for a right-click on others", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 600 });
+/** A half-written comment on the word "first", with the focus back in the text. */
+async function halfWritten(page: Page) {
+  const at = await selectWord(page);
+  await page.getByTestId("popup-annotate-btn").click();
+  const draft = page.getByTestId("popup-annotation-input");
+  await draft.fill("half a thought");
+  await nextFrames(page); // the composer takes the focus as it opens
+  await editor(page).focus();
+  return { at, draft };
+}
+
+test("a comment on more than a screenful shows while any of its words do", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 400 });
   await boot(page);
   await pushTheWordDown(page, 16);
   await firstParagraph(page).click();
   await page.keyboard.press("ControlOrMeta+a");
   await page.getByTestId("popup-annotate-btn").click();
   await page.getByTestId("popup-annotation-input").fill("half a thought");
-  await nextFrames(page); // the composer takes the focus as it opens
-  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await nextFrames(page);
+  await editor(page).focus();
   await scrollText(page, 30);
+  await nextFrames(page);
   await scrollText(page, -5000);
+  await nextFrames(page);
+  await expect(popup(page)).toBeVisible();
+  const now = await box(popup(page));
+  expect(now.y).toBeGreaterThanOrEqual(0);
+  expect(now.bottom).toBeLessThanOrEqual(400);
+});
+
+test("asking for the comment box brings it back from out of sight, with the focus", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await boot(page);
+  const { draft } = await halfWritten(page);
+  const text = await firstParagraph(page).textContent();
+  await scrollText(page, 2000);
   await expect(popup(page)).toBeHidden();
+  await page.keyboard.press("ControlOrMeta+Alt+m");
+  await expect(draft).toBeFocused();
+  await page.keyboard.press("End");
+  await page.keyboard.type(", and more");
+  await expect(draft).toHaveValue("half a thought, and more");
+  await expect(firstParagraph(page)).toHaveText(text ?? "");
+});
+
+test("a comment being written stays in a window made narrower without its words", async ({
+  page,
+}) => {
+  await boot(page);
+  const at = await selectWord(page);
+  // At the far end of the row, where the popup then stands.
+  await firstParagraph(page).click({ position: { x: 400, y: at.y - at.top } });
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Shift+End");
+  await expect(popup(page)).toBeVisible();
+  const end = await page.evaluate(() => getSelection()?.getRangeAt(0).getBoundingClientRect());
+  await page.mouse.click((end?.right ?? 0) - 4, at.y, { button: "right" });
+  await page.getByRole("menuitem", { name: "Private Note…" }).click();
+  const draft = page.getByTestId("popup-annotation-input");
+  await draft.fill("half a thought");
+  await nextFrames(page);
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await scrollText(page, 2000);
+  await nextFrames(page);
+  const before = await box(popup(page));
+  const width = Math.round(before.right - 60);
+  await page.setViewportSize({ width, height: 400 });
+  await nextFrames(page);
+  await expect(draft).toBeFocused();
+  await expect.poll(async () => (await box(popup(page))).right).toBeLessThanOrEqual(width);
+  expect((await box(popup(page))).bottom).toBeLessThanOrEqual(400);
+});
+
+for (const [where, top] of [
+  ["near the top", 175],
+  ["low in the window", 690],
+] as const) {
+  test(`a menu opened and closed over a half-written comment leaves it by its words: ${where}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 760 });
+    await boot(page);
+    await firstParagraph(page).evaluate((p, top) => {
+      const text = p.closest(".tandem-editor")?.parentElement;
+      if (text) text.style.transform = `translateY(${top - p.getBoundingClientRect().top}px)`;
+    }, top);
+    const { at, draft } = await halfWritten(page);
+    await page.mouse.click(at.x, at.y, { button: "right" });
+    await expect(menu(page)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu(page)).toHaveCount(0);
+    await expectByTheWord(page);
+    await draft.fill("a\nlong\nthought\nthat\nfills\nthe\nbox\nup");
+    await nextFrames(page);
+    await expectByTheWord(page);
+    expect((await box(popup(page))).y).toBeGreaterThanOrEqual(40); // the title bar
+  });
+}
+
+test("a right-click while the popup is still opening gives it its whole room", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await boot(page, { desktop: false });
+  await firstParagraph(page).evaluate((p) => {
+    const text = p.closest(".tandem-editor")?.parentElement;
+    if (text) text.style.transform = "translateX(600px)";
+  });
+  const at = await word(page);
+  await page.mouse.dblclick(at.x, at.y);
+  await popup(page).waitFor({ state: "attached" });
+  await page.mouse.click(at.x, at.y, { button: "right" });
+  await expect.poll(async () => (await box(popup(page))).bottom).toBeLessThanOrEqual(at.top);
+  await page.waitForTimeout(600); // longer than it takes to open
+  const shown = await box(popup(page));
+  expect(at.x + shown.width, "it had to move left to fit").toBeGreaterThan(1280);
+  expect(shown.right).toBeLessThanOrEqual(1280);
+});
+
+test("a popup that went along with its words stays with them", async ({ page }) => {
+  await boot(page);
+  await selectWord(page);
+  await editor(page).evaluate((el) => (el as HTMLElement).blur());
+  await pushTheWordDown(page, 24);
+  await expectByTheWord(page);
+  await editor(page).focus();
+  await page.keyboard.press("Shift+ArrowRight");
+  await nextFrames(page);
+  await expectByTheWord(page);
+  await page.setViewportSize({ width: 1240, height: 700 });
+  await nextFrames(page);
+  await expectByTheWord(page);
+});
+
+test("the format row doesn't come back after the find bar took its place", async ({ page }) => {
+  await boot(page);
   const at = await word(page);
   await page.mouse.click(at.x, at.y, { button: "right" });
-  await expect(menu(page)).toBeVisible();
   await expect(popup(page)).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(menu(page)).toHaveCount(0);
+  await expect(popup(page)).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+f");
+  await expect(page.getByTestId("find-input")).toBeVisible();
+  await expect(popup(page)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("find-input")).toHaveCount(0);
+  await nextFrames(page);
+  await expect(popup(page)).toHaveCount(0);
 });
 
 test("no popup is left when the words go while a menu is open", async ({ page }) => {

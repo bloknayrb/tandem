@@ -70,7 +70,7 @@ $effect(() => {
     el.style.maxHeight = ""; // or a list cut short once would never grow back
     const own = el.getBoundingClientRect();
     if (!popup || !open.line) return place(el, menuPosition(open, own, windowSize()));
-    const pair = pairPosition(open.line, open.x, popup.getBoundingClientRect(), own, room);
+    const pair = pairPosition(open.line, open.x, menuPopup.sizeOf(popup), own, room);
     place(el, pair.menu);
     el.style.maxHeight = `${pair.menu.maxHeight}px`;
     menuPopup.place = pair.popup;
