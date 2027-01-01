@@ -1,6 +1,6 @@
 /**
  * Spaces and empty lines at the line breaks inside a paragraph, which a `.pmd`
- * cannot hold. A save lets them go when that is all that changed, so a compare
+ * cannot hold (but for spaces before a hard break, which it can). A save lets them go when that is all that changed, so a compare
  * drops them from both sides, and a new file is written without them.
  */
 import type { Nodes } from "mdast";
@@ -40,7 +40,7 @@ function leavesOf(node: Nodes, out: Nodes[]): Nodes[] {
 
 /**
  * Drop spaces beside a line break inside a paragraph or heading, and a line
- * left empty there. The file's reader drops them.
+ * left empty there, as the file's reader does. Before a hard break it keeps them.
  */
 export function trimLines(node: Nodes): void {
   if (node.type !== "paragraph" && node.type !== "heading") {
@@ -60,6 +60,6 @@ export function trimLines(node: Nodes): void {
     if (leaf.type === "text") {
       leaf.value = dropBeforeBreaks(leaf.value, broken);
       if (leaf.value !== "") broken = leaf.value.startsWith("\n");
-    } else broken = leaf.type === "break";
+    } else broken = false;
   }
 }

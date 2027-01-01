@@ -44,14 +44,6 @@ export function isBlank(s: string): boolean {
   return trimStartBy(s, isLineSpace) === "";
 }
 
-/** Drop the spaces and tabs before each line end. */
-export function trimLineEnds(s: string): string {
-  if (!s.includes("\n")) return s;
-  const parts = s.split("\n");
-  for (let k = 0; k < parts.length - 1; k++) parts[k] = trimEndBy(parts[k], isSpaceOrTab);
-  return parts.join("\n");
-}
-
 /** Replace each run of whitespace (by `test`) that holds a line end with `sep`. */
 export function replaceBreakRuns(s: string, test: CharTest, sep: string): string {
   if (!s.includes("\n")) return s;

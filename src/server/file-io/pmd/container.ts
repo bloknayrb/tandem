@@ -21,7 +21,7 @@ export const PMD_SUPPORTED_VERSION = "0.1";
  * main branch on weekdays and opens a "PMD spec:" PR that moves it; it never
  * merges one.
  */
-export const PMD_SPEC_COMMIT = "f9eb62ba6b1797c403675a2c0bd06a3ba322ded2";
+export const PMD_SPEC_COMMIT = "73abfee04aa40d55b34330d99bd377504b22372b";
 
 /** Section names in the order the spec requires them. */
 const ORDER = [
@@ -77,7 +77,8 @@ export type ParseContainerResult =
   | { ok: true; container: PmdContainer; conditions: PmdConditions }
   | { ok: false; error: PmdContainerError };
 
-const HEADER = /^%PMD-(\d+)\.(\d+)$/;
+/** No number of it starts with a zero of its own: `0.1`, never `00.1` (SPEC 2). */
+const HEADER = /^%PMD-(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 export const MARKER_PREFIX = "%PMD:";
 
 function sectionNameOf(marker: string): string {

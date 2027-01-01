@@ -3,13 +3,12 @@
  * to three columns (SPEC 3.1). Pure tests on one line; `block-parse.ts`
  * decides where they apply.
  */
-import { parseAttrBlock } from "./attrs.js";
-import { leadingSpace } from "./columns.js";
+import { type AttrBlock, parseAttrBlock } from "./attrs.js";
+import { isBlankText, leadingSpace } from "./columns.js";
 import { htmlBlockStart } from "./html.js";
+import { isDirectiveName, runWhile } from "./letters.js";
+import { isSpaceOrTab } from "./space.js";
 
-const DIRECTIVE_OPEN = /^::: ([a-z][a-z0-9-]*)(?: (\{[^\n]*))?$/;
-const LEAF_DIRECTIVE = /^:: ([a-z][a-z0-9-]*)(?: (\{[^\n]*))?$/;
-const CLOSER = /^:{3,}$/;
 const ATX = /^(#{1,6})(?:[ \t]([^\n]*))?$/;
 const RULE = /^(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/;
 const SETEXT = /^(=+|-+)[ \t]*$/;
@@ -17,40 +16,66 @@ const FENCE = /^(`{3,}|~{3,})([^\n]*)$/;
 const BULLET = /^[-+*](?=[ \t]|$)/;
 const ORDERED = /^(\d{1,9})([.)])(?=[ \t]|$)/;
 
-/** A directive line's attribute part is valid, or absent. */
-function directiveAttrsOk(attrSrc: string | undefined): boolean {
-  if (attrSrc === undefined) return true;
-  const block = parseAttrBlock(attrSrc, 0);
-  return block !== null && block.end === attrSrc.length;
-}
-
 /** The text after up to three columns of indentation, or null if indented four or more. */
 export function unindented(text: string, col = 0): string | null {
   const lead = leadingSpace(text, col);
   return lead.cols > 3 ? null : text.slice(lead.chars);
 }
 
-/** `::: name {attrs}` (with up to three spaces before it): the match, name in [1]. */
-export function isDirectiveOpen(text: string, col = 0): RegExpExecArray | null {
-  const t = unindented(text, col);
-  const m = t === null ? null : DIRECTIVE_OPEN.exec(t);
-  return m && directiveAttrsOk(m[2]) ? m : null;
+/** A line that starts with the colons of a directive. */
+export interface DirectiveLine {
+  /**
+   * `open` starts a directive, `leaf` is a whole one, `close` ends one. `bad`
+   * is none of these, and the format refuses it: three colons or more with
+   * anything else after them, or two alone. `text` is two with anything else.
+   */
+  kind: "open" | "leaf" | "close" | "bad" | "text";
+  /** What stands where the name does, "" for none. As it is written, whatever the kind. */
+  name: string;
+  /** Its attribute block, placed in the line as it was given. */
+  attrs: AttrBlock | null;
 }
 
-export function isLeafDirective(text: string, col = 0): RegExpExecArray | null {
-  const t = unindented(text, col);
-  const m = t === null ? null : LEAF_DIRECTIVE.exec(t);
-  return m && directiveAttrsOk(m[2]) ? m : null;
-}
+const NO_NAME = { name: "", attrs: null };
 
 /**
- * A line that closes a directive: three or more colons, up to three columns
- * of space before them (counted from column `col`, where the text starts).
+ * What a line that starts with colons is (SPEC 3.1, 3.4): three or more, or
+ * two for a leaf, then the name and an attribute block, with spaces and tabs
+ * before each and after the last, or without. Null where the line is no such
+ * line. `col` is the column `text` starts at.
  */
-export function isCloserLine(text: string, col = 0): boolean {
-  const t = unindented(text, col);
-  return t !== null && CLOSER.test(t);
+export function directiveLine(text: string, col = 0): DirectiveLine | null {
+  const at = leadingSpace(text, col);
+  if (at.cols > 3 || text[at.chars] !== ":" || text[at.chars + 1] !== ":") return null;
+  const colons = runWhile(text, at.chars, (c) => c === ":");
+  const leaf = colons - at.chars === 2;
+  const from = runWhile(text, colons, isSpaceOrTab);
+  if (from === text.length) return { kind: leaf ? "bad" : "close", ...NO_NAME };
+  const to = runWhile(text, from, (c) => !isSpaceOrTab(c) && c !== "{");
+  const name = text.slice(from, to);
+  const rest = runWhile(text, to, isSpaceOrTab);
+  const attrs = rest === text.length ? null : parseAttrBlock(text, rest);
+  const whole = runWhile(text, attrs?.end ?? rest, isSpaceOrTab) === text.length;
+  if (whole && isDirectiveName(name)) return { kind: leaf ? "leaf" : "open", name, attrs };
+  return { kind: leaf ? "text" : "bad", name, attrs: null };
 }
+
+function directiveOf(text: string, col: number, kind: DirectiveLine["kind"]): DirectiveLine | null {
+  const line = directiveLine(text, col);
+  return line?.kind === kind ? line : null;
+}
+
+/** `::: name {attrs}`, the first line of a directive that holds blocks. */
+export const isDirectiveOpen = (text: string, col = 0): DirectiveLine | null =>
+  directiveOf(text, col, "open");
+
+/** `:: name {attrs}`, a directive of one line. */
+export const isLeafDirective = (text: string, col = 0): DirectiveLine | null =>
+  directiveOf(text, col, "leaf");
+
+/** A line that closes a directive: three or more colons and nothing else. */
+export const isCloserLine = (text: string, col = 0): boolean =>
+  directiveOf(text, col, "close") !== null;
 
 export function atxOf(t: string): { depth: number; content: string } | null {
   const m = ATX.exec(t);
@@ -109,15 +134,29 @@ export function listMarkerOf(t: string): ListMarker | null {
 }
 
 /**
- * Does `t` (a line after its indentation) start a block where no paragraph is
- * open? This is what ends a table (SPEC 3.1): a quote, a heading, a fence, a
- * rule, a list item of any kind, HTML of any of the seven types, a directive
- * line. A line of `=`, a definition or plain text does not.
+ * Does `t` (a line after its indentation) start a block (SPEC 3.1): a quote, a
+ * heading, a fence, a rule, a list item, HTML of any of the seven types, a
+ * directive line? This is what ends a table. Under a line of a paragraph,
+ * `inParagraph`, an ordered list starts only at 1, an item with nothing after
+ * its marker starts none, and neither does HTML of the seventh type. A line of
+ * `=`, a definition, plain text or a line of colons that is no directive does not.
  */
-export function startsBlock(t: string): boolean {
-  if (t.startsWith(">") || atxOf(t) || fenceOpenOf(t) || isRule(t) || listMarkerOf(t)) return true;
-  if (htmlBlockStart(t, false) !== 0) return true;
-  return isCloserLine(t) || isDirectiveOpen(t) !== null || isLeafDirective(t) !== null;
+export function startsBlock(t: string, inParagraph = false): boolean {
+  if (t.startsWith(">") || atxOf(t) || fenceOpenOf(t) || isRule(t)) return true;
+  if (htmlBlockStart(t, inParagraph) !== 0 || startsDirective(t)) return true;
+  const m = listMarkerOf(t);
+  return m !== null && !(inParagraph && itemIsText(t, m));
+}
+
+/** Is this item's line text where a paragraph is open? */
+export function itemIsText(t: string, m: ListMarker): boolean {
+  return (m.ordered && m.start !== 1) || isBlankText(t.slice(m.length));
+}
+
+/** Does the line open, close or make a directive? */
+export function startsDirective(text: string, col = 0): boolean {
+  const kind = directiveLine(text, col)?.kind;
+  return kind === "open" || kind === "leaf" || kind === "close";
 }
 
 const BOX = /^\[([ xX\t])\](?=[ \t]|$)/;

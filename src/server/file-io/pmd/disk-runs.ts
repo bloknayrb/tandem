@@ -10,9 +10,9 @@
  * that each read as a run the disk reads.
  */
 import type { Nodes, PhrasingContent, Root } from "mdast";
-import { matchBracket } from "../../../shared/pmd/inline-spans.js";
+import { readPieces } from "../../../shared/pmd/inline-pieces.js";
 import { parseInlines, referenceOf } from "../../../shared/pmd/inlines.js";
-import { parseDefinitions, type RefDef, type RefMap } from "../../../shared/pmd/refs.js";
+import { NO_REFS, parseDefinitions, type RefDef, type RefMap } from "../../../shared/pmd/refs.js";
 import {
   directiveStep,
   keptUnread,
@@ -151,9 +151,7 @@ function noteLeaf(n: Nodes, legacy: Map<string, PhrasingContent[]>, texts: Set<s
 function readingOf(n: HtmlRun): string | undefined {
   const r = referenceOf(n);
   if (!r) return undefined;
-  const open = n.value.startsWith("!") ? 1 : 0;
-  const text = n.value.slice(open + 1, matchBracket(n.value, open));
-  return [open ? "!" : "", text, r.url, r.title ?? ""].join("\u0000");
+  return [r.image ? "!" : "", r.written, r.url, r.title ?? ""].join("\u0000");
 }
 
 /**
@@ -270,11 +268,11 @@ function splitInto(value: string, maps: RefMap[], before: DiskReads): string[] |
       const back = rawRunsOf(piece, m);
       return back?.length === 1 && onDisk(back[0], before);
     });
+  const { closes } = readPieces(value, NO_REFS);
   const ends = (i: number) => {
     const out = new Set<number>();
-    const open = value[i] === "!" ? i + 1 : i;
-    const close = value[open] === "[" ? matchBracket(value, open) : -1;
-    if (close !== -1) out.add(close + 1);
+    const close = closes.get(value[i] === "!" ? i + 1 : i);
+    if (close !== undefined) out.add(close + 1);
     for (const m of maps) {
       const first = parseInlines(value.slice(i), m).nodes[0];
       if (first?.type === "html" && value.startsWith(first.value, i))

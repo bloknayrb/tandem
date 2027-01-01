@@ -7,8 +7,9 @@
  * file, so the save hands back what it took out, and puts it in again when the
  * field returns (`documents/pmd-kept-answers.ts` keeps it in between).
  */
-import { attrValue, parseAttrBlock } from "../../../shared/pmd/attrs.js";
+import { AttrScan } from "../../../shared/pmd/attrs.js";
 import { parseInlines } from "../../../shared/pmd/inlines.js";
+import { splitRow } from "../../../shared/pmd/table.js";
 import { scanRawRun } from "../../../shared/pmd/view.js";
 import { MAX_FORM_ENTRIES } from "../../../shared/pmd/view-data.js";
 import { type LeafBlock, type PmdBlock, parseBody } from "./blocks.js";
@@ -50,7 +51,7 @@ interface Fields {
 }
 
 const FIELD_NAMES: ReadonlySet<string> = new Set(["field", "check", "choice"]);
-const FIELD = /(?<![A-Za-z0-9:]):(field|check|choice)(?=\{)/g;
+const FIELD = /(?<![A-Za-z0-9:]):(field|check|choice)(?:\[\])?(?=\{)/g;
 
 function noteField(into: Fields, kind: string, name?: string, value = ""): void {
   if (!name) return;
@@ -71,26 +72,27 @@ function maybeFields(leaf: LeafBlock, into: Fields): void {
   if (leaf.node.type === "code") return;
   runsOf(leaf, into, true);
   for (const { text } of leaf.lines) {
+    const scan = new AttrScan(text);
     for (const m of text.matchAll(FIELD)) {
-      const block = parseAttrBlock(text, m.index + m[0].length);
-      if (block) noteField(into, m[1], attrValue(block, "name"), attrValue(block, "value"));
+      const at = m.index + m[0].length;
+      noteField(into, m[1], scan.value(at, "name"), scan.value(at, "value"));
     }
   }
 }
 
-/** How deep in the brackets of other marks (`:mark[…]`) a field is looked for. */
-const MAX_NESTING = 50;
-
-/** The fields in a raw run. `labelled`: those with a `[label]` too, which the format refuses. */
-function readRun(run: string, into: Fields, labelled: boolean, depth = 0): void {
-  for (const p of scanRawRun(run)) {
-    if (p.kind !== "directive") continue;
-    const refused = p.content !== undefined && FIELD_NAMES.has(p.name);
-    if (refused && !labelled) continue;
-    noteField(into, p.name, p.fieldName, p.value);
-    if (p.content && depth < MAX_NESTING) {
-      readRun(run.slice(p.content.from, p.content.to), into, labelled, depth + 1);
-    }
+/**
+ * The fields in a raw run, in the text of other marks (`:mark[…]`) too.
+ * `labelled`: those with a `[label]` as well, and what that holds. The format
+ * refuses such a field.
+ */
+function readRun(run: string, into: Fields, labelled: boolean): void {
+  let refused = { from: 0, to: 0 };
+  // Each after the ones it holds, so the last first: the outer one comes first.
+  for (const p of scanRawRun(run, true).reverse()) {
+    if (p.kind !== "directive" || (p.at.from >= refused.from && p.at.to <= refused.to)) continue;
+    const label = p.content !== undefined && p.content.to > p.content.from;
+    if (label && !labelled && FIELD_NAMES.has(p.name)) refused = p.at;
+    else noteField(into, p.name, p.fieldName, p.value);
   }
 }
 
@@ -102,9 +104,12 @@ function runsOf(leaf: LeafBlock, into: Fields, labelled: boolean): void {
       readRun((n as unknown as { value: string }).value, into, labelled);
     }
   };
-  if (leaf.node.type !== "html") visit([leaf.node]);
+  if (leaf.node.type !== "html") return visit([leaf.node]);
+  if (!leaf.cells) return;
   // A table kept raw: its rows were read for what is in them.
-  else if (leaf.cells) for (const l of leaf.lines) visit(parseInlines(l.text).nodes);
+  for (const { text } of leaf.lines) {
+    for (const cell of splitRow(text).cells) visit(parseInlines(cell).nodes);
+  }
 }
 
 /**

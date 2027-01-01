@@ -45,7 +45,7 @@ import { rangeReader } from "../../src/server/positions.js";
 import { saveSession, sessionKey } from "../../src/server/session/manager.js";
 import { beginStartupRestore, endStartupRestore } from "../../src/server/startup-notices.js";
 import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
-import { DOCUMENT_MODEL_REVISION, Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
+import { Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
 import { withBrowser } from "../../src/shared/origins.js";
 import { readTableBlock } from "../../src/shared/pmd/table-view.js";
 import { toFlatOffset } from "../../src/shared/positions/types.js";
@@ -189,7 +189,7 @@ it("a Markdown table keeps a cell of only a no-break space", () => {
   expect(cells[2]).toContain(NBSP);
 });
 
-it("the files that read a cell call no trim() but the delimiter row's", () => {
+it("the files that read a cell call no trim()", () => {
   const calls = ["src/shared/pmd/table.ts", "src/shared/pmd/table-view.ts"]
     .concat("src/server/file-io/pmd/table.ts")
     .flatMap((f) =>
@@ -197,7 +197,7 @@ it("the files that read a cell call no trim() but the delimiter row's", () => {
         .split("\n")
         .filter((l) => /\.trim(Start|End)?\(\)/.test(l) && !/^\s*(\*|\/\/)/.test(l)),
     );
-  expect(calls.map((l) => l.trim())).toEqual(["const t = cell.trim();"]);
+  expect(calls).toEqual([]);
 });
 
 describe("a file last read by an older version", () => {
@@ -396,7 +396,8 @@ describe("a file last read by an older version", () => {
     };
     expect(await stamp()).toBe(7);
     await isPutBackLater();
-    expect(await stamp()).toBe(DOCUMENT_MODEL_REVISION);
+    // It still holds text read by the rules before revision 11.
+    expect(await stamp()).toBe(10);
     expect((await saveDocumentToDisk(id(), "manual")).status).toBe("saved");
     expect(commentIsOn()).toBe("target");
   });

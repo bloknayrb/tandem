@@ -118,6 +118,7 @@ import {
   sessionModelIsStale,
   sourceFileChanged,
 } from "../session/manager.js";
+import { noteOlderForms } from "../session/older-cells-owed.js";
 import { getDocument, getOrCreateDocument } from "../yjs/provider.js";
 import { annotationsById, repairClonedAnchors, wireAnnotationStore } from "./annotation-wiring.js";
 import { ensureAutoSave } from "./autosave.js";
@@ -1460,6 +1461,7 @@ async function maybeRestoreSession(
       }
       const fragment = doc.getXmlFragment("default");
       if (fragment.length > 0) {
+        noteOlderForms(doc, active);
         await refillCellEdges(doc, resolved, active, repairClonedAnchors);
         // Two independent reasons to prompt:
         // (a) A conflict was already pending when the session was written.

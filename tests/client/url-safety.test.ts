@@ -361,6 +361,9 @@ describe("isRenderableLinkScheme (documentation corpus — see link-scheme-allow
     "itms-services://?url=http://evil",
     "tel:+15551234",
     "ftps://example.com/x",
+    // A `.pmd`'s own pictures, in any case (SPEC 3.2): an address, and never a link.
+    "asset:logo",
+    "ASSET:logo.md",
   ])("refuses %j, which Tiptap's defaultValidate accepts", (href) => {
     expect(isRenderableLinkScheme(href)).toBe(false);
   });

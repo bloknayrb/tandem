@@ -20,6 +20,7 @@
  */
 
 import type * as Y from "yjs";
+import { Y_MAP_DOCUMENT_META, Y_MAP_PMD_OLDER_FORMS } from "../../shared/constants.js";
 import { MIN_STATE_BYTES_PER_BLOCK } from "../documents/block-count.js";
 import { MAX_DOCUMENT_STATE_BYTES } from "../yjs/provider.js";
 import { type MarkdownRoot, pmdBackupText } from "./markdown.js";
@@ -116,6 +117,7 @@ export const pmdAdapter: FormatAdapter = {
   apply(doc, prepared) {
     if (prepared.format !== "pmd") return [];
     mdastToYDoc(doc, prepared.tree);
+    doc.getMap(Y_MAP_DOCUMENT_META).delete(Y_MAP_PMD_OLDER_FORMS);
     return [];
   },
   backupText(doc: Y.Doc) {

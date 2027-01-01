@@ -30,6 +30,7 @@
  */
 
 import { parseAttrBlock } from "./attrs.js";
+import { trimBlanks } from "./space.js";
 
 /** A run of text with the names of its marks, or an inline leaf node. */
 export type NeutralPart = { text: string; marks: readonly string[] } | { leaf: string };
@@ -91,7 +92,7 @@ export function headingIdTail(block: BlockText): number {
  */
 function isAttrBlock(s: string): boolean {
   // The space before it is in the raw run too (` {#id}`).
-  const t = s.trim();
+  const t = trimBlanks(s);
   return parseAttrBlock(t, 0)?.end === t.length;
 }
 

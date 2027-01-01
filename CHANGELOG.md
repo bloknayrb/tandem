@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **By finger, the popup stands above the words you select.** Double-tap a word, and the popup comes up above it, where your hand doesn't cover it. Near the top of the window it stands below the words instead.
 - **Menus and small buttons are easier to tap.** A menu you open with a finger has taller rows. Around the small buttons of the tabs, the toolbar, the side panels, and the comment cards, a tap just outside the button counts too. With the mouse, nothing changes.
 - **The arrows that fold a section show when you use a finger.** They used to show only under a mouse. Each one can be tapped a little to its side too.
+- **Tandem reads and writes `.pmd` files by the format's newest rules** (its state of January 1, 2027). A box or a page break can be written without a space (`:::note`, `::page-break`), and box names, ids, and class names can have letters of every script. Code with a `|` in a table cell can be edited. In a formula's or a field's settings, a value can hold quotes, `\`, and `&…;`. Where the older rules read a file another way, the file itself is left as it is until you edit that part of it.
+- **Control characters in a `.pmd` count as hidden text**, and Tandem tells you when a file has them. Ones that come along when you paste from a terminal or another app are left out when you save.
+- **The pages of a `.pmd` follow the format's newest layout rules**: accents typed as separate characters, Korean typed letter by letter, and the kerning of older fonts.
 
 ### Fixed
 

@@ -251,8 +251,11 @@ export const SESSION_MAX_AGE = 30 * 24 * 60 * 60 * 1000; // 30 days
  *  10 — the same for an address in a `[[a@b.example]]` there, and for a few rarer
  *       backslashes; an older session also holds that address as a link. And a
  *       table carries its file's separator line, which an older one would lose.
+ *  11 — PMD spec 73abfee: in a `.pmd`, other characters can start a raw run, a box
+ *       line or a definition. An older session with unsaved edits is kept, and says
+ *       so itself (`Y_MAP_PMD_OLDER_FORMS`).
  */
-export const DOCUMENT_MODEL_REVISION = 10;
+export const DOCUMENT_MODEL_REVISION = 11;
 export const TYPING_DEBOUNCE = 3000; // 3 seconds
 export const DISCONNECT_DEBOUNCE_MS = 3000; // 3 seconds before showing "server not reachable"
 export const PROLONGED_DISCONNECT_MS = 30_000; // 30 seconds before showing App-level disconnect banner
@@ -432,6 +435,12 @@ export const Y_MAP_EXTERNAL_CONFLICT = "externalConflict";
 export const Y_MAP_READ_ONLY_FILE = "readOnlyFile";
 /** Whether comments go into this `.pmd` (`PmdCommentsState`): the server's mirror, never an answer. */
 export const Y_MAP_PMD_COMMENTS = "pmdComments";
+/**
+ * Set while a `.pmd` holds unsaved edits from before `DOCUMENT_MODEL_REVISION` 11:
+ * what it shows was read by older rules (`file-io/pmd/older-forms.ts`). Reading the
+ * document from its file again takes it away.
+ */
+export const Y_MAP_PMD_OLDER_FORMS = "pmdOlderForms";
 /**
  * The line ending this document arrived with — `"\r\n"` or `"\n"` (#1448 W2).
  * Written off-fragment under Y_MAP_DOCUMENT_META at load and consumed at save,

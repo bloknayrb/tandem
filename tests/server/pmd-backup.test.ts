@@ -146,15 +146,14 @@ describe("a .pmd's unsaved-edits backup", () => {
         align: [null],
         children: [row({ type: "text", value: "Op" }), row(code)],
       } as RootContent);
-    const back = restored(pmdBackupText(table({ type: "inlineCode", value: "a|b" })));
-    expect(held(back)).toBe(held(table({ type: "text", value: "a|b" })));
+    const doc = table({ type: "inlineCode", value: "a|b" });
+    expect(held(restored(pmdBackupText(doc)))).toBe(held(doc));
   });
 
-  // Kept by 1.6.0 and before, whose `|` the .pmd reader doesn't take in code.
   it("keeps the other cells and code of a table whose code holds a bar", () => {
     const back = held(restored("> | A | B |\n> | - | - |\n> | `a\\|*b*` | `c` |\n"));
     expect(back).toContain('"type":"table"');
-    expect(back).toContain('"text","value":"a|*b*"');
+    expect(back).toContain('"inlineCode","value":"a|*b*"');
     expect(back).toContain('"inlineCode","value":"c"');
     const code = "```\n| `a\\|b` |\n```\n";
     expect(held(restored(code))).toContain("| `a\\\\|b` |");
@@ -198,8 +197,8 @@ describe("a .pmd's unsaved-edits backup", () => {
         align: [null],
         children: [row({ type: "text", value: "Op" }), row(cell)],
       } as RootContent);
-    const back = restored(pmdBackupText(doc(inline("a|b"))));
-    expect(held(back)).toBe(held(doc({ type: "text", value: "a|b" })));
+    const barred = doc(inline("a|b"));
+    expect(held(restored(pmdBackupText(barred)))).toBe(held(barred));
   });
 
   it("keeps a table whose barred code follows a typed backslash", () => {
@@ -213,15 +212,28 @@ describe("a .pmd's unsaved-edits backup", () => {
         align: [null],
         children: [cells({ type: "text", value: "Path" }), cells(...cell)],
       } as RootContent);
-    const back = restored(pmdBackupText(doc({ type: "text", value: "C:\\" }, inline("a|b"))));
-    expect(held(back)).toBe(held(doc({ type: "text", value: "C:\\a|b" })));
+    const barred = doc({ type: "text", value: "C:\\" }, inline("a|b"));
+    expect(held(restored(pmdBackupText(barred)))).toBe(held(barred));
+  });
+
+  it.each(["a|b", "a\\|b", "|"])("keeps a directive in a cell whose text holds %j", (value) => {
+    const cells = (child: object) => ({
+      type: "tableRow",
+      children: [{ type: "tableCell", children: [child] }],
+    });
+    const doc = typed({
+      type: "table",
+      align: [null],
+      children: [cells(inline("Op")), cells({ type: "html", value: `:kbd[${value}]` })],
+    } as RootContent);
+    expect(held(restored(pmdBackupText(doc)))).toBe(held(doc));
   });
 
   it("does not take backticks in a raw block for a code block", () => {
     const back = held(
       restored("<pre>\n```\n</pre>\n\n| A |\n| - |\n| `a\\|b` |\n\n```\n| `c\\|d` |\n| - |\n```\n"),
     );
-    expect(back).toContain('"text","value":"a|b"');
+    expect(back).toContain('"inlineCode","value":"a|b"');
     expect(back).toContain("| `c\\\\|d` |");
   });
 
@@ -240,8 +252,8 @@ describe("a .pmd's unsaved-edits backup", () => {
 
   it("keeps the spaces at the ends of code that holds a bar", () => {
     const back = (span: string) => held(restored(`| A |\n| - |\n| ${span} |\n`));
-    expect(back("`  a\\|b`")).toContain('"text","value":"  a|b"');
-    expect(back("`  a\\|b `")).toContain('"text","value":" a|b"');
+    expect(back("`  a\\|b`")).toContain('"inlineCode","value":"  a|b"');
+    expect(back("`  a\\|b `")).toContain('"inlineCode","value":" a|b"');
   });
 
   it.each(["%PMD:end", "\\%PMD:form", "a\n\\\\%PMD:end\n::: note"])(

@@ -86,56 +86,31 @@ export function htmlCloser(value: string): string | undefined {
   return `</${tag[1].toLowerCase()}>`;
 }
 
-/**
- * Positions of a fixed string in `s`, found once per string so that many
- * unclosed comments in one paragraph stay linear.
- */
-const occurrences = new Map<string, Map<string, number[]>>();
-
-export function clearHtmlCache(): void {
-  occurrences.clear();
-}
-
-function nextOf(s: string, needle: string, from: number): number {
-  let bySource = occurrences.get(s);
-  if (!bySource) {
-    bySource = new Map();
-    occurrences.set(s, bySource);
-  }
-  let list = bySource.get(needle);
-  if (!list) {
-    list = [];
-    for (let k = s.indexOf(needle); k !== -1; k = s.indexOf(needle, k + 1)) list.push(k);
-    bySource.set(needle, list);
-  }
-  let lo = 0;
-  let hi = list.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (list[mid] < from) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo < list.length ? list[lo] : -1;
-}
-
-function endAfter(s: string, from: number, needle: string): number {
-  const k = nextOf(s, needle, from);
+/** Past the next `needle` from `from` on, or -1. `missing`: the ones known not to be ahead. */
+function endAfter(s: string, from: number, needle: string, missing: Set<string>): number {
+  if (missing.has(needle)) return -1;
+  const k = s.indexOf(needle, from);
+  if (k === -1) missing.add(needle);
   return k === -1 ? -1 : k + needle.length;
 }
 
-/** End of the inline HTML starting at `i` (a `<`), or -1. */
-export function matchInlineHtml(s: string, i: number): number {
+/**
+ * End of the inline HTML starting at `i` (a `<`), or -1. `missing` is for one
+ * pass over one string, from its start on: what ends HTML and was looked for in
+ * vain, so that many unclosed comments in one paragraph stay linear.
+ */
+export function matchInlineHtml(s: string, i: number, missing: Set<string>): number {
   if (s[i] !== "<") return -1;
   const next = s[i + 1];
   if (next === "!") {
     if (s.startsWith("<!-->", i)) return i + 5;
     if (s.startsWith("<!--->", i)) return i + 6;
-    if (s.startsWith("<!--", i)) return endAfter(s, i + 4, "-->");
-    if (s.startsWith("<![CDATA[", i)) return endAfter(s, i + 9, "]]>");
-    if (/[A-Za-z]/.test(s[i + 2] ?? "")) return endAfter(s, i + 2, ">");
+    if (s.startsWith("<!--", i)) return endAfter(s, i + 4, "-->", missing);
+    if (s.startsWith("<![CDATA[", i)) return endAfter(s, i + 9, "]]>", missing);
+    if (/[A-Za-z]/.test(s[i + 2] ?? "")) return endAfter(s, i + 2, ">", missing);
     return -1;
   }
-  if (next === "?") return endAfter(s, i + 2, "?>");
+  if (next === "?") return endAfter(s, i + 2, "?>", missing);
   TAG.lastIndex = i;
   return TAG.exec(s) ? TAG.lastIndex : -1;
 }

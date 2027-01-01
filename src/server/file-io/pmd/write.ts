@@ -33,6 +33,7 @@ import {
 import { matchEntity } from "../../../shared/pmd/entities.js";
 import { htmlBlockEnds, htmlBlockStart } from "../../../shared/pmd/html.js";
 import { parseInlines } from "../../../shared/pmd/inlines.js";
+import { charFrom, charUpTo, isLetterOrDigit } from "../../../shared/pmd/letters.js";
 import { NO_REFS, type RefMap } from "../../../shared/pmd/refs.js";
 import {
   absentMarkChar,
@@ -102,9 +103,6 @@ function rawBreakFor(children: PhrasingContent[]): string {
  */
 const ALWAYS_ESCAPE = /[\\*`[\]~]/;
 
-/** A letter or digit: a `_` between two of these can neither open nor close emphasis. */
-const WORD_CHAR = /^[\p{L}\p{N}]$/u;
-
 /** Would a `&` here be read as a character written by name or number? */
 function startsEntity(value: string, i: number): boolean {
   return value[i] === "&" && matchEntity(value, i) !== null;
@@ -113,19 +111,20 @@ function startsEntity(value: string, i: number): boolean {
 function escapeChar(value: string, i: number, ctx: Ctx): boolean {
   const c = value[i];
   if (ALWAYS_ESCAPE.test(c)) return true;
-  // Inside a word (`snake_case`) a `_` stays bare; at a node's edge the
-  // character beyond is unknown, so it is escaped.
-  if (c === "_") return !(WORD_CHAR.test(value[i - 1] ?? "") && WORD_CHAR.test(value[i + 1] ?? ""));
+  // Between two letters or digits (`snake_case`) a `_` can neither open nor
+  // close emphasis and stays bare; at a node's edge the character beyond is
+  // unknown, so it is escaped.
+  if (c === "_")
+    return !isLetterOrDigit(charUpTo(value, i)) || !isLetterOrDigit(charFrom(value, i + 1));
   if (c === "&") return startsEntity(value, i);
   // A `<` before anything but whitespace could start an address or HTML.
   if (c === "<") return !/^[ \t\n]?$/.test(value[i + 1] ?? "");
-  if (c === "|") return ctx.inTable;
   if (c === "{") return ctx.inHeading === true;
   if (c === ":") {
     // An inline directive starts at a colon not preceded by a letter, digit
     // or colon and followed by a lowercase name (SPEC 3.3).
-    const prev = i === 0 ? "" : value[i - 1];
-    return !/[A-Za-z0-9:]/.test(prev) && /[a-z]/.test(value[i + 1] ?? "");
+    const prev = charUpTo(value, i);
+    return prev !== ":" && !isLetterOrDigit(prev) && /[a-z]/.test(value[i + 1] ?? "");
   }
   return false;
 }
@@ -172,26 +171,22 @@ function escapeUrl(url: string): string {
   return out;
 }
 
-/**
- * A link title as written: between double quotes, `"` and `\` and `&`
- * escaped, and in a table cell `|` too, which would otherwise end the cell.
- */
-function titleSource(title: string | null | undefined, inTable: boolean): string {
+/** A link title as written: between double quotes, `"` and `\` and `&` escaped. */
+function titleSource(title: string | null | undefined): string {
   if (!title) return "";
   let out = "";
   for (let i = 0; i < title.length; i++) {
     const c = title[i];
-    const escaped = c === '"' || c === "\\" || (inTable && c === "|") || startsEntity(title, i);
+    const escaped = c === '"' || c === "\\" || startsEntity(title, i);
     out += escaped ? `\\${c}` : c;
   }
   return ` "${out.replace(/[ \t]*\n[ \t]*/g, " ")}"`;
 }
 
 /** An image as PMD source; the reader keeps it as this exact raw run. */
-export function imageSource(node: Image, inTable = false): string {
-  const alt = escapeText(node.alt ?? "", { report: newReport(), inTable });
-  const url = inTable ? escapeUrl(node.url).replace(/\|/g, "%7C") : escapeUrl(node.url);
-  return `![${alt}](${url})`;
+export function imageSource(node: Image): string {
+  const alt = escapeText(node.alt ?? "", { report: newReport(), inTable: false });
+  return `![${alt}](${escapeUrl(node.url)})`;
 }
 
 /**
@@ -199,14 +194,8 @@ export function imageSource(node: Image, inTable = false): string {
  * keeps it as this exact raw run, since the editor's link mark has nothing to
  * sit on.
  */
-export function blankLinkSource(
-  url: string,
-  text: string,
-  inTable = false,
-  title: string | null = null,
-): string {
-  const target = inTable ? escapeUrl(url).replace(/\|/g, "%7C") : escapeUrl(url);
-  return `[${text.replace(/\s/g, " ")}](${target}${titleSource(title, inTable)})`;
+export function blankLinkSource(url: string, text: string, title: string | null = null): string {
+  return `[${text.replace(/\s/g, " ")}](${escapeUrl(url)}${titleSource(title)})`;
 }
 
 /** A URL as it reads back once written (`escapeUrl` encodes whitespace and control characters). */
@@ -319,13 +308,13 @@ function writeInline(node: PhrasingContent, ctx: Ctx): string {
     case "inlineCode":
       return codeSpan(node.value);
     case "link":
-      return `[${writeChildren(node.children, ctx, BRACKETS)}](${escapeUrl(node.url)}${titleSource(node.title, ctx.inTable)})`;
+      return `[${writeChildren(node.children, ctx, BRACKETS)}](${escapeUrl(node.url)}${titleSource(node.title)})`;
     case "break":
       return ctx.inTable ? " " : "\\\n";
     case "html":
       return ctx.rawBreak ? node.value.split("\n").join(ctx.rawBreak) : node.value;
     case "image":
-      return imageSource(node, ctx.inTable);
+      return imageSource(node);
     default:
       return writeOther(node, ctx);
   }
@@ -701,11 +690,21 @@ function escapeDelimiterCell(cell: string): string {
   return cell.replace(/^(\s*)(:?-+:?\s*)$/, "$1\\$2");
 }
 
+/**
+ * A cell as its row holds it: written as text is anywhere else, then a
+ * backslash before every `|`, wherever that stands (code, a target, a
+ * directive). The reader takes each off again before it reads the cell
+ * (SPEC 3.1, Tables).
+ */
+function cellSource(children: PhrasingContent[], ctx: Ctx): string {
+  return escapeDelimiterCell(writeOneLine(children, ctx)).replace(/\|/g, "\\|");
+}
+
 function writeTable(node: Table, ctx: Ctx): string[] {
   const cellCtx = { ...ctx, inTable: true };
   const row = (cells: string[]) => `| ${cells.join(" | ")} |`;
   const cells = (r: Table["children"][number]) =>
-    r.children.map((c) => escapeDelimiterCell(writeOneLine(c.children, cellCtx)));
+    r.children.map((c) => cellSource(c.children, cellCtx));
   const width = node.children[0]?.children.length ?? 0;
   const align = Array.from({ length: width }, (_, k) => node.align?.[k] ?? null);
   const delim = align.map((a) =>

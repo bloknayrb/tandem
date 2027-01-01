@@ -7,6 +7,7 @@
  */
 
 import type { PhrasingContent } from "mdast";
+import { charFrom, charUpTo, isPunctuation, isUnicodeSpace } from "../../../shared/pmd/letters.js";
 import { matchLabel } from "../../../shared/pmd/refs.js";
 import { isAnySpace } from "../../../shared/pmd/space.js";
 
@@ -35,27 +36,15 @@ export function endsWithBareBang(parts: string[]): boolean {
   return slashes % 2 === 0;
 }
 
-const WS = /^[\t\n\f\r\p{Zs}]$/u;
-const PUNCT = /^[\p{P}\p{S}]$/u;
-
 /** Can a run of `*` between `before` and `after` open (or, with the sides swapped, close)? */
 function flanks(before: string | undefined, after: string | undefined): boolean {
-  const ws = (c: string | undefined) => c === undefined || WS.test(c);
-  const punct = (c: string | undefined) => c !== undefined && PUNCT.test(c);
+  const ws = (c: string | undefined) => c === undefined || isUnicodeSpace(c);
+  const punct = (c: string | undefined) => c !== undefined && isPunctuation(c);
   return !ws(after) && (!punct(after) || ws(before) || punct(before));
 }
 
-function lastChar(s: string): string | undefined {
-  if (s === "") return undefined;
-  // A surrogate pair is one character: take both halves.
-  const pair = s.length > 1 && /[\uDC00-\uDFFF]/.test(s[s.length - 1]);
-  const at = pair && /[\uD800-\uDBFF]/.test(s[s.length - 2]) ? s.length - 2 : s.length - 1;
-  return String.fromCodePoint(s.codePointAt(at) as number);
-}
-
-function firstChar(s: string): string | undefined {
-  return s === "" ? undefined : String.fromCodePoint(s.codePointAt(0) as number);
-}
+const lastChar = (s: string): string | undefined => charUpTo(s, s.length) || undefined;
+const firstChar = (s: string): string | undefined => charFrom(s, 0) || undefined;
 
 /**
  * Emphasis whose `*` runs would not open or close where they stand (SPEC 3.3:
@@ -103,7 +92,7 @@ export function unflankedMarks(
  * number it does: the `;` or `&` is punctuation. A letter there is left for the save
  * to refuse, which tells the user to put a space in; this they could not see.
  */
-const isOddSpace = (c: string) => isAnySpace(c) && !WS.test(c);
+const isOddSpace = (c: string) => isAnySpace(c) && !isUnicodeSpace(c);
 const byNumber = (c: string) => `&#x${c.charCodeAt(0).toString(16).toUpperCase()};`;
 
 const isOddText = (node: PhrasingContent | undefined, c: string) =>

@@ -145,7 +145,7 @@ interface PassageChar {
 }
 
 /** The object characters of SPEC 2.4: an image, a form field or a page reference. */
-const OBJECT = /^(?:!\[|:(?:page|field|check|choice)\{)/;
+const OBJECT = /^(?:!\[|:(?:page|field|check|choice)(?:\[\])?\{)/;
 const NO_TEXT = /^(?:<|\{)/;
 
 /**

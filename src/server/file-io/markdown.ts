@@ -323,10 +323,11 @@ const mdStringifier = unified()
       },
       // Source kept as it stood, a picture's or a tag's. One written outside a table
       // has its bars bare, and in a cell each of those would start another column.
+      // In a `.pmd` every bar in a cell takes a backslash, one after a backslash too.
       html: Object.assign(
         (node: Html, _: unknown, state: State) =>
           state.stack.includes("tableCell")
-            ? node.value.replace(/\\[\s\S]|\|/g, (m) => (m === "|" ? "\\|" : m))
+            ? node.value.replace(pmdMarks ? /\|/g : /\\[\s\S]|\|/g, (m) => (m === "|" ? "\\|" : m))
             : node.value,
         { peek: () => "<" },
       ),

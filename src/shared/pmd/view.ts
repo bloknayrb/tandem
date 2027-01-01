@@ -10,10 +10,10 @@
  * construct is. Offsets are into the string it is given.
  */
 
-import { type AttrBlock, attrId, attrValue, parseAttrBlock } from "./attrs.js";
-import { isCloserLine, isDirectiveOpen, isLeafDirective } from "./block-starts.js";
-import { clearHtmlCache, matchAutolink, matchInlineHtml } from "./html.js";
-import { clearSpanCache, matchBracket, matchTarget } from "./inline-spans.js";
+import { type AttrBlock, attrClasses, attrId, attrValue, parseAttrBlock } from "./attrs.js";
+import { directiveLine } from "./block-starts.js";
+import { type Goal, type Piece, readPieces } from "./inline-pieces.js";
+import { NO_REFS } from "./refs.js";
 import { PMD_ASSET_ID } from "./view-data.js";
 
 /** A span of a string, `from` inclusive and `to` exclusive. */
@@ -41,23 +41,19 @@ export type Marker =
  */
 export function readMarker(text: string): Marker | null {
   if (text.includes("\n")) return null;
-  if (isCloserLine(text)) return { kind: "close" };
-  const open = isDirectiveOpen(text);
-  const m = open ?? isLeafDirective(text);
-  if (!m) return null;
-  const name = m[1];
-  const nameFrom = text.indexOf(name, text.indexOf(":"));
-  const attrSrc = m[2];
-  const block = attrSrc === undefined ? null : parseAttrBlock(attrSrc, 0);
-  const attrsFrom = attrSrc === undefined ? -1 : text.length - attrSrc.length;
+  const line = directiveLine(text);
+  if (!line || line.kind === "bad" || line.kind === "text") return null;
+  if (line.kind === "close") return { kind: "close" };
+  const { kind, name, attrs } = line;
+  const from = text.indexOf(name);
   return {
-    kind: open ? "open" : "leaf",
+    kind,
     name,
-    id: block ? attrId(block) : undefined,
-    classes: block ? attrClasses(block) : undefined,
-    lang: block ? attrValue(block, "lang") : undefined,
-    nameAt: { from: nameFrom, to: nameFrom + name.length },
-    attrs: attrsFrom === -1 ? undefined : { from: attrsFrom, to: text.length },
+    id: attrs ? attrId(attrs) : undefined,
+    classes: attrs ? attrClasses(attrs) : undefined,
+    lang: attrs ? attrValue(attrs, "lang") : undefined,
+    nameAt: { from, to: from + name.length },
+    attrs: attrs ? { from: attrs.start, to: attrs.end } : undefined,
   };
 }
 
@@ -116,44 +112,10 @@ export type RawPart =
   | { kind: "image"; at: Span; alt: Span; assetId?: string }
   | { kind: "attrs"; at: Span; id?: string; classes?: string[] };
 
-const NAME = /[a-z][a-z0-9-]*/y;
-
-function attrClasses(block: AttrBlock): string[] {
-  return block.items.filter((x) => x.kind === "class").map((x) => x.key);
-}
-
-function attrsAt(s: string, i: number): AttrBlock | null {
-  return s[i] === "{" ? parseAttrBlock(s, i) : null;
-}
-
-function directiveAt(s: string, i: number): RawPart | null {
-  if (s[i] !== ":" || (i > 0 && /[A-Za-z0-9:]/.test(s[i - 1]))) return null;
-  NAME.lastIndex = i + 1;
-  const m = NAME.exec(s);
-  if (!m) return null;
-  let j = i + 1 + m[0].length;
-  let content: Span | undefined;
-  if (s[j] === "[") {
-    const close = matchBracket(s, j);
-    if (close === -1) return null;
-    content = { from: j + 1, to: close };
-    j = close + 1;
-  }
-  const block = attrsAt(s, j);
-  if (!content && !block) return null;
-  return {
-    kind: "directive",
-    name: m[0],
-    at: { from: i, to: block ? block.end : j },
-    content,
-    ...(block ? directiveAttrs(block, j) : {}),
-  };
-}
-
 /** What a directive's attribute block says, for the parts the editor draws. */
-function directiveAttrs(block: AttrBlock, from: number) {
+function directiveAttrs(block: AttrBlock) {
   return {
-    attrs: { from, to: block.end },
+    attrs: { from: block.start, to: block.end },
     id: attrId(block),
     of: attrValue(block, "of"),
     lang: attrValue(block, "lang"),
@@ -162,55 +124,47 @@ function directiveAttrs(block: AttrBlock, from: number) {
   };
 }
 
-function imageAt(s: string, i: number): RawPart | null {
-  if (s[i] !== "!" || s[i + 1] !== "[") return null;
-  const close = matchBracket(s, i + 1);
-  if (close === -1 || s[close + 1] !== "(") return null;
-  const target = matchTarget(s, close + 1);
-  if (!target) return null;
-  const id = target.url.startsWith("asset:") ? target.url.slice("asset:".length) : "";
-  return {
-    kind: "image",
-    at: { from: i, to: target.end },
-    alt: { from: i + 2, to: close },
-    assetId: PMD_ASSET_ID.test(id) ? id : undefined,
-  };
+function directivePart(name: string, attrs: AttrBlock | null, at: Span, content?: Span): RawPart {
+  return { kind: "directive", name, at, content, ...(attrs ? directiveAttrs(attrs) : {}) };
 }
 
-/** End of the autolink or inline HTML at `i` (a `<`), or -1. */
-function htmlOrAutolinkEnd(s: string, i: number): number {
-  return matchAutolink(s, i)?.end ?? matchInlineHtml(s, i);
+function imagePart(goal: Goal, at: Span, alt: Span): RawPart {
+  // The case of a scheme makes no difference, and the case of an id does.
+  const id = /^asset:/i.test(goal.url) ? goal.url.slice("asset:".length) : "";
+  return { kind: "image", at, alt, assetId: PMD_ASSET_ID.test(id) ? id : undefined };
 }
 
 /**
  * The constructs in one raw run's text, in order. Adjacent raw runs reach
- * the editor as one text node, so the scan walks the whole string; text that
+ * the editor as one text node, so the scan reads the whole string; text that
  * is no construct (inline HTML, a stray bracket) is left out and stays shown.
+ * Of one in another, the outer one; with `nested`, the directives in a
+ * directive's text too, each after the ones it holds.
  */
-export function scanRawRun(s: string): RawPart[] {
+export function scanRawRun(s: string, nested = false): RawPart[] {
   const parts: RawPart[] = [];
-  try {
-    let i = 0;
-    while (i < s.length) {
-      // An autolink or inline HTML is skipped whole, as the reader does: a
-      // `:mark[x]` inside a tag's attribute value is not a construct.
-      const skip = s[i] === "<" ? htmlOrAutolinkEnd(s, i) : -1;
-      if (skip > i) {
-        i = skip;
-        continue;
-      }
-      const part = directiveAt(s, i) ?? imageAt(s, i);
-      if (part) {
-        parts.push(part);
-        i = part.at.to;
-      } else {
-        i++;
-      }
+  const open: Piece[] = [];
+  let images = 0;
+  let directives = 0;
+  const shows = () => images === 0 && (nested || directives === 0);
+  for (const piece of readPieces(s, NO_REFS).pieces) {
+    if (piece.kind === "directive" && shows()) {
+      parts.push(directivePart(piece.name, piece.attrs, { from: piece.at, to: piece.end }));
+    } else if (piece.kind === "start") {
+      open.push(piece);
+      if (piece.image) images++;
+      else if (s[piece.at] === ":") directives++;
+    } else if (piece.kind === "end") {
+      const start = open.pop() as Piece;
+      const at = { from: start.at, to: piece.end };
+      const inner = { from: start.end, to: piece.at };
+      const { closed } = piece;
+      if (closed.type === "image") images--;
+      if (closed.type === "directive") directives--;
+      if (closed.type === "link" || !shows()) continue;
+      if (closed.type === "image") parts.push(imagePart(closed.goal, at, inner));
+      else parts.push(directivePart(closed.name, closed.attrs, at, inner));
     }
-  } finally {
-    // `matchBracket` and `matchTarget` cache runs per string, as `parseInlines` does.
-    clearSpanCache();
-    clearHtmlCache();
   }
   return parts;
 }
@@ -220,7 +174,7 @@ export function scanRawRun(s: string): RawPart[] {
  * The reader keeps it as the heading's last raw run (blocks.ts).
  */
 export function readHeadingAttrs(s: string): RawPart | null {
-  const block = attrsAt(s, 0);
+  const block = parseAttrBlock(s, 0);
   if (!block || block.end !== s.length) return null;
   return {
     kind: "attrs",

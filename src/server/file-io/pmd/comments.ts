@@ -19,15 +19,10 @@
  * never comment text or authors: a save notice can reach Claude.
  */
 
-import {
-  type AttrBlock,
-  attrId,
-  attrValue,
-  parseAttrBlock,
-  rewriteAttrBlock,
-} from "../../../shared/pmd/attrs.js";
-import { isCloserLine, isDirectiveOpen } from "../../../shared/pmd/block-starts.js";
+import { type AttrBlock, attrId, attrValue, rewriteAttrBlock } from "../../../shared/pmd/attrs.js";
+import { directiveLine, isCloserLine, isDirectiveOpen } from "../../../shared/pmd/block-starts.js";
 import { isBlankText, leadingSpace } from "../../../shared/pmd/columns.js";
+import { trimBlanks } from "../../../shared/pmd/space.js";
 import {
   type BodyIndex,
   type IndexedBlock,
@@ -67,7 +62,17 @@ export interface CommentRemapResult {
   counts: CommentRemapCounts;
 }
 
-const COMMENT_LINE = /^(:::|::) comment(?= |$)/;
+/**
+ * The line a comment starts on: `thread` with text of its own up to a closing
+ * line, `mark` without. One whose attribute block can't be read is a comment's too.
+ */
+export function commentLine(line: string): "thread" | "mark" | null {
+  const at = directiveLine(line);
+  if (at?.name !== "comment") return null;
+  const rest = trimBlanks(line.slice(line.indexOf(at.name) + at.name.length));
+  if (rest !== "" && !rest.startsWith("{")) return null;
+  return at.kind === "open" || at.kind === "bad" ? "thread" : "mark";
+}
 
 /**
  * How many comments (replies included) a comments section holds. With a
@@ -76,10 +81,9 @@ const COMMENT_LINE = /^(:::|::) comment(?= |$)/;
  * could pass the cap, and a caller compares the result with the cap alone.
  */
 export function countComments(lines: readonly string[], cap?: number): number {
-  // The reader takes a comment opener indented up to three spaces.
   const at: number[] = [];
   lines.forEach((line, k) => {
-    if (COMMENT_LINE.test(line.replace(/^ {0,3}/, ""))) at.push(k + 1);
+    if (commentLine(line)) at.push(k + 1);
   });
   if (at.length === 0 || (cap !== undefined && at.length <= cap)) return at.length;
   // A comment line in a code or HTML block is that block's text, as the
@@ -106,8 +110,7 @@ interface TopLevel {
 }
 
 export function attrsOf(line: string): AttrBlock | null {
-  const brace = line.indexOf("{");
-  return brace === -1 ? null : parseAttrBlock(line, brace);
+  return directiveLine(line)?.attrs ?? null;
 }
 
 /**
@@ -134,7 +137,7 @@ function orphanReplies(out: string[], topLevel: TopLevel[], ctx: LineContext): v
 
 /** SPEC 2.4: a comment with no content (a leaf) is a highlight when it has a quote. */
 function isHighlight(line: string, block: AttrBlock): boolean {
-  return /^ {0,3}:: /.test(line) && attrValue(block, "quote") !== undefined;
+  return commentLine(line) === "mark" && attrValue(block, "quote") !== undefined;
 }
 
 /**
@@ -673,8 +676,8 @@ function scanSection(lines: string[], ctx: LineContext): Scanned {
  * with the line its content ends before.
  * Lines are scanned in order, counting directive depth on opener and closer
  * lines, as a comment line names a block however the body reader takes it
- * (one whose attribute block the reader refuses, a space after `}`, is folded
- * into the text around it, yet still opens and closes a thread). The parsed
+ * (one whose attribute block the reader refuses, an id with a `.` in it, is
+ * folded into the text around it, yet still opens and closes a thread). The parsed
  * blocks say which lines take part: none in a code block, and in a top-level
  * list or quote only a line at column 0 (a lazy line), since the reader ends
  * a directive opened inside an item or quote at that container's end.
@@ -692,15 +695,12 @@ export function topLevelCommentLines(lines: string[]): Map<number, number> {
   let open: number | undefined;
   lines.forEach((line, k) => {
     if (skip.has(k + 1)) return;
-    // The reader takes a directive line indented up to three spaces.
-    const t = line.replace(/^ {0,3}/, "");
-    if (depth === 0 && COMMENT_LINE.test(t)) {
+    const comment = commentLine(line);
+    if (depth === 0 && comment) {
       out.set(k + 1, k + 2);
-      if (t.startsWith(":::")) open = k + 1;
+      if (comment === "thread") open = k + 1;
     }
-    // The directive tests allow the indentation themselves: given `t` they
-    // would take a line indented 4 to 6 spaces, which the reader reads as text.
-    if (isDirectiveOpen(line) !== null || (t.startsWith(":::") && COMMENT_LINE.test(t))) depth++;
+    if (isDirectiveOpen(line) !== null || comment === "thread") depth++;
     else if (isCloserLine(line)) {
       depth = Math.max(0, depth - 1);
       if (depth > 0 || open === undefined) return;

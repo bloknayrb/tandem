@@ -615,6 +615,7 @@ const FAN_OUT = [
   "server/documents/open.ts -> server/positions.ts (value) x1",
   "server/documents/open.ts -> server/rel-pos-flat.ts (value) x1",
   "server/documents/open.ts -> server/session/manager.ts (value) x1",
+  "server/documents/open.ts -> server/session/older-cells-owed.ts (value) x1",
   "server/documents/open.ts -> server/yjs/provider.ts (value) x1",
   "server/documents/open.ts -> shared/constants.ts (value) x1",
   "server/documents/open.ts -> shared/cross-basename.ts (value) x1",

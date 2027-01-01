@@ -1,6 +1,10 @@
 import type { ListItem, PhrasingContent, Root, RootContent, Table } from "mdast";
 import * as Y from "yjs";
-import { RAW_MARKDOWN_MARK } from "../../shared/constants.js";
+import {
+  RAW_MARKDOWN_MARK,
+  Y_MAP_DOCUMENT_META,
+  Y_MAP_PMD_OLDER_FORMS,
+} from "../../shared/constants.js";
 import { sanitizeImageSrc } from "../../shared/image-src-safety.js";
 import { isBlank } from "../../shared/pmd/space.js";
 import { cellBlockText, codeToMdast, codeToYxml } from "./code-block.js";
@@ -651,10 +655,15 @@ function processInline(
   }
 }
 
+/** A document's tree, and whether it holds unsaved `.pmd` text read by older rules. */
+export interface YDocRoot extends Root {
+  data?: Root["data"] & { pmdOlderForms?: true };
+}
+
 /**
  * Convert a Y.Doc's XmlFragment back to an MDAST Root tree.
  */
-export function yDocToMdast(doc: Y.Doc): Root {
+export function yDocToMdast(doc: Y.Doc): YDocRoot {
   const fragment = doc.getXmlFragment("default");
   const children: RootContent[] = [];
 
@@ -665,7 +674,9 @@ export function yDocToMdast(doc: Y.Doc): Root {
     }
   }
 
-  return { type: "root", children };
+  // Passed on in the tree, since a save and the pages read nothing else of the document.
+  const older = doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_PMD_OLDER_FORMS) === true;
+  return { type: "root", children, ...(older ? { data: { pmdOlderForms: true } } : {}) };
 }
 
 /** Convert a Y.XmlElement back to an MDAST block node */

@@ -41,22 +41,6 @@ export function escapePmdMarks(s: string, before: string, inHeading: boolean): s
   return inHeading ? out.replace(/\\[\s\S]|\{/g, (m) => (m === "{" ? "\\{" : m)) : out;
 }
 
-interface Edit {
-  from: number;
-  to: number;
-  text: string;
-}
-
-/**
- * Code with a `|` in a table cell, as the text a save would make of it: the
- * `.pmd` reader takes no escaped bar inside code, and would read the whole
- * table as text. Spaces at its ends are spelled out, or the cell would lose them.
- */
-const codeAsText = (code: string): string =>
-  code
-    .replace(/[!-/:-@[-`{-~]/g, "\\$&")
-    .replace(/^ +| +$/g, (spaces) => "&#32;".repeat(spaces.length));
-
 /** Where each line of `text` starts. */
 function lineStarts(text: string): number[] {
   const starts = [0];
@@ -64,8 +48,8 @@ function lineStarts(text: string): number[] {
   return starts;
 }
 
-/** A backslash before each line of a code block that the `.pmd` reader takes one off. */
-function guardCode(text: string, starts: readonly number[], node: Code, edits: Edit[]): void {
+/** Each line of a code block that the `.pmd` reader takes a backslash off needs one more. */
+function guardCode(text: string, starts: readonly number[], node: Code, at: number[]): void {
   if (!node.position) return;
   const { start, end } = node.position;
   const first = starts[start.line - 1];
@@ -74,47 +58,33 @@ function guardCode(text: string, starts: readonly number[], node: Code, edits: E
   for (let line = start.line; line < end.line; line++) {
     const from = starts[line] + (text.startsWith(inset, starts[line]) ? inset.length : 0);
     const stop = text.indexOf("\n", from);
-    if (/^\\*%PMD:/.test(text.slice(from, stop === -1 ? undefined : stop))) {
-      edits.push({ from, to: from, text: "\\" });
-    }
+    if (/^\\*%PMD:/.test(text.slice(from, stop === -1 ? undefined : stop))) at.push(from);
   }
 }
 
 /**
- * What the `.pmd` reader takes otherwise than the Markdown one, put its way.
+ * Where the `.pmd` reader needs one backslash more than the Markdown one.
  * Found in the Markdown reader's own tree: a line's look does not tell whether
  * it is code, a table's row or a raw block's.
  */
-function editsForPmd(text: string): Edit[] {
-  const edits: Edit[] = [];
+function backslashesForPmd(text: string): number[] {
+  const at: number[] = [];
   const starts = lineStarts(text);
   const inCode = new Set<number>();
-  const todo: { node: Nodes; inCell: boolean }[] = [
-    { node: mdParser.parse(text, { math: false, evenTables: false }), inCell: false },
-  ];
-  for (let at = todo.pop(); at; at = todo.pop()) {
-    const { node, inCell } = at;
+  const todo: Nodes[] = [mdParser.parse(text, { math: false, evenTables: false })];
+  for (let node = todo.pop(); node; node = todo.pop()) {
     if (node.type === "code" && node.position) {
-      guardCode(text, starts, node, edits);
+      guardCode(text, starts, node, at);
       for (let l = node.position.start.line; l < node.position.end.line; l++) inCode.add(l);
-    } else if (node.type === "inlineCode" && inCell && node.value.includes("|") && node.position) {
-      const { start, end } = node.position;
-      const [from, to] = [start.offset as number, end.offset as number];
-      edits.push({ from, to, text: codeAsText(node.value) });
     }
-    if (!("children" in node)) continue;
-    for (const child of node.children) {
-      todo.push({ node: child, inCell: inCell || node.type === "tableCell" });
-    }
+    if ("children" in node) todo.push(...node.children);
   }
   // No line of a body may start with the marker. The reader takes the backslash off
   // text again; in a raw block it stays, as the line can't be there without it.
   starts.forEach((from, line) => {
-    if (!inCode.has(line) && text.startsWith(MARKER_PREFIX, from)) {
-      edits.push({ from, to: from, text: "\\" });
-    }
+    if (!inCode.has(line) && text.startsWith(MARKER_PREFIX, from)) at.push(from);
   });
-  return edits.sort((a, b) => a.from - b.from);
+  return at.sort((a, b) => a - b);
 }
 
 /** A backup's Markdown as a file the `.pmd` reader takes. Run in the worker: it parses. */
@@ -122,9 +92,9 @@ export function backupAsPmd(markdown: string): string {
   const text = stripBom(toLf(markdown)).replace(/\n+$/, "");
   let body = "";
   let done = 0;
-  for (const edit of editsForPmd(text)) {
-    body += text.slice(done, edit.from) + edit.text;
-    done = edit.to;
+  for (const at of backslashesForPmd(text)) {
+    body += `${text.slice(done, at)}\\`;
+    done = at;
   }
   body += text.slice(done);
   return serializeContainer({

@@ -23,7 +23,9 @@
  */
 
 import { createHash } from "node:crypto";
+import { holdsUnseen } from "../../../shared/pmd/hidden.js";
 import type { PmdImageType } from "../../../shared/pmd/view-data.js";
+import { type AssetMarker, assetMarker } from "./asset-marker.js";
 import { imageSize, readImageAssets, strictBase64 } from "./assets.js";
 import {
   layoutSpan,
@@ -124,20 +126,25 @@ function replaceUncheckedImages(c: PmdContainer): { container: PmdContainer; rep
   const seen = new Set<string>();
   let replaced = 0;
   const sections = c.sections.map((s) => {
-    if (s.name !== "asset") return s;
-    const [, id = "", type = ""] = s.marker.split(" ");
+    const marker = assetMarker(s);
+    if (!marker) return s;
+    const { id, type } = marker;
     const first = !seen.has(id);
     seen.add(id);
     if (!type.startsWith("image/") || (first && drawable.has(id))) return s;
     replaced++;
-    return placeholder(s, id, type);
+    return placeholder(s, marker);
   });
   return { container: { ...c, sections }, replaced };
 }
 
 /** An empty grey box with the size the module would read from the asset, when it can be read. */
-function placeholder(s: PmdSection, id: string, type: string): PmdSection {
-  const size = type === SVG_TYPE ? svgSize(s) : rasterSize(s, type);
+function placeholder(s: PmdSection, { id, type, encoding }: AssetMarker): PmdSection {
+  const b64 = encoding === "base64" ? strictBase64(s.lines) : null;
+  const size =
+    type === SVG_TYPE
+      ? svgSize(encoding === "utf8" ? s.lines.join("\n") : textOf(b64))
+      : rasterSize(b64, type);
   return { ...s, marker: `%PMD:asset ${id} ${SVG_TYPE} utf8`, lines: [placeholderSvg(size)] };
 }
 
@@ -153,10 +160,11 @@ export function placeholderSvg(size: BoxSize): string {
   return `<svg xmlns="http://www.w3.org/2000/svg"${attrs}><rect width="100%" height="100%" fill="#e6e6e6"/></svg>`;
 }
 
+const textOf = (b64: string | null): string =>
+  b64 === null ? "" : Buffer.from(b64, "base64").toString("utf8");
+
 /** A raster asset's size from its header, in px (one image pixel is 1px: LAYOUT 5). */
-function rasterSize(s: PmdSection, type: string): BoxSize {
-  const encoding = s.marker.split(" ")[3];
-  const b64 = encoding === "base64" ? strictBase64(s.lines) : null;
+function rasterSize(b64: string | null, type: string): BoxSize {
   if (b64 === null) return null;
   const known = ["image/png", "image/jpeg", "image/gif", "image/webp"];
   if (!known.includes(type)) return null;
@@ -171,15 +179,7 @@ function rasterSize(s: PmdSection, type: string): BoxSize {
 }
 
 /** The root element's width, height and viewBox, copied only when each is a plain number. */
-function svgSize(s: PmdSection): BoxSize {
-  const encoding = s.marker.split(" ")[3];
-  let source: string;
-  if (encoding === "utf8") source = s.lines.join("\n");
-  else {
-    const b64 = encoding === "base64" ? strictBase64(s.lines) : null;
-    if (b64 === null) return null;
-    source = Buffer.from(b64, "base64").toString("utf8");
-  }
+function svgSize(source: string): BoxSize {
   const root = /<svg\b([^>]*)>/.exec(source.slice(0, 64 * 1024));
   if (!root) return null;
   const attr = (name: string, shape: RegExp) => {
@@ -385,8 +385,9 @@ function readProblem(p: unknown): PmdLayoutProblem[] {
     {
       line: Number.isInteger(x.line) && (x.line as number) >= 0 ? (x.line as number) : 0,
       code: x.code.slice(0, 64),
-      // The engine spells out hidden text (SPEC 4) in its message: it stops here.
-      message: x.code === "hidden-text" ? "" : message,
+      // The engine spells out hidden text (SPEC 4) in its message, and quotes the
+      // file in others: what can't be seen stops here.
+      message: x.code === "hidden-text" || holdsUnseen(message) ? "" : message,
       warning: x.warning === true,
     },
   ];
