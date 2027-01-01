@@ -104,7 +104,10 @@ async function livePages(
   const pages = answer.pages;
   if (!offeredTo(pages, engine)) return "not-offered";
   // Rule 1: only a layout of the editor's own text, merged and with no conflict.
-  if (!pages.live || pages.unmerged) return "not-live";
+  // Unmerged is the saved file's layout (a conflict, or a vector too long to
+  // merge): never waited out, so it ends the mode at once (PR 3005 review 5).
+  if (pages.unmerged) return "conflict";
+  if (!pages.live) return "not-live";
   // No hit data: nothing to pair words against, for this layout.
   if (!pages.hits) return "no-hits";
   return pages;

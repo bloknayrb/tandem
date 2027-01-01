@@ -71,9 +71,16 @@ describe("editWhyNote", () => {
   });
 
   it("lets the mode wait out only the reasons that pass", () => {
-    for (const why of ["not-live", "unmerged", "no-hits", "pages 0"] as const)
+    for (const why of ["not-live", "no-hits", "pages 0"] as const)
       expect(waitClears(why)).toBe(true);
-    for (const why of ["pages 80", "slow 1200 ms", "scale 1.5", "no :has", "not-offered"] as const)
+    for (const why of [
+      "unmerged",
+      "pages 80",
+      "slow 1200 ms",
+      "scale 1.5",
+      "no :has",
+      "not-offered",
+    ] as const)
       expect(waitClears(why)).toBe(false);
   });
 
