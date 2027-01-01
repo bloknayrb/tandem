@@ -132,7 +132,10 @@ export function leafDigest(textDigest: string, leaf: DocLeaf): string {
 
 /**
  * Each leaf's laid-out path as a key ("3.0.1"), by leaf index, or null where
- * it has none (`layoutPathsOf`): what a click map's path names it by.
+ * it has none (`layoutPathsOf`): what a click map's path names it by. A leaf
+ * whose inner path is unknown (the answer's `inner` cut or missing, or its
+ * container's children not the laid-out ones) gets its top-level block's key
+ * instead, so a click on that block still finds it (PR 3027 review 8, finding 1).
  */
 export function leafLayoutKeys(
   doc: PmNode,
@@ -143,9 +146,16 @@ export function leafLayoutKeys(
   doc.forEach((n) => {
     nodes.push(n);
   });
-  return layoutPathsOf(nodes, top, inner, ACCESS, WINDOW_CONTAINERS).map((p) =>
-    p ? pathKey(p) : null,
-  );
+  const laidTop: (number | undefined)[] = [];
+  top?.forEach((editor, laid) => {
+    laidTop[editor] = laid;
+  });
+  const leaves = docLeaves(doc);
+  return layoutPathsOf(nodes, top, inner, ACCESS, WINDOW_CONTAINERS).map((p, i) => {
+    if (p) return pathKey(p);
+    const t = laidTop[leaves[i]?.top ?? -1];
+    return t === undefined ? null : pathKey([t]);
+  });
 }
 
 /**

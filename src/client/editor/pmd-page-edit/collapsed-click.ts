@@ -49,7 +49,10 @@ export function clickOnCollapsed(
   const path = hits ? nearBlock(hits, spot.x, spot.y) : null;
   if (!path) return false;
   // The whole path: a code block in one item must not claim a click on another.
-  const k = st.collapsedIds.indexOf(pathKey(path));
+  // Else the top-level block's, the key of a leaf whose inner path is unknown
+  // (`leafLayoutKeys`; PR 3027 review 8, finding 1).
+  const exact = st.collapsedIds.indexOf(pathKey(path));
+  const k = exact >= 0 ? exact : st.collapsedIds.indexOf(pathKey(path.slice(0, 1)));
   // A collapsed block whose start was deleted: the click goes on, as if no block were named.
   const pos = k < 0 ? null : st.collapsed[k];
   if (pos === null) return false;

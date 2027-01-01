@@ -16,8 +16,8 @@ import type { Node as PmNode, ResolvedPos } from "@tiptap/pm/model";
 import type { Transaction } from "@tiptap/pm/state";
 import { AttrStep, ReplaceAroundStep, ReplaceStep, type Step } from "@tiptap/pm/transform";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
-import { syncStepMap } from "./block-remap.js";
-import { docLeaves, WINDOW_CONTAINERS } from "./leaves.js";
+import { sameContext } from "./block-remap.js";
+import { type DocLeaf, docLeaves, WINDOW_CONTAINERS } from "./leaves.js";
 
 function inContainer($pos: ResolvedPos): boolean {
   for (let d = $pos.depth; d > 0; d--)
@@ -111,24 +111,27 @@ function stepRange(step: Step): { from: number; to: number } | null {
 /**
  * A y-sync transaction (an undo or redo, a remote or Claude's edit) replaces
  * the whole document in one step, whose ends sit at depth 0: judged instead
- * by its leaves, when their number or any one's containers changed and the
- * changed range (`syncStepMap`) touches a container (PR 3027 review 1,
- * finding 3: undo of Enter in a list).
+ * by its leaves, when their number or any one's containers changed and a
+ * changed leaf, on either side, is in a list or quote (PR 3027 review 1,
+ * finding 3: undo of Enter in a list). The changed leaves are those between
+ * the unchanged ones at each end, so a paragraph added or removed next to a
+ * list is not (PR 3027 review 8, finding 2).
  */
 export function syncStructural(before: PmNode, after: PmNode): boolean {
   const a = docLeaves(before);
   const b = docLeaves(after);
-  const same =
-    a.length === b.length &&
-    a.every((x, i) => {
-      const y = b[i].context;
-      return x.context.length === y.length && x.context.every((k, j) => k === y[j]);
-    });
-  if (same) return false;
-  const map = syncStepMap(before, after);
-  let touches = false;
-  map.forEach((from, to) => {
-    touches = touchesContainer(before, after, from, to, (p, side) => map.map(p, side));
-  });
-  return touches;
+  const same = (x: DocLeaf, y: DocLeaf) => sameContext(x, y) && x.node.eq(y.node);
+  const contextsSame = a.length === b.length && a.every((x, i) => sameContext(x, b[i]));
+  if (contextsSame) return false;
+  let head = 0;
+  while (head < a.length && head < b.length && same(a[head], b[head])) head++;
+  let tail = 0;
+  while (
+    tail < a.length - head &&
+    tail < b.length - head &&
+    same(a[a.length - 1 - tail], b[b.length - 1 - tail])
+  )
+    tail++;
+  const inside = (l: DocLeaf) => l.context.length > 0;
+  return a.slice(head, a.length - tail).some(inside) || b.slice(head, b.length - tail).some(inside);
 }

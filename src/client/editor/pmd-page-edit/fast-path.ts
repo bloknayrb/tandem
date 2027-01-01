@@ -110,9 +110,11 @@ function touchedIndices(leaves: readonly DocLeaf[], x: number, y: number): [numb
 }
 
 /**
- * Where leaf `i` starts, or the end of its top-level block past the last
- * leaf. Between two leaves lie only container tokens, which the middle
- * leaves out: positions in them move by the same shift as the leaf after.
+ * Where leaf `i` starts, or the document's end past the last leaf. Between
+ * two leaves lie only container tokens, which the middle leaves out:
+ * positions in them move by the same shift as the leaf after. Past the last
+ * leaf there is no leaf after, so the middle runs to the end (PR 3027
+ * review 8, finding 3).
  */
 function startOf(leaves: readonly DocLeaf[], i: number, doc: PmNode): number {
   return i < leaves.length ? leaves[i].pos : doc.content.size;

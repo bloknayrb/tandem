@@ -4,6 +4,7 @@
  * typing pause (typing in a leaf, anything outside lists and quotes).
  */
 import { Editor } from "@tiptap/core";
+import { DOMParser } from "@tiptap/pm/model";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensions";
@@ -192,6 +193,21 @@ describe("a y-sync change, judged by its leaves (PR 3027 review 1, finding 3)", 
   it("is not when only an item's text changes", () => {
     const edited = "<ul><li><p>one</p></li><li><p>twoX</p></li></ul>";
     expect(syncStructural(docOf(LIST), docOf(edited))).toBe(false);
+  });
+  it("is not when a paragraph after a list is added or removed (PR 3027 review 8, finding 2)", () => {
+    // One schema, as a y-sync's two documents share: equal leaves are equal nodes.
+    const { schema } = setup(LIST, "one").e;
+    const docOf = (html: string) => {
+      const el = document.createElement("div");
+      el.innerHTML = html;
+      return DOMParser.fromSchema(schema).parse(el);
+    };
+    expect(syncStructural(docOf(`${LIST}<p>a</p>`), docOf(LIST))).toBe(false);
+    expect(syncStructural(docOf(LIST), docOf(`${LIST}<p>a</p>`))).toBe(false);
+    expect(syncStructural(docOf(`<p>a</p>${LIST}`), docOf(LIST))).toBe(false);
+    // An item added in the list beside it still is.
+    const three = "<ul><li><p>one</p></li><li><p>two</p></li><li><p>three</p></li></ul>";
+    expect(syncStructural(docOf(`${three}<p>a</p>`), docOf(`${LIST}<p>a</p>`))).toBe(true);
   });
   it("is not when paragraphs outside lists and quotes split or join", () => {
     expect(

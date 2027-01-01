@@ -253,7 +253,7 @@ function sameAt(x: DocLeaf, y: DocLeaf, shift: number): boolean {
   return x.pos + shift === y.pos && x.node.eq(y.node) && sameContext(x, y);
 }
 
-function sameContext(x: DocLeaf, y: DocLeaf): boolean {
+export function sameContext(x: DocLeaf, y: DocLeaf): boolean {
   return x.context.length === y.context.length && x.context.every((k, i) => k === y.context[i]);
 }
 

@@ -16,6 +16,7 @@ import {
   leafAt,
   leafDepth,
   leafElement,
+  leafLayoutKeys,
   nextLeafElement,
   tooDeep,
   WINDOW_CONTAINERS,
@@ -121,6 +122,23 @@ describe("the window's leaves", () => {
     expect(tooDeep(parse(nest(15)))).toBe(false);
     expect(tooDeep(parse(nest(16)))).toBe(true);
     expect(editEndNote({ kind: "refused", reason: "too-deep" })).toMatch(/nested too deeply/);
+  });
+
+  it("keys a leaf whose inner path is unknown by its top-level block (PR 3027 review 8, finding 1)", () => {
+    const el = document.createElement("div");
+    el.innerHTML = "<p>intro</p><ul><li><p>a</p></li><li><p>b</p></li></ul><p>end</p>";
+    const doc = DOMParser.fromSchema(schema).parse(el);
+    // No inner paths (the answer's `inner` cut): the items take the list's key.
+    expect(leafLayoutKeys(doc, [0, 1, 2], new Map())).toEqual(["0", "1", "1", "2"]);
+    // With them, each item its own.
+    const inner = new Map([
+      ["1", ["listItem", "listItem"]],
+      ["1.0", ["paragraph"]],
+      ["1.1", ["paragraph"]],
+    ]);
+    expect(leafLayoutKeys(doc, [0, 1, 2], inner)).toEqual(["0", "1.0.0", "1.1.0", "2"]);
+    // A top-level block the layout doesn't hold has no key.
+    expect(leafLayoutKeys(doc, [0, 2], new Map())).toEqual(["0", null, null, "1"]);
   });
 
   it("names the capped container as the leaf holding a place inside it (PR 3027 review 7, finding 4)", () => {
