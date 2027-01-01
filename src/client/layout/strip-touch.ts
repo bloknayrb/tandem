@@ -11,6 +11,7 @@ const SLOP_PX = 6;
  * arrow of a heading, which can hang there.
  */
 export class StripTouch {
+  #pointer = -1;
   #x = 0;
   #y = 0;
   #byFinger = false;
@@ -21,6 +22,7 @@ export class StripTouch {
   /** The press says what pointer it is: in WebKit the click may not. */
   press(e: PointerEvent) {
     if (!e.isPrimary || e.button !== 0) return;
+    this.#pointer = e.pointerId;
     this.#x = e.clientX;
     this.#y = e.clientY;
     this.#byFinger = !isHoverPointer(e.pointerType);
@@ -30,7 +32,8 @@ export class StripTouch {
 
   /** @param cancelDrag Puts the panel back: this press turned out not to be for it. */
   move(e: PointerEvent, cancelDrag: () => void) {
-    if (!e.isPrimary || !this.#byFinger) return;
+    // A mouse that passes over the strip later also sends moves here.
+    if (e.pointerId !== this.#pointer || !this.#byFinger) return;
     const across = Math.abs(e.clientX - this.#x);
     const along = Math.abs(e.clientY - this.#y);
     if (this.#going === "nowhere" && Math.max(across, along) > SLOP_PX) {

@@ -80,15 +80,19 @@ export function installClickSuppressor({ stillDown = false } = {}) {
     clearTimeout(timer);
     window.removeEventListener("click", suppress, true);
     window.removeEventListener("pointerdown", remove, true);
+    window.removeEventListener("keydown", onKey, true);
     for (const type of RELEASES) window.removeEventListener(type, released, true);
   };
   const released = () => {
     timer = setTimeout(remove, 0);
   };
+  // A key can click too. Not Escape, which repeats while it is held.
+  const onKey = (ev: KeyboardEvent) => ev.key !== "Escape" && remove();
   window.addEventListener("click", suppress, true);
   if (!stillDown) return released();
   // The release can be lost, and the next press is no part of this.
   window.addEventListener("pointerdown", remove, true);
+  window.addEventListener("keydown", onKey, true);
   for (const type of RELEASES) window.addEventListener(type, released, true);
 }
 

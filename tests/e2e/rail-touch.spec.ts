@@ -127,6 +127,14 @@ for (const theme of ["light", "console"]) {
 
       expect(await scrolled()).toBeCloseTo(top + 120, 0);
       expect(await width()).toBeCloseTo(before, 0);
+
+      // The mouse passing over the strip afterward scrolls nothing.
+      const handle = page.locator(
+        `.rail-shell-${side} + .rail-resize-handle, .rail-resize-handle:has(+ .rail-shell-${side})`,
+      );
+      const strip = (await handle.boundingBox())!;
+      for (const y of [300, 400, 500]) await page.mouse.move(strip.x + 2, y);
+      expect(await scrolled()).toBeCloseTo(top + 120, 0);
     });
   }
 }

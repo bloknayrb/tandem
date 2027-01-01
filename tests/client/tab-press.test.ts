@@ -77,5 +77,16 @@ it("a click after a drag that Escape cancelled is swallowed, and never a later p
   installClickSuppressor({ stillDown: true }); // and the release never comes
   for (const type of ["pointerdown", "pointerup", "click"]) send(type);
   expect(clicked).toHaveBeenCalledTimes(1);
+
+  installClickSuppressor({ stillDown: true }); // nor here, and then a key clicks a button
+  const key = (k: string) =>
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+  key("Escape");
+  send("click");
+  expect(clicked).toHaveBeenCalledTimes(1);
+  installClickSuppressor({ stillDown: true });
+  key("Enter");
+  send("click");
+  expect(clicked).toHaveBeenCalledTimes(2);
   document.body.removeEventListener("click", clicked);
 });
