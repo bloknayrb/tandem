@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The Console frame's edge runs straight into its curve.** With Windows display scaling or a zoom other than 100%, the block above the outline could stick out by one pixel.
 - **Comment cards no longer glow in the Console theme.** The card's frame brightens under the mouse instead, and a selected card has a flat ring.
 - **Deleting a box or a form field from a `.pmd` no longer leaves a file with no pages.** Deleting only the first line of a box (`::: note`) left its closing `:::` behind, and deleting a form field left its answer behind. Either one saved without a word and the file then showed no pages. Save now takes out the closing line, or the answer, and says so. To bring an answer back, put its field back, with undo for example, and save again; a copy of the file from before is kept in Version history too.
+- **Setting or clearing Read-only on an open file no longer says that the file "changed on disk".** With unsaved edits, the banner asked you to choose between them and a change that nobody had made. The same goes for other attributes, such as the ones a sync program sets.
+- **An edit made by another program while Tandem is opening or renaming the file is no longer missed.** Opening a very large file takes seconds, and your next save then wrote over an edit made in them. Tandem now loads it, or asks you when you have unsaved edits.
+- **A paragraph with thousands of links opens without stopping Tandem.** With 10,000 links and some bold and italic text in one paragraph, everything stood still for two minutes or more. Such a file still takes some seconds to open, but the rest of Tandem keeps working.
 
 ## [1.6.0] - 2026-12-31
 
