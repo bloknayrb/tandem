@@ -51,7 +51,8 @@ import { SESSION_DIR } from "../../src/server/platform.js";
 import { refreshRange } from "../../src/server/positions.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import { Y_MAP_ANNOTATION_REPLIES, Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
-import type { Annotation, AnnotationReply } from "../../src/shared/types.js";
+import { withInternal } from "../../src/shared/origins.js";
+import { type Annotation, type AnnotationReply, toFlatOffset } from "../../src/shared/types.js";
 import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
 import { clearOpenDocs } from "../helpers/doc-service.js";
 import { parseResult, setupMcpServer } from "../helpers/mcp-harness.js";
@@ -118,8 +119,41 @@ describe("where a comment lands", () => {
     ["a line of a directive", "::: note\nHello you.\n:::", 'at=2 quote="you"', "you"],
     ["a passage that isn't there", "One two.", 'at=1 quote="four"', "One two."],
     ["a line no block starts on", "One\ntwo.", "at=2", ""],
+    ["never snapped onto the block around its line", "One\ntwo three.", 'at=2 quote="three"', ""],
     ["a line past the end", "One.", "at=99", ""],
     ["the whole document", "One.", "#x", ""],
+    // A stale `at` (lines added above it outside Tandem) follows its quote's one holder.
+    [
+      "a stale line, to the quote's one holder",
+      "New.\n\nNewer.\n\nOne.\n\nTwo three.",
+      'at=3 quote="three"',
+      "three",
+    ],
+    [
+      "a line past the end, to the quote's one holder",
+      "One two three.",
+      'at=99 quote="three"',
+      "three",
+    ],
+    [
+      "a line inside another block, to the quote's one holder",
+      "One\nmore.\n\nTwo three.",
+      'at=2 quote="three"',
+      "three",
+    ],
+    ["a quote too short to follow", "Ab cd.\n\nXy zz.", 'at=1 quote="zz"', "Ab cd."],
+    [
+      "a quote two other blocks hold",
+      "One.\n\nTwo three.\n\nFour three.",
+      'at=1 quote="three"',
+      "One.",
+    ],
+    [
+      "a quote held by a raw table's cells",
+      "One.\n\n::: table\n:: column {name=a}\n| a |\n|---|\n| cell words |\n:::",
+      'at=1 quote="cell words"',
+      "cell words",
+    ],
   ];
   for (const [name, body, attrs, want] of cases) {
     it(name, () => expect(landsOn(body, attrs)).toBe(want));
@@ -424,6 +458,43 @@ describe("reading the file again", () => {
     sync(doc, one("Why?"));
     expect(notesOf(doc)[0].status).toBe("pending");
     expect(notesOf(doc)[0].dismissReason).toBeUndefined();
+  });
+
+  it("a stale line's guess never moves a note that has a place of its own", () => {
+    const doc = load(one("Why?"));
+    sync(doc, one("Why?"));
+    // "three" stands once, but not in the block line 1 now names: a guess.
+    const stale = pmd(
+      `Lead.\n\n${body}`,
+      comment('#a at=1 quote="three" by="Sam" date=2026-10-06'),
+    );
+    sync(doc, stale);
+    expect(textAt(doc, notesOf(doc)[0])).toBe("two");
+    // A save writes the guess into the file as a real `at`: the read after it
+    // moves the note there, so the margin and the file agree (plan I3).
+    sync(doc, pmd(`Lead.\n\n${body}`, comment('#a at=3 quote="three" by="Sam" date=2026-10-06')));
+    expect(textAt(doc, notesOf(doc)[0])).toBe("three");
+  });
+
+  it("a lost note is re-made where the file says, as a new one would be", () => {
+    const led = pmd(`Lead.\n\n${body}`, comment('#a at=3 quote="two" by="Sam" date=2026-10-06'));
+    const doc = load(led);
+    sync(doc, led);
+    expect(textAt(doc, notesOf(doc)[0])).toBe("two");
+    const map = doc.getMap<Annotation>(Y_MAP_ANNOTATIONS);
+    const [key, note] = [...map.entries()][0];
+    // Its text gone from where it was: the anchor can't be checked.
+    const { relRange: _r, ...rest } = note as Annotation & { relRange?: unknown };
+    withInternal(doc, () =>
+      map.set(key, {
+        ...rest,
+        range: { from: toFlatOffset(4), to: toFlatOffset(7) },
+        textSnapshot: "gone",
+      }),
+    );
+    sync(doc, pmd(`Lead.\n\n${body}`, comment('#a at=1 quote="zz" by="Sam" date=2026-10-06')));
+    // Block 1, "Lead.", which the file names: the place a first import gives.
+    expect(textAt(doc, notesOf(doc)[0])).toBe("Lead.");
   });
 
   it("moves with the file's passage, and keeps its own when the file only names the block", () => {
