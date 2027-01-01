@@ -18,14 +18,18 @@ interface TextFacts {
   /** A later `]` is followed by `(` or `:`, which make a link or a definition. */
   linksLater: boolean;
   /**
-   * What the next node in the block starts with, when that is text or raw
-   * source. The library's `info.after` says `<` for every raw node, `[a]` too.
+   * The two characters the next node in the block starts with, when that is text or
+   * raw source. The library's `info.after` says `<` for every raw node, `[a]` too.
    */
   next: string;
+  /** A footnote mark (`[^1]`) stands right before it. */
+  afterMark: boolean;
   /** `_` runs in the whole block that could open or close emphasis. */
   underscores: number;
   /** The same for `*`, those that emphasis and strong are written with included. */
   asterisks: number;
+  /** Two single `~` in the block strike out what is between them: GFM needs no `~~`. */
+  strikes: boolean;
   /** First text of a list item with no box of its own: `[x] ` here would be one. */
   startsItem: boolean;
 }
@@ -93,7 +97,8 @@ function addBlockFacts(block: Nodes, itemStarts: Set<Nodes>, facts: Map<Nodes, T
     } else if (node.type === "text" || node.type === "html") {
       leaves.push({ node, value: node.value, inLink });
     } else {
-      leaves.push({ node, value: "", inLink });
+      // Only the start of a footnote's mark: its brackets pair up.
+      leaves.push({ node, value: node.type === "footnoteReference" ? "[^" : "", inLink });
     }
   };
   walk(block, false);
@@ -102,6 +107,7 @@ function addBlockFacts(block: Nodes, itemStarts: Set<Nodes>, facts: Map<Nodes, T
   const all = leaves.map((l) => l.value).join("\0");
   const underscores = count(all, /(?<!\w)_+|(?<=[^\W_])_+(?!\w)/g);
   const asterisks = count(all, /\*+/g) + marks;
+  const strikes = singleTildesPair(all);
   let closesLater = false;
   let linksLater = false;
   let next = "";
@@ -114,9 +120,11 @@ function addBlockFacts(block: Nodes, itemStarts: Set<Nodes>, facts: Map<Nodes, T
       facts.set(node, {
         closesLater,
         linksLater,
-        next: next.slice(0, 1),
+        next: next.slice(0, 2),
+        afterMark: isFootnoteMark(leaves[i - 1]?.node),
         underscores,
         asterisks,
+        strikes,
         startsItem,
       });
     }
@@ -129,6 +137,39 @@ function addBlockFacts(block: Nodes, itemStarts: Set<Nodes>, facts: Map<Nodes, T
     next = value;
   }
 }
+
+/** A footnote's mark, which the document holds as raw source. */
+function isFootnoteMark(node: Nodes | undefined): boolean {
+  return (
+    node?.type === "footnoteReference" ||
+    (node?.type === "html" && /^\[\^[^[\]]+\]$/.test(node.value))
+  );
+}
+
+/**
+ * Would a lone `~` in `text` open a strikethrough that a later one closes? Each is
+ * judged by its neighbors as GFM does, so `~5 to ~6` strikes nothing. A `\0` stands
+ * where another node begins, which is written with a `*`, a `[` or the like.
+ */
+function singleTildesPair(text: string): boolean {
+  let opened = false;
+  for (const { index, 0: run } of text.matchAll(/~+/g)) {
+    if (run.length > 1) continue;
+    const before = text[index - 1];
+    const after = text[index + 1];
+    if (opened && flanks(before, after)) return true;
+    opened ||= flanks(after, before);
+  }
+  return false;
+}
+
+/** Can a `~` with `inner` on the side of the struck text, and `outer` on the other, be its edge? */
+function flanks(inner: string | undefined, outer: string | undefined): boolean {
+  if (inner === undefined || /\s/.test(inner)) return false;
+  return !isPunctuation(inner) || !outer || /\s/.test(outer) || isPunctuation(outer);
+}
+
+const isPunctuation = (char: string): boolean => char === "\0" || /[\p{P}\p{S}]/u.test(char);
 
 /** Does this text, still escaped, begin with what would be a live task box if it were not? */
 export function opensTaskBox(escaped: string, facts: TextFacts | undefined): boolean {
@@ -186,7 +227,7 @@ function freeBrackets(
   // A formula taken out of `s` may hold either, so assume the last thing in it does.
   const lastClose = shielded ? s.length : s.lastIndexOf("]");
   const lastColon = shielded ? s.length : Math.max(s.lastIndexOf("]:"), s.lastIndexOf("]\\:"));
-  const joinsNext = s.endsWith("]") && /[(:]/.test(info.after.slice(0, 1) + facts.next);
+  const joinsNext = s.endsWith("]") && /[(:]/.test(info.after.slice(0, 1) + facts.next.slice(0, 1));
   const mayLink = context.definitions || facts.linksLater || joinsNext;
   return s.replace(/\\([\s\S])/g, (pair, char: string, at: number) => {
     if (char !== "[") return pair;
@@ -204,8 +245,11 @@ function freeBrackets(
  * as it will stand in the file.
  *
  * Safe wherever it applies, because a label can hold no bare bracket: the outer
- * pair can only be the text of a link, which needs `(` or `[` right after it, and
- * the inner pair, with a `]` after it, is a link only if its label is defined.
+ * pair can only be the text of a link, which needs `(` or `[label]` right after it, and
+ * the inner pair, with a `]` after it, is a link only if its label is defined. A
+ * footnote mark or another `[[` after it is no such label. Before it, a `[a]` may be a
+ * reference that any bare bracket would undo, but a footnote mark is not. (1.6.1 kept
+ * the backslash in both places: `asIn161`.)
  */
 export function freeDoubleBrackets(
   s: string,
@@ -214,18 +258,25 @@ export function freeDoubleBrackets(
   info: Info,
   context: NoiseContext,
   isDefined: (label: string) => boolean,
+  asIn161: boolean,
 ): string {
   if (!s.includes("\\[") || state.stack.includes("label")) return s;
-  const after = info.after.slice(0, 1) + (context.facts.get(node)?.next ?? "");
+  const { next = "", afterMark = false } = context.facts.get(node) ?? {};
+  const takesLabel = asIn161
+    ? /[([]/.test(info.after.slice(0, 1) + next.slice(0, 1))
+    : !next.startsWith("[^") && (/^[([]/.test(info.after) || /^(?:\(|\[(?!\[))/.test(next));
+  const pairs = asIn161 ? DOUBLE_BRACKETS_161 : DOUBLE_BRACKETS;
   // A pair at a time, so that `C:\\[[a]]` keeps the backslash that is text.
-  return s.replace(DOUBLE_BRACKETS, (match, label: string | undefined, at: number) => {
-    if (label === undefined || (at === 0 && followsReference(info, context))) return match;
-    if (at + match.length === s.length && /[([]/.test(after)) return match;
+  return s.replace(pairs, (match, label: string | undefined, at: number) => {
+    if (label === undefined) return match;
+    if (at === 0 && !(afterMark && !asIn161) && followsReference(info, context)) return match;
+    if (at + match.length === s.length && takesLabel) return match;
     return isDefined(label) ? match : `[[${label}]]`;
   });
 }
 
-const DOUBLE_BRACKETS = /\\\[\\?\[((?:\\[^\n[\]]|[^\\[\]\n`])+)\]\](?![([])|\\[\s\S]/g;
+const DOUBLE_BRACKETS = /\\\[\\?\[((?:\\[^\n[\]]|[^\\[\]\n`])+)\]\](?!\(|\[(?![[^]))|\\[\s\S]/g;
+const DOUBLE_BRACKETS_161 = /\\\[\\?\[((?:\\[^\n[\]]|[^\\[\]\n`])+)\]\](?![([])|\\[\s\S]/g;
 
 function freeRun(s: string, char: "_" | "*", info: Info): string {
   const run = char === "_" ? /(?<!\\)(?:\\_)+(?!\w)|(?<![\w\\])(?:\\_)+/g : /(?<!\\)(?:\\\*)+/g;
