@@ -10,13 +10,21 @@
  */
 const PROP = "--console-bar-height";
 
+let current: HTMLElement | null = null;
+
+/** The bar's height as it stands, before the next frame publishes it. */
+export function measureConsoleBar(): number {
+  return current?.isConnected ? Math.ceil(current.getBoundingClientRect().height) : 0;
+}
+
 export function consoleBarHeight(node: HTMLElement) {
   const root = document.documentElement;
   const bar = node.parentElement;
+  current = bar;
   let last = -1;
   const publish = () => {
     if (!bar?.isConnected) return;
-    const height = Math.ceil(bar.getBoundingClientRect().height);
+    const height = measureConsoleBar();
     if (height === last) return;
     last = height;
     root.style.setProperty(PROP, `${height}px`);
@@ -27,6 +35,7 @@ export function consoleBarHeight(node: HTMLElement) {
   return {
     destroy() {
       observer?.disconnect();
+      if (current === bar) current = null;
       root.style.removeProperty(PROP);
     },
   };

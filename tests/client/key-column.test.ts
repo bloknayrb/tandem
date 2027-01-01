@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { consoleBarHeight } from "../../src/client/shell/console-bar-height.js";
 import {
   KEY_COLUMN_MIN_HEIGHT,
   keyColumn,
@@ -70,5 +71,29 @@ describe("keyColumn", () => {
     action = undefined;
     expect(shown()).toBe(false);
     expect(keyColumnReserve()).toBe(0);
+  });
+
+  it("comes back when the bar needs its extra row only while the column is away", async () => {
+    vi.stubGlobal("innerWidth", 1150);
+    vi.stubGlobal("innerHeight", LIMIT);
+    vi.stubGlobal("ResizeObserver", undefined);
+    root.dataset.theme = "console";
+    root.style.setProperty("--console-keys-space", "116px");
+    root.style.setProperty("--tandem-status-clearance", "70px");
+    let withColumn = 106;
+    const bar = document.createElement("div");
+    const corner = bar.appendChild(document.createElement("span"));
+    document.body.append(bar);
+    bar.getBoundingClientRect = () => new DOMRect(0, 0, 500, shown() ? withColumn : 106);
+    const published = consoleBarHeight(corner);
+    action = keyColumn(document.createElement("div"));
+    expect(shown()).toBe(false);
+
+    withColumn = 70;
+    window.dispatchEvent(new Event("resize"));
+    expect(shown()).toBe(true);
+
+    published.destroy();
+    bar.remove();
   });
 });

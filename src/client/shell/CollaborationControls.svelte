@@ -27,14 +27,14 @@ let {
   {#if defaultModelLabel && onOpenModelsSettings}
     <button
       type="button"
-      class="model-chip"
+      class={["model-chip", footer && "console-cell console-cell--ai"]}
       data-testid="titlebar-default-model"
       aria-label={`Chat is set to your local model: ${defaultModelLabel}. Open Settings → Models & chat.`}
       title={`Chat is set to your local model: ${defaultModelLabel}`}
       onclick={onOpenModelsSettings}
     >
       <span class="model-chip-dot" aria-hidden="true"></span>
-      <span class="model-chip-label">{defaultModelLabel}</span>
+      <span class="model-chip-label console-as-written">{defaultModelLabel}</span>
     </button>
   {/if}
 </div>

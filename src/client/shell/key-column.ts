@@ -10,6 +10,7 @@
  */
 
 import { createSubscriber } from "svelte/reactivity";
+import { measureConsoleBar } from "./console-bar-height";
 
 const ATTR = "data-console-keys";
 const MIN_WIDTH = 1101;
@@ -59,22 +60,28 @@ export function keyColumn(_node: HTMLElement) {
   function update(): void {
     const styles = getComputedStyle(root);
     const px = (name: string) => Number.parseFloat(styles.getPropertyValue(name)) || 0;
-    const next =
+    const fits = (bar: number) =>
       root.dataset.theme === "console" &&
       keyColumnFits(
         {
           width: window.innerWidth,
           height: window.innerHeight,
           bannerBottom: px("--tandem-banner-stack-bottom"),
-          footer:
-            Math.max(px("--tandem-status-clearance"), px("--console-bar-height")) +
-            px("--tandem-space-3"),
+          footer: Math.max(px("--tandem-status-clearance"), bar) + px("--tandem-space-3"),
         },
         showing,
       );
+    let next = fits(px("--console-bar-height"));
+    if (!next && !showing && fits(0)) {
+      // Only the bar's extra rows are in the way. Without the column the left
+      // frame is wider and the bar narrower, so the bar can need a row that it
+      // wouldn't need beside the column. Ask with the column in place.
+      root.setAttribute(ATTR, "");
+      next = fits(measureConsoleBar());
+    }
+    root.toggleAttribute(ATTR, next);
     if (next === showing) return;
     showing = next;
-    root.toggleAttribute(ATTR, next);
     setReserve(next ? px("--console-keys-space") : 0);
   }
 

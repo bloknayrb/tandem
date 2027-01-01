@@ -1173,13 +1173,8 @@
 :root[data-theme="console"] .status-dock .title-bar-actions:empty {
   display: none;
 }
-:root[data-theme="console"] .model-chip {
-  background: var(--tandem-lcars-lilac);
-  color: var(--tandem-lcars-ink);
-  border: none;
+:root[data-theme="console"] .model-chip.console-cell.console-cell--ai {
   height: var(--console-band);
-  margin: 0;
-  border-radius: 0;
   max-width: 130px;
 }
 :root[data-theme="console"] .model-chip-dot {
@@ -1368,7 +1363,7 @@
   font: 600 13px / 1.2 var(--tandem-font-sans);
 }
 @media (max-width: 980px) {
-  :root[data-theme="console"] .model-chip {
+  :root[data-theme="console"] .model-chip.console-cell.console-cell--ai {
     max-width: 80px;
   }
 }
@@ -2096,8 +2091,10 @@
    blurred halo in the accent color. Nothing in Console glows: the frame brightens
    under the mouse, as a key does, and only the flat ring marks the selected or
    focused card. The attribute and `!important` are for the margin's hover halo,
-   which carries both and used to replace the ring as well. */
-:root[data-theme="console"] .tandem-annotation-card[data-testid]:hover {
+   which carries both, used to replace the ring as well, and also comes on for the
+   expand arrow beside the card. */
+:root[data-theme="console"]
+  :is(.tandem-annotation-card:hover, .margin-bubble:hover > .tandem-annotation-card)[data-testid] {
   box-shadow: none !important;
 }
 :root[data-theme="console"]
@@ -2685,7 +2682,7 @@
   :root[data-theme="console"] .activity-anchor {
     bottom: 4px;
   }
-  :root[data-theme="console"] .status-dock .model-chip {
+  :root[data-theme="console"] .model-chip.console-cell.console-cell--ai {
     max-width: 70px;
   }
 }

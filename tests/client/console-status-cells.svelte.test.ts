@@ -15,6 +15,7 @@ vi.mock("@tauri-apps/api/webview", () => ({
   getCurrentWebview: () => ({ setZoom: async () => {} }),
 }));
 
+import CollaborationControls from "../../src/client/shell/CollaborationControls.svelte";
 import StatusBar from "../../src/client/status/StatusBar.svelte";
 import { startWebViewZoom } from "../../src/client/zoom/webview-zoom.svelte.js";
 import { ZOOM_STORAGE_KEY } from "../../src/shared/constants.js";
@@ -137,4 +138,11 @@ it("draws every item in the bar as a Console block", async () => {
   expect(written.filter((id) => !seen.has(id))).toEqual([]);
   expect(seen).toContain("the AI item as a DIV");
   expect(seen).toContain("the AI item as a BUTTON");
+});
+
+it("draws the local model's name in the bar as a Console block", () => {
+  const { getByTestId } = render(CollaborationControls, {
+    props: { footer: true, defaultModelLabel: "Gemma", onOpenModelsSettings() {} },
+  });
+  expect(getByTestId("titlebar-default-model").classList).toContain("console-cell");
 });

@@ -220,6 +220,10 @@ for (const colors of ["classic", "slate"]) {
     await el.hover({ position: { x: 60, y: 10 } });
     await expect(band).toHaveCSS("filter", "brightness(1.15)");
     await expect.poll(() => glow(page, short)).toEqual([]);
+    // Its expand arrow lies over the card's corner, but isn't part of it.
+    await page.getByTestId(`margin-pin-btn-${short}`).hover();
+    await nextFrames(page, 12);
+    expect(await glow(page, short)).toEqual([]);
 
     // Selected, the card has its ring, and the mouse doesn't take it away.
     const chosen = card(page, active);
