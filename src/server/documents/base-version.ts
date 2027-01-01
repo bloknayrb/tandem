@@ -28,6 +28,8 @@ import { readWithin } from "../file-io/regular-file.js";
 const bases = new Map<string, string>();
 /** The bases of documents being reloaded. */
 const suspended = new Map<string, string>();
+/** Each document's write under way, until its base is set or forgotten by something else. */
+const writing = new Map<string, symbol>();
 
 /** Hex SHA-256; text is hashed as the UTF-8 it is written as. */
 export function hashVersion(content: string | Buffer): string {
@@ -38,6 +40,7 @@ export function hashVersion(content: string | Buffer): string {
 export function setBase(id: string, hash: string): void {
   bases.set(id, hash);
   suspended.delete(id);
+  writing.delete(id);
 }
 
 /**
@@ -50,14 +53,20 @@ export async function writeAsBase(
   content: string | Buffer,
   write: Promise<void>,
 ): Promise<void> {
-  const before = bases.get(id);
-  await write;
-  if (bases.get(id) === before) setBase(id, hashVersion(content));
+  const mine = Symbol();
+  writing.set(id, mine);
+  try {
+    await write;
+    if (writing.get(id) === mine) setBase(id, hashVersion(content));
+  } finally {
+    if (writing.get(id) === mine) writing.delete(id);
+  }
 }
 
 export function forgetBase(id: string): void {
   bases.delete(id);
   suspended.delete(id);
+  writing.delete(id);
 }
 
 /**
@@ -128,7 +137,7 @@ export async function readVersion(filePath: string): Promise<DiskVersion | null>
 /** Each document's watcher events whose file is still being read. */
 const beingRead = new Map<string, Promise<unknown>>();
 
-/** `readVersion` for a watcher event. Its caller goes on before `eventsRead` does. */
+/** `readVersion` for a watcher event, or a look that may end in one. Its caller goes on before `eventsRead` does. */
 export function readVersionForEvent(id: string, filePath: string): Promise<DiskVersion | null> {
   const version = readVersion(filePath);
   const all: Promise<unknown> = Promise.all([beingRead.get(id), version]).then(() => {
@@ -142,10 +151,19 @@ export function readVersionForEvent(id: string, filePath: string): Promise<DiskV
  * Wait until every event that has arrived is judged. Until then no conflict is
  * flagged, and a write within a second of the last save passes the modified-time
  * guard, so a save that didn't wait could overwrite it. Undefined when there is
- * none, for a caller that must not let anything in between.
+ * none, for a caller that must not let anything in between. No longer than
+ * `limitMs`, for one that needn't read the file itself: a network folder that
+ * stopped answering must not hold it.
  */
-export function eventsRead(id: string): Promise<void> | undefined {
-  return beingRead.has(id) ? untilRead(id) : undefined;
+export function eventsRead(id: string, limitMs?: number): Promise<void> | undefined {
+  if (!beingRead.has(id)) return undefined;
+  return limitMs === undefined ? untilRead(id) : within(limitMs, untilRead(id));
+}
+
+async function within(ms: number, reading: Promise<void>): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([reading, new Promise<void>((resolve) => (timer = setTimeout(resolve, ms)))]);
+  clearTimeout(timer);
 }
 
 async function untilRead(id: string): Promise<void> {

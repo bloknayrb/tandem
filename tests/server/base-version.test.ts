@@ -381,6 +381,45 @@ describe("an event whose file is still being read", () => {
     expect(await closing).toMatchObject({ success: true, sessionKept: true });
   });
 
+  it("holds a save while the open's last look reads it", async () => {
+    const { id, doc } = await open();
+    type(doc, "Mine.");
+    await persistSkippedSaveSession(id);
+    const wiring = await import("../../src/server/documents/annotation-wiring.js");
+    const wire = wiring.wireAnnotationStore;
+    let go = () => {};
+    vi.spyOn(wiring, "wireAnnotationStore").mockImplementationOnce(async (...args) => {
+      await writeQuietly("Theirs.\n");
+      go = holdLook();
+      return wire(...args);
+    });
+    const opening = restart(id);
+    await wait(300);
+    const saving = saveDocumentToDisk(id, "auto-save");
+    await wait(50);
+    go();
+    expect(await saving).toMatchObject({ skipCode: "EXTERNAL_CONFLICT" });
+    expect(readPendingConflict((await opening).doc)).toBeDefined();
+    expect(await fs.readFile(file, "utf-8")).toBe("Theirs.\n");
+  });
+
+  it("does not hold a close for good when the file's folder stops answering", async () => {
+    const { id, doc } = await open();
+    type(doc, "Mine.");
+    const go = holdLook();
+    await writeQuietly("Theirs.\n");
+    await wait(700);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const closing = closeDocumentById(id);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(await closing).toMatchObject({ success: true });
+    } finally {
+      vi.useRealTimers();
+      go();
+    }
+  });
+
   it("holds a save, which would otherwise overwrite an edit made right after the last one", async () => {
     const { id, doc } = await open();
     type(doc, "Mine.");
@@ -540,6 +579,12 @@ describe("a write", () => {
     const closed = writeAsBase("d", "newest", Promise.resolve());
     forgetBase("d");
     await closed;
+    expect(standsOn("d", hashVersion("newest"))).toBe(false);
+
+    // The same for one that stood on no version before the write.
+    const closedWithout = writeAsBase("d", "newest", Promise.resolve());
+    forgetBase("d");
+    await closedWithout;
     expect(standsOn("d", hashVersion("newest"))).toBe(false);
   });
 });

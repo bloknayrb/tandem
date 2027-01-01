@@ -1506,7 +1506,7 @@ export async function closeDocumentById(
   // deleted the session while leaving the document registered, open in every
   // tab, and still holding its save lock. It returned success: true.
   const safeId = path.basename(id);
-  const reading = eventsRead(safeId); // May raise a conflict, which keeps the session below.
+  const reading = eventsRead(safeId, 5000); // May raise a conflict, which keeps the session below.
   if (reading) await reading;
   const docState = openDocs.get(safeId);
   if (!docState) {

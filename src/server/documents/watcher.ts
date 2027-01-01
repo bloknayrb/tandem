@@ -48,7 +48,6 @@ import {
   type DiskVersion,
   forgetBase,
   hashVersion,
-  readVersion,
   readVersionForEvent,
   resumeBase,
   setBase,
@@ -134,7 +133,8 @@ export async function checkAgainIfReplaced(id: string, filePath: string): Promis
   const asked = doc && readPendingConflict(doc);
   // A restored session's question is about that very difference.
   if (asked?.kind === "unsaved-restore" && asked.diskChanged) return false;
-  const version = await readVersion(filePath);
+  // As an event's, so that a save waits for it: autosave is already running.
+  const version = await readVersionForEvent(id, filePath);
   if (!version || !standsOnAnother(id, version.hash)) return false;
   await checkFileAgain(id);
   return true;
