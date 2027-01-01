@@ -50,7 +50,10 @@ export function remapBlocks(before: PmNode, after: PmNode): BlockRemap {
     to.set(a[a.length - 1 - tail].pos, b[b.length - 1 - tail].pos);
     tail++;
   }
-  // In between, in order: each old block takes the next equal new one.
+  // In between, in order: each old block takes the next equal new one. Its
+  // containers may differ (a sunk or lifted item): it is still that block, on
+  // its own place, and the change is structural, so a layout follows soon
+  // and sets its column (`syncStructural`; PR 3027 review 3, finding 2).
   let next = head;
   for (let i = head; i < a.length - tail; i++) {
     for (let j = next; j < b.length - tail; j++) {
@@ -233,7 +236,10 @@ function joinsText(
  * moving it (PR 3027 review 1, finding 2).
  */
 function sameAt(x: DocLeaf, y: DocLeaf, shift: number): boolean {
-  if (x.pos + shift !== y.pos || !x.node.eq(y.node)) return false;
+  return x.pos + shift === y.pos && x.node.eq(y.node) && sameContext(x, y);
+}
+
+function sameContext(x: DocLeaf, y: DocLeaf): boolean {
   return x.context.length === y.context.length && x.context.every((k, i) => k === y.context[i]);
 }
 

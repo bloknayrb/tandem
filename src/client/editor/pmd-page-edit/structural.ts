@@ -39,7 +39,16 @@ function touchesContainer(
 ): boolean {
   for (const $p of [at(before, from), at(before, to), at(after, map(from)), at(after, map(to))])
     if ($p && inContainer($p)) return true;
-  return false;
+  // Or a container the step removes whole, between two top-level blocks
+  // (PR 3027 review 3, finding 4).
+  let holds = false;
+  const end = Math.min(to, before.content.size);
+  if (from < end)
+    before.nodesBetween(from, end, (n) => {
+      if (WINDOW_CONTAINERS.has(n.type.name)) holds = true;
+      return !holds;
+    });
+  return holds;
 }
 
 function crossesBlocks(step: ReplaceStep, doc: PmNode): boolean {

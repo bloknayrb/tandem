@@ -56,6 +56,18 @@ describe("a structural edit", () => {
     expect(judged(trs)).toBe(true);
   });
 
+  it("is deleting a whole list between two paragraphs", () => {
+    // PR 3027 review 3, finding 4: every step end sits in a top-level paragraph.
+    const { e, trs } = setup(`<p>above here</p>${LIST}<p>below here</p>`, "above", 3);
+    let to = -1;
+    e.state.doc.descendants((n, p) => {
+      if (to < 0 && n.isText && n.text === "below here") to = p + 3;
+    });
+    e.view.dispatch(e.state.tr.delete(e.state.selection.from, to));
+    expect(e.state.doc.childCount).toBe(1);
+    expect(judged(trs)).toBe(true);
+  });
+
   it("is Enter at an item's end", () => {
     const { e, trs } = setup(LIST, "one", 3);
     expect(e.commands.splitListItem("listItem")).toBe(true);

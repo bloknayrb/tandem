@@ -122,7 +122,9 @@ function spanOf(
   const x0 = lines[0].words[0].x;
   const col = oneLineColumn(lines[0].page, x0, rights[0], columns);
   const right = col ? Math.max(col.right, rights[0]) : Math.max(rights[0], pageWidth - bodyLeft);
-  if (nested) return [x0, right];
+  // Nested, the item's own left; a centred line keeps the column's, so the
+  // browser centres it in the box the page centred it in (review 3, finding 3).
+  if (nested && !centred) return [x0, right];
   return [col ? Math.min(col.left, x0) : Math.min(bodyLeft, x0), right];
 }
 

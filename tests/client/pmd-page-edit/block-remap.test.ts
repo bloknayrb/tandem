@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensions";
 import { blockRemap, syncStepMap } from "../../../src/client/editor/pmd-page-edit/block-remap";
 import { docLeaves } from "../../../src/client/editor/pmd-page-edit/leaves";
+import { syncStructural } from "../../../src/client/editor/pmd-page-edit/structural";
 
 const editors: Editor[] = [];
 afterEach(() => {
@@ -148,5 +149,17 @@ describe("blockRemap and syncStepMap across a wrap (PR 3027 review 1, finding 2)
     expect(m(p3)).toBe(n[2]);
     // The step covers the wrap: the last leaf moves by the two new tokens.
     expect(syncStepMap(a, b).map(p3)).toBe(n[2]);
+  });
+
+  it("keeps a leaf sunk into another item as itself, and calls the change structural", () => {
+    // PR 3027 review 3, finding 2: "two" sinks under "one"; both neighbours
+    // edited. It keeps its place; the layout that follows sets its column.
+    const a = doc("<ul><li><p>one</p></li><li><p>two</p></li><li><p>three</p></li></ul>");
+    const b = doc(
+      "<ul><li><p>oneX</p><ul><li><p>two</p></li></ul></li><li><p>threeY</p></li></ul>",
+    );
+    const m = blockRemap(a, b);
+    expect(docLeaves(a).map((l) => m(l.pos))).toEqual(docLeaves(b).map((l) => l.pos));
+    expect(syncStructural(a, b)).toBe(true);
   });
 });

@@ -124,6 +124,16 @@ describe("flowLengths", () => {
     expect(f.left + f.width).toBe(816);
   });
 
+  it("keeps a nested centred one-line block in its column, not from its own start", () => {
+    // PR 3027 review 3, finding 3: the box the page centred it in.
+    const top = flowLengths(model([300], [100]), [500], 96, 816, true)!;
+    const nested = flowLengths(model([300], [100]), [500], 96, 816, true, [], true)!;
+    expect(nested.left).toBe(top.left);
+    expect(nested.width).toBe(top.width);
+    // Not centred, nested: from its own start.
+    expect(flowLengths(model([300], [100]), [500], 96, 816, false, [], true)!.left).toBe(300);
+  });
+
   it("gives up on what it can't read", () => {
     expect(flowLengths(model([96, 96], [1, 2]), [Number.NaN, 5], 96, 816, false)).toBeNull();
     expect(flowLengths(model([96, 96], [1, 2]), [5], 96, 816, false)).toBeNull();
