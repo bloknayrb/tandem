@@ -220,7 +220,8 @@ seller itself keeps a buyer's email address. A beta tester's address is also
 held on the issuance Worker's `GRANDFATHER_EMAILS` list and in the seller's
 private cohort file (licensing-operations.md §1b). Your name, which Paddle asks for at
 checkout, stays with Paddle; the seller never copies it. The update
-service your app talks to sees only the opaque license id, and the seller's
+service your app talks to sees only the opaque license id (up to 1.6.1, so does
+GitHub, where updates are downloaded from), and the seller's
 operator alerts carry no ids at all. Your license itself, with your email
 inside, is on your own machine as `license.json` (above).
 
