@@ -109,6 +109,7 @@ import {
   closeKeepActor,
   keepOnClose,
   keepsEditsOnClose,
+  keptFields,
   logKeptSession,
   notifyCloseKept,
   sessionNotKeptMessage,
@@ -1505,7 +1506,8 @@ export async function closeDocumentById(
   // deleted the session while leaving the document registered, open in every
   // tab, and still holding its save lock. It returned success: true.
   const safeId = path.basename(id);
-  await eventsRead(safeId); // One may be about to raise a conflict, which keeps the session below.
+  const reading = eventsRead(safeId); // May raise a conflict, which keeps the session below.
+  if (reading) await reading;
   const docState = openDocs.get(safeId);
   if (!docState) {
     return { success: false, error: `Document ${id} not found.` };
@@ -1704,8 +1706,7 @@ export async function closeDocumentById(
     success: true,
     closedPath,
     activeDocumentId: getActiveDocId(),
-    ...(unsavedEditsKept ? { unsavedEditsKept } : {}),
-    ...(kept === "edits-kept" ? { sessionKept: true as const } : {}),
+    ...keptFields(unsavedEditsKept, kept === "edits-kept"),
   };
 }
 

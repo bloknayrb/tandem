@@ -141,9 +141,14 @@ export function readVersionForEvent(id: string, filePath: string): Promise<DiskV
 /**
  * Wait until every event that has arrived is judged. Until then no conflict is
  * flagged, and a write within a second of the last save passes the modified-time
- * guard, so a save that didn't wait could overwrite it.
+ * guard, so a save that didn't wait could overwrite it. Undefined when there is
+ * none, for a caller that must not let anything in between.
  */
-export async function eventsRead(id: string): Promise<void> {
+export function eventsRead(id: string): Promise<void> | undefined {
+  return beingRead.has(id) ? untilRead(id) : undefined;
+}
+
+async function untilRead(id: string): Promise<void> {
   // Again for one that arrived meanwhile: it is the one that gets judged (`onChange`).
   for (let reading = beingRead.get(id); reading; reading = beingRead.get(id)) await reading;
 }
