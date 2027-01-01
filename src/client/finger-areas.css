@@ -1,0 +1,118 @@
+/* Room for a finger. Two separate things:
+ *
+ * 1. A menu opened by a finger has taller rows (`fingerRows`).
+ * 2. A small button takes a press a little outside itself while a finger is in use
+ *    (`data-finger`, input-mode.ts). Nothing that can be seen changes, and a mouse finds
+ *    everything as it was. tests/e2e/finger-areas.spec.ts checks that no button loses a
+ *    point of its own to another's area. */
+
+.finger-rows :is(button, [role^="menuitem"]):not(.ntl-search-clr) {
+  min-height: 40px;
+}
+.finger-rows :is(.highlight-picker-swatches button, .highlight-picker-close) {
+  min-width: 36px;
+}
+
+/* `:where`, so that a button which is placed already stays where it is, and the lines
+ * below can give one its own reach. Without a place of its own, a button's area would
+ * cover the nearest placed thing around it, as much as a whole panel. */
+html[data-finger]
+  :where(
+    .mode-toggle button,
+    .tab-pill,
+    .tab-close,
+    .tab-add-pill,
+    .rail-tab,
+    .chat-header-action,
+    .chat-send-btn,
+    .aca-btn,
+    .margin-pin-btn,
+    .tandem-list-checkbox,
+    .toast-card .dismiss,
+    .toast-row .dismiss,
+    [data-testid="status-word-count"],
+    [data-testid="annotation-sort-toggle"],
+    [data-testid="filter-bar-toggle"],
+    [data-testid="comments-export-open"],
+    .bulk-row > button,
+    [data-testid^="reply-btn"],
+    :root:not([data-theme="console"]) [data-testid="formatting-bar-track"] .tandem-toolbar-ctl
+  ) {
+  position: relative;
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: -8px 0;
+  }
+}
+
+html[data-finger]
+  :is(
+    .chat-header-action,
+    .toast-card .dismiss,
+    .toast-row .dismiss,
+    [data-testid="status-word-count"]
+  )::before {
+  inset: -8px -4px;
+}
+html[data-finger] .tandem-list-checkbox::before {
+  inset: -7px -4px -7px -10px;
+}
+html[data-finger] .margin-pin-btn::before {
+  inset: -8px -4px -3px -12px;
+}
+/* Pinned, it is drawn turned half round, and its area with it. */
+html[data-finger] .margin-pin-btn.is-pinned::before {
+  inset: -3px -12px -8px -4px;
+}
+/* These can wrap in a narrow panel: 8px apart, and 4px. Half of it each, and their own
+ * 1px line. */
+html[data-finger]
+  :is(
+    [data-testid="annotation-sort-toggle"],
+    [data-testid="filter-bar-toggle"],
+    [data-testid="comments-export-open"]
+  )::before {
+  inset: -5px;
+}
+html[data-finger] .bulk-row > button::before {
+  inset: -3px 0;
+}
+/* No line of their own here. */
+html[data-finger][data-theme="console"]
+  :is(
+    [data-testid="annotation-sort-toggle"],
+    [data-testid="filter-bar-toggle"],
+    [data-testid="comments-export-open"]
+  )::before {
+  inset: -4px;
+}
+html[data-finger][data-theme="console"] .bulk-row > button::before {
+  inset: -2px 0;
+}
+/* The comment's own text is 4px above these. */
+html[data-finger] .aca-btn::before {
+  inset: -5px 0 -8px;
+}
+/* A tab's × stays inside its own end of the tab: a tap on the name mustn't close it. */
+html[data-finger] .tab-close::before {
+  inset: -8px -4px -8px 0;
+}
+
+/* Under the buttons themselves: these rows can wrap, with the next one 4px below. Under
+ * what is inside, too: a task's box, a tab's name and the field that renames it. */
+html[data-finger]
+  :is(.aca-row, .aca-undo-row, .aca-standalone, .bulk-row, .tab-pill, .tandem-list-checkbox) {
+  isolation: isolate;
+}
+html[data-finger] :is(.aca-btn, .bulk-row > button, .tab-pill, .tandem-list-checkbox)::before {
+  z-index: -1;
+}
+html[data-finger] [data-testid^="reply-btn"]::before {
+  inset: -3px -8px -9px 0;
+}
+/* A Console card's keys stand in a column, 4px apart, with room only at their left. */
+html[data-finger][data-theme="console"] .console-card :is(.aca-btn, .art-reply > button)::before {
+  inset: -2px 0 -2px -10px;
+}

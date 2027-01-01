@@ -4,6 +4,7 @@ import type { Editor as TiptapEditor } from "@tiptap/core";
 import { yUndoPluginKey } from "@tiptap/y-tiptap";
 import type { TandemNotification } from "../../../shared/types.js";
 import { clickOutside } from "../../actions/clickOutside.svelte";
+import { fingerRows } from "../../actions/finger-rows";
 import { createCoalescingTick } from "../../utils/coalescing-tick";
 import { ESCAPE_OWNER_ATTR } from "../../utils/escape-owner";
 import { focusMenuEntryPoint, handleMenuArrowKeys } from "../../utils/menuKeys";
@@ -432,6 +433,7 @@ function dismissLinkInput() {
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
         <div
           bind:this={headingMenuEl}
+          use:fingerRows
           class="console-menu"
           role="menu"
           aria-label="Heading level"

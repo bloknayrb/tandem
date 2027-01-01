@@ -105,11 +105,14 @@ export function registerRestoreBackupTool(server: ToolHost): void {
           }
           // ADR-057: unsaved edits the restore discards are kept as a backup
           // first; a backup that cannot be kept refuses with nothing written.
-          const { unsavedEditsKept, ...result } = await restoreDocumentFromBackup(
-            docState.id,
-            path.basename(args.backup),
-            { keepUnsavedEdits: true },
-          );
+          // `message` already holds `note`.
+          const {
+            unsavedEditsKept,
+            note: _note,
+            ...result
+          } = await restoreDocumentFromBackup(docState.id, path.basename(args.backup), {
+            keepUnsavedEdits: true,
+          });
           return mcpSuccess({
             ...result,
             ...(unsavedEditsKept ? backupKeptFields(unsavedEditsKept, "restore") : {}),
