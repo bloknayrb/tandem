@@ -9,6 +9,7 @@ import type { Editor } from "@tiptap/core";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import type * as Y from "yjs";
+import { Y_MAP_DOCUMENT_META } from "../../../shared/constants.js";
 import type { PmdPagesEngine } from "../../../shared/pmd/edit-on-pages.js";
 import { editScaleChecked } from "../../../shared/pmd/edit-scales.js";
 import type { PmdPages } from "../../utils/pmd-pages.js";
@@ -25,18 +26,19 @@ const MAX_STALE = 5;
 /** Busy answers in a row (composition, overtaken face syncs) before giving up: about 30 s. */
 const MAX_BUSY = 20;
 
-/**
- * Refusals that say nothing about whether the page can be drawn, asked again
- * up to `MAX_STALE` times. It holds the refusal of every reason `waitClears`
- * names (not-live also for unmerged, no-pages for "pages 0"), so the Pages
- * view's kept answer and the mode agree; the mode test pins it.
- */
 /** The transient refusals waited out only while a layout of the run is on screen. */
 const ONCE_SHOWN: ReadonlySet<Extract<ApplyResult, { kind: "refused" }>["reason"]> = new Set([
   "not-live",
   "no-hits",
 ]);
 
+/**
+ * Refusals that say nothing about whether the page can be drawn, asked again
+ * up to `MAX_STALE` times. It holds the refusal of every reason `waitClears`
+ * names (no-pages for "pages 0"), so the Pages view's kept answer and the mode
+ * agree; the mode test pins it. Not-live and no-hits are waited out only once
+ * a layout of the run is on screen (`ONCE_SHOWN`).
+ */
 const TRANSIENT: ReadonlySet<Extract<ApplyResult, { kind: "refused" }>["reason"]> = new Set([
   "stale",
   "not-live",
@@ -137,7 +139,7 @@ export function editWhyNot(
  * last good answer rather than end the mode on one.
  */
 export function waitClears(why: EditWhy): boolean {
-  return why === "not-live" || why === "unmerged" || why === "no-hits" || why === "pages 0";
+  return why === "not-live" || why === "no-hits" || why === "pages 0";
 }
 
 /** Whether the mode may be offered: the server offers this engine, at a checked scale. */
@@ -216,6 +218,12 @@ export function startPageEdit(
   let waiting: (() => void) | null = null;
   /** A collapsed end's caret place, tracked from when the end was asked for. */
   let caretAt: (() => number) | null = null;
+  // A conflict is written to the document's meta, not its text: no editor
+  // update follows, so the mode asks for a layout itself, and the Pages view,
+  // which keeps its last good answer meanwhile, is not left holding it
+  // (PR 3005 review 5). Debounced with the edits' own re-layout.
+  const meta = ydoc.getMap(Y_MAP_DOCUMENT_META);
+  const onMeta = () => onUpdate();
   const end = (why: EditEnd | null) => {
     if (!live) return;
     live = false;
@@ -226,6 +234,7 @@ export function startPageEdit(
     const caret = read?.();
     waiting?.();
     if (timer) clearTimeout(timer);
+    meta.unobserve(onMeta);
     editor.off("update", onEdit);
     if (!editor.isDestroyed) editor.unregisterPlugin(pmdPageEditKey);
     // Never inside the dispatch that failed: the caller writes UI state.
@@ -339,7 +348,9 @@ export function startPageEdit(
         if (res.kind === "refused" && live) onRefused(res.reason);
         else if (res.kind === "collapsed" && live) endSoon({ kind: "collapsed", pos: res.pos });
         else if (res.kind === "busy" && live && ++busyRuns <= MAX_BUSY) onUpdate();
-        else if (res.kind === "busy" && live) end({ kind: "refused", reason: "stale" });
+        // Too busy for ~30 s (a long composition, overtaken face syncs): the
+        // pages are not available, not undrawable (PR 3005 review 5).
+        else if (res.kind === "busy" && live) end({ kind: "pages-unavailable" });
         if (res.kind !== "busy") busyRuns = 0;
         if (res.kind === "applied") {
           staleRuns = 0;
@@ -382,6 +393,7 @@ export function startPageEdit(
     onUpdate();
   }
   editor.on("update", onEdit);
+  meta.observe(onMeta);
   apply();
   return () => end(null);
 }
