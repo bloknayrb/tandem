@@ -2842,18 +2842,21 @@
 :root[data-theme="console"] .chat-head-row {
   flex-wrap: wrap;
 }
-/* In a low panel a long message scrolls sooner, so the box and Send stay in
-   view. Its size and overflow are inline, set by resizeComposer(). */
-@container console-chat (height < 400px) {
-  :root[data-theme="console"] .chat-input-area .chat-textarea {
-    max-height: max(52px, calc(100cqh - 270px));
-    overflow-y: auto !important;
-  }
+/* When the rows around it leave less room than a long message wants, the message
+   box gives way and scrolls, so its foot and Send stay in the panel. The least it
+   keeps is two lines. Its own height and overflow are inline (resizeComposer()). */
+:root[data-theme="console"] .chat-input-area {
+  flex-shrink: 1;
+  min-height: calc(52px + 2 * var(--tandem-space-3));
+}
+:root[data-theme="console"] .chat-input-area .chat-textarea {
+  max-height: 100%;
+  overflow-y: auto !important;
 }
 /* Two sweeps over the chat, with who answers between them. The row of keys sits
    in the lower one, whose stem is the row's own: it grows when the keys wrap. */
 @media (forced-colors: none) {
-  @container console-chat (height >= 320px) {
+  @container console-chat (height >= 360px) {
     :root[data-theme="console"] .console-chat-head {
       --stem: 12px;
       --bar: 9px;

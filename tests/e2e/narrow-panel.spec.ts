@@ -9,6 +9,7 @@ import {
   createFixtureDir,
   McpTestClient,
   nextFrames,
+  selectTextStable,
   setRailVisible,
 } from "./helpers";
 
@@ -30,17 +31,11 @@ test.beforeEach(async () => {
   await mcp.callTool("tandem_open", { filePath: path.join(dir, "sample.md") });
   await mcp.callTool("tandem_comment", { from: 2, to: 8, text: "A comment on the title." });
 });
-test.afterEach(async ({ page }) => {
-  try {
-    // The mode lives on the server, and Solo would dim the next spec's cards.
-    const tandem = page.getByTestId("mode-tandem-btn");
-    await tandem.click({ timeout: 5_000 });
-    await expect(tandem).toHaveAttribute("aria-pressed", "true");
-  } finally {
-    await cleanupAllOpenDocuments(mcp);
-    await mcp.close();
-    cleanupFixtureDir(dir);
-  }
+test.afterEach(async () => {
+  await clearChat("narrow-panel");
+  await cleanupAllOpenDocuments(mcp);
+  await mcp.close();
+  cleanupFixtureDir(dir);
 });
 
 async function boot(page: Page, theme: string, panel: number, size: [number, number]) {
@@ -73,22 +68,29 @@ for (const theme of ["light", "console"]) {
   test(`Solo fades a card once, in the margin as in the panel (${theme})`, async ({ page }) => {
     await boot(page, theme, 300, [1900, 900]);
     await page.getByTestId("mode-solo-btn").click();
-    // The margin's cards step aside while the panel lists the same comments.
-    for (const place of [".margin-bubble", ".rail-full-right"]) {
-      await setRailVisible(page, "right", place !== ".margin-bubble");
-      if (place !== ".margin-bubble") await page.getByTestId("annotations-tab").click();
-      const card = page.locator(`${place} .tandem-annotation-card`).first();
-      await expect(card).toBeVisible();
-      const strength = () =>
-        card.evaluate((el) => {
-          let left = 1;
-          for (let at: Element | null = el; at; at = at.parentElement) {
-            const { filter, opacity } = getComputedStyle(at);
-            left *= Number(opacity) * Number(/opacity\(([\d.]+)\)/.exec(filter)?.[1] ?? 1);
-          }
-          return left;
-        });
-      await expect.poll(strength, { message: place }).toBeCloseTo(0.45, 2);
+    try {
+      // The margin's cards step aside while the panel lists the same comments.
+      for (const place of [".margin-bubble", ".rail-full-right"]) {
+        await setRailVisible(page, "right", place !== ".margin-bubble");
+        if (place !== ".margin-bubble") await page.getByTestId("annotations-tab").click();
+        const card = page.locator(`${place} .tandem-annotation-card`).first();
+        await expect(card).toBeVisible();
+        const strength = () =>
+          card.evaluate((el) => {
+            let left = 1;
+            for (let at: Element | null = el; at; at = at.parentElement) {
+              const { filter, opacity } = getComputedStyle(at);
+              left *= Number(opacity) * Number(/opacity\(([\d.]+)\)/.exec(filter)?.[1] ?? 1);
+            }
+            return left;
+          });
+        await expect.poll(strength, { message: place }).toBeCloseTo(0.45, 2);
+      }
+    } finally {
+      // The mode lives on the server, and Solo would dim the next spec's cards.
+      const tandem = page.getByTestId("mode-tandem-btn");
+      await tandem.click({ timeout: 5_000 });
+      await expect(tandem).toHaveAttribute("aria-pressed", "true");
     }
   });
 
@@ -137,9 +139,14 @@ test("the chat's message box stays in view in the smallest Console window", asyn
   await box.fill("Hello");
   await box.press("Enter");
   await expect(page.getByTestId("clear-chat-btn")).toBeVisible();
+  // Going to the chat with words selected adds a row over the message box.
+  await page.getByTestId("annotations-tab").click();
+  await selectTextStable(page.locator(".tiptap p").first());
+  await page.getByTestId("chat-tab").click();
+  await expect(page.getByTestId("chat-panel")).toContainText("with selection");
 
   // The height a banner over the panel leaves, whether or not this run shows one.
-  for (const height of [247, 319, 320, 399, 400]) {
+  for (const height of [300, 359, 360, 390, 430]) {
     for (const draft of ["", "A long message.\n".repeat(12)]) {
       await box.fill(draft);
       await page.getByTestId("chat-panel").evaluate((panel, h) => {
@@ -152,6 +159,12 @@ test("the chat's message box stays in view in the smallest Console window", asyn
           long.classList.add("long");
           long.textContent = "Turn off Tandem's Claude";
           row.prepend(long);
+          // And a note under who answers, over three lines.
+          const line = panel.querySelector("[data-testid='chat-owner-line']") as HTMLElement;
+          const note = line.cloneNode(true) as HTMLElement;
+          note.removeAttribute("data-testid");
+          note.textContent = "This session stopped checking in, so its answers may be late.";
+          line.after(note);
         }
       }, height);
       await nextFrames(page, 4);
@@ -167,5 +180,4 @@ test("the chat's message box stays in view in the smallest Console window", asyn
       expect.soft(out, `${height}px, ${draft ? "long" : "empty"} message`).toEqual([]);
     }
   }
-  await clearChat("narrow-panel");
 });

@@ -323,8 +323,8 @@ for (const colors of COLOR_SETS) {
     }
 
     for (const [height, shown] of [
-      [320, true],
-      [319, false],
+      [360, true],
+      [359, false],
     ] as const) {
       await page
         .getByTestId("chat-panel")
