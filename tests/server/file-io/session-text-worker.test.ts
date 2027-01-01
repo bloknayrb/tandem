@@ -57,7 +57,7 @@ describe("session-text (#2619)", () => {
 
   it("matches for a .pmd, whose `$` is never math", () => {
     const doc = new Y.Doc();
-    const tree = mdParser.parse("Costs $*a*$ here.\n", { math: false });
+    const tree = mdParser.parse("Costs $*a*$ here, ~5~ or :kbd[x].\n", { math: false });
     withInternal(doc, () => mdastToYDoc(doc, tree));
     expect(sessionText(base64(doc), "pmd")).toBe(unsavedEditsText(doc, "pmd"));
   });
