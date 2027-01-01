@@ -61,7 +61,7 @@ jobs:
         if: matrix.platform == 'ubuntu-22.04'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev \
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good
 
       - name: Setup Node.js
@@ -139,10 +139,71 @@ jobs:
             *) exit "${rc:-0}" ;;
           esac
 
+      # The package declares what Tauri always declares and what our config adds. A
+      # library from anywhere else is missing on some computer (#1227).
+      - name: The app needs no library that isn't on the list
+        if: matrix.platform == 'ubuntu-22.04'
+        shell: bash
+        run: |
+          readelf -d src-tauri/target/release/tandem-desktop | sed -nE 's/.*\(NEEDED\).*\[(.+)\]/\1/p' | sort > "$RUNNER_TEMP/needed"
+          cat "$RUNNER_TEMP/needed"
+          grep -qx libc.so.6 "$RUNNER_TEMP/needed"
+          new=$(grep -vxFf <(sed -E '/^#/d; s/ .*//' scripts/smoke/linux-needed.txt) "$RUNNER_TEMP/needed" || true)
+          [ -z "$new" ] || { echo "::error::not in scripts/smoke/linux-needed.txt: ${new//$'\n'/, }"; exit 1; }
+
+      - name: Hand the .deb and .rpm to the job that tries them
+        if: matrix.platform == 'ubuntu-22.04'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-packages
+          path: |
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/rpm/*.rpm
+          if-no-files-found: error
+          retention-days: 3
+
       - name: The Windows installers and their update signatures were made
         if: matrix.platform == 'windows-latest'
         shell: bash
         run: ls -l src-tauri/target/release/bundle/nsis/*.exe.sig src-tauri/target/release/bundle/msi/*.msi.sig
+
+  # From the oldest distribution we support to the ones not out yet. 1.6.1 didn't
+  # start on Ubuntu 26.10 or Fedora 45, which no check had tried. A job of its own, so
+  # that a mirror that is down costs another try of this and not another build.
+  linux-distros:
+    needs: build
+    # Also when the Windows build failed, which says nothing about these packages.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    # Three rounds of four, each at most two tries of 15 minutes.
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-packages
+          path: linux-packages
+
+      - name: The .deb and .rpm install and load on every distribution
+        shell: bash
+        run: |
+          mkdir "$RUNNER_TEMP/packages"
+          cp linux-packages/{deb/*.deb,rpm/*.rpm} "$RUNNER_TEMP/packages/"
+          bash scripts/smoke/linux-distros.sh "$RUNNER_TEMP/packages" "$RUNNER_TEMP/distros"
+          errors=0
+          while read -r state mode image kind missing; do
+            case "$state $kind" in
+              "ok "*) ;;
+              "failed fixed") level=error; errors=1 ;;&
+              "failed moving") level=warning ;;&
+              "failed "*) echo "::$level::$image: the .$mode doesn't install and load ${missing:+(missing $missing)}" ;;
+              *) echo "::warning::$image: not checked (network or docker)" ;;
+            esac
+          done < "$RUNNER_TEMP/distros"
+          exit "$errors"
 
   # tests/scripts/mac-runners-wiring.test.ts holds this to the release's leg.
   intel-mac:

@@ -3,21 +3,17 @@ import type { EditCommand } from "../../context-menu/themed-menu.svelte";
 import { readWithPermission } from "./clipboard";
 
 /**
- * The themed editor menu's Undo, Redo, Cut, Copy, Paste and Select All (#1370).
- * The native items send the matching keystroke to the webview; a menu drawn by
- * the page does the same work here.
+ * The themed editor menu's Cut, Copy and Paste (#1370). The native
+ * items have the webview do it; a menu drawn by the page does the same work here.
  */
 
 /** Read-only leaves what doesn't change the text: the keys do nothing else there either. */
 export function canRunEditCommand(command: EditCommand, editor: Editor): boolean {
   if (editor.isDestroyed) return false;
-  if (command === "selectAll") return true;
   const { empty } = editor.state.selection;
   if (command === "copy") return !empty;
   return editor.isEditable && (command !== "cut" || !empty);
 }
-
-type HistoryCommands = { undo: () => boolean; redo: () => boolean };
 
 export async function runEditCommand(
   command: EditCommand,
@@ -26,18 +22,11 @@ export async function runEditCommand(
 ): Promise<void> {
   if (!canRunEditCommand(command, editor)) return;
   switch (command) {
-    case "undo":
-    case "redo":
-      (editor.commands as unknown as HistoryCommands)[command]();
-      return;
     case "cut":
     case "copy":
       // Raises the real cut/copy event, which ProseMirror and Tandem's own
       // serializers handle. It needs the click's activation, so no await first.
       document.execCommand(command);
-      return;
-    case "selectAll":
-      editor.commands.selectAll(); // selection-ok: user command
       return;
     case "paste":
       return paste(editor, onPasteBlocked);
