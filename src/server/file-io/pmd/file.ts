@@ -41,7 +41,7 @@ import {
   withSection,
 } from "./container.js";
 import { type FormAnswer, saveAnswers } from "./form-answers.js";
-import { openersAtTop, verifyWritten } from "./gate.js";
+import { openersAtTop, sameSections, verifyWritten } from "./gate.js";
 import { pushAll } from "./push-all.js";
 import { mergeBody, PmdSaveError, type SaveBodyResult } from "./save.js";
 import { textSignature } from "./signature.js";
@@ -610,10 +610,32 @@ function answersFor(
 }
 
 /**
+ * A save whose body is the file's own, to the byte. All there can be to write
+ * is a kept answer the file lacks: its version was restored, and the file has
+ * had the field without the answer since.
+ */
+function sameBody(
+  disk: { text: string; container: PmdContainer; body: string },
+  kept: readonly FormAnswer[] | undefined,
+  notices: PmdNotice[],
+): SavedPmd {
+  const unchanged = { text: disk.text, changed: false, notices, answers: NO_ANSWERS };
+  if (!kept?.length) return unchanged;
+  const bodies = { old: disk.body, new: disk.body };
+  const fitted = answersFor(disk.container, bodies, kept, notices);
+  if (fitted.answers.restored.length === 0) return unchanged;
+  const current = withoutStale(fitted.container);
+  pushAll(notices, current.notices);
+  const text = serializeContainer(current.container);
+  if (!sameSections(text, current.container)) throw new PmdSaveError();
+  return { text, changed: true, notices, answers: fitted.answers };
+}
+
+/**
  * `merge` is `saveBody` (`locate.ts`) for a save the user is waiting on, which
  * also finds the place a refusal is about. That can take seconds, so the live
  * pages view, which has no use for it, leaves it out. `kept` are form answers
- * earlier saves took out, to go back with their fields.
+ * earlier saves took out, or of a restored version, to go back with their fields.
  */
 export function savePmd(
   diskText: string,
@@ -632,7 +654,7 @@ export function savePmd(
     // a table closer put back.
     if (saved.rawClosed > 0) notices.push({ kind: "directive-closed", count: saved.rawClosed });
     pushAll(notices, lossNotices(saved));
-    return { text: diskText, changed: false, notices, answers: NO_ANSWERS };
+    return sameBody({ text: diskText, container, body: diskBody }, kept, notices);
   }
   const unwrapped = dropStrayClosers(
     dropOrphanClosers(splitBody(saved.body), diskBody, saved.lineMap),
@@ -650,7 +672,7 @@ export function savePmd(
   const bodies = { old: diskBody, new: closed.lines.join("\n") };
   if (bodies.new === diskBody) {
     pushAll(notices, lossNotices(saved));
-    return { text: diskText, changed: false, notices, answers: NO_ANSWERS };
+    return sameBody({ text: diskText, container, body: diskBody }, kept, notices);
   }
   pushAll(notices, lossNotices(saved));
   if (saved.reshaped || unwrapped.reshaped) notices.push({ kind: "reshaped" });
