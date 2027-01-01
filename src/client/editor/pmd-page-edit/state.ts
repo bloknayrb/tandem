@@ -613,6 +613,7 @@ const keysMemo = new WeakMap<
     doc: PmNode;
     paired: readonly PairedBlock[];
     collapsed: readonly (number | null)[];
+    applied: AppliedLayout;
     keys: ReturnType<typeof blockKeys>;
   }
 >();
@@ -626,12 +627,19 @@ function keysOf(
   paired: readonly PairedBlock[],
   flowing: ReadonlyMap<string, number | null>,
   collapsed: (number | null)[],
+  applied: AppliedLayout,
 ): ReturnType<typeof blockKeys> {
   const hit = keysMemo.get(flowing);
-  if (hit && hit.doc === doc && hit.paired === paired && hit.collapsed === collapsed)
+  if (
+    hit &&
+    hit.doc === doc &&
+    hit.paired === paired &&
+    hit.collapsed === collapsed &&
+    hit.applied === applied
+  )
     return hit.keys;
-  const keys = blockKeys(doc, paired, flowing, collapsed);
-  keysMemo.set(flowing, { doc, paired, collapsed, keys });
+  const keys = blockKeys(doc, paired, flowing, collapsed, applied);
+  keysMemo.set(flowing, { doc, paired, collapsed, applied, keys });
   return keys;
 }
 
@@ -644,8 +652,14 @@ function relaidDecos(
   spacers: Spacers,
 ): { decos: DecorationSet; pages: Set<number> } {
   const was = old.layout as PageEditApply;
-  const oldKeys = keysOf(doc, pairedBlocks(doc, was.applied), old.flowing, old.collapsed);
-  const newKeys = keysOf(doc, next.paired, next.flowing, next.collapsed);
+  const oldKeys = keysOf(
+    doc,
+    pairedBlocks(doc, was.applied),
+    old.flowing,
+    old.collapsed,
+    was.applied,
+  );
+  const newKeys = keysOf(doc, next.paired, next.flowing, next.collapsed, layout.applied);
   const changed = new Set<number>();
   const pages = new Set<number>();
   for (const [pos, k] of newKeys) {
@@ -693,8 +707,9 @@ function incremental(
     pairedBlocks(tr.before, layout.applied),
     old.flowing,
     old.collapsed,
+    layout.applied,
   );
-  const newKeys = keysOf(tr.doc, next.paired, next.flowing, next.collapsed);
+  const newKeys = keysOf(tr.doc, next.paired, next.flowing, next.collapsed, layout.applied);
   const changed = changedStarts(tr.doc, through, touchedRanges(through, steps), oldKeys, newKeys);
   const set = old.decos.map(through, tr.doc);
   if (composed !== undefined && stillMarked(set, tr.doc, composed)) changed.starts.delete(composed);

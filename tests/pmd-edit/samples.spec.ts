@@ -105,8 +105,12 @@ async function expectInPlace(page: import("@playwright/test").Page, marker: stri
   const where = JSON.stringify(p);
   expect(p!.left, where).toBeGreaterThanOrEqual(p!.bodyLeft - 2);
   expect(p!.right, where).toBeLessThanOrEqual(p!.width - p!.bodyLeft + 2);
-  // No nearer than the page's own lines come to each other.
-  expect(p!.top, where).toBeGreaterThanOrEqual(p!.prevBottom - Math.max(2, p!.overhang + 0.5));
+  // A block with the page's face and pitch (`-t`) comes no nearer than the
+  // page's own lines come to each other; any other within 2 px, as before.
+  const paged = /(^| )pmd-pe-x\d+-t( |$)/.test(p!.classes);
+  expect(p!.top, where).toBeGreaterThanOrEqual(
+    p!.prevBottom - (paged ? Math.max(2, p!.overhang + 0.5) : 2),
+  );
   return p!;
 }
 

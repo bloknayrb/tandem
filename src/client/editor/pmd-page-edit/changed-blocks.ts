@@ -15,7 +15,7 @@
 
 import type { Node as PmNode } from "@tiptap/pm/model";
 import type { Mapping, Step } from "@tiptap/pm/transform";
-import type { PairedBlock } from "./layout-decorations.js";
+import { type AppliedLayout, leadOf, type PairedBlock } from "./layout-decorations.js";
 import { kindOf } from "./page-sheet.js";
 
 /** A top-level block's decoration state and the pages it lies on. */
@@ -41,6 +41,7 @@ export function blockKeys(
   paired: readonly PairedBlock[],
   flowing: ReadonlyMap<string, number | null>,
   collapsed: readonly (number | null)[],
+  applied: AppliedLayout,
 ): Map<number, BlockKey> {
   const keys = new Map<number, string>();
   const kinds = new Map<number, string>();
@@ -62,7 +63,7 @@ export function blockKeys(
   }
   for (const [prefix, pos] of flowing) if (!placed.has(prefix)) add(pos, `f${prefix};`);
   for (const pos of collapsed) add(pos, "c;");
-  keyColumns(keys, kinds);
+  keyColumns(keys, kinds, unledStarts(flowing, placed, applied));
   const out = new Map<number, BlockKey>();
   const pending: number[] = [];
   let last: number | null = null;
@@ -82,18 +83,44 @@ export function blockKeys(
 }
 
 /**
+ * The starts of flowing blocks none of whose prefixes places them (`leadOf`
+ * null): `layoutSpecs` takes no column from them, and may build them free
+ * with the one before.
+ */
+function unledStarts(
+  flowing: ReadonlyMap<string, number | null>,
+  placed: ReadonlySet<string>,
+  applied: AppliedLayout,
+): Set<number> {
+  const flowsAt = new Map<number, string[]>();
+  for (const [prefix, pos] of flowing)
+    if (!placed.has(prefix) && pos !== null)
+      flowsAt.set(pos, [...(flowsAt.get(pos) ?? []), prefix]);
+  const out = new Set<number>();
+  for (const [pos, prefixes] of flowsAt) if (leadOf(applied, prefixes) === null) out.add(pos);
+  return out;
+}
+
+/**
  * A free block's column comes from the drawn block before it (`layoutSpecs`):
  * its key names that block's, so it is built again when that one changes.
  */
-function keyColumns(keys: Map<number, string>, kinds: ReadonlyMap<number, string>): void {
+function keyColumns(
+  keys: Map<number, string>,
+  kinds: ReadonlyMap<number, string>,
+  unled: ReadonlySet<number>,
+): void {
   let source = "";
   let kind = "";
   for (const [pos, key] of keys) {
+    const paired = key.startsWith("p");
     // Whether it is of that block's kind too: it takes the face only then (`textClass`).
-    if (key === "")
-      keys.set(pos, source === "" ? "" : `r${source};${kinds.get(pos) === kind ? "k;" : ""}`);
+    const column = source === "" ? "" : `r${source};${kinds.get(pos) === kind ? "k;" : ""}`;
+    if (key === "") keys.set(pos, column);
+    // Keyed by the column before too, since it may be built free with it.
+    else if (!paired && unled.has(pos)) keys.set(pos, key + column);
     // Paired wins over a stale collapsed start, as in `layoutSpecs`.
-    else if (key.startsWith("p") || !key.includes("c;")) {
+    else if (paired || !key.includes("c;")) {
       source = key;
       kind = kinds.get(pos) ?? "";
     }
