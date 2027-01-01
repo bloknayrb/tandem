@@ -90,10 +90,14 @@ function plainRun(run: { node: Text | Link; value: string }[]): (Text | Link)[] 
 /**
  * `escaped`, text on its way to the file, without the backslashes that keep an
  * address in a `[[name]]` from being one: `plainNames` sees to that when the file is
- * read again, and to a note app they are part of the name. `restore` puts a
- * formula back in a label.
+ * read again, and to a note app they are part of the name. Not where the label would
+ * then be a defined one, and its inner brackets a link. `restore` puts a formula back.
  */
-export function freeNames(escaped: string, restore: (label: string) => string): string {
+export function freeNames(
+  escaped: string,
+  restore: (label: string) => string,
+  isDefined: (label: string) => boolean,
+): string {
   if (!escaped.includes("[[")) return escaped;
   // A pair at a time: in `\\.` the backslash is text, and `\[[` opens no name.
   return escaped.replace(
@@ -106,7 +110,7 @@ export function freeNames(escaped: string, restore: (label: string) => string): 
       const kept = freed.replace(/\S+/g, (word) =>
         /\\[^|]|&/.test(word) ? word.replace(/www(?=\.)|(?:mailto|xmpp)(?=:)/gi, "$&\\") : word,
       );
-      return `[[${kept}]]`;
+      return isDefined(kept) ? match : `[[${kept}]]`;
     },
   );
 }
@@ -132,8 +136,11 @@ export function looseAddress(node: Link, parent?: Parents): "bare" | "full" | un
   const siblings: readonly Nodes[] = parent?.children ?? [];
   const at = siblings.indexOf(node);
   const alone =
-    !/[-.\w+/@]$/.test(textOf(siblings[at - 1])) && !/^\.?[-\w@]/.test(textOf(siblings[at + 1]));
+    !/(?:[-.\w+/@]|(?:mailto|xmpp):)$/i.test(textOf(siblings[at - 1])) &&
+    !/^\.?[-\w@]/.test(textOf(siblings[at + 1]));
   return GFM_EMAIL.test(value) && alone ? "bare" : "full";
 }
 
-const textOf = (node: Nodes | undefined): string => (node?.type === "text" ? node.value : "");
+/** What a text, or an address that may be written bare too, puts beside it. */
+const textOf = (node: Nodes | undefined): string =>
+  node?.type === "text" ? node.value : ((node && bareAddress(node)) ?? "");

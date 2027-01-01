@@ -70,6 +70,8 @@ describe("a save leaves the file as it is", () => {
       "a web address with a bar in a cell",
       cell(S`[https://b.example/?q=a\|b](https://b.example/?q=a\|b)`),
     ],
+    ["tildes around an odd address", `${S`x\~a@b.ex_c y\~ z`}\n`],
+    ["an odd address after a colon", "Mail:bob@example.com_x\n"],
     ["a name in capitals", "[[WWW. & notes]] and [[WWW.example.com & b]]\n"],
     ["a formula beside its own stand-in", '![$x$](p.png "\u28ff0\u28ff \u28ff1\u28ff") b\n'],
     ["tildes with nothing to strike", "~5 to ~6, ~4500–~5000, ~/x and a ~\n"],
@@ -149,22 +151,44 @@ it.each([
   expect(saveMarkdown(open(saved))).toBe(saved);
 });
 
+it("two odd addresses side by side stay two links", () => {
+  const doc = new Y.Doc();
+  const paragraph = new Y.XmlElement("paragraph");
+  const text = new Y.XmlText();
+  doc.getXmlFragment("default").insert(0, [paragraph]);
+  paragraph.insert(0, [text]);
+  text.insert(0, "a@b.ex_c", { link: { href: "mailto:a@b.ex_c" } });
+  text.insert(8, "d@e.ex_f", { link: { href: "mailto:d@e.ex_f" } });
+  expect(content(open(saveMarkdown(doc)))).toBe(content(doc));
+});
+
+it("an odd address after an escaped mailto: does not take it in", () => {
+  expect(save(`${S`mailto\:a@b.ex_c`}\n`)).toContain("[a@b.ex_c](mailto:a@b.ex_c)");
+});
+
+it("a name that is a defined label does not become a link", () => {
+  const source = S`\[\[a@b.example]]`;
+  const doc = open(`${source}\n\n[a@b.example]: /u\n`);
+  const again = open(saveMarkdown(doc));
+  expect(content(again)).toBe(content(doc));
+});
+
 it("a label before a link written in full stays text", () => {
   const source = `${S`\[x][a_@b.ex_c](mailto:a_@b.ex_c)`}\n\n[a_@b.ex_c]: /u\n`;
   expect(save(source)).toBe(source);
 });
 
 it("an older version's reading still has what it wrote", () => {
-  const source = "x[^1]\n\n[^1]: [[a@b.example]] [[N]][^1]\n";
+  const source = "x[^1]\n\n[^1]: [[a@b.example]] [[N]][^1] *see \\[N]*[^1] *or [[N]]*[^1]\n";
   const reading = (as: Writer): string => {
     const doc = new Y.Doc();
     loadMarkdownTree(doc, source, mdParser.parse(source), { as });
     return content(doc);
   };
   expect(reading("1.6.1")).toContain(
-    "[^1]: \\[\\[&lt;a@b.example>]] \\[[N]][^1]".replace("&lt;", "<"),
+    "[^1]: \\[\\[<a@b.example>]] \\[[N]][^1] *see [N]*[^1] *or [[N]]*[^1]",
   );
-  expect(reading("now")).toContain("[^1]: [[a@b.example]] [[N]][^1]");
+  expect(reading("now")).toContain("[^1]: [[a@b.example]] [[N]][^1] *see [N]*[^1] *or [[N]]*[^1]");
 });
 
 describe("random names", () => {

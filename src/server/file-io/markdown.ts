@@ -450,10 +450,9 @@ const mdStringifier = unified()
             return isDefined(source) || isDefined(source.replaceAll("\\|", "|"));
           };
           s = freeDoubleBrackets(s, node, state, info, activeNoise, defined, !isNow());
+          // 8. `[[logo@2x.png]]`: `bracket-names.ts`.
+          if (isNow()) s = freeNames(s, math.restore, defined);
         }
-
-        // 8. `[[logo@2x.png]]`: `bracket-names.ts`.
-        if (isNow()) s = freeNames(s, math.restore);
 
         return math.restore(s);
       },

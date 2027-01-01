@@ -1,6 +1,7 @@
-import type { Nodes, Root } from "mdast";
+import type { Nodes, Parents, Root } from "mdast";
 import type { Info, State, Unsafe } from "mdast-util-to-markdown";
 import { visit } from "unist-util-visit";
+import { looseAddress } from "./bracket-names.js";
 
 /**
  * Backslashes `mdast-util-to-markdown` adds that change nothing: `Alt+\[`,
@@ -22,8 +23,9 @@ interface TextFacts {
    * raw source. The library's `info.after` says `<` for every raw node, `[a]` too.
    */
   next: string;
-  /** A footnote mark (`[^1]`) stands right before it. */
+  /** A footnote mark (`[^1]`) stands right before it, or right after. */
   afterMark: boolean;
+  beforeMark: boolean;
   /** `_` runs in the whole block that could open or close emphasis. */
   underscores: number;
   /** The same for `*`, those that emphasis and strong are written with included. */
@@ -86,19 +88,21 @@ export function noiseContext(tree: Root, whole: boolean): NoiseContext {
 
 function addBlockFacts(block: Nodes, itemStarts: Set<Nodes>, facts: Map<Nodes, TextFacts>): void {
   const leaves: { node: Nodes; value: string; inLink: boolean; mail?: boolean }[] = [];
+  /** An address written as typed, with no mark between it and the text beside it. */
+  const bare = new Set<Nodes | undefined>();
   let marks = 0;
-  const walk = (node: Nodes, inLink: boolean): void => {
+  const walk = (node: Nodes, inLink: boolean, parent?: Parents): void => {
     if (node.type === "emphasis" || node.type === "strong") marks++;
     if (node.type === "link" && node.url.startsWith("mailto:")) {
+      if (looseAddress(node, parent) === "bare") bare.add(node).add(node.children[0]);
       leaves.push({ node, value: "", inLink, mail: true });
     }
     if ("children" in node) {
-      for (const child of node.children) walk(child, inLink || node.type === "link");
+      for (const child of node.children) walk(child, inLink || node.type === "link", node);
     } else if (node.type === "text" || node.type === "html") {
       leaves.push({ node, value: node.value, inLink });
     } else {
-      // Only the start of a footnote's mark: its brackets pair up.
-      leaves.push({ node, value: node.type === "footnoteReference" ? "[^" : "", inLink });
+      leaves.push({ node, value: "", inLink });
     }
   };
   walk(block, false);
@@ -107,7 +111,13 @@ function addBlockFacts(block: Nodes, itemStarts: Set<Nodes>, facts: Map<Nodes, T
   const all = leaves.map((l) => l.value).join("\0");
   const underscores = count(all, /(?<!\w)_+|(?<=[^\W_])_+(?!\w)/g);
   const asterisks = count(all, /\*+/g) + marks;
-  const strikes = singleTildesPair(all);
+  const strikes = singleTildesPair(
+    leaves
+      .map(({ node, value }, i) =>
+        i === 0 || bare.has(node) || bare.has(leaves[i - 1].node) ? value : `\0${value}`,
+      )
+      .join(""),
+  );
   let closesLater = false;
   let linksLater = false;
   let next = "";
@@ -122,6 +132,7 @@ function addBlockFacts(block: Nodes, itemStarts: Set<Nodes>, facts: Map<Nodes, T
         linksLater,
         next: next.slice(0, 2),
         afterMark: isFootnoteMark(leaves[i - 1]?.node),
+        beforeMark: isFootnoteMark(leaves[i + 1]?.node),
         underscores,
         asterisks,
         strikes,
@@ -272,10 +283,10 @@ export function freeDoubleBrackets(
   asIn161: boolean,
 ): string {
   if (!s.includes("\\[") || state.stack.includes("label")) return s;
-  const { next = "", afterMark = false } = context.facts.get(node) ?? {};
+  const { next = "", afterMark = false, beforeMark = false } = context.facts.get(node) ?? {};
   const takesLabel = asIn161
     ? /[([]/.test(info.after.slice(0, 1) + next.slice(0, 1))
-    : !next.startsWith("[^") && (/^[([]/.test(info.after) || /^(?:\(|\[(?!\[))/.test(next));
+    : !beforeMark && (/^[([]/.test(info.after) || /^(?:\(|\[(?!\[))/.test(next));
   const pairs = asIn161 ? DOUBLE_BRACKETS_161 : DOUBLE_BRACKETS;
   // A pair at a time, so that `C:\\[[a]]` keeps the backslash that is text.
   return s.replace(pairs, (match, label: string | undefined, at: number) => {
