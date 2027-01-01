@@ -43,7 +43,7 @@ function trimSpaceTab(s: string): string {
 }
 
 /** One `name: value` line, or null for a line that is not one. */
-function readEntry(line: string): [string, string] | null {
+export function readEntry(line: string): [string, string] | null {
   const colon = line.indexOf(":");
   if (colon < 1) return null;
   const name = line.slice(0, colon);

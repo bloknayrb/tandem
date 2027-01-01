@@ -48,6 +48,7 @@ import {
   fontSourceOf,
   rebuildFonts,
 } from "./pmd/font-assets.js";
+import type { FormAnswer } from "./pmd/form-answers.js";
 import {
   PmdEngineError,
   PmdLayout,
@@ -85,6 +86,7 @@ export type PagesRequest =
       /** The file on disk, and the editor's tree, as a save would merge them. */
       diskText: string;
       editedJson: string;
+      kept?: readonly FormAnswer[];
       /** Appended to the text's hash to make its key (the module's own hash). */
       moduleTag: string;
       maxComments: number;
@@ -124,6 +126,7 @@ export type PagesRequest =
       module: WasmModule;
       diskText: string;
       editedJson: string;
+      kept?: readonly FormAnswer[];
       maxComments: number;
       maxBytes: number;
     }
@@ -613,7 +616,7 @@ function pageOf(entry: Kept, index: number): PageHits {
 function merge(
   message: Pick<
     Extract<PagesRequest, { kind: "live" }>,
-    "diskText" | "editedJson" | "maxComments" | "maxBytes"
+    "diskText" | "editedJson" | "kept" | "maxComments" | "maxBytes"
   >,
 ): { text: string; reshaped: boolean } | PagesFailure {
   // The same cap the save job checks first (`md-parse-worker.ts`, `pmdSave`):
@@ -626,7 +629,12 @@ function merge(
   }
   let saved: ReturnType<typeof savePmd>;
   try {
-    saved = savePmd(message.diskText, JSON.parse(message.editedJson) as Root);
+    saved = savePmd(
+      message.diskText,
+      JSON.parse(message.editedJson) as Root,
+      undefined,
+      message.kept,
+    );
   } catch (err) {
     // Every refusal a save can give means the same here: there is no text to
     // lay out until the edits change.

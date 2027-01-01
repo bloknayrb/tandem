@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Pick the Console theme's colors in the Tandem menu.** While Console is on, Classic and Slate are listed right under the color schemes. The choice in **Settings → Appearance** is still there.
 
+### Changed
+
+- **"Start typing…" shows only in a blank document.** It appeared on every empty line you put the cursor on. Now it is only on the first line of a blank file or scratchpad.
+
 ### Fixed
 
 - **A `.pmd` comment stays on its words after lines are added above it in another program.** The file keeps a comment's place as a line number, so after an outside edit added or removed lines above it, the comment landed on a different paragraph, with no word of warning. Now, when the paragraph at that line doesn't hold the quoted words and exactly one other place does, the comment goes there, and the next save that changes the file writes its new place into it. A comment you already have in the margin stays where it is until that save, then moves there too, so the margin and the file agree.
@@ -20,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The Solo and Tandem switch is square on both sides in the Console theme.** The side that was off had a rounded end.
 - **The Console frame's edge runs straight into its curve.** With Windows display scaling or a zoom other than 100%, the block above the outline could stick out by one pixel.
 - **Comment cards no longer glow in the Console theme.** The card's frame brightens under the mouse instead, and a selected card has a flat ring.
+- **Deleting a box or a form field from a `.pmd` no longer leaves a file with no pages.** Deleting only the first line of a box (`::: note`) left its closing `:::` behind, and deleting a form field left its answer behind. Either one saved without a word and the file then showed no pages. Save now takes out the closing line, or the answer, and says so. To bring an answer back, put its field back, with undo for example, and save again; a copy of the file from before is kept in Version history too.
 
 ## [1.6.0] - 2026-12-31
 
