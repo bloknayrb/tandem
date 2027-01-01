@@ -101,6 +101,12 @@ describe("unsaved edits from before spec 73abfee", () => {
     expect(savePmd(file("See :a[b]{a=b'c} x"), edited).text).toBe(file("See it :a[b]{a=b'c} now"));
   });
 
+  it("write such a run as the file has it, not as it read as text", () => {
+    const edited = held([para(text("See it "), raw(":a[b]"), text("{t='it's'} now"))]);
+    const back = savePmd(file("See :a[b]{t='it\\'s'} x"), edited).text;
+    expect(back).toBe(file("See it :a[b]{t='it\\'s'} now"));
+  });
+
   it("lose no edit that only adds a mark", () => {
     const strong = { type: "strong", children: [text("Text one.")] };
     const edited = held([para(text(":::note\n"), strong as never), raw(":::")]);

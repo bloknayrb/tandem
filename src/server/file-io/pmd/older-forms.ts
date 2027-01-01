@@ -267,15 +267,15 @@ function withRuns(value: string, runs: Runs): PhrasingContent[] {
   return out;
 }
 
-/** The run of the file that `raw` and the start of the text after it are. */
-function longerRun(raw: string, text: string, runs: Runs): string | undefined {
+/** The run of the file that `raw` and the start of the text after it are, as an entry of `runs`. */
+function longerRun(raw: string, text: string, runs: Runs): [string, string] | undefined {
   const tried = runs.get(raw.slice(0, START))?.slice(0, MAX_TRIED);
   return tried?.find(
     ([whole]) =>
       whole.length > raw.length &&
       whole.startsWith(raw) &&
       text.startsWith(whole.slice(raw.length)),
-  )?.[0];
+  );
 }
 
 function editedBlock<T extends Nodes>(node: T, runs: Runs, inCell = false): T {
@@ -292,8 +292,8 @@ function editedBlock<T extends Nodes>(node: T, runs: Runs, inCell = false): T {
       const value = cell ? pipesPlain(c.value) : c.value;
       const next = node.children[k + 1];
       const longer = next?.type === "text" ? longerRun(value, next.value, runs) : undefined;
-      if (longer) taken = longer.length - value.length;
-      children.push({ ...c, value: longer ?? value });
+      if (longer) taken = longer[0].length - value.length;
+      children.push({ ...c, value: longer?.[1] ?? value });
     } else children.push(editedBlock(c, runs, cell));
   });
   return { ...node, children };

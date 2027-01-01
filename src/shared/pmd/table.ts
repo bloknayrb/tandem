@@ -129,17 +129,20 @@ function delimiterOf(rows: Row[]): number {
 
 /**
  * The index of the first header row in a run of a paragraph's lines, or -1 when
- * it holds no table: the row straight above the first delimiter row that has
+ * it holds no table, and the index of its delimiter row: the row straight above the first delimiter row that has
  * one, or higher, at the rows above that one that have a pipe at each end and
  * as many cells. A line indented by four columns or more, `deep`, can be a
  * header row there, and is no delimiter row.
  */
-export function headerStart(lines: { text: string; deep: boolean }[]): number {
+export function headerStart(lines: { text: string; deep: boolean }[]): {
+  start: number;
+  delimiter: number;
+} {
   const rows = lines.map((l) => splitRow(l.text));
-  const d = rows.findIndex((r, k) => k > 0 && !lines[k].deep && isHeaderOf(rows[k - 1], r));
-  let h = d - 1;
-  while (h > 0 && isUpperHeader(rows[h - 1], rows[d].cells.length)) h--;
-  return Math.max(h, -1);
+  const delimiter = rows.findIndex((r, k) => k > 0 && !lines[k].deep && isHeaderOf(rows[k - 1], r));
+  let start = Math.max(delimiter - 1, -1);
+  while (start > 0 && isUpperHeader(rows[start - 1], rows[delimiter].cells.length)) start--;
+  return { start, delimiter };
 }
 
 /**

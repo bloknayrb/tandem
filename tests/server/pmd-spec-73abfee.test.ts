@@ -80,6 +80,12 @@ describe("what a text reads as", () => {
       "table(tableRow(tableCell(a)|tableCell(b)); tableRow(tableCell(inlineCode())|tableCell(e)))",
     ],
     ["| a | b |\n|---|---|\n| c\\\\| d |", "‹| a | b |\n|---|---|\n| c\\\\| d |›"],
+    // SPEC 3.1, a header row may be indented by four columns; a later row may not.
+    [
+      "| x | y |\n    | a | b |\n|---|---|\n| 1 | 2 |",
+      "‹| x | y |\n    | a | b |\n|---|---|\n| 1 | 2 |›",
+    ],
+    ["| a |\n|---|\n    | b |", "table(tableRow(tableCell(a))) / code()"],
     // SPEC 3.2, a letter before the colon.
     ["é:a[b]", "é:a[b]"],
     ["_:a[b]", "_|‹:a[b]›"],

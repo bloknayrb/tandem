@@ -136,8 +136,8 @@ interface State {
   chain: PCont[];
   issues: Issue[];
   lines: string[];
-  /** Per container: does a table start at this line index? */
-  tables: WeakMap<PCont, Map<number, boolean>>;
+  /** Per container: for a line index, 0 if no table starts there, else its delimiter row's. */
+  tables: WeakMap<PCont, Map<number, number>>;
 }
 
 function deepest(st: State): PCont {
@@ -284,29 +284,24 @@ function viewsOf(st: State, v0: Line, idx: number): Line[] {
 /**
  * Does a table start at line `i` in container `c` (the chain up to it)? Line `i`
  * may read like a block alone (`2. a | b` under a paragraph: GFM takes a paragraph's
- * last line as a header); the lines after it hold a pipe and start no block. A table at its
- * first delimiter row that has a row with as many cells straight above it;
- * the table starts at that row, or higher at the rows above it that start and
- * end with a pipe and have as many cells (its header rows), and what is above
- * them is a paragraph (SPEC 3.1). A delimiter row with no such row above is
- * text. A lazy line is never in the run. A run is scanned once per container.
+ * last line as a header); the lines after it hold a pipe and start no block. The first
+ * delimiter row that has a row with as many cells straight above it makes the table,
+ * which starts at that row, or higher at the rows above it that start and end with a
+ * pipe and have as many cells (its header rows). What is above them is a paragraph
+ * (SPEC 3.1). A lazy line is never in the run. A run is scanned once per container.
  */
 function tableStartsAt(st: State, upTo: number, i: number, first: string): boolean {
   const c = st.chain[upTo];
-  let memo = st.tables.get(c);
-  if (!memo) {
-    memo = new Map();
-    st.tables.set(c, memo);
-  }
-  const known = memo.get(i);
-  if (known !== undefined) return known;
+  const memo = st.tables.get(c) ?? new Map<number, number>();
+  st.tables.set(c, memo);
+  if (memo.has(i)) return memo.get(i) !== 0;
   const texts = [{ text: first, deep: false }, ...rowRun(st, upTo, i)];
-  const start = headerStart(texts);
+  const { start, delimiter } = headerStart(texts);
   // Lines before the table's first header row start none. The table takes
   // the lines after it as rows, so none of them is asked again.
-  for (let k = 0; k < texts.length && k <= start; k++) memo.set(i + k, k === start);
-  if (start === -1) for (let k = 0; k < texts.length; k++) memo.set(i + k, false);
-  return memo.get(i) as boolean;
+  const asked = start === -1 ? texts.length : start + 1;
+  for (let k = 0; k < asked; k++) memo.set(i + k, k === start ? i + delimiter : 0);
+  return start === 0;
 }
 
 /** The lines after `i` in container `upTo` that could be rows above or at a delimiter row. */
@@ -339,6 +334,10 @@ interface Ctx {
   /** Index of the body line. */
   i: number;
 }
+
+/** The line index of the delimiter row of the table in `tip`. */
+const delimiterLine = (ctx: Ctx, tip: PLeaf): number =>
+  ctx.st.tables.get(cont(ctx))?.get(tip.lines[0].abs - 1) ?? 0;
 
 function startsTable(ctx: Ctx, t: string): boolean {
   return t.includes("|") && tableStartsAt(ctx.st, ctx.at, ctx.i, t);
@@ -692,7 +691,8 @@ function feedTip(ctx: Ctx, tip: PLeaf): boolean {
       closeLeaf(ctx.st, tip);
       return false;
     case "table":
-      if (!endsTable(v)) {
+      // A header row after the first can be indented as far as it likes.
+      if (ctx.i <= delimiterLine(ctx, tip) || !endsTable(v)) {
         noteBadDirective(ctx.st, v);
         tip.lines.push(v);
         return true;

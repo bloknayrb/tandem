@@ -79,14 +79,20 @@ describe("definitions (SPEC 3.1)", () => {
   });
 
   it("folds case and inner space, as commonmark.js does (ẞ is SS)", () => {
-    expect(normalizeLabel("[The  Spec]")).toBe(normalizeLabel("[the\nspec]"));
-    expect(normalizeLabel("[ẞ]")).toBe(normalizeLabel("[SS]"));
+    expect(normalizeLabel("The  Spec")).toBe(normalizeLabel("the\nspec"));
+    expect(normalizeLabel(" \tThe Spec\n")).toBe(normalizeLabel("the spec"));
+    expect(normalizeLabel("The Spec")).not.toBe(normalizeLabel("TheSpec"));
+    expect(normalizeLabel("ẞ")).toBe(normalizeLabel("SS"));
   });
 
   it("takes a name of 999 characters but not 1000", () => {
     const n999 = "a".repeat(999);
     expect(parseDefinitions(`[${n999}]: /u`).lines).toBe(1);
     expect(parseDefinitions(`[${n999}a]: /u`).lines).toBe(0);
+  });
+
+  it("finds a name by a bracket's own text of any length, as commonmark.js does", () => {
+    expect(refRun(`[a${" ".repeat(1200)}b]\n\n[a b]: /u`)?.url).toBe("/u");
   });
 
   it("does not end a paragraph", () => {
