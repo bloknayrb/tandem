@@ -79,6 +79,15 @@ describe("blockRemap across one changed range (Windows fault 1)", () => {
     expect(blockRemap(a, doc("<p>a</p><p>xxyy</p><p>bbq</p><p>c</p>"))(starts(a)[1])).toBeNull();
   });
 
+  it("keeps the first block's start when one undo takes out two Enters", () => {
+    // PR 3025 review 5, finding 2: Enter before " def" and before " ghi".
+    const a = doc("<p>top</p><p>abc</p><p> def</p><p> ghi</p><p>end</p>");
+    const b = doc("<p>top</p><p>abc def ghi</p><p>end</p>");
+    const pa = starts(a);
+    const pb = starts(b);
+    expect(pa.map(blockRemap(a, b))).toEqual([pb[0], pb[1], null, null, pb[2]]);
+  });
+
   it("keeps it too when the undo also takes out the text typed before the Enter", () => {
     // One undo step: " zqx", Enter and "nqv" were typed together.
     const a = doc("<p>top</p><p>Revenue grew zqx</p><p>nqv query is here</p><p>end</p>");
