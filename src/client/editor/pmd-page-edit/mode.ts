@@ -31,6 +31,12 @@ const MAX_BUSY = 20;
  * names (not-live also for unmerged, no-pages for "pages 0"), so the Pages
  * view's kept answer and the mode agree; the mode test pins it.
  */
+/** The transient refusals waited out only while a layout of the run is on screen. */
+const ONCE_SHOWN: ReadonlySet<Extract<ApplyResult, { kind: "refused" }>["reason"]> = new Set([
+  "not-live",
+  "no-hits",
+]);
+
 const TRANSIENT: ReadonlySet<Extract<ApplyResult, { kind: "refused" }>["reason"]> = new Set([
   "stale",
   "not-live",
@@ -197,6 +203,8 @@ export function startPageEdit(
   let running: Promise<void> | null = null;
   let again = false;
   let staleRuns = 0;
+  /** A layout of this run is on screen: only then is a passing state waited out. */
+  let onScreen = false;
   let busyRuns = 0;
   let lastStale = false;
   /** Per page, its drawing's failed loads in a row, across layouts. */
@@ -265,7 +273,7 @@ export function startPageEdit(
   const onPageTrouble = (kind: PageTrouble, n: number, instance: number) => {
     const shown = pmdPageEditKey.getState(editor.state)?.layout?.underlay?.images.instance;
     if (!live || shown !== instance) return;
-    if (kind === "conflict") return endSoon({ kind: "refused", reason: "not-live" });
+    if (kind === "conflict") return endSoon({ kind: "refused", reason: "conflict" });
     // Rule 4's picture case: laying the same text out again gives the same page.
     if (kind === "refused") return endSoon({ kind: "failed" });
     if (kind === "transient") {
@@ -333,7 +341,10 @@ export function startPageEdit(
         else if (res.kind === "busy" && live && ++busyRuns <= MAX_BUSY) onUpdate();
         else if (res.kind === "busy" && live) end({ kind: "refused", reason: "stale" });
         if (res.kind !== "busy") busyRuns = 0;
-        if (res.kind === "applied") staleRuns = 0;
+        if (res.kind === "applied") {
+          staleRuns = 0;
+          onScreen = true;
+        }
         lastStale = res.kind === "refused" && res.reason === "stale";
       })
       .catch(() => end({ kind: "failed" }))
@@ -347,7 +358,10 @@ export function startPageEdit(
       });
   };
   function onRefused(reason: Extract<ApplyResult, { kind: "refused" }>["reason"]): void {
-    if (TRANSIENT.has(reason) && ++staleRuns <= MAX_STALE) onUpdate();
+    // Before any layout is on screen, a state the Pages view waits out ends the
+    // mode at once: there is nothing to keep editing on meanwhile.
+    const waits = TRANSIENT.has(reason) && (onScreen || !ONCE_SHOWN.has(reason));
+    if (waits && ++staleRuns <= MAX_STALE) onUpdate();
     // A server too busy to send drawings is not a page that can't be drawn.
     else if (reason === "pages-busy") end({ kind: "pages-unavailable" });
     else end({ kind: "refused", reason });

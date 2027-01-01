@@ -104,6 +104,7 @@ export function editEndNote(why: EditEnd): string {
 function refusalNote(reason: Refusal): string {
   switch (reason) {
     case "not-live":
+    case "conflict":
       return NOT_LIVE_NOTE;
     case "not-offered":
       return NOT_AVAILABLE_NOTE;
@@ -115,14 +116,14 @@ function refusalNote(reason: Refusal): string {
       return "This document has too many words for editing on the page.";
     case "faces-refused":
       return FACES_NOTE;
-    // The pages couldn't be fetched, or the server was too busy to draw them.
+    // The pages couldn't be fetched, the server stayed behind, or it was too busy to draw them.
     case "no-pages":
+    case "behind":
     case "pages-busy":
       return PAGES_UNAVAILABLE_NOTE;
     // Fonts that kept failing to load, a layout that kept changing under it,
     // or drawings that did not match: the page can't be drawn exactly now.
     case "faces":
-    case "behind":
     case "runs":
     case "underlay":
     case "not-exact":
