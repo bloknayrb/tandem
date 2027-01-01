@@ -215,6 +215,7 @@ export async function applyPageLayout(
   const fetchedDoc = editor.state.doc;
   const pages = await livePages(documentId, ydoc, alive, engine);
   if (typeof pages === "string") return refuse(pages);
+  const flagged = conflicted(ydoc);
   const sized = pageCountReason(pages);
   if (sized) return refuse(sized);
   const faceSet = await loadFaces(documentId, pages.key, alive);
@@ -254,6 +255,7 @@ export async function applyPageLayout(
     before,
     faceSet.set,
     alive,
+    flagged,
   );
   if (reason) {
     images.destroy();
@@ -487,11 +489,15 @@ function stillGood(
   before: readonly { ordinal: number }[],
   faceSet: string,
   alive: () => boolean,
+  /** The flag as it stood when the server's answer was taken. */
+  flagged: boolean,
 ): Reason | null {
   if (!alive() || editor.isDestroyed || !editor.state.doc.eq(fetchedDoc)) return "stale";
   // A conflict flagged while the drawings loaded: no layout under it (rule 1).
   // Asked again, the server's answer then says no hits, and the mode ends.
-  if (conflicted(ydoc)) return "stale";
+  // A flag already set when the server answered with hits is its removal not
+  // yet synced: the hits outrank it, as in `livePages` (PR 3005 review 8).
+  if (conflicted(ydoc) && !flagged) return "stale";
   // The drawings were stripped of exactly the blocks paired before they
   // loaded. An edit meanwhile that pairs another (still drawn) or unpairs one
   // (drawn by neither layer, and collapsed at dispatch) makes them wrong.

@@ -205,6 +205,8 @@ export function startPageEdit(
   let timer: ReturnType<typeof setTimeout> | null = null;
   let running: Promise<void> | null = null;
   let again = false;
+  /** The layout asked for behind a running one is not to wait for the quiet time. */
+  let urgent = false;
   let staleRuns = 0;
   /** A layout of this run is on screen: only then is a passing state waited out. */
   let onScreen = false;
@@ -226,8 +228,13 @@ export function startPageEdit(
   // Only the conflict flag: a save's dirty and saved-at writes are no reason.
   // At once, not after the quiet time, which a person typing keeps pushing back.
   const meta = ydoc.getMap(Y_MAP_DOCUMENT_META);
+  // A flag set is acted on at once, even behind a running layout whose refusal
+  // would arm the quiet time (PR 3005 review 8); a flag cleared waits for it.
   const onMeta = (event: Y.YMapEvent<unknown>) => {
-    if (event.keysChanged.has(Y_MAP_EXTERNAL_CONFLICT)) apply();
+    if (!event.keysChanged.has(Y_MAP_EXTERNAL_CONFLICT)) return;
+    if (!meta.get(Y_MAP_EXTERNAL_CONFLICT)) return onUpdate();
+    urgent = true;
+    apply();
   };
   const end = (why: EditEnd | null) => {
     if (!live) return;
@@ -366,10 +373,13 @@ export function startPageEdit(
       .catch(() => end({ kind: "failed" }))
       .finally(() => {
         running = null;
+        const now = urgent;
+        urgent = false;
         if (again && live) {
           again = false;
-          // A quiet-time layout pending (the person is typing) is the next one.
-          if (!timer) apply();
+          // A quiet-time layout pending (the person is typing) is the next
+          // one, unless a conflict flag asked for one at once.
+          if (now || !timer) apply();
         }
       });
   };

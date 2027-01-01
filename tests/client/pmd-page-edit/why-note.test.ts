@@ -43,7 +43,8 @@ describe("editWhyNote", () => {
       [{ ...base, live: false }, "msedge", 1, NOT_LIVE_NOTE],
       [{ ...base, live: false, unmerged: true }, "msedge", 1, CONFLICT_NOTE],
       [{ ...base, hits: false }, "msedge", 1, NO_HITS_NOTE],
-      [{ ...base, pages: 0 }, "msedge", 1, NOT_AVAILABLE_NOTE],
+      // The same note as the mode ending on "no-pages" (PR 3005 review 8).
+      [{ ...base, pages: 0 }, "msedge", 1, editEndNote({ kind: "refused", reason: "no-pages" })],
       [{ ...base, pages: MAX_EDIT_PAGES + 1 }, "msedge", 1, TOO_LONG_NOTE],
       [{ ...base, layoutMs: 1200 }, "msedge", 1, SLOW_NOTE],
       [{ ...base, layoutMs: null }, "msedge", 1, SLOW_NOTE],

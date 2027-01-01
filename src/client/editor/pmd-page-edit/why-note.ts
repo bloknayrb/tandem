@@ -11,6 +11,8 @@ import type { EditEnd, EditWhy } from "./mode.js";
 export const TOO_LONG_NOTE = `Editing on the page is available for documents of up to ${MAX_EDIT_PAGES} pages.`;
 export const SLOW_NOTE = "This file takes too long to lay out for editing on the page.";
 export const NOT_AVAILABLE_NOTE = "Editing on the page isn't available for this document now.";
+/** No pages now: one note whether the view sees it first or the mode ends on it (PR 3005 review 8). */
+const PAGES_UNAVAILABLE_NOTE = "Pages aren't available right now.";
 /** The window, not the document: no engine the mode supports, or no `:has()`. */
 export const WINDOW_NOTE = "This window can't run editing on the page.";
 /** No hits: also after a conflict, an unmerged answer or an unreadable record, not only the person's edits. */
@@ -53,7 +55,7 @@ export function editWhyNote(why: EditWhy): string {
       return NO_HITS_NOTE;
     case "pages":
       // No pages yet is passing (waitClears), so not a limit of the file's.
-      return why === "pages 0" ? NOT_AVAILABLE_NOTE : TOO_LONG_NOTE;
+      return why === "pages 0" ? PAGES_UNAVAILABLE_NOTE : TOO_LONG_NOTE;
     case "slow":
       return SLOW_NOTE;
     case "scale":
@@ -66,8 +68,6 @@ export function editWhyNote(why: EditWhy): string {
     }
   }
 }
-
-const PAGES_UNAVAILABLE_NOTE = "Pages aren't available right now.";
 
 /** A block the mode leaves to the drawing (a list, a table) was clicked, or the caret went into one. */
 export const COLLAPSED_NOTE =

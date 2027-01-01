@@ -160,6 +160,41 @@ describe("the mode and its page drawings", () => {
     expect(applied.mock.calls.length).toBe(calls + 1);
   });
 
+  // PR 3005 review 8.
+  it("a conflict flagged behind a running layout is laid out at once, though the quiet time is armed", async () => {
+    const a = await started();
+    const meta = a.ydoc.getMap(Y_MAP_DOCUMENT_META);
+    let finish: () => void = () => {};
+    // The running layout will be refused as stale, which arms the quiet time.
+    applied.mockImplementationOnce(
+      () => new Promise((r) => (finish = () => r({ kind: "refused", reason: "stale" }))) as never,
+    );
+    const calls = applied.mock.calls.length;
+    withInternal(a.ydoc, () => meta.set(Y_MAP_EXTERNAL_CONFLICT, true));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applied.mock.calls.length).toBe(calls + 1);
+    // While it runs: cleared (the quiet time armed), then flagged again.
+    withInternal(a.ydoc, () => meta.delete(Y_MAP_EXTERNAL_CONFLICT));
+    withInternal(a.ydoc, () => meta.set(Y_MAP_EXTERNAL_CONFLICT, true));
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    // Asked again at once, not after the quiet time that typing keeps pushing back.
+    expect(applied.mock.calls.length).toBe(calls + 2);
+  });
+
+  it("a conflict flag cleared waits for the quiet time", async () => {
+    const a = await started();
+    const meta = a.ydoc.getMap(Y_MAP_DOCUMENT_META);
+    withInternal(a.ydoc, () => meta.set(Y_MAP_EXTERNAL_CONFLICT, true));
+    await vi.advanceTimersByTimeAsync(0);
+    const calls = applied.mock.calls.length;
+    withInternal(a.ydoc, () => meta.delete(Y_MAP_EXTERNAL_CONFLICT));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applied.mock.calls.length).toBe(calls);
+    await vi.advanceTimersByTimeAsync(RELAYOUT_AFTER_MS);
+    expect(applied.mock.calls.length).toBe(calls + 1);
+  });
+
   it("a server too busy for ~30 s ends as pages unavailable, not undrawable", async () => {
     applied.mockImplementation(async () => ({ kind: "busy" }) as never);
     const a = await started();
