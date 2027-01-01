@@ -23,6 +23,8 @@ const ONE_FORM = [
   `${CARD} .console-badge-short`,
   `${CARD} :is(.ach-badge-word, .console-badge-short)`,
   `${CARD} > .art-root`,
+  // Only a full card shows Reply, so only it keeps room for it.
+  `${CARD}:has(> .art-root > .art-reply) > :is(.aca-row, .aca-undo-row, .aca-standalone)`,
   ':root[data-theme="console"] .margin-pin-btn ~ .console-card[data-density="clamped"]',
   ':root[data-theme="console"] .margin-pin-btn:has( ~ .console-card:not([data-density="clamped"]) > :is(.aca-row, .aca-undo-row, .aca-standalone), ~ .console-card[data-density="full"] > .art-root > .art-reply )',
 ];
