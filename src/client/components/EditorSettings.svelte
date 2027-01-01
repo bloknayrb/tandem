@@ -106,7 +106,7 @@ const textSizeRg = createRadioGroup<TextSize>(
 );
 const PRESETS: { value: EditorMeasure; label: string; hint: string }[] = [
   { value: "narrow", label: EDITOR_MEASURE_LABEL.narrow, hint: "Short lines" },
-  { value: "comfortable", label: EDITOR_MEASURE_LABEL.comfortable, hint: "Medium lines" },
+  { value: "comfortable", label: EDITOR_MEASURE_LABEL.comfortable, hint: "Medium-length lines" },
   { value: "wide", label: EDITOR_MEASURE_LABEL.wide, hint: "Long lines" },
   {
     value: "full",

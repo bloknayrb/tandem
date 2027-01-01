@@ -311,14 +311,15 @@ test("the line widths are as wide in the Console theme as in the others", async 
     }
     return got;
   };
-  const other = await widths("light", "light.md");
-  const console = await widths("console", "console.md");
-  expect(console.narrow).toBeCloseTo(557, -1);
-  for (const [name, width] of Object.entries(other)) {
+  const inLight = await widths("light", "light.md");
+  const inConsole = await widths("console", "console.md");
+  expect(inConsole.narrow).toBeCloseTo(557, -1);
+  for (const [name, width] of Object.entries(inLight)) {
     // A digit's width in the app font differs a little by machine.
-    expect(Math.abs(console[name] - width), `${name}: ${console[name]} and ${width}`).toBeLessThan(
-      width * 0.06,
-    );
+    expect(
+      Math.abs(inConsole[name] - width),
+      `${name}: ${inConsole[name]} and ${width}`,
+    ).toBeLessThan(width * 0.06);
   }
 });
 
@@ -327,8 +328,9 @@ test("Full is never narrower than Wide in the Console theme, with large text bes
 }) => {
   await page.setViewportSize({ width: 1920, height: 900 });
   const width = async (editorMeasure: TandemSettings["editorMeasure"]) => {
-    await open(page, `# Sized\n\n${LONG}\n`, { theme: "console", editorMeasure, textSizePx: 20 });
-    if (editorMeasure === "wide") await comment("long enough");
+    const settings = { theme: "console", editorMeasure, textSizePx: 20 } as const;
+    await open(page, `# Sized\n\n${LONG}\n`, settings, `${editorMeasure}.md`);
+    await comment("long enough");
     await expect(page.locator('[data-testid^="annotation-card-"]:visible').first()).toBeVisible();
     await nextFrames(page);
     return page
