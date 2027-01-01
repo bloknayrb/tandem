@@ -42,7 +42,13 @@ import {
   pmdPageEditKey,
   pmdPageEditPlugin,
 } from "../../../src/client/editor/pmd-page-edit/plugin";
-import type { Underlay } from "../../../src/client/editor/pmd-page-edit/underlay";
+import {
+  anchoringOff,
+  holdAnchor,
+  NO_ANCHOR,
+  releaseAnchor,
+  type Underlay,
+} from "../../../src/client/editor/pmd-page-edit/underlay";
 import { type PmNodeLike, type RunBlock, textOfNode } from "../../../src/client/utils/pmd-runs";
 
 const editors: Editor[] = [];
@@ -212,6 +218,38 @@ describe("PassQueue", () => {
     scroller.remove();
   });
 
+  it("keeps the place itself where a page layer turned the browser's anchoring off", async () => {
+    const scroller = document.createElement("div");
+    scroller.style.overflowY = "auto";
+    scroller.setAttribute(NO_ANCHOR, "");
+    const dom = document.createElement("div");
+    const a = document.createElement("p");
+    const b = document.createElement("p");
+    dom.append(a, b);
+    scroller.append(dom);
+    document.body.append(scroller);
+    let shift = 0;
+    vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue({ top: 100 } as DOMRect);
+    vi.spyOn(a, "getBoundingClientRect").mockReturnValue({ top: 0, bottom: 50 } as DOMRect);
+    vi.spyOn(b, "getBoundingClientRect").mockImplementation(
+      () => ({ top: 120 + shift, bottom: 200 + shift }) as DOMRect,
+    );
+    const view = { dom, isDestroyed: false } as unknown as EditorView;
+    // An engine with overflow-anchor: the attribute alone makes the queue hold it.
+    const q = new PassQueue(
+      view,
+      () => {
+        shift = 30;
+        return false;
+      },
+      true,
+    );
+    q.ask();
+    await tick();
+    expect(scroller.scrollTop).toBe(30);
+    scroller.remove();
+  });
+
   it("finds the first visible block by a binary search, past hidden ones", async () => {
     const scroller = document.createElement("div");
     scroller.style.overflowY = "auto";
@@ -293,5 +331,19 @@ describe("PassQueue", () => {
       typeof (EditorView.prototype as unknown as Record<string, unknown>).scrollToSelection,
     ).toBe("function");
     expect(scrollToSelection).toBeTypeOf("function");
+  });
+});
+
+describe("the page layers' hold on scroll anchoring", () => {
+  it("turns anchoring back on only when the last layer in a scroller leaves", () => {
+    const scroller = document.createElement("div");
+    holdAnchor(scroller);
+    holdAnchor(scroller);
+    expect(anchoringOff(scroller)).toBe(true);
+    releaseAnchor(scroller);
+    expect(anchoringOff(scroller)).toBe(true);
+    releaseAnchor(scroller);
+    expect(anchoringOff(scroller)).toBe(false);
+    expect(anchoringOff(null)).toBe(false);
   });
 });

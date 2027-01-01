@@ -782,7 +782,11 @@ body.tandem-reduce-motion .tandem-annotation-ping::before {
  * Tiptap nodes. A page break band paints the scroller's ground across the
  * sheet (`--tandem-editor-ground`, which App.svelte sets: `--tandem-bg`, or
  * the accent tint while a file is dragged over it; `--tandem-bg` when unset),
- * so it reads as the gap between two sheets.
+ * so it reads as the gap between two sheets. The variable is resolved once,
+ * on `.editor-scroll`: a scope inside it that redefines `--tandem-bg` would
+ * not reach the bands, so keep `--tandem-bg` overrides at theme level.
+ * Leaving a revealed break fades it to the ground over the same 0.15s; that
+ * is kept, so the band never snaps.
  *
  * The gutter ::before anchors to its own paragraph/heading (made `position:
  * relative` above); since a block's left edge aligns with the sheet's content

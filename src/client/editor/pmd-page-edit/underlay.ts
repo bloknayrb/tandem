@@ -28,6 +28,28 @@ const PX = 96 / 72;
 
 /** On the scroller while page drawings show: `editor.css` turns its overflow-anchor off. */
 export const NO_ANCHOR = "data-pmd-no-anchor";
+
+/** How many layers show in each scroller: the last to leave turns anchoring back on. */
+const anchorHolds = new WeakMap<Element, number>();
+
+export function holdAnchor(scroller: Element): void {
+  anchorHolds.set(scroller, (anchorHolds.get(scroller) ?? 0) + 1);
+  scroller.setAttribute(NO_ANCHOR, "");
+}
+
+export function releaseAnchor(scroller: Element): void {
+  const left = (anchorHolds.get(scroller) ?? 1) - 1;
+  if (left > 0) anchorHolds.set(scroller, left);
+  else {
+    anchorHolds.delete(scroller);
+    scroller.removeAttribute(NO_ANCHOR);
+  }
+}
+
+/** Whether the browser's scroll anchoring is off in this scroller, as a layer turns it off. */
+export function anchoringOff(scroller: Element | null): boolean {
+  return scroller?.hasAttribute(NO_ANCHOR) ?? false;
+}
 /** The gap between pages, in CSS px; the pass places page n at n·(H+G). */
 export const PAGE_GAP_PX = 24;
 
@@ -148,7 +170,7 @@ export class UnderlayLayer {
         // and a stylesheet rule, not an inline style: the app rewrites the
         // scroller's whole inline style (a file dragged over it), which would
         // drop an inline overflow-anchor.
-        this.scroller.setAttribute(NO_ANCHOR, "");
+        holdAnchor(this.scroller);
         this.lastTop = this.scroller.scrollTop;
       }
       document.addEventListener("scroll", this.onScroll, { capture: true, passive: true });
@@ -246,7 +268,7 @@ export class UnderlayLayer {
     document.removeEventListener("scroll", this.onScroll, { capture: true });
     if (this.asked) cancelAnimationFrame(this.asked);
     this.asked = 0;
-    this.scroller?.removeAttribute(NO_ANCHOR);
+    if (this.scroller) releaseAnchor(this.scroller);
     this.scroller = null;
     this.shown?.images.listen(null);
     this.el?.remove();

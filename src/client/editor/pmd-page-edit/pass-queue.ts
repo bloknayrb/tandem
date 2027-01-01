@@ -18,8 +18,10 @@
  * scroll to the selection the queue keeps the first visible block in place
  * across the pass instead.
  */
+
 import type { EditorView } from "@tiptap/pm/view";
 import { anchorOf, restore } from "../reading-place";
+import { anchoringOff } from "./underlay.js";
 import { currentSerial, foreign, ours } from "./work.js";
 
 /** Meta of the transaction dispatched after a queued pass that moved text. */
@@ -78,7 +80,11 @@ export class PassQueue {
   private flush(): void {
     const scroll = this.scrollOwed;
     this.scrollOwed = false;
-    const keep = scroll || this.anchors ? null : anchorOf(this.view.dom, this.scroller());
+    // The browser holds the place unless it can't, or a layer turned its
+    // anchoring off in this scroller (underlay.ts): then the queue does.
+    const scroller = this.scroller();
+    const browserHolds = this.anchors && !anchoringOff(scroller);
+    const keep = scroll || browserHolds ? null : anchorOf(this.view.dom, scroller);
     let moved = false;
     try {
       moved = this.run();
