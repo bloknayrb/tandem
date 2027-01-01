@@ -228,6 +228,8 @@ export function createRailFloat(deps: RailFloatDeps) {
     dropRight: dropRightFloat,
     /** A toggle is about to pin or collapse this rail: snap if it was floated, then end the float. */
     pinFrom(side: RailSide) {
+      // A click within the enter delay: the reveal it had started must not follow.
+      clearTimeout(hoverTimer[side]);
       pinFromFloat(side);
       floating[side] = false;
     },

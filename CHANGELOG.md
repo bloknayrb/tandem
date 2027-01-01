@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Line widths in the Console theme are as wide as in the other themes.** Narrow, Comfortable, and Wide came out about 30% narrower there, because Console's letters are. Settings no longer names a number of characters for each width, which was wrong in every theme.
 - **The selection popup stands above the right-click menu, as in Word.** On Windows, right-click text and you get formatting, highlight colors, and comments above the menu, without covering the words. With nothing selected, it shows the formatting buttons. Pressing one closes the menu and keeps the popup. In the browser, on macOS, and on Linux, the popup moves above the words you right-click if they are selected and there is room.
 - **Larger buttons for fingers.** When you open the popup or a right-click menu by holding a finger on the screen, its buttons and rows are larger.
+- **By finger, the popup stands above the words you select.** Double-tap a word, and the popup comes up above it, where your hand doesn't cover it. Near the top of the window it stands below the words instead.
+- **Menus and small buttons are easier to tap.** A menu you open with a finger has taller rows. Around the small buttons of the tabs, the toolbar, the side panels, and the comment cards, a tap just outside the button counts too. With the mouse, nothing changes.
+- **The arrows that fold a section show when you use a finger.** They used to show only under a mouse. Each one can be tapped a little to its side too.
 
 ### Fixed
 
@@ -32,6 +35,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Saving leaves `[[logo@2x.png]]` and `[[www.example.com]]` as you wrote them.** A name that looks like an email or web address was saved as a link inside the brackets, so Obsidian no longer found the file. Opening and saving a file an earlier version changed puts the name back. An address you put in double brackets on purpose is now plain text too. A name with `://` in it is still saved as a link.
 - **A few more saves that changed text.** An address such as `bob@example.com_x` got another pair of `<` and `>` on every save. In a picture's description, each backslash in a formula doubled on every save. Text in single tildes, `\~like this\~`, lost its backslashes and came back struck through. `a\\@b` lost a backslash. `[[Smith 2020]][^1]`, a note link beside a footnote mark, got a backslash that broke it.
 - **Saving keeps a table's separator line as you wrote it.** `|---|---|` and `|:---|:---:|` came back as `| - | - |` and `| :- | :-: |`, in every table of a Markdown file. In a `.pmd` file it happened to a table you edited. The same goes for a table you paste as Markdown text. The line is written anew while the table has other columns or alignments than it says.
+- **A finger can resize the side panels.** Only a mouse could drag the strip beside a panel. On a touch screen the strip now also takes a press a little to the document's side of it.
+- **One tap opens the closed right panel once.** It used to open and lie over the document at the same time.
+- **A swipe scrolls the tabs.** By finger, every swipe used to drag a tab instead. Now hold a tab until it lifts, then drag it. In the Windows app, keep holding a moment longer and let go for its menu.
+- **You can dismiss one item in the activity list by finger.** Its × showed only under a mouse. Now it always shows.
+- **A tap on the right end of a tab switches to it.** When its × wasn't showing yet, that tap closed the file. While you use a finger, every tab now shows its ×.
+- **The fold arrow of a large heading is no longer cut off** where the text starts near the window's edge. It is a little smaller.
+- **Escape cancels a tab you are dragging, and only that.** Letting go of the mouse afterward used to switch to the tab.
 
 ## [1.6.1] - 2027-01-01
 
