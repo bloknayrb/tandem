@@ -1,0 +1,106 @@
+import type { EditorView } from "@tiptap/pm/view";
+import { PX_PER_PT } from "../../../shared/pmd/page-model.js";
+import { blockAt, type PmdPageHits } from "../../utils/pmd-pages.js";
+import { PE_BREAK, PE_FLOW, PE_FREE } from "./decoration-specs.js";
+import { probeScale } from "./probes.js";
+import { pmdPageEditKey } from "./state.js";
+import type { Underlay } from "./underlay.js";
+
+/**
+ * A click on a block the mode left to the page's drawing (fault 3 of the
+ * 01-01 findings). A collapsed block is 0 high in the editor, so the space
+ * where it is drawn belongs to the spacer of the block after it, and a click
+ * there put the caret, and the typing, in that block. The page's click map
+ * (the Pages view's hits) says which block is drawn under the pointer; when it
+ * is a collapsed one, the mode opens the Text view with the caret at that
+ * block's start instead.
+ */
+
+/** CSS px to the hits' 1/1000 pt. */
+const MILLI_PER_PX = 1000 / PX_PER_PT;
+/** Farther than this from every row's middle, a click is on no block: about a line of 12 pt text. */
+const NEAR_ROW = 18_000;
+/** A row's middle above its baseline, as `blockAt` reckons it. */
+const ROW_MIDDLE = 4_500;
+
+/**
+ * Whether a plain click went to a collapsed block: its start is given to
+ * `onCollapsed` (just inside it), and the click is taken. A click on a block's own lines (a
+ * free or flowing block's text), in a gap between pages, on a page whose
+ * click map has not come, or far from every line, goes on as before.
+ */
+export function clickOnCollapsed(
+  view: EditorView,
+  event: MouseEvent,
+  onCollapsed: ((pos: number) => void) | undefined,
+): boolean {
+  const st = pmdPageEditKey.getState(view.state);
+  const u = st?.layout?.underlay;
+  if (!st || !u || !onCollapsed || !plainClick(event)) return false;
+  // Nothing collapsed that the click map names: no DOM read at all.
+  if (!st.collapsedIds.some((id) => id !== null)) return false;
+  if (onOwnLines(view, event)) return false;
+  const spot = pageSpot(view, event, u);
+  const hits = spot && u.images.hits(spot.n);
+  const path = hits ? nearBlock(hits, spot.x, spot.y) : null;
+  if (!path) return false;
+  const k = st.collapsedIds.indexOf(path[0]);
+  if (k < 0) return false;
+  event.preventDefault();
+  // A collapsed block whose start was deleted: the click goes nowhere.
+  const pos = st.collapsed[k];
+  if (pos !== null) onCollapsed(pos + 1);
+  return true;
+}
+
+/** Where on which page the click fell, in the hits' 1/1000 pt; null off every page. */
+function pageSpot(
+  view: EditorView,
+  event: MouseEvent,
+  u: Underlay,
+): { n: number; x: number; y: number } | null {
+  const content = view.dom.getBoundingClientRect();
+  const scale = probeScale();
+  const x = (event.clientX - content.left) / scale;
+  const y = (event.clientY - content.top) / scale;
+  const pitch = u.height + u.gap;
+  const n = Math.floor(y / pitch);
+  const inPage = y - n * pitch;
+  if (n < 0 || n >= u.images.count || inPage > u.height || x < 0 || x > u.width) return null;
+  return { n, x: x * MILLI_PER_PX, y: inPage * MILLI_PER_PX };
+}
+
+function plainClick(event: MouseEvent): boolean {
+  return (
+    event.button === 0 &&
+    event.detail === 1 &&
+    !event.shiftKey &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.altKey
+  );
+}
+
+/** `blockAt`, but only for a click within about a line of some row. */
+export function nearBlock(hits: PmdPageHits, x: number, y: number): number[] | null {
+  const near = hits.rows.some(
+    ([baseline, , , path]) => path >= 0 && Math.abs(y - (baseline - ROW_MIDDLE)) <= NEAR_ROW,
+  );
+  return near ? blockAt(hits, x, y) : null;
+}
+
+/**
+ * Whether the click is on a free or flowing block's own lines: its box, less
+ * the spacer above its first line, where a collapsed block before it is
+ * drawn. A paired block is never judged by its box (its lines run the page's
+ * width, beside other columns' blocks): the click map decides for it.
+ */
+function onOwnLines(view: EditorView, event: MouseEvent): boolean {
+  let el = event.target instanceof Element ? event.target : null;
+  while (el && el.parentElement !== view.dom) el = el.parentElement;
+  if (!el || !(el.classList.contains(PE_FREE) || el.classList.contains(PE_FLOW))) return false;
+  const r = el.getBoundingClientRect();
+  const spacer = el.querySelector(`:scope > .${PE_BREAK}`);
+  const top = spacer ? spacer.getBoundingClientRect().bottom : r.top;
+  return event.clientY >= top && event.clientY < r.bottom;
+}

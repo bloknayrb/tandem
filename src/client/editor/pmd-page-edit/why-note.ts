@@ -62,6 +62,10 @@ export function editWhyNote(why: EditWhy): string {
 
 const PAGES_UNAVAILABLE_NOTE = "Pages aren't available right now.";
 
+/** A block the mode leaves to the drawing (a list, a table) was clicked, or the caret went into one. */
+export const COLLAPSED_NOTE =
+  "This part of the page can't be edited on the page yet, so it's open in the Text view.";
+
 export const FACES_NOTE =
   "This document's fonts can't be used for editing on the page, so it's back in the Text view.";
 export const NOT_EXACT_NOTE =
@@ -80,6 +84,8 @@ export function editEndNote(why: EditEnd): string {
       return "Editing on the page isn't available on this display: it draws letters at whole-pixel widths, so words can't be placed exactly.";
     case "pages-unavailable":
       return PAGES_UNAVAILABLE_NOTE;
+    case "collapsed":
+      return COLLAPSED_NOTE;
     case "failed":
       return NOT_EXACT_NOTE;
     case "refused":

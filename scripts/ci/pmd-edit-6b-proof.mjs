@@ -66,7 +66,12 @@ const SAMPLE_TESTS = [
   "7-everyday-plan.pmd",
   "article.pmd",
   "report.pmd",
-].map((f) => `samples: ${f} opens in the mode, places its words, and keeps typing in its block`);
+]
+  .map((f) => `samples: ${f} opens in the mode, places its words, and keeps typing in its block`)
+  .concat(
+    "samples: a click on a list opens the Text view with the caret in that list",
+    "samples: a paragraph turned into a list opens the Text view with the caret in it",
+  );
 
 /** What each leg must run, by test title. */
 export const LEG_TESTS = {

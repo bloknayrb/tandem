@@ -69,6 +69,7 @@ async function started(instance = 7) {
         families: new Map(),
         underlay: { width: 1, height: 1, gap: 0, images } as never,
         blockPages: null,
+        blockMap: null,
       },
     };
     e.view.dispatch(e.state.tr.setMeta(pmdPageEditKey, meta));
@@ -89,6 +90,18 @@ describe("the mode and its page drawings", () => {
     const b = await started();
     await b.trouble("conflict");
     expect(b.ends).toEqual([{ kind: "refused", reason: "not-live" }]);
+  });
+
+  it("a click on a collapsed block, or a layout collapsing the caret's block, opens the Text view there", async () => {
+    const a = await started();
+    seen.opts?.onCollapsed?.(1);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(a.ends).toEqual([{ kind: "collapsed", pos: 1 }]);
+    expect(a.e.state.selection.head).toBe(1);
+    applied.mockImplementation(async () => ({ kind: "collapsed", pos: 2 }) as never);
+    const b = await started();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(b.ends).toEqual([{ kind: "collapsed", pos: 2 }]);
   });
 
   it("a busy server before a layout is asked again, then ends as pages unavailable", async () => {

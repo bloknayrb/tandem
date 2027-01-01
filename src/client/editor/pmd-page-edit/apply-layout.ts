@@ -12,6 +12,7 @@
  */
 import type { Editor } from "@tiptap/core";
 import type { Node as PmNode } from "@tiptap/pm/model";
+import { TextSelection } from "@tiptap/pm/state";
 import * as Y from "yjs";
 import type { PmdPagesEngine } from "../../../shared/pmd/edit-on-pages.js";
 import {
@@ -21,9 +22,14 @@ import {
   syncPmdFaces,
   windowEngine,
 } from "../../utils/pmd-faces.js";
-import { fetchPmdPages, type PmdPages } from "../../utils/pmd-pages.js";
+import { blockMap, fetchPmdPages, type PmdPages } from "../../utils/pmd-pages.js";
 import { loadRuns, type RunsReply } from "../../utils/pmd-runs.js";
-import { type AppliedLayout, modelsFor, pairedModels } from "./layout-decorations.js";
+import {
+  type AppliedLayout,
+  modelsFor,
+  pairedModels,
+  unsupportedStarts,
+} from "./layout-decorations.js";
 import {
   blockPages,
   joinWindows,
@@ -57,6 +63,8 @@ export type ApplyResult =
   | { kind: "applied"; pages: PmdPages; runs: RunsReply }
   /** An input method was composing at the end: nothing applied, ask again later (plan §9). */
   | { kind: "busy" }
+  /** The caret is in a block this layout would collapse (typed into a list): the Text view, at `pos`. */
+  | { kind: "collapsed"; pos: number }
   | {
       kind: "refused";
       reason:
@@ -183,12 +191,23 @@ export async function applyPageLayout(
   }
   const underlay = makeUnderlay(pages, images);
   return (
-    dispatchLayout(editor, { applied, families, underlay, blockPages: located }) ?? {
+    dispatchLayout(editor, {
+      applied,
+      families,
+      underlay,
+      blockPages: located,
+      blockMap: blockMapOf(fetchedDoc, pages),
+    }) ?? {
       kind: "applied",
       pages,
       runs,
     }
   );
+}
+
+/** The layout's block index to the editor's, where the layout has a click map. */
+function blockMapOf(doc: PmNode, pages: PmdPages): readonly number[] | null {
+  return pages.hits ? blockMap(doc, pages.kinds) : null;
 }
 
 /**
@@ -274,12 +293,34 @@ function dispatchLayout(
     releaseUnderlay(underlay);
     return { kind: "busy" };
   }
+  const caret = caretCollapsing(editor, apply.applied);
+  if (caret !== null) {
+    releaseUnderlay(underlay);
+    return { kind: "collapsed", pos: caret };
+  }
   editor.view.dispatch(editor.state.tr.setMeta(pmdPageEditKey, meta));
   // A plugin's filterTransaction can drop the meta: its page images are then
   // nobody's, and are released here.
   if (pmdPageEditKey.getState(editor.state)?.layout?.underlay === underlay) return null;
   releaseUnderlay(underlay);
   return { kind: "refused", reason: "stale" };
+}
+
+/**
+ * The caret, when a re-layout would collapse the block it is in and that
+ * block was on the page before (a paragraph turned into a list): the mode
+ * then opens the Text view there rather than hide what the person is typing
+ * in. Only a text caret's head, only with focus, never on the first layout.
+ */
+function caretCollapsing(editor: Editor, applied: AppliedLayout): number | null {
+  const st = pmdPageEditKey.getState(editor.state);
+  const { selection, doc } = editor.state;
+  if (!st?.layout || !editor.view.hasFocus() || !(selection instanceof TextSelection)) return null;
+  const head = selection.$head;
+  if (head.depth < 1) return null;
+  const start = head.before(1);
+  if (st.collapsed.includes(start)) return null;
+  return unsupportedStarts(doc, applied).includes(start) ? selection.head : null;
 }
 
 type RunsAnswer = Awaited<ReturnType<typeof loadAllRuns>>;

@@ -113,6 +113,7 @@ async function setup() {
       ]),
       underlay: { width: 1, height: 1, gap: 0, images } as unknown as Underlay,
       blockPages: null,
+      blockMap: null,
     },
   };
   // The apply's pass is queued like any other.

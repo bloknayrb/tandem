@@ -98,6 +98,7 @@ function apply(e: Editor, extra: Partial<PageEditApply> = {}) {
       ]),
       underlay: null,
       blockPages: null,
+      blockMap: null,
       ...extra,
     },
   };

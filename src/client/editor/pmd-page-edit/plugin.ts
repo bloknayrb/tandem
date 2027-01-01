@@ -29,6 +29,7 @@ import { redraw } from "../extensions/raw-join-guard.js";
 import { idsOf } from "./block-ids.js";
 import type { ChangeLog } from "./changed-blocks.js";
 import { clickOnLine } from "./click-line.js";
+import { clickOnCollapsed } from "./collapsed-click.js";
 import { blockDescs, keptCheck, LazyBlock } from "./descs.js";
 import { flowSets } from "./flow-sets.js";
 import {
@@ -48,7 +49,7 @@ import {
 import { type AppliedLayout, pairedBlocks } from "./layout-decorations.js";
 import { MODE_CSS } from "./mode-css.js";
 import { ModeSheets, put, sheetWrites } from "./mode-sheets.js";
-import type { PageTrouble, PageWindow } from "./page-images.js";
+import type { PageWindow } from "./page-images.js";
 import {
   forgetProbes,
   type Lengths,
@@ -58,6 +59,7 @@ import {
 } from "./page-pass.js";
 import { baseSheetText, flowSheetText, layoutColoursByPage, PE_ON } from "./page-sheet.js";
 import { PassQueue } from "./pass-queue.js";
+import { LOADING_NOTE, type PageEditOptions } from "./plugin-options.js";
 import { probeScale } from "./probes.js";
 import { scaleKey } from "./scale-key.js";
 import { Spacers } from "./spacers.js";
@@ -87,23 +89,15 @@ function breaksHidden(tr: Transaction, st: PageEditState, doc: PmNode): boolean 
   return !keepsHidden(tr, st.collapsed, tailed);
 }
 
-export { MODE_CSS, type PageEditApply, type PageEditMeta, PE_ON, pmdPageEditKey };
-
-export interface PageEditOptions {
-  /** The root's CSS zoom, the scale lengths snap at; null once the mode has ended (no pass runs). */
-  zoom: () => number | null;
-  /** A pass threw: the layout is cleared, and the caller opens the Text view. */
-  onFail: (err: unknown) => void;
-  /** A short note for the person (a refused deletion on a page still loading). */
-  onNote?: (text: string) => void;
-  /** Page `n`'s drawing in layout instance `instance` cannot be had (see `PageTrouble`). */
-  onPageTrouble?: (kind: PageTrouble, n: number, instance: number) => void;
-  /** Page `n`'s drawing in layout instance `instance` is shown. */
-  onPageShown?: (n: number, instance: number) => void;
-}
-
-/** What a deletion refused on a page still loading says. */
-export const LOADING_NOTE = "This page is still loading. Try again in a moment.";
+export {
+  LOADING_NOTE,
+  MODE_CSS,
+  type PageEditApply,
+  type PageEditMeta,
+  type PageEditOptions,
+  PE_ON,
+  pmdPageEditKey,
+};
 
 /** Each view's layer, for the window a dispatch joins (the pages in view). */
 const views = new WeakMap<EditorView, { window: () => PageWindow | null }>();
@@ -188,7 +182,11 @@ export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> 
         pmdPageEditKey.getState(s)?.layout ? { class: PE_ON } : {},
       handleKeyDown: (view, event) => ours("keydown", () => pageKeyDown(view, event)),
       handleDOMEvents: {
-        mousedown: (view, event) => ours("click", () => clickOnLine(view, event)),
+        mousedown: (view, event) =>
+          ours(
+            "click",
+            () => clickOnCollapsed(view, event, opts.onCollapsed) || clickOnLine(view, event),
+          ),
         // ProseMirror reads the composed text after compositionend (a
         // microtask, then its own 20 ms end); the rebuild comes after both.
         compositionend: (view) => {

@@ -152,7 +152,7 @@ describe("pmd-edit-6b proof", () => {
       /^samples: (\S+) (opens in the mode, places its words, and keeps typing in its block)$/;
     for (const t of Object.values(LEG_TESTS).flat() as string[]) {
       const m = SAMPLE.exec(t);
-      if (!m) expect(spec, t).toContain(`test(${JSON.stringify(t)}`);
+      if (!m) expect(spec + samples, t).toContain(`test(${JSON.stringify(t)}`);
       else {
         expect(samples, t).toContain(`/${m[1]}", words:`);
         expect(samples, t).toContain(`test(\`samples: \${path.basename(file)} ${m[2]}\``);
@@ -163,7 +163,7 @@ describe("pmd-edit-6b proof", () => {
       (m) => m[1],
     );
     expect(files.length).toBeGreaterThan(5);
-    const edge = (LEG_TESTS.msedge as string[]).filter((t) => t.startsWith("samples: "));
+    const edge = (LEG_TESTS.msedge as string[]).filter((t) => SAMPLE.test(t));
     expect(edge.map((t) => SAMPLE.exec(t)?.[1]).sort()).toEqual([...files].sort());
   });
 

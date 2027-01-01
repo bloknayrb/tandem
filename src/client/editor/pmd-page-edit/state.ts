@@ -49,6 +49,8 @@ export interface PageEditApply {
   underlay: Underlay | null;
   /** By the editor's top-level block index at dispatch, the pages it lies on; null if unknown. */
   blockPages: ReadonlyMap<number, readonly number[]> | null;
+  /** The layout's top-level block index to the editor's at dispatch (`blockMap`); null if unknown. */
+  blockMap: readonly number[] | null;
 }
 
 /** `rebuild`: decorations mapped through a composition are built again once it ends. */
@@ -61,6 +63,12 @@ export interface PageEditState {
   collapsed: (number | null)[];
   /** Per collapsed block, the pages it lies on (null: unknown, so it counts as on every one). */
   collapsedPages: (readonly number[] | null)[];
+  /**
+   * Per collapsed block, its top-level index in the layout (the hits' paths
+   * name it so); null when unknown. Fixed at dispatch: it names the layout's
+   * block, whatever edits move it in the editor.
+   */
+  collapsedIds: (number | null)[];
   /** The mapped run spans of each block that stopped pairing (see `nextRuns`). */
   runs: Map<string, RunSpec[]>;
   decos: DecorationSet;
@@ -85,6 +93,7 @@ export const EMPTY: PageEditState = {
   runs: new Map(),
   collapsed: [],
   collapsedPages: [],
+  collapsedIds: [],
   decos: DecorationSet.empty,
   mapped: false,
   log: new ChangeLog(),
@@ -276,6 +285,7 @@ export function applyTr(
     flowing,
     collapsed,
     collapsedPages: old.collapsedPages,
+    collapsedIds: old.collapsedIds,
     runs,
     decos,
     mapped,
@@ -356,6 +366,7 @@ function carried(
     flowing,
     collapsed,
     collapsedPages: old.collapsedPages,
+    collapsedIds: old.collapsedIds,
     runs,
     decos: replaceBlocks(set, tr.doc, starts, specs, spacers),
     mapped: false,
@@ -523,7 +534,10 @@ function applied(
   const flowing = startsOf(doc, layout);
   const collapsed = unsupportedStarts(doc, layout.applied);
   const located = layout.blockPages;
-  const collapsedPages = collapsed.map((at) => located?.get(topIndex(doc, at)) ?? null);
+  const tops = collapsed.map((at) => topIndex(doc, at));
+  const collapsedPages = tops.map((top) => located?.get(top) ?? null);
+  const layoutIndex = new Map(layout.blockMap?.map((editor, i) => [editor, i]) ?? []);
+  const collapsedIds = tops.map((top) => layoutIndex.get(top) ?? null);
   const runs = new Map<string, RunSpec[]>();
   const paired = pairedBlocks(doc, layout.applied);
   const re =
@@ -535,6 +549,7 @@ function applied(
     flowing,
     collapsed,
     collapsedPages,
+    collapsedIds,
     runs,
     decos: re ? re.decos : build(doc, layout, flowing, collapsed, runs, spacers, paired),
     mapped: false,

@@ -6,7 +6,7 @@
  * view with the reason, never to a page it cannot draw exactly.
  */
 import type { Editor } from "@tiptap/core";
-import type { Transaction } from "@tiptap/pm/state";
+import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import type * as Y from "yjs";
 import type { PmdPagesEngine } from "../../../shared/pmd/edit-on-pages.js";
@@ -134,7 +134,19 @@ export type EditEnd =
   /** Page drawings kept failing to load (the server was busy or unreachable). */
   | { kind: "pages-unavailable" }
   /** The window draws whole-pixel advances (ADR-063 rule 6), so no zoom would help. */
-  | { kind: "display" };
+  | { kind: "display" }
+  /** A block the mode leaves to the drawing was clicked, or the caret went into one: the Text view, at `pos`. */
+  | { kind: "collapsed"; pos: number };
+
+/** The caret at `pos`, in view, once the Text view is back (a collapsed block was clicked). */
+function caretTo(editor: Editor, pos: number): void {
+  const { state } = editor;
+  const at = Math.max(0, Math.min(pos, state.doc.content.size));
+  editor.view.dispatch(
+    state.tr.setSelection(TextSelection.near(state.doc.resolve(at))).scrollIntoView(), // selection-ok: the Text view opened at the block the person clicked
+  );
+  editor.view.focus();
+}
 
 /**
  * Starts the mode on `editor`; `onEnd` is called once if it ends by itself.
@@ -170,6 +182,11 @@ export function startPageEdit(
     if (!editor.isDestroyed) editor.unregisterPlugin(pmdPageEditKey);
     // Never inside the dispatch that failed: the caller writes UI state.
     if (why) queueMicrotask(() => onEnd(why));
+    // After the caller has shown the Text view: the caret is then scrolled to.
+    if (why?.kind === "collapsed")
+      requestAnimationFrame(() => {
+        if (!editor.isDestroyed) caretTo(editor, why.pos);
+      });
   };
   /**
    * An end decided outside the user's typing (a page's drawing refused):
@@ -235,6 +252,7 @@ export function startPageEdit(
     pmdPageEditPlugin({
       zoom: () => (live ? cssZoom() : null),
       onPageTrouble,
+      onCollapsed: (pos) => endSoon({ kind: "collapsed", pos }),
       // Failed loads count in a row: a page shown starts its count again.
       onPageShown: (n) => {
         pageFails.delete(n);
@@ -268,6 +286,7 @@ export function startPageEdit(
         // the quiet time, keeping any layout already on screen; only the
         // server no longer offering it, or too many in a row, ends the mode.
         if (res.kind === "refused" && live) onRefused(res.reason);
+        else if (res.kind === "collapsed" && live) endSoon({ kind: "collapsed", pos: res.pos });
         else if (res.kind === "busy" && live && ++busyRuns <= MAX_BUSY) onUpdate();
         else if (res.kind === "busy" && live) end({ kind: "refused", reason: "stale" });
         if (res.kind !== "busy") busyRuns = 0;

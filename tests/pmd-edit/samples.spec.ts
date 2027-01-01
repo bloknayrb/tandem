@@ -108,5 +108,98 @@ if (LEG === "msedge") {
         await settle(page, 30_000);
         await placed();
       });
+
+    test("samples: a click on a list opens the Text view with the caret in that list", async ({
+      page,
+    }) => {
+      test.setTimeout(90_000);
+      const file = "pmd-samples/7-everyday-plan.pmd";
+      const copy = path.join(dir, path.basename(file));
+      fs.copyFileSync(path.join(FIXTURES, file), copy);
+      await openSample(mcp, copy);
+      await page.goto("/");
+      await enterMode(page);
+      await settle(page, 30_000);
+      // A point on a list's drawing, from the page's own click map.
+      const at = await page.evaluate(async () => {
+        // biome-ignore lint/suspicious/noExplicitAny: modules Vite serves to the page
+        const load = (u: string): Promise<any> => import(/* @vite-ignore */ u);
+        const plugin = await load("/src/client/editor/pmd-page-edit/plugin.ts");
+        const probes = await load("/src/client/editor/pmd-page-edit/probes.ts");
+        // biome-ignore lint/suspicious/noExplicitAny: the Tiptap editor on its own element
+        const ed = (document.querySelector(".ProseMirror") as any)?.editor;
+        const st = plugin.pmdPageEditKey.getState(ed.state);
+        const u = st.layout.underlay;
+        const scale: number = probes.probeScale();
+        const milli = (72 / 96) * 1000;
+        for (let k = 0; k < st.collapsed.length; k++) {
+          const pos = st.collapsed[k];
+          const id = st.collapsedIds[k];
+          if (pos === null || id === null) continue;
+          const node = ed.state.doc.nodeAt(pos);
+          if (!node || !/List$/.test(node.type.name)) continue;
+          for (let n = 0; n < u.images.count; n++) {
+            const hits = u.images.hits(n);
+            const row = hits?.rows.find((r: number[]) => r[3] >= 0 && hits.paths[r[3]][0] === id);
+            if (!row) continue;
+            const top = n * (u.height + u.gap);
+            const pageY = () =>
+              ed.view.dom.getBoundingClientRect().top + (top + (row[0] - 3000) / milli) * scale;
+            const scroller = document.querySelector(".editor-scroll");
+            if (scroller) scroller.scrollTop += pageY() - window.innerHeight / 2;
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+            return {
+              x: ed.view.dom.getBoundingClientRect().left + ((row[1] + 2000) / milli) * scale,
+              y: pageY(),
+            };
+          }
+        }
+        return null;
+      });
+      expect(at, "a list drawn on a page whose click map came").not.toBeNull();
+      await page.mouse.click(at!.x, at!.y);
+      await expect(page.locator(".pmd-pe-on")).toHaveCount(0);
+      await expect(page.getByTestId("pmd-edit-note")).toContainText(
+        "can't be edited on the page yet",
+      );
+      const inList = await page.evaluate(() => {
+        // biome-ignore lint/suspicious/noExplicitAny: the Tiptap editor on its own element
+        const ed = (document.querySelector(".ProseMirror") as any)?.editor;
+        const $head = ed.state.selection.$head;
+        for (let d = $head.depth; d > 0; d--)
+          if (/List$/.test($head.node(d).type.name)) return true;
+        return false;
+      });
+      expect(inList).toBe(true);
+    });
+
+    test("samples: a paragraph turned into a list opens the Text view with the caret in it", async ({
+      page,
+    }) => {
+      test.setTimeout(90_000);
+      const copy = path.join(dir, "report.pmd");
+      fs.copyFileSync(path.join(FIXTURES, "pmd/report.pmd"), copy);
+      await openSample(mcp, copy);
+      await page.goto("/");
+      await enterMode(page);
+      await settle(page, 30_000);
+      await page.locator(DRAWN_P).first().click();
+      await page.keyboard.press("Home");
+      await page.keyboard.press("Control+Shift+8");
+      // The next layout would hide the list being typed in: the Text view instead.
+      await expect(page.locator(".pmd-pe-on")).toHaveCount(0, { timeout: 30_000 });
+      await expect(page.getByTestId("pmd-edit-note")).toContainText(
+        "can't be edited on the page yet",
+      );
+      const inList = await page.evaluate(() => {
+        // biome-ignore lint/suspicious/noExplicitAny: the Tiptap editor on its own element
+        const ed = (document.querySelector(".ProseMirror") as any)?.editor;
+        const $head = ed.state.selection.$head;
+        for (let d = $head.depth; d > 0; d--)
+          if (/List$/.test($head.node(d).type.name)) return true;
+        return false;
+      });
+      expect(inList).toBe(true);
+    });
   });
 }
