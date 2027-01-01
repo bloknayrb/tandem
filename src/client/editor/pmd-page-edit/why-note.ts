@@ -101,38 +101,28 @@ export function editEndNote(why: EditEnd): string {
   }
 }
 
+/** Each refusal's note; a `Record` so a new reason fails to compile until it has one. */
+const REFUSAL_NOTES: Readonly<Record<Refusal, string>> = {
+  "not-live": NOT_LIVE_NOTE,
+  conflict: NOT_LIVE_NOTE,
+  "not-offered": NOT_AVAILABLE_NOTE,
+  "no-hits": NO_HITS_NOTE,
+  "too-long": TOO_LONG_NOTE,
+  "too-many-words": "This document has too many words for editing on the page.",
+  "faces-refused": FACES_NOTE,
+  // The pages couldn't be fetched, the server stayed behind, or it was too busy to draw them.
+  "no-pages": PAGES_UNAVAILABLE_NOTE,
+  behind: PAGES_UNAVAILABLE_NOTE,
+  "pages-busy": PAGES_UNAVAILABLE_NOTE,
+  // Fonts that kept failing to load, a layout that kept changing under it,
+  // or drawings that did not match: the page can't be drawn exactly now.
+  faces: NOT_EXACT_NOTE,
+  runs: NOT_EXACT_NOTE,
+  underlay: NOT_EXACT_NOTE,
+  "not-exact": NOT_EXACT_NOTE,
+  stale: NOT_EXACT_NOTE,
+};
+
 function refusalNote(reason: Refusal): string {
-  switch (reason) {
-    case "not-live":
-    case "conflict":
-      return NOT_LIVE_NOTE;
-    case "not-offered":
-      return NOT_AVAILABLE_NOTE;
-    case "no-hits":
-      return NO_HITS_NOTE;
-    case "too-long":
-      return TOO_LONG_NOTE;
-    case "too-many-words":
-      return "This document has too many words for editing on the page.";
-    case "faces-refused":
-      return FACES_NOTE;
-    // The pages couldn't be fetched, the server stayed behind, or it was too busy to draw them.
-    case "no-pages":
-    case "behind":
-    case "pages-busy":
-      return PAGES_UNAVAILABLE_NOTE;
-    // Fonts that kept failing to load, a layout that kept changing under it,
-    // or drawings that did not match: the page can't be drawn exactly now.
-    case "faces":
-    case "runs":
-    case "underlay":
-    case "not-exact":
-    case "stale":
-      return NOT_EXACT_NOTE;
-    default: {
-      const never: never = reason;
-      void never;
-      return NOT_EXACT_NOTE;
-    }
-  }
+  return REFUSAL_NOTES[reason] ?? NOT_EXACT_NOTE;
 }

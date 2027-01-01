@@ -99,13 +99,17 @@ describe("modelsFor: a block that starts above, or too little below, the one pla
     expect(modelsFor(e.state.doc, near, () => 0).get(1)).not.toBeNull();
   });
 
-  it("reachable: the larger of the two lines' sizes counts", () => {
+  // PR 3010 review 4: a line's size is not a bar; body text 20 pt under a
+  // 24 pt heading stays placed. A line at or above the one before is not.
+  it("reachable: only a line at or above the last, or the strut, refuses", () => {
     const e = editor("<p>one</p><p>two</p>");
     const models = modelsFor(e.state.doc, [at(e, 0, 0, 20_000), at(e, 1, 0, 40_000)]);
     const [a, b] = [models.get(0)!, models.get(1)!];
     const big = { ...a, runs: [{ ...a.runs[0], size: 30 }] };
     expect(reachable(a, b, () => Number.NaN)).toBe(true);
-    expect(reachable(big, b, () => Number.NaN)).toBe(false);
+    expect(reachable(big, b, () => Number.NaN)).toBe(true);
+    const level = modelsFor(e.state.doc, [at(e, 0, 0, 20_000), at(e, 1, 0, 20_000)]);
+    expect(level.get(1)).toBeNull();
   });
 
   // PR 3006 review 3: 10 pt on 12 pt leading (16 px apart) under a 17 px
