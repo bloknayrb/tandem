@@ -335,10 +335,7 @@ describe("reloadDocumentFromMarkdown — a document that changed meanwhile", () 
 
     const refused = reloadDocumentFromMarkdown(id, "# Title\n\nMine.\n", revision);
 
-    await expect(refused).rejects.toMatchObject({
-      code: "DOCUMENT_CHANGED",
-      source: { markdown: "# Title\n\nClaude's words. Original body.\n" },
-    });
+    await expect(refused).rejects.toMatchObject({ code: "DOCUMENT_CHANGED" });
     expect(extractText(doc)).toContain("Claude's words. Original body.");
     expect(await fs.readFile(filePath, "utf-8")).toBe(BODY);
     expect(isReloadInProgress(id), "the refusal must let go of the document").toBe(false);

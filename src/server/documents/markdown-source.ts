@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type * as Y from "yjs";
-import type { MarkdownSource } from "../../shared/markdown-source.js";
+import { DOCUMENT_CHANGED, type MarkdownSource } from "../../shared/markdown-source.js";
 import { stripBom, toLf } from "../file-io/line-endings.js";
 import { saveMarkdown } from "../file-io/markdown.js";
 
@@ -21,18 +21,16 @@ export function readMarkdownSource(doc: Y.Doc): MarkdownSource {
 
 /**
  * The document no longer holds the text the caller's edits started from. Thrown
- * before anything is changed, with the text it holds now, for the caller to
- * merge its edits into.
+ * before anything is changed.
  */
 export class DocumentChangedError extends Error {
-  readonly code = "DOCUMENT_CHANGED";
-  constructor(readonly source: MarkdownSource) {
+  readonly code = DOCUMENT_CHANGED;
+  constructor() {
     super("The document changed after this text was read. Nothing was applied.");
   }
 }
 
 /** Throws {@link DocumentChangedError} unless `doc` still reads as `revision`. */
 export function assertSourceUnchanged(doc: Y.Doc, revision: string): void {
-  const now = readMarkdownSource(doc);
-  if (now.revision !== revision) throw new DocumentChangedError(now);
+  if (readMarkdownSource(doc).revision !== revision) throw new DocumentChangedError();
 }

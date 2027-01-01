@@ -463,7 +463,7 @@ const FAN_OUT = [
   "server/documents/dirty.ts -> shared/origins.ts (value) x1",
   "server/documents/markdown-source.ts -> server/file-io/line-endings.ts (value) x1",
   "server/documents/markdown-source.ts -> server/file-io/markdown.ts (value) x1",
-  "server/documents/markdown-source.ts -> shared/markdown-source.ts (type) x1",
+  "server/documents/markdown-source.ts -> shared/markdown-source.ts (value) x1",
   "server/documents/pmd-comment-choice.ts -> server/annotations/pmd-comment-store.ts (value) x1",
   "server/documents/pmd-comment-choice.ts -> shared/constants.ts (value) x1",
   "server/documents/pmd-comment-choice.ts -> shared/origins.ts (value) x1",

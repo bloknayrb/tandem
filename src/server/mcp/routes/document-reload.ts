@@ -1,13 +1,15 @@
 import type { Request, Response } from "express";
 
 import { API_DOCUMENT_RELOAD } from "../../../shared/api-paths.js";
-import { DocumentChangedError } from "../../documents/markdown-source.js";
+import { DOCUMENT_CHANGED } from "../../../shared/markdown-source.js";
+import { DocumentChangedError, readMarkdownSource } from "../../documents/markdown-source.js";
 import { hasDoc } from "../../documents/registry.js";
 import { reloadDocumentFromMarkdown } from "../../documents/reload-family.js";
 import {
   assertLoopbackForMutation,
   assertOriginAllowlisted,
 } from "../../integrations/api-routes.js";
+import { getDocument } from "../../yjs/provider.js";
 import { isValidDocumentId, sendApiError } from "./_shared.js";
 
 /**
@@ -74,12 +76,11 @@ export async function handleReloadFromMarkdown(req: Request, res: Response): Pro
     const source = await reloadDocumentFromMarkdown(documentId, markdown, revision);
     res.json({ success: true, ...source });
   } catch (err: unknown) {
-    if (err instanceof DocumentChangedError) {
-      // It carries the document's own text, which no browser may take for a page.
-      res.setHeader("Content-Type", "application/json; charset=utf-8");
-      res.setHeader("X-Content-Type-Options", "nosniff");
-      res.status(409);
-      res.json({ error: err.code, message: err.message, ...err.source });
+    // Read here, not carried by the error: nothing from a thrown error goes out beside the text.
+    const doc = err instanceof DocumentChangedError ? getDocument(documentId) : undefined;
+    if (doc) {
+      const message = "The document changed after this text was read. Nothing was applied.";
+      res.status(409).json({ error: DOCUMENT_CHANGED, message, ...readMarkdownSource(doc) });
       return;
     }
     sendApiError(res, err);
