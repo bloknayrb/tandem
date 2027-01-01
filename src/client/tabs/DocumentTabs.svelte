@@ -644,7 +644,7 @@ function onWindowKeyDown(e: KeyboardEvent) {
   // never installs this — the trailing click reaches onswitch and the tab
   // activates. Under A30 that reads as "I cancelled, it flew back, and then
   // it switched anyway."
-  if (dragging) installClickSuppressor();
+  if (dragging) installClickSuppressor({ stillDown: true });
   abandonDrag();
 }
 

@@ -66,15 +66,27 @@ export class TabPress {
  * onclick → switch. Swallow it. A no-move press installs nothing, so plain
  * click-to-switch is unaffected. The setTimeout(0) fallback removes the listener
  * if no click arrives (a drag ending over a different tab often fires no click
- * at all) so it can never eat a later legit click.
+ * at all) so it can never eat a later legit click. A drag cancelled with the button
+ * still down has its click after the release, so there the fallback starts with that.
  */
-export function installClickSuppressor() {
+export function installClickSuppressor({ stillDown = false } = {}) {
   const suppress = (ev: Event) => {
     ev.stopPropagation();
     ev.preventDefault();
-    window.removeEventListener("click", suppress, true);
+    remove();
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const remove = () => {
     clearTimeout(timer);
+    window.removeEventListener("click", suppress, true);
+    for (const type of RELEASES) window.removeEventListener(type, released, true);
+  };
+  const released = () => {
+    timer = setTimeout(remove, 0);
   };
   window.addEventListener("click", suppress, true);
-  const timer = setTimeout(() => window.removeEventListener("click", suppress, true), 0);
+  if (!stillDown) return released();
+  for (const type of RELEASES) window.addEventListener(type, released, true);
 }
+
+const RELEASES = ["pointerup", "pointercancel"] as const;

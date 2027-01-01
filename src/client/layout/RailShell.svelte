@@ -62,6 +62,8 @@ let {
 
 const STEP = 16;
 const BIG_STEP = 80;
+/** A finger that taps can still move the strip this much. */
+const TAP_SLOP_PX = 3;
 
 /** A finger can't hover: its tap opens the panel, and a hover reveal on top of that would
     open it twice. Leaving stays a mouse event, because a tap elsewhere sends one. */
@@ -72,10 +74,18 @@ function onPointerEnter(e: PointerEvent) {
 /** For a finger the strip also lies over the document's side padding, where a heading's
     fold arrow can hang. A tap there is for the arrow; only a drag is for the strip.
     Looked up where the finger came down: Chromium moves a tap's click some px, toward
-    the middle of what it takes as its target, and that can be off the arrow. */
-let pressed = { x: 0, y: 0 };
-function onHandleClick(e: MouseEvent) {
-  if (!(e instanceof PointerEvent) || isHoverPointer(e.pointerType)) return;
+    the middle of what it takes as its target, and that can be off the arrow. The press
+    says what pointer it was: in WebKit the click may not. */
+const pressed = { x: 0, y: 0, width: 0, byFinger: false };
+function onHandlePointerDown(e: PointerEvent) {
+  pressed.x = e.clientX;
+  pressed.y = e.clientY;
+  pressed.width = drag.width;
+  pressed.byFinger = !isHoverPointer(e.pointerType);
+  drag.handleResizeStart(e);
+}
+function onHandleClick() {
+  if (!pressed.byFinger || Math.abs(drag.width - pressed.width) > TAP_SLOP_PX) return;
   const [, ...beneath] = document.elementsFromPoint(pressed.x, pressed.y);
   beneath[0]?.closest("button")?.click();
 }
@@ -157,10 +167,7 @@ function onHandleKeydown(e: KeyboardEvent) {
     aria-valuemin={0}
     aria-valuemax={100}
     tabindex="0"
-    onpointerdown={(e) => {
-      pressed = { x: e.clientX, y: e.clientY };
-      drag.handleResizeStart(e);
-    }}
+    onpointerdown={onHandlePointerDown}
     onmousedown={(e) => e.preventDefault()}
     onclick={onHandleClick}
     onkeydown={onHandleKeydown}

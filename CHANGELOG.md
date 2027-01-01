@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **You can dismiss one item in the activity list by finger.** Its × showed only under a mouse. Now it always shows.
 - **A tap on the right end of a tab switches to it.** When its × wasn't showing yet, that tap closed the file. While you use a finger, every tab now shows its ×.
 - **The fold arrow of a large heading is no longer cut off** where the text starts near the window's edge. It is a little smaller.
+- **Escape cancels a tab you are dragging, and only that.** Letting go of the mouse afterward used to switch to the tab.
 
 ## [1.6.1] - 2027-01-01
 

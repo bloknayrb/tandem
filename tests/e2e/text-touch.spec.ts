@@ -26,6 +26,9 @@ const TEXT = [
   "Some words around the target here.",
   "### Child",
   "#### Nested",
+  "##### Fifth",
+  "###### Sixth",
+  "###### Sixth again",
   "The text under it.",
 ].join("\n\n");
 
@@ -98,6 +101,73 @@ async function openComposer(page: Page) {
 }
 
 for (const theme of ["light", "console"]) {
+  for (const density of ["compact", "cozy"]) {
+    test(`${theme}, ${density}: no fold arrow's place to tap covers another arrow`, async ({
+      page,
+    }) => {
+      await open(page, { theme, density });
+      const filler = await wordRect(page, "Filler");
+      await page.touchscreen.tap(filler.left + 20, filler.top + 8);
+      await expect(page.locator("html")).toHaveAttribute("data-finger");
+      const report = await editor(page).evaluate((root) =>
+        [...root.querySelectorAll<HTMLElement>(".tandem-heading-chevron")].map((arrow) => {
+          arrow.scrollIntoView({ block: "center" });
+          const { left, right, top, bottom } = arrow.getBoundingClientRect();
+          const takes = (y: number) =>
+            document
+              .elementsFromPoint((left + right) / 2, y)
+              .find((el) => el.matches(".tandem-heading-chevron")) === arrow;
+          const at = [top + 1, (top + bottom) / 2, bottom - 1];
+          return {
+            heading: arrow.parentElement?.textContent,
+            own: at.map(takes),
+          };
+        }),
+      );
+      expect(report.length).toBe(7);
+      for (const { heading, own } of report) expect(own, heading ?? "").toEqual([true, true, true]);
+    });
+  }
+
+  test(`${theme}: a tap on the panel's strip reaches the fold arrow under it, a drag doesn't`, async ({
+    page,
+  }) => {
+    await open(page, { theme, density: "compact" });
+    const filler = await wordRect(page, "Filler");
+    await page.touchscreen.tap(filler.left + 20, filler.top + 8);
+    await expect(page.locator("html")).toHaveAttribute("data-finger");
+    const handle = page.getByTestId("left-panel-resize-handle");
+    if (!(await handle.isVisible())) await page.keyboard.press("Alt+Shift+ArrowLeft");
+    await expect(handle).toBeVisible();
+    await page.waitForTimeout(500); // the panel slides open
+    const arrow = editor(page).locator("h2 .tandem-heading-chevron");
+    // The browser can still send a click after a short drag, so send that order of events.
+    const pressAndMove = async (by: number) => {
+      const at = await box(arrow);
+      const strip = await box(handle);
+      await handle.evaluate(
+        (el, { x, y, by }) => {
+          const send = (type: string, clientX: number, buttons: number) => {
+            const init = { clientX, clientY: y, buttons, pointerId: 7, isPrimary: true };
+            el.dispatchEvent(
+              new PointerEvent(type, { ...init, bubbles: true, pointerType: "touch" }),
+            );
+          };
+          send("pointerdown", x, 1);
+          if (by) send("pointermove", x + by, 1);
+          send("pointerup", x + by, 0);
+          // Without its pointer type, as some versions of WebKit send it.
+          el.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: x + by, clientY: y }));
+        },
+        { x: strip.right + 3, y: at.y + at.height / 2, by },
+      );
+    };
+    await pressAndMove(8);
+    await expect(arrow).toHaveAttribute("data-collapsed", "false");
+    await pressAndMove(0);
+    await expect(arrow).toHaveAttribute("data-collapsed", "true");
+  });
+
   test(`${theme}: a double tap brings the popup up above the word`, async ({ page }) => {
     await open(page, { theme });
     const cdp = await page.context().newCDPSession(page);
