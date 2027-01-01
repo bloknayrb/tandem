@@ -1792,6 +1792,12 @@
   color: var(--tandem-lcars-ink);
   box-shadow: none;
 }
+/* Both labels and a count fit a 200px rail only in smaller type. */
+@container rail-tabs (width < 270px) {
+  :root[data-theme="console"] .rail-full-right .rail-tab {
+    font-size: 15px;
+  }
+}
 /* A count, not a fault: red stays for errors. */
 :root[data-theme="console"] .rail-tab-badge {
   border-radius: 0;
@@ -2828,109 +2834,126 @@
 :root[data-theme="console"] .chat-anchor-quote:not(:hover, :focus-visible) {
   max-height: calc(3.9em + 4px);
 }
+/* The panel's own height, not the window's: a banner over the panel and a second
+   row in the bottom bar both come out of it. */
+:root[data-theme="console"] [data-testid="chat-panel"] {
+  container: console-chat / size;
+}
+:root[data-theme="console"] .chat-head-row {
+  flex-wrap: wrap;
+}
+/* In a low panel a long message scrolls sooner, so the box and Send stay in
+   view. Its size and overflow are inline, set by resizeComposer(). */
+@container console-chat (height < 400px) {
+  :root[data-theme="console"] .chat-input-area .chat-textarea {
+    max-height: max(52px, calc(100cqh - 270px));
+    overflow-y: auto !important;
+  }
+}
 /* Two sweeps over the chat, with who answers between them. The row of keys sits
    in the lower one, whose stem is the row's own: it grows when the keys wrap. */
-@media (height >= 600px) and (forced-colors: none) {
-  :root[data-theme="console"] .console-chat-head {
-    --stem: 12px;
-    --bar: 9px;
-    --bend: 26px;
-    display: grid;
-    grid-template: 42px var(--bar) 22px / minmax(0, 13fr) minmax(0, 4fr) minmax(0, 3fr);
-    gap: 0 4px;
-    flex: none;
-    margin: 0 var(--tandem-space-4) 0 var(--tandem-space-3);
-  }
-  :root[data-theme="console"] .console-chat-head > p {
-    grid-area: 1 / 1 / 2 / 4;
-    overflow: hidden;
-    margin: 0 0 0 var(--bend);
-    color: var(--tandem-lcars-lilac);
-    font: 500 22px / 38px var(--tandem-font-sans);
-    letter-spacing: 0.02em;
-    text-align: right;
-    text-overflow: ellipsis;
-    text-transform: uppercase;
-    white-space: nowrap;
-  }
-  /* A name is written as its owner writes it. */
-  :root[data-theme="console"] .console-chat-head > p > span {
-    color: var(--tandem-lcars-peach);
-    text-transform: none;
-  }
-  :root[data-theme="console"] .console-chat-head > i {
-    height: var(--bar);
-  }
-  /* A bend and its bar are two pieces that overlap. As one box they would lie
-     under the words, which the contrast check then can't read. */
-  :root[data-theme="console"] .console-chat-head > i:nth-of-type(4n + 1) {
-    box-sizing: border-box;
-    width: var(--bend);
-    border: 0 solid;
-  }
-  :root[data-theme="console"] .console-chat-head > i:nth-of-type(4n + 2) {
-    margin-left: calc(var(--bend) - 6px);
-  }
-  :root[data-theme="console"] .console-chat-head > i:nth-of-type(1) {
-    grid-area: 1 / 1 / 3 / 2;
-    height: auto;
-    border-color: var(--tandem-lcars-amber);
-    border-width: 0 0 var(--bar) var(--stem);
-    border-bottom-left-radius: 20px;
-  }
-  :root[data-theme="console"] .console-chat-head > i:nth-of-type(2) {
-    grid-area: 2 / 1;
-    background: var(--tandem-lcars-amber);
-  }
-  :root[data-theme="console"] .console-chat-head > i:nth-of-type(3) {
-    grid-area: 2 / 2;
-    height: 4px;
-    background: var(--tandem-lcars-lilac);
-  }
-  :root[data-theme="console"] .console-chat-head > i:nth-of-type(4) {
-    grid-area: 2 / 3;
-    background: var(--tandem-lcars-peach);
-  }
-  :root[data-theme="console"] .console-chat-head > i:nth-of-type(n + 5) {
-    margin-top: 5px;
-  }
-  :root[data-theme="console"] .console-chat-head > i:nth-of-type(5) {
-    grid-area: 3 / 1;
-    height: 30px;
-    border-color: var(--tandem-lcars-lilac);
-    border-width: var(--bar) 0 0 var(--stem);
-    border-top-left-radius: 20px;
-  }
-  :root[data-theme="console"] .console-chat-head > i:nth-of-type(6) {
-    grid-area: 3 / 1;
-    margin-right: 58%;
-    background: var(--tandem-lcars-lilac);
-  }
-  :root[data-theme="console"] .console-chat-head > i:nth-of-type(7) {
-    grid-area: 3 / 1 / 4 / 3;
-    /* From the end of that bar, at 42% of its column, and one gap on. */
-    margin-left: calc((100% - 4px) * 13 / 17 * 0.42 + 4px);
-    background: var(--tandem-lcars-amber);
-  }
-  :root[data-theme="console"] .console-chat-head > i:nth-of-type(8) {
-    grid-area: 3 / 3;
-    background: var(--tandem-lcars-blue);
-  }
-  :root[data-theme="console"] .console-chat-head + .chat-head-row {
-    position: relative;
-    flex-wrap: wrap;
-    margin: -8px var(--tandem-space-4) 0 var(--tandem-space-3);
-    padding: 5px 0 5px 26px !important;
-    border: 0 !important;
-  }
-  /* Over the end of the sweep's stem, below its curve: two edges that only met
-     would let a line through. */
-  :root[data-theme="console"] .console-chat-head + .chat-head-row::before {
-    content: "";
-    position: absolute;
-    inset: 13px auto 0 0;
-    width: 12px;
-    background: var(--tandem-lcars-lilac);
+@media (forced-colors: none) {
+  @container console-chat (height >= 320px) {
+    :root[data-theme="console"] .console-chat-head {
+      --stem: 12px;
+      --bar: 9px;
+      --bend: 26px;
+      display: grid;
+      grid-template: 42px var(--bar) 22px / minmax(0, 13fr) minmax(0, 4fr) minmax(0, 3fr);
+      gap: 0 4px;
+      flex: none;
+      margin: 0 var(--tandem-space-4) 0 var(--tandem-space-3);
+    }
+    :root[data-theme="console"] .console-chat-head > p {
+      grid-area: 1 / 1 / 2 / 4;
+      overflow: hidden;
+      margin: 0 0 0 var(--bend);
+      color: var(--tandem-lcars-lilac);
+      font: 500 22px / 38px var(--tandem-font-sans);
+      letter-spacing: 0.02em;
+      text-align: right;
+      text-overflow: ellipsis;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    /* A name is written as its owner writes it. */
+    :root[data-theme="console"] .console-chat-head > p > span {
+      color: var(--tandem-lcars-peach);
+      text-transform: none;
+    }
+    :root[data-theme="console"] .console-chat-head > i {
+      height: var(--bar);
+    }
+    /* A bend and its bar are two pieces that overlap. As one box they would lie
+       under the words, which the contrast check then can't read. */
+    :root[data-theme="console"] .console-chat-head > i:nth-of-type(4n + 1) {
+      box-sizing: border-box;
+      width: var(--bend);
+      border: 0 solid;
+    }
+    :root[data-theme="console"] .console-chat-head > i:nth-of-type(4n + 2) {
+      margin-left: calc(var(--bend) - 6px);
+    }
+    :root[data-theme="console"] .console-chat-head > i:nth-of-type(1) {
+      grid-area: 1 / 1 / 3 / 2;
+      height: auto;
+      border-color: var(--tandem-lcars-amber);
+      border-width: 0 0 var(--bar) var(--stem);
+      border-bottom-left-radius: 20px;
+    }
+    :root[data-theme="console"] .console-chat-head > i:nth-of-type(2) {
+      grid-area: 2 / 1;
+      background: var(--tandem-lcars-amber);
+    }
+    :root[data-theme="console"] .console-chat-head > i:nth-of-type(3) {
+      grid-area: 2 / 2;
+      height: 4px;
+      background: var(--tandem-lcars-lilac);
+    }
+    :root[data-theme="console"] .console-chat-head > i:nth-of-type(4) {
+      grid-area: 2 / 3;
+      background: var(--tandem-lcars-peach);
+    }
+    :root[data-theme="console"] .console-chat-head > i:nth-of-type(n + 5) {
+      margin-top: 5px;
+    }
+    :root[data-theme="console"] .console-chat-head > i:nth-of-type(5) {
+      grid-area: 3 / 1;
+      height: 30px;
+      border-color: var(--tandem-lcars-lilac);
+      border-width: var(--bar) 0 0 var(--stem);
+      border-top-left-radius: 20px;
+    }
+    :root[data-theme="console"] .console-chat-head > i:nth-of-type(6) {
+      grid-area: 3 / 1;
+      margin-right: 58%;
+      background: var(--tandem-lcars-lilac);
+    }
+    :root[data-theme="console"] .console-chat-head > i:nth-of-type(7) {
+      grid-area: 3 / 1 / 4 / 3;
+      /* From the end of that bar, at 42% of its column, and one gap on. */
+      margin-left: calc((100% - 4px) * 13 / 17 * 0.42 + 4px);
+      background: var(--tandem-lcars-amber);
+    }
+    :root[data-theme="console"] .console-chat-head > i:nth-of-type(8) {
+      grid-area: 3 / 3;
+      background: var(--tandem-lcars-blue);
+    }
+    :root[data-theme="console"] .console-chat-head + .chat-head-row {
+      position: relative;
+      margin: -8px var(--tandem-space-4) 0 var(--tandem-space-3);
+      padding: 5px 0 5px 26px !important;
+      border: 0 !important;
+    }
+    /* Over the end of the sweep's stem, below its curve: two edges that only met
+       would let a line through. */
+    :root[data-theme="console"] .console-chat-head + .chat-head-row::before {
+      content: "";
+      position: absolute;
+      inset: 13px auto 0 0;
+      width: 12px;
+      background: var(--tandem-lcars-lilac);
+    }
   }
 }
 :root[data-theme="console"] .chat-header-action {
