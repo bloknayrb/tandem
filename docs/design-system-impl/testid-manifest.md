@@ -164,7 +164,8 @@ more lines in `__snapshots__/testid-set.snap.txt`.
 
 ### Tabs strip & file open
 - `tab-scroll-container`, `tab-{*}`, `tab-name-{*}`, `unsaved-indicator-{*}`
-- `open-file-btn`, `file-open-{dialog,browse,error}`, `recent-files-list`,
+- `new-tab-scratchpad-btn` (the +), `open-file-btn` (its arrow, which opens
+  the new-tab menu), `file-open-{dialog,browse,error}`, `recent-files-list`,
   `recent-file-{*}`, `clear-recent-files`. The dialog's path field, submit
   button and upload drop zone are gone, and with them `file-path-input`,
   `file-open-submit` and `file-upload-zone`; the dialog now opens files

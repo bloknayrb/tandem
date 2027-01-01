@@ -380,10 +380,10 @@ describe("builtin registration shape", () => {
     expect(source).toMatch(/registerActions\(BUILTINS,\s*\{\s*replace:\s*true\s*\}\)/);
   });
 
-  it("keeps the three user-initiated scratchpad call sites opting in", () => {
+  it("keeps the four user-initiated scratchpad call sites opting in", () => {
     // The DEFAULT (silent) is unit-tested; the OPT-INS are the user-facing fix,
     // and nothing else notices if they go. Deleting `{ announceBusy: true }`
-    // from the palette entry, the Ctrl+N dispatch and the tab menu restores the
+    // from the palette entry, the Ctrl+N dispatch, the tab menu or the + restores the
     // silent double-press with every spec still green.
     const sites: Array<[string, RegExp]> = [
       [
@@ -396,6 +396,7 @@ describe("builtin registration shape", () => {
         /createScratchpad\(\{\s*announceBusy:\s*true\s*\}\)/,
       ],
       ["src/client/tabs/DocumentTabs.svelte", /createScratchpad\(\{\s*announceBusy:\s*true\s*\}\)/],
+      ["src/client/tabs/new-scratchpad.ts", /createScratchpad\(\{\s*announceBusy:\s*true\s*\}\)/],
     ];
     for (const [rel, pattern] of sites) {
       expect(prepare(readFileSync(join(ROOT, rel), "utf-8")), rel).toMatch(pattern);

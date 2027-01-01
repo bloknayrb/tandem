@@ -690,7 +690,7 @@ By the time either message shows, the connection has been down for a while, so i
 
 On first run, `sample/welcome.md` auto-opens. On upgrades, `CHANGELOG.md` opens ([read-only](glossary.md#read-only-document)). If you've cleared session state, deleted the sample file, or set `TANDEM_NO_SAMPLE=1`, the editor starts empty.
 
-Click the **+** in the tab bar, drop a file onto the editor, or ask your AI to open one (`"open notes.md in tandem"`).
+Press `Ctrl+O`, click the arrow beside the **+** in the tab bar, drop a file onto the editor, or ask your AI to open one (`"open notes.md in tandem"`).
 
 ## A link in the document won't open
 

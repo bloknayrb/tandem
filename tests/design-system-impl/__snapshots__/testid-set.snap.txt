@@ -471,6 +471,7 @@ new-tab-empty
 new-tab-no-match
 new-tab-recent-{*}
 new-tab-reopen-closed
+new-tab-scratchpad-btn
 new-tab-search
 notifications-allow-button
 notifications-content-select

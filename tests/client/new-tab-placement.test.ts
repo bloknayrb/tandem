@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { placeNewTabMenu } from "../../src/client/tabs/new-tab-placement";
 
-const BUTTON = 28;
+const BUTTON = 52;
 
 /** The open menu's edges, as `.nt-morph` lays them out from a placement. */
 function edges(left: number, viewport: number, preferRight: boolean) {

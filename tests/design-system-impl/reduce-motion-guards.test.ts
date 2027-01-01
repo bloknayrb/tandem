@@ -251,7 +251,7 @@ const EASING_TOKEN = /^--tandem-ease-/;
  *
  * The literal check is what makes this narrow enough to be safe. A shorthand
  * MIXING a token term with a literal one — `.tab-add-pill`'s
- * `background 0.15s, …, opacity var(--morph-cascade)` — is only PARTLY covered
+ * `border-color 0.15s, opacity var(--morph-cascade)` — is only PARTLY covered
  * by token-zeroing, and shipping several of those is a large part of why #1530
  * existed. Any literal time anywhere in the value disqualifies the whole
  * declaration, which is the conservative direction: the worst case is demanding

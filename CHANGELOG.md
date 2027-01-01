@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The + in the tab bar opens a new scratchpad.** It used to open a menu. If a blank scratchpad of yours is already open, it goes to that one. The menu with your recent files is behind the small arrow beside the +, and Shift+click on the + and Ctrl+T open it too. Ctrl+O still opens a file, and Ctrl+N still always makes a new scratchpad.
 - **The Console theme's selection popup has a frame of its own**, with a sweep at the top and the foot like the theme's menus and windows, and its keys are lit blocks in the theme's colors. The box you write a comment in has the same frame. There, **Self** and **Claude** are one rounded pair, without the dots, and **Add** no longer shows its shortcut; Ctrl+Enter still works.
 - **Comment cards in the Console theme have a whole frame.** It runs down the side and sweeps into a foot, and the bar on top is in several colors: the kind of comment, who wrote it, and when. Who and when stay in that bar at any width, and the card's buttons stand in a column at its right edge.
 - **Scrollbars in the Console theme are flat blocks in the theme's colors**, cut into pieces like the rest of the frame. Firefox keeps its thin bar.

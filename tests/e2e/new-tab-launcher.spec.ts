@@ -184,3 +184,69 @@ for (const theme of ["light", "console"]) {
     expect(recents).toBeGreaterThan(180);
   });
 }
+
+const PADS = "[data-testid^='tab-name-']:has-text('Scratchpad.md')";
+
+test("+ makes one scratchpad to type in, and another once that one is used", async ({ page }) => {
+  await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample.md") });
+  await page.goto("/");
+  await expect(page.locator("[data-testid^='tab-name-']", { hasText: "sample.md" })).toBeVisible();
+  const plus = page.getByTestId("new-tab-scratchpad-btn");
+  const blank = page.getByText("This scratchpad is still blank").first();
+
+  await plus.dblclick();
+  await expect(page.locator(PADS)).toHaveCount(1);
+  await expect(page.locator(".tiptap")).toBeFocused();
+  await expect(page.locator(MENU)).toHaveCount(0);
+
+  // Still empty: the same one, which says so and has the focus.
+  await expect(blank).toBeHidden();
+  await plus.click();
+  await expect(blank).toBeVisible();
+  await expect(page.locator(".tiptap")).toBeFocused();
+  await page.keyboard.type("Milk");
+  await expect(page.locator(".tiptap")).toHaveText("Milk");
+  await expect(page.locator(PADS)).toHaveCount(1);
+
+  await plus.click();
+  await expect(page.locator(PADS)).toHaveCount(2);
+  await expect(page.locator(".tiptap")).toHaveText("");
+
+  // From another tab, back to the empty one.
+  await page.locator("[data-testid^='tab-name-']", { hasText: "sample.md" }).click();
+  await expect(page.locator(".tiptap")).not.toHaveText("");
+  await plus.click();
+  await expect(page.locator(".tiptap")).toHaveText("");
+  await expect(page.locator(PADS)).toHaveCount(2);
+});
+
+test("+ leaves an empty scratchpad alone that an AI opened", async ({ page }) => {
+  await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample.md") });
+  await page.goto("/");
+  await expect(page.locator("[data-testid^='tab-name-']", { hasText: "sample.md" })).toBeVisible();
+  await mcp.callTool("tandem_scratchpad", {});
+  await expect(page.locator(PADS)).toHaveCount(1);
+  await page.getByTestId("new-tab-scratchpad-btn").click();
+  await expect(page.locator(PADS)).toHaveCount(2);
+});
+
+test("Shift with + opens the menu, by mouse and by keyboard", async ({ page }) => {
+  await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample.md") });
+  await page.goto("/");
+  await expect(page.locator("[data-testid^='tab-name-']", { hasText: "sample.md" })).toBeVisible();
+  const plus = page.getByTestId("new-tab-scratchpad-btn");
+
+  await plus.click({ modifiers: ["Shift"] });
+  await expect(page.locator(SEARCH)).toBeFocused();
+  // Out of sight behind the menu, + can't be reached with the keyboard either.
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(plus).not.toBeFocused();
+  await page.locator(SEARCH).press("Escape");
+  await expect(page.locator(MENU)).toHaveCount(0);
+
+  await plus.focus();
+  await page.keyboard.press("Shift+Enter");
+  await expect(page.locator(SEARCH)).toBeFocused();
+  await expect(page.locator(PADS)).toHaveCount(0);
+});

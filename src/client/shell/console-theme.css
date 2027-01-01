@@ -880,6 +880,7 @@
 :root[data-theme="console"] .nt-wrap {
   /* The cut bar after it is masked, which would lift it over the open menu. */
   z-index: var(--tandem-z-base);
+  --nt-pill-w: 55px; /* wider by the gap between its two keys */
   height: var(--console-band);
   margin-left: 6px;
 }
@@ -957,9 +958,17 @@
 :root[data-theme="console"] .nt-wrap .tab-add-pill {
   height: var(--console-band);
   border: 0;
+  background: none;
+  border-radius: 0;
+}
+:root[data-theme="console"] .nt-wrap .tab-add-key {
   background: var(--tandem-lcars-blue);
   color: var(--tandem-lcars-ink);
   border-radius: 0;
+}
+:root[data-theme="console"] .nt-wrap .tab-add-menu {
+  margin-left: 3px;
+  border-left: 0;
 }
 /* End the scroll viewport above the footer, including the gaps between
    controls. Padding alone would still let lines pass behind it mid-scroll. */
@@ -3027,7 +3036,7 @@
     .brand-btn,
     .brand-theme-sw,
     .brand-menu-item,
-    .tab-add-pill,
+    .tab-add-key,
     .outline-item,
     .console-footer button,
     .aca-btn,
@@ -3049,7 +3058,7 @@
     .brand-btn,
     .brand-theme-sw,
     .brand-menu-item,
-    .tab-add-pill,
+    .tab-add-key,
     .outline-item,
     .console-footer button,
     .aca-btn,
@@ -3072,7 +3081,7 @@
   :is(
     .tab-pill,
     .tab-close,
-    .tab-add-pill,
+    .tab-add-key,
     .brand-btn,
     .brand-theme-sw,
     .brand-menu-item,

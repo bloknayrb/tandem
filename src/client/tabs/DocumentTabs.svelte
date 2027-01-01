@@ -30,8 +30,11 @@ import {
 } from "../utils/recentFiles.js";
 import { openServerPath } from "../utils/server-paths.js";
 import { listenTauriEvent } from "../utils/tauri-event.js";
+import NewTabButton from "./NewTabButton.svelte";
 import NewTabMenu from "./NewTabMenu.svelte";
+import { goToBlankScratchpad } from "./new-scratchpad";
 import { placeNewTabMenu } from "./new-tab-placement";
+import { noteTabs } from "./own-scratchpads";
 import TabItem from "./TabItem.svelte";
 import TabOwnerPopover from "./TabOwnerPopover.svelte";
 import {
@@ -231,7 +234,7 @@ const scrollBehavior: ScrollBehavior = $derived(reduceMotion ? "auto" : "smooth"
 
 let showRecent = $state(false);
 let recentFiles = $state<RecentFileEntry[]>([]);
-let openBtnEl: HTMLButtonElement | null = $state(null);
+let newTabEl: HTMLDivElement | null = $state(null);
 // A29: the menu is right-anchored and grows LEFT by default (the `+` is normally near
 // the right of the tab strip). When the `+` slot sits too close to the viewport's left
 // edge to fit the menu growing left (few tabs / narrow window), flip to grow RIGHT so
@@ -249,6 +252,7 @@ let placement = $state({ right: false, shift: 0 });
 // height collapse then width collapse, token-zeroed under reduced-motion) so the
 // unmount delay tracks the real collapse duration.
 let bodyMounted = $state(false);
+const filled = $derived(showRecent || bodyMounted);
 let morphEl: HTMLDivElement | null = $state(null);
 
 // Plain let — not reactive UI; just internal close-dedup guard
@@ -1110,7 +1114,7 @@ function handleKeyDown(e: KeyboardEvent, id: string) {
 const singleTab = $derived(tabs.length <= 1);
 
 // Single source of truth for opening/closing the new-tab menu. Shared by the
-// `+` button (direct call) and the Ctrl+T trigger effect (wrapped in untrack).
+// arrow beside the + (direct call) and the Ctrl+T trigger effect (wrapped in untrack).
 // Recent files are (re)loaded only on the open transition. On open we also capture
 // the element that had focus (the editor, when opened via Ctrl+T) so focus can be
 // RESTORED there on close — returning to the trigger pattern but to the origin, not
@@ -1120,13 +1124,9 @@ function toggleNewTabMenu() {
   if (opening) {
     recentFiles = openableRecentFiles(loadRecentFilesCached());
     previouslyFocused = document.activeElement as HTMLElement | null;
-    if (openBtnEl) {
+    if (newTabEl) {
       const preferRight = document.documentElement.dataset.theme === "console";
-      placement = placeNewTabMenu(
-        openBtnEl.getBoundingClientRect(),
-        window.innerWidth,
-        preferRight,
-      );
+      placement = placeNewTabMenu(newTabEl.getBoundingClientRect(), window.innerWidth, preferRight);
     }
   } else {
     closeMenu();
@@ -1217,8 +1217,7 @@ $effect(() => {
   function handlePointerDown(e: PointerEvent) {
     const target = e.target as Node | null;
     if (!target) return;
-    if (openBtnEl?.contains(target)) return;
-    if ((target as Element).closest?.(".new-tab-menu")) return;
+    if (newTabEl?.contains(target)) return;
     if (isInActiveDragRegion(target as Element)) return;
     closedByPointerOutside = true;
     closeMenu();
@@ -1253,19 +1252,21 @@ $effect(() => {
     closedByPointerOutside = false;
     return;
   }
-  // Restore only to a still-connected element that isn't the + or inside the morph
-  // (both would re-introduce the parked ring / focus a vanishing node). Otherwise no-op.
-  if (prev && prev.isConnected && prev !== openBtnEl && !morphEl?.contains(prev)) {
+  // Restore only to a still-connected element outside the morph, which holds the + too
+  // (either would re-introduce the parked ring / focus a vanishing node). Otherwise no-op.
+  if (prev && prev.isConnected && !morphEl?.contains(prev)) {
     prev.focus({ preventScroll: true });
   }
 });
+
+$effect(() => noteTabs(tabs));
 
 // Ctrl+T (App-level shortcut) toggles the new-tab menu via this counter prop.
 // Only `openMenuTrigger` is a tracked dependency; the mount value 0 is skipped.
 // `toggleNewTabMenu` reads + writes `showRecent`; running it under `untrack`
 // keeps showRecent out of this effect's deps (subscribing would self-retrigger
 // → update-depth loop) so only the counter — not the other paths that mutate
-// showRecent directly (Esc, click-outside, the + toggle) — re-fires it.
+// showRecent directly (Esc, click-outside, the arrow) — re-fires it.
 $effect(() => {
   if (openMenuTrigger > 0) untrack(toggleNewTabMenu);
 });
@@ -1387,32 +1388,29 @@ $effect(() => {
     {/each}
   </div>
 
-  <!-- A29 (#798): the "+" is the closed state of a persistent single-shell morph. Clicking
-       it morphs the pill in place into the new-tab menu (un-portaled — no <body> portal).
+  <!-- A29 (#798): the + button is the closed state of a persistent single-shell morph.
+       Opening the menu morphs the pill in place into the new-tab menu (un-portaled — no <body> portal).
        The shell lives OUTSIDE role="tablist" (a tablist may only contain role="tab"
        children — axe `aria-required-children`) AND outside the .tab-scroll-mask scroller,
-       so its growth is never clipped by the horizontal tab overflow. The 28×28 .nt-wrap
+       so its growth is never clipped by the horizontal tab overflow. The .nt-wrap
        placeholder holds the in-flow slot stable while the absolute .nt-morph grows
-       down-and-left from the + slot. -->
+       down-and-left from the + slot. The + itself makes a scratchpad; its arrow,
+       Shift+click and Ctrl+T open the menu. -->
   <!-- `data-tauri-drag-region="false"` is load-bearing for Tauri here (unlike on
        the scroller): the expanded menu's root is role="dialog" tabindex="-1" and
        its chrome is plain divs, none of which Tauri counts as interactive — so
        under TitleBar's `deep` region every one of them would become a window-drag
        handle and swallow mousedown inside an open menu. -->
-  <div class="nt-wrap" data-tauri-drag-region="false">
-    <div class="nt-morph" class:open={showRecent} class:filled={showRecent || bodyMounted} class:grow-right={placement.right} style:--nt-shift="{placement.shift}px" bind:this={morphEl}>
-      <button
-        bind:this={openBtnEl}
-        onclick={toggleNewTabMenu}
-        data-testid="open-file-btn"
-        class="tandem-floating-pill tab-add-pill"
-        title="Open file"
-        aria-label="Open file"
-        aria-haspopup="dialog"
-        aria-expanded={showRecent}
-      >
-        +
-      </button>
+  <div class="nt-wrap" data-tauri-drag-region="false" bind:this={newTabEl}>
+    <div class="nt-morph" class:open={showRecent} class:filled class:grow-right={placement.right} style:--nt-shift="{placement.shift}px" bind:this={morphEl}>
+      <NewTabButton
+        open={showRecent}
+        {filled}
+        growRight={placement.right}
+        onNew={() =>
+          goToBlankScratchpad({ tabs, activeTabId, isTabInSourceView, ownerFields }, onTabSwitch)}
+        onMenu={toggleNewTabMenu}
+      />
       <div class="nt-grid">
         <!-- inert whenever not open: the body stays mounted (clipped) through the
              ~820ms close collapse, so block its items from pointer AND keyboard (Tab)
@@ -1600,13 +1598,14 @@ $effect(() => {
     );
   }
 
-  /* A29 single-shell morph (#798). The 28×28 .nt-wrap holds the in-flow slot stable
+  /* A29 single-shell morph (#798). The pill-sized .nt-wrap holds the in-flow slot stable
      (so tabs never shift) while the absolute .nt-morph grows down-and-left from the +
      slot into the 460px menu. Timing tokens (--morph-p1/p2/cascade) + the reduced-motion
      token-zeroing come from morphTiming.css (imported in the script). */
   .nt-wrap {
+    --nt-pill-w: 52px; /* the + and its 24px arrow */
     position: relative;
-    width: 28px;
+    width: var(--nt-pill-w);
     height: 28px;
     flex-shrink: 0;
     margin-left: var(--tandem-space-2);
@@ -1615,10 +1614,10 @@ $effect(() => {
     position: absolute;
     top: 0;
     right: 0; /* anchor at the + slot — grow left + down */
-    width: 28px;
+    width: var(--nt-pill-w);
     min-height: 28px; /* closed floor for the pill; height is auto and follows the grid */
     /* 14px = half the 28px pill height → a clean capsule (semicircle ends) at ANY width
-       during the phase-1 horizontal unroll (= a circle at 28×28), AND the value that makes
+       during the phase-1 horizontal unroll, AND the value that makes
        the phase-2 corner square-off MONOTONIC: rendered radius = min(specified 14→8,
        height/2 ≥14) follows 14→8 with no rise-then-fall kink. Do NOT "fix" to a token:
        r-circle (50%) → ellipse on a wide box (the lozenge); r-pill (9999px) → corners stay
@@ -1629,7 +1628,7 @@ $effect(() => {
     overflow: visible;
     /* CLOSE-direction timings (used when .open is removed). Reverse of open: PHASE 1 —
        height collapses (card→capsule), radius rounds back (p2, delay 0). PHASE 2 — width
-       shrinks (capsule→circle) + box-shadow fades (p1, delay p2). Total = p1 + p2, which
+       shrinks (card→pill) + box-shadow fades (p1, delay p2). Total = p1 + p2, which
        morphCollapseMs() MUST match (it returns p1 + p2 + buffer). */
     transition:
       width var(--morph-p1) var(--tandem-ease-out) var(--morph-p2),
@@ -1638,14 +1637,10 @@ $effect(() => {
       box-shadow var(--morph-p1) var(--tandem-ease-out) var(--morph-p2);
   }
   /* Edge guard: when the + slot is too close to the left viewport edge to fit the menu
-     growing left, placement.right flips the anchor so the shell grows RIGHT instead. The + must
-     re-anchor to the same (now left) edge so the pill stays pinned at the slot. The width
+     growing left, placement.right flips the anchor so the shell grows RIGHT instead. The pill
+     (NewTabButton) goes to the same, now left, edge and so stays pinned at the slot. The width
      animation and capsule radius are direction-symmetric, so the morph reads identically. */
   .nt-morph.grow-right {
-    right: auto;
-    left: 0;
-  }
-  .nt-morph.grow-right .tab-add-pill {
     right: auto;
     left: 0;
   }
@@ -1712,92 +1707,8 @@ $effect(() => {
      over the tab strip — so the tabs underneath stay unhittable long after the
      menu visually left. An A29 correctness bug in its own right; A30 makes it
      reachable, because a grab that lands on the shell never starts a gesture at
-     all. The `+` must opt back in: it lives inside the same shell. */
+     all. NewTabButton opts back in: it lives inside the same shell. */
   .nt-morph.filled:not(.open) {
     pointer-events: none;
-  }
-  .nt-morph.filled:not(.open) .tab-add-pill {
-    pointer-events: auto;
-  }
-
-  /* 28×28 floating-pill `+` add-tab button — the closed state of the morph. Inherits the
-     white/dark/warm background + border + shadow from `.tandem-floating-pill`; absolute so
-     it adds no layout height (the shell height is driven by the grid). Fades out fast as
-     the shell opens (phase 1); on close fades back in to COMPLETE exactly at the full
-     two-phase collapse-end — delay (p1 + p2 − cascade) then a cascade-long fade ends at
-     p1 + p2, so the + is opaque the instant the width collapse finishes and the filled
-     card drops. No dead window where neither is visible. */
-  .tab-add-pill {
-    position: absolute;
-    top: 0;
-    right: 0;
-    display: inline-grid;
-    place-items: center;
-    width: 28px;
-    height: 28px;
-    border-radius: var(--tandem-r-circle);
-    color: var(--tandem-fg-subtle);
-    font-size: 16px;
-    line-height: 1;
-    cursor: pointer;
-    padding: 0;
-    transition:
-      color 0.15s,
-      border-color 0.15s,
-      background 0.15s,
-      opacity var(--morph-cascade) var(--tandem-ease-out)
-        calc(var(--morph-p2) - var(--morph-cascade));
-  }
-  /* Reduced motion: this shorthand MIXES a token-driven opacity term with three
-     LITERAL 0.15s terms, so zeroing --morph-cascade/--morph-p2 reaches the fade
-     and nothing else — the colour/border/background tweens survive. Re-declare
-     the whole shorthand as `none` on the exact selector. Dual guard: the in-app
-     `body.tandem-reduce-motion` (class on <body>, so :global(...)) AND the OS
-     pref; the media half must come AFTER the rule it guards, since its
-     specificity only ties. #1530. */
-  :global(body.tandem-reduce-motion) .tab-add-pill {
-    transition: none;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .tab-add-pill {
-      transition: none;
-    }
-  }
-  .nt-morph.open .tab-add-pill {
-    opacity: 0;
-    pointer-events: none;
-    transition:
-      color 0.15s,
-      border-color 0.15s,
-      background 0.15s,
-      opacity var(--morph-cascade) var(--tandem-ease-out); /* fade out fast on open */
-  }
-  /* The open-state variant carries the same mixed shorthand, and a guard on the
-     bare `.tab-add-pill` loses to it on specificity — so repeat the full
-     descendant selector verbatim in both halves. */
-  :global(body.tandem-reduce-motion) .nt-morph.open .tab-add-pill {
-    transition: none;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .nt-morph.open .tab-add-pill {
-      transition: none;
-    }
-  }
-  .tab-add-pill:hover {
-    color: var(--tandem-accent); /* glyph tint — harmless, never clipped into an arc */
-  }
-  /* Accent edge styling (focus ring + hover border) ONLY while the morph is the bare
-     pill (:not(.filled)). During the open/close morph the shell is `overflow: clip`,
-     which slices the +'s circular outline/border down to whatever arc falls inside the
-     shrinking capsule — a stray accent arc (seen on keyboard close, where focus-return
-     gives the + a :focus-visible ring). Suppressing these while .filled keeps the morph
-     clean; the ring reappears intact once the shell settles back to the pill (overflow
-     visible). The hover *color* (the glyph) is harmless and stays unscoped above. */
-  .nt-morph:not(.filled) .tab-add-pill:hover {
-    border-color: var(--tandem-accent-border);
-  }
-  .nt-morph:not(.filled) .tab-add-pill:focus-visible {
-    outline: 2px solid var(--tandem-accent);
-    outline-offset: 1px;
   }
 </style>

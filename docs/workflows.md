@@ -397,7 +397,7 @@ Only pending annotations can be edited — accepted or dismissed annotations are
 Users can open files without Claude Code using the editor UI:
 
 ### Recent Files
-1. Click the **+** button at the end of the tab bar
+1. Click the arrow beside the **+** at the end of the tab bar (or Shift+click the **+**)
 2. Type to filter the recently opened files
 3. Click one — it opens in a new tab
 
@@ -407,7 +407,7 @@ Users can open files without Claude Code using the editor UI:
 3. Drop the file — it opens in a new tab
 
 ### Browse or Upload
-1. Click **+** → **Browse files…**
+1. Press `Ctrl+O`, or click the arrow beside the **+** → **Browse files…**
 2. On desktop this opens a native file picker for real (write-capable) editing
 3. In the browser build it opens an **Open File** dialog instead. Its path field opens the real file on disk: type or paste the full path and press Enter. Its **Browse…** button (or a file dropped anywhere in the window) uploads a read-only copy instead. The dialog also lists your **Recent** files and **Saved sessions**. See [User Guide → Opening Files](https://github.com/bloknayrb/tandem/blob/master/docs/user-guide.md#opening-files).
 
@@ -419,7 +419,7 @@ Scratchpads are ephemeral documents with no file on disk — useful for brainsto
 
 **Opening a scratchpad:**
 - Press `Ctrl+N` in the desktop app (a browser keeps that key for itself)
-- Click the `+` button in the tab bar and select "New scratchpad"
+- Click the `+` button in the tab bar. It goes to a blank scratchpad of yours if one is open already
 - Use the command palette (`Ctrl+Shift+P`) → "New Scratchpad"
 - Claude can create one via `tandem_scratchpad`
 

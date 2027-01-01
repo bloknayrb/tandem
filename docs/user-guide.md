@@ -53,7 +53,7 @@ Open documents appear as tabs along the top. Each tab shows the file name, and a
 - Switch tabs with `Ctrl+Tab` / `Ctrl+Shift+Tab` (in the desktop app; a browser keeps those keys for its own tabs), or jump straight to one with `Ctrl+1`–`Ctrl+9`
 - Drag tabs to reorder them, or use `Alt+Left` / `Alt+Right`
 - Double-click a tab title (or press `F2`) to rename the file inline
-- Click the **+** button at the end of the tab bar to open a new file
+- Click the **+** button at the end of the tab bar for a blank [scratchpad](#scratchpads), or the arrow beside it for your recent files. Shift+click on the **+** opens the same menu as the arrow
 
 ### Formatting Toolbar
 
@@ -257,13 +257,13 @@ You can open a file a few ways:
 
 **Drag-and-drop** — Drag a file from your file manager onto the editor. A dashed border appears as a drop indicator.
 
-**Recent files** — Click **+** in the tab bar to see recently opened files; type to filter, then click one to open it.
+**Recent files** — Click the arrow beside the **+** in the tab bar (or Shift+click the **+**) to see recently opened files; type to filter, then click one to open it.
 
-**Browse or upload** — Click **+** in the tab bar, then **Browse files…** (or press `Ctrl+O`). On desktop this opens a native file picker for real (write-capable) editing. In the browser build it opens an **Open File** dialog instead. Its **Browse…** button uploads a copy of a file: [uploaded files](glossary.md#upload) get a synthetic `upload://` path and are always read-only — `Save` preserves the session (annotations) but cannot write back to disk. To work on the file itself, use the dialog's path field (below). The same dialog also lists your **Recent** files and your **Saved sessions** (below), which open the real file on disk.
+**Browse or upload** — Press `Ctrl+O`, or click the arrow beside the **+** in the tab bar, then **Browse files…**. On desktop this opens a native file picker for real (write-capable) editing. In the browser build it opens an **Open File** dialog instead. Its **Browse…** button uploads a copy of a file: [uploaded files](glossary.md#upload) get a synthetic `upload://` path and are always read-only — `Save` preserves the session (annotations) but cannot write back to disk. To work on the file itself, use the dialog's path field (below). The same dialog also lists your **Recent** files and your **Saved sessions** (below), which open the real file on disk.
 
 **Open by path (browser build)** — In the **Open File** dialog, type or paste the full path of a file on this computer (for example `/Users/you/notes.md` or `C:\Users\you\notes.md`) and click **Open** or press Enter. This opens the real file on disk, not a read-only upload: Markdown and text files are editable, and HTML files open read-only as they do everywhere. If the path is wrong or the file is not a supported format, the dialog stays open and says why.
 
-**New scratchpad** — Click **+**, then **New scratchpad** (or press `Ctrl+N` in the desktop app; a browser keeps that key for itself). See [Scratchpads](#scratchpads).
+**New scratchpad** — Click the **+** in the tab bar. If a blank scratchpad of yours is already open, the **+** goes to that one. `Ctrl+N` always makes a new one (in the desktop app; a browser keeps that key for itself). See [Scratchpads](#scratchpads).
 
 ### Saved Sessions (browser)
 
@@ -939,7 +939,7 @@ Press `?` to open the in-app shortcuts reference at any time. It shows your curr
 
 > **On Hungarian, Czech, Slovak, Croatian, Slovenian, Bosnian and Serbian (Latin) keyboards, `AltGr+F` types `[`.** Windows (and some Linux setups) report AltGr as `Ctrl+Alt`, so Tandem ignores `Ctrl+Alt+F` when the browser flags the press as AltGr. If `[` still toggles the formatting bar instead of typing, remap **Toggle formatting bar** in **Settings → Shortcuts**.
 
-> **In the browser build, `Ctrl+N`, `Ctrl+T` and `Ctrl+W` belong to the browser** — it opens a window, opens a tab, or closes your Tandem tab before the page ever sees the key. Use the **+** button in the tab bar and the command palette (`Ctrl+Shift+P`) instead, or remap New Scratchpad, New tab menu and Close active tab in **Settings → Shortcuts**. The desktop app owns its own window, so all three work there.
+> **In the browser build, `Ctrl+N`, `Ctrl+T` and `Ctrl+W` belong to the browser** — it opens a window, opens a tab, or closes your Tandem tab before the page ever sees the key. Use the **+** button in the tab bar, the arrow beside it, and the command palette (`Ctrl+Shift+P`) instead, or remap New Scratchpad, New tab menu and Close active tab in **Settings → Shortcuts**. The desktop app owns its own window, so all three work there.
 
 ## Working with Claude Code
 

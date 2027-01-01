@@ -1439,7 +1439,7 @@ Open a file by its absolute path on disk. Equivalent to `tandem_open` but callab
 
 ### POST /api/scratchpad
 
-Create and open a Scratchpad tab. Equivalent to `tandem_scratchpad` but callable from the editor UI (used by the `Ctrl+N` shortcut and the `+` button's **New scratchpad** option).
+Create and open a Scratchpad tab. Equivalent to `tandem_scratchpad` but callable from the editor UI (used by the `Ctrl+N` shortcut and the `+` button, when no blank scratchpad of the user's is open to go to).
 
 **Request:** Body optional. When present it must be exactly `{ "content"?: string }` -- any other key is rejected.
 

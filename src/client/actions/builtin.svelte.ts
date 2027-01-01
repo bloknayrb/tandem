@@ -37,6 +37,7 @@ import { SAVE_ERROR_CODE_SUFFIX_EXEMPT } from "../components/activityCenter.js";
 import { handFocusToEditor } from "../editor/focus-handover.js";
 import { clearDriftNudgeOptOut, driftNudgeOptedOut } from "../status/cwdDriftDismiss.svelte.js";
 import { otherAgent, tandemAgentName } from "../status/tandem-agent.svelte.js";
+import { noteScratchpadMade } from "../tabs/own-scratchpads.js";
 import { logClientWarning } from "../utils/client-log.js";
 import { confirmDialog } from "../utils/confirm.js";
 import { resolveDefaultDirectory } from "../utils/default-directory.js";
@@ -134,7 +135,7 @@ export function shouldAutoOpenScratchpad(state: {
  *
  * A second *press* while the first request is in flight is a legitimate no-op,
  * but a palette command that does nothing and says nothing is indistinguishable
- * from a broken one — so the three user-initiated call sites opt in. The
+ * from a broken one — so the user-initiated call sites opt in. The
  * empty-state auto-open effect does not: it fires on a debounce timer with no
  * gesture behind it, and a toast there would be the app talking to itself.
  */
@@ -155,17 +156,16 @@ export async function createScratchpad({
   scratchpadInflight = true;
   try {
     const res = await fetch(`${API_BASE}${API_SCRATCHPAD}`, { method: "POST" });
-    if (!res.ok) {
+    if (res.ok) {
+      await noteScratchpadMade(res);
+    } else {
       const body = (await res.json().catch(() => ({}))) as { message?: string };
       const detail = body.message ?? res.statusText;
       console.warn("[Tandem] New Scratchpad failed:", detail);
-      // Without this the palette entry is the exact shape this module's
-      // executor exists to remove: the user presses it, nothing happens, and
-      // the only record is a console they cannot see. It never rejects, so no
-      // central funnel can cover for it.
+      // Without this the user presses it and nothing happens. It never
+      // rejects, so the executor's central funnel can't cover for it.
       // "refused" would be a claim about intent that a 500 does not support, so
-      // the copy stays neutral and carries the server's own words — dropping
-      // them left the one actionable detail in a console the user cannot see.
+      // the copy stays neutral and carries the server's own words.
       notifyUser("error", `Couldn't create a new scratchpad: ${detail}`, {
         type: "general-error",
         dedupKey: "scratchpad-failed",
