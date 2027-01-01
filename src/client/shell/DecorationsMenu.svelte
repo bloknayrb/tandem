@@ -1,6 +1,7 @@
 <script lang="ts">
 import "../editor/toolbar/toolbar-chrome.css";
 import { clickOutside } from "../actions/clickOutside.svelte";
+import { fingerRows } from "../actions/finger-rows";
 import { ESCAPE_OWNER_ATTR } from "../utils/escape-owner";
 import { focusMenuEntryPoint, handleMenuArrowKeys } from "../utils/menuKeys";
 
@@ -148,7 +149,7 @@ function chooseSettings() {
   </button>
 
   {#if menuOpen}
-    <div bind:this={menuEl} class="menu" role="menu" aria-label="Decorations">
+    <div bind:this={menuEl} use:fingerRows class="menu" role="menu" aria-label="Decorations">
       <div class="menu-head">Decorations</div>
       <p class="menu-help">
         Inline editor overlays — author colors, comment, highlight, and note

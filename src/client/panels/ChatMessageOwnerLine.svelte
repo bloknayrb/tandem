@@ -23,6 +23,7 @@
  * ownerLabel?}`, and the result arrives as the server's republish.
  */
 import { tick, untrack } from "svelte";
+import { fingerRows } from "../actions/finger-rows";
 import {
   holderName,
   type MessageControlView,
@@ -252,6 +253,7 @@ function onMenuFocusOut(e: FocusEvent) {
     <div
       bind:this={menuEl}
       use:toBody
+      use:fingerRows
       class="message-owner-menu console-menu"
       role="dialog"
       tabindex="-1"
