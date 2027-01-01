@@ -71,7 +71,7 @@ export function createHocuspocusLifecycle(): HocuspocusLifecycle {
         // clears the file-sync context before it re-attaches).
         copyThreadFieldsTrust(oldDoc, newDoc);
         copyHiddenTextTold(oldDoc, newDoc);
-        moveKeptAnswers(getOpenDocs().get(docName), oldDoc, newDoc);
+        moveKeptAnswers(oldDoc, newDoc);
       }
       const openDoc = getOpenDocs().get(docName);
       const uploadDoc = openDoc ? isUploadPath(openDoc.filePath) : false;

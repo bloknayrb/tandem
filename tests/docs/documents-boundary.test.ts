@@ -405,6 +405,7 @@ const FAN_IN = [
   // A .pmd's explicit save merges the body into the file on disk: the branch
   // of `saveDocumentToDisk` that lives beside it to keep that file in size.
   // The save catch reads `PmdSaveRefusal` itself, now that no `.docx` refusal shares the arm.
+  "server/mcp/document-service.ts -> server/documents/forget-on-close.ts (value) x1",
   "server/mcp/document-service.ts -> server/documents/pmd-save.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/conflict.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/dirty.ts (value) x1",
@@ -437,7 +438,6 @@ const FAN_IN = [
   "server/mcp/routes/open.ts -> server/documents/open.ts (value) x1",
   "server/mcp/routes/pmd-pages.ts -> server/documents/registry.ts (value) x1",
   "server/mcp/routes/pmd-pdf.ts -> server/documents/pmd-kept-answers.ts (value) x1",
-  "server/mcp/routes/pmd-pdf.ts -> server/documents/registry.ts (value) x1",
   "server/mcp/routes/pmd-view.ts -> server/documents/registry.ts (value) x1",
   // Replay tutorial opens welcome.md the way `POST /api/open` does (#2605).
   "server/mcp/routes/replay-tutorial.ts -> server/documents/open.ts (value) x1",
@@ -496,8 +496,11 @@ const FAN_OUT = [
   "server/documents/pmd-comments-out.ts -> shared/constants.ts (value) x1",
   "server/documents/pmd-comments-out.ts -> shared/sanitize.ts (value) x1",
   "server/documents/pmd-comments-out.ts -> shared/types.ts (type) x1",
+  "server/documents/forget-on-close.ts -> server/annotations/doc-hash.ts (value) x1",
+  "server/documents/forget-on-close.ts -> server/annotations/key-identity.ts (value) x1",
   "server/documents/pmd-kept-answers.ts -> server/file-io/pmd/form-answers.ts (type) x1",
   "server/documents/pmd-kept-answers.ts -> server/notifications.ts (value) x1",
+  "server/documents/pmd-kept-answers.ts -> shared/cross-basename.ts (value) x1",
   "server/documents/pmd-kept-answers.ts -> shared/utils.ts (value) x1",
   "server/documents/pmd-save.ts -> server/file-io/pmd/comments-out.ts (type) x1",
   "server/documents/pmd-save.ts -> server/file-io/regular-file.ts (value) x1",

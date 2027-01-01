@@ -29,7 +29,6 @@ vi.mock(import("../../src/server/file-watcher"), async (importOriginal) => ({
 import { createHocuspocusLifecycle } from "../../src/server/bootstrap/hocuspocus-lifecycle.js";
 import { openFromDisk } from "../../src/server/documents/open.js";
 import { keptAnswers } from "../../src/server/documents/pmd-kept-answers.js";
-import { getOpenDocs } from "../../src/server/documents/registry.js";
 import { reloadFromDisk } from "../../src/server/documents/watcher.js";
 import {
   docBackupSnapshotPath,
@@ -38,7 +37,11 @@ import {
 } from "../../src/server/file-io/doc-backup.js";
 import { yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js";
 import { savePmd } from "../../src/server/file-io/pmd/file.js";
-import { closeDocumentById, saveDocumentToDisk } from "../../src/server/mcp/document-service.js";
+import {
+  closeDocumentById,
+  renameDocument,
+  saveDocumentToDisk,
+} from "../../src/server/mcp/document-service.js";
 import { getBuffer, resetForTesting, subscribe } from "../../src/server/notifications.js";
 import { resolveAppDataDir, SESSION_DIR } from "../../src/server/platform.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
@@ -53,9 +56,9 @@ const FILE =
 let dir: string;
 
 /** The file open in the editor, with the editor's undo. */
-async function open(name: string) {
+async function open(name: string, text = FILE) {
   const file = path.join(dir, name);
-  await fs.writeFile(file, FILE, "utf-8");
+  await fs.writeFile(file, text, "utf-8");
   const { documentId: id } = await openFromDisk(file);
   const doc = getOrCreateDocument(id);
   const body = doc.getXmlFragment("default");
@@ -99,6 +102,7 @@ describe("a form answer whose field was deleted", () => {
     const said = await f.save();
     expect(form(await f.read())).toBe("city: Oslo-secret\n");
     expect(said).toContain("1 form answer was left out of the file");
+    expect(said).toContain("The file from before is in Version history.");
     expect(said).not.toContain("secret");
 
     f.undo.undo();
@@ -106,7 +110,7 @@ describe("a form answer whose field was deleted", () => {
     expect(form(await f.read())).toBe("city: Oslo-secret\nwho: Ann-secret\n");
     expect(again).toContain("1 form answer was put back");
     expect(again).not.toContain("secret");
-    expect(keptAnswers(getOpenDocs().get(f.id), f.doc)).toEqual([]);
+    expect(keptAnswers(f.doc)).toEqual([]);
   });
 
   it("is kept over several saves, and the section goes when none is left", async () => {
@@ -178,15 +182,15 @@ describe("a form answer whose field was deleted", () => {
     const f = await open("reload.pmd");
     f.remove(0);
     await f.save();
-    expect(keptAnswers(getOpenDocs().get(f.id), f.doc)).toEqual([["who", "Ann-secret"]]);
+    expect(keptAnswers(f.doc)).toEqual([["who", "Ann-secret"]]);
     await reloadFromDisk(f.id, f.file, "pmd");
-    expect(keptAnswers(getOpenDocs().get(f.id), f.doc)).toEqual([]);
+    expect(keptAnswers(f.doc)).toEqual([]);
 
     f.remove(0);
     await f.save();
     await closeDocumentById(f.id);
     await openFromDisk(f.file);
-    expect(keptAnswers(getOpenDocs().get(f.id), getOrCreateDocument(f.id))).toEqual([]);
+    expect(keptAnswers(getOrCreateDocument(f.id))).toEqual([]);
   });
 
   it("stays with the file when another Y.Doc takes the place of a reloaded one", async () => {
@@ -197,8 +201,38 @@ describe("a form answer whose field was deleted", () => {
     const swapped = new Y.Doc();
     Y.applyUpdate(swapped, Y.encodeStateAsUpdate(f.doc));
     createHocuspocusLifecycle().onDocSwapped(f.id, swapped, f.doc);
-    expect(keptAnswers(getOpenDocs().get(f.id), swapped)).toEqual([["who", "Ann-secret"]]);
+    expect(keptAnswers(swapped)).toEqual([["who", "Ann-secret"]]);
     swapped.destroy();
+  });
+
+  it("does not come back with a swap after a reload let it go", async () => {
+    const f = await open("swap-after.pmd");
+    f.remove(0);
+    await f.save();
+    await reloadFromDisk(f.id, f.file, "pmd");
+    const swapped = new Y.Doc();
+    createHocuspocusLifecycle().onDocSwapped(f.id, swapped, f.doc);
+    expect(keptAnswers(swapped)).toEqual([]);
+    swapped.destroy();
+  });
+
+  it("comes back after the file was renamed", async () => {
+    const f = await open("before.pmd");
+    f.remove(0);
+    await f.save();
+    expect(await renameDocument(f.id, "after.pmd")).toMatchObject({ status: "renamed" });
+    f.undo.undo();
+    await f.save();
+    expect(form(await fs.readFile(path.join(dir, "after.pmd"), "utf-8"))).toContain(
+      "who: Ann-secret",
+    );
+  });
+
+  it("is the one that was shown, of two with the same name", async () => {
+    const f = await open("twice.pmd", FILE.replace("city:", "who: Bob-secret\ncity:"));
+    f.remove(0);
+    await f.save();
+    expect(keptAnswers(f.doc)).toEqual([["who", "Ann-secret"]]);
   });
 
   it("is in the live pages and the PDF once the field is back, before a save", async () => {
@@ -206,7 +240,7 @@ describe("a form answer whose field was deleted", () => {
     f.remove(0);
     await f.save();
     f.undo.undo();
-    const kept = keptAnswers(getOpenDocs().get(f.id), f.doc);
+    const kept = keptAnswers(f.doc);
     const merged = savePmd(await f.read(), yDocToMdast(f.doc), undefined, kept);
     expect(form(merged.text)).toContain("who: Ann-secret");
     for (const route of ["pmd-pages.ts", "pmd-pdf.ts"]) {
@@ -214,7 +248,7 @@ describe("a form answer whose field was deleted", () => {
         path.resolve(import.meta.dirname, "../../src/server/mcp/routes", route),
         "utf-8",
       );
-      expect(source, route).toMatch(/keptAnswers\(getOpenDocs\(\)\.get\(entry\.id\), doc\)/);
+      expect(source, route).toMatch(/keptAnswers\(doc\)/);
     }
   });
 });

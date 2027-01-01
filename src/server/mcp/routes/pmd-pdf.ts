@@ -1,6 +1,5 @@
 import type { Request, Response } from "express";
 import { keptAnswers } from "../../documents/pmd-kept-answers.js";
-import { getOpenDocs } from "../../documents/registry.js";
 import { yDocToMdast } from "../../file-io/mdast-ydoc.js";
 import { decodePmd } from "../../file-io/pmd-adapter.js";
 import { exportPmdPdf } from "../../file-io/pmd-pdf.js";
@@ -40,11 +39,7 @@ export function makePmdPdfHandler(policy: OwnWindowPolicy | undefined) {
       }
       // The tree is read after the file, with no await between it and the export's start.
       const editedJson = JSON.stringify(yDocToMdast(doc));
-      out = await exportPmdPdf(
-        decodePmd(read.bytes),
-        editedJson,
-        keptAnswers(getOpenDocs().get(entry.id), doc),
-      );
+      out = await exportPmdPdf(decodePmd(read.bytes), editedJson, keptAnswers(doc));
     } catch (err) {
       unreadable(res, err);
       return;

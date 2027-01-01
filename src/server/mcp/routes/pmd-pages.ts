@@ -275,7 +275,7 @@ async function mergeLive(entry: OpenPmd, doc: Y.Doc): Promise<LiveAnswer> {
   const merged = changesOf(doc);
   const mergedHits = !doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_EXTERNAL_CONFLICT);
   const editedJson = JSON.stringify(yDocToMdast(doc));
-  const kept = keptAnswers(getOpenDocs().get(entry.id), doc);
+  const kept = keptAnswers(doc);
   // Read in the same step as the tree, so the runs match the text laid out.
   const runs = mergedHits ? runsWanted(was, doc) : undefined;
   const diskText = decodePmd(bytes);

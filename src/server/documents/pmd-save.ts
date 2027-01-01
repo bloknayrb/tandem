@@ -207,9 +207,14 @@ type NoticeOf<K extends Told["kind"]> = Extract<Told, { kind: K }>;
 /** "1 table block was" / "2 table blocks were". */
 const counted = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
-/** Beside `answers-removed`, whose answers are then in the app's memory alone. */
+/**
+ * Beside `answers-removed`: where else the answers are. Undo is the user's own,
+ * so it does not bring back a field that Claude deleted, and the copy does.
+ */
+const COPY = "The file from before is in Version history.";
+/** The answers are then in the app's memory alone. */
 const NO_COPY =
-  "No backup copy of the file from before could be kept, so undo and save now if you need the answers.";
+  "No backup copy of the file from before could be kept, so do that now if you need the answers.";
 
 const NOTICE_TEXT: { [K in Told["kind"]]: (n: NoticeOf<K>) => string } = {
   "signature-kept": () => "The file's signature no longer matches the edited text.",
@@ -226,7 +231,7 @@ const NOTICE_TEXT: { [K in Told["kind"]]: (n: NoticeOf<K>) => string } = {
   "stray-closer": (n) =>
     `${n.count} closing ${counted(n.count, "line has", "lines have")} no box to close, so the file's pages can't be shown. Delete ${counted(n.count, "the leftover ::: line", "the leftover ::: lines")} and save again.`,
   "answers-removed": (n) =>
-    `${n.count} form ${counted(n.count, "answer was", "answers were")} left out of the file, because ${counted(n.count, "its field is", "their fields are")} no longer in the document. To bring ${counted(n.count, "it", "them")} back, undo and save again.`,
+    `${n.count} form ${counted(n.count, "answer was", "answers were")} left out of the file, because ${counted(n.count, "its field is", "their fields are")} no longer in the document. To bring ${counted(n.count, "it", "them")} back, put the ${counted(n.count, "field", "fields")} back (with undo, if you deleted ${counted(n.count, "it", "them")}) and save again.`,
   "answers-restored": (n) =>
     `${n.count} form ${counted(n.count, "answer was", "answers were")} put back with ${counted(n.count, "its field", "their fields")}.`,
   "duplicate-ids": (n) =>
@@ -326,17 +331,21 @@ async function merge(
 /** What there is to say of the form answers a save took out, given what became of the copy. */
 function removedNews(payload: Merged, copy: SnapshotOutcome): string[] {
   const told = describePmdNotices(payload.notices.filter((n) => n.kind === "answers-removed"));
-  const lost = told.length > 0 && (copy === "failed" || copy === "skipped-size-cap");
-  return lost ? [...told, NO_COPY] : told;
+  if (told.length === 0) return told;
+  return [...told, copy === "failed" || copy === "skipped-size-cap" ? NO_COPY : COPY];
 }
 
-/** Keep what a save took out, unless a reload replaced the content while the file was written. */
+/**
+ * Keep what a save took out, unless the file was closed or reloaded while it was
+ * written. The document open now may not be the one that was saved.
+ */
 function noteAfterWrite(
-  { id, doc, docState }: PmdSaveInput,
+  { id, doc }: PmdSaveInput,
   generation: number,
   answers: Merged["answers"],
 ): void {
-  if (contentGeneration(doc) === generation) noteAnswers(docState, getDocument(id) ?? doc, answers);
+  if (!getOpenDocs().has(id) || contentGeneration(doc) !== generation) return;
+  noteAnswers(getDocument(id) ?? doc, answers);
 }
 
 /** Merge the edit into the `.pmd` on disk and write it (see the header for the order). */
@@ -345,7 +354,7 @@ export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome
   // 1. Synchronously, with the caller's dirty snapshot.
   const edited = JSON.stringify(yDocToMdast(doc));
   const generation = contentGeneration(doc);
-  const kept = keptAnswers(docState, doc);
+  const kept = keptAnswers(doc);
 
   // 2. The disk bytes, unless the file went away since the caller's stat.
   const diskBytes = await readFirst(docState.filePath);

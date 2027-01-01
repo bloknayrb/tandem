@@ -277,6 +277,13 @@ describe("the answer to a form field that was deleted", () => {
     expect(sections(saved.text).form).toEqual(["who: Ann", "ok: yes"]);
   });
 
+  it("is not put back for a field with a label, which would leave no pages", () => {
+    const labelled = file("A :field[Name]{name=who} b.\n\nEnd.");
+    const saved = savePmd(labelled, editorTree(labelled), undefined, [["who", "Ann"]]);
+    expect(saved.answers.restored).toEqual([]);
+    expect(sections(saved.text).form).toBeUndefined();
+  });
+
   it("comes back with a table that is kept raw", () => {
     const table = file(
       "| Q | A |\n|:--|:--|\n| Name | :field{name=who} | {.tot}\n\nEnd.",

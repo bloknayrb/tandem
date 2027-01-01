@@ -1,52 +1,50 @@
 /**
  * Form answers that saves of an open `.pmd` took out with their fields
- * (`file-io/pmd/form-answers.ts`), so that undoing the deletion and saving
- * again brings them back: an answer is in the file only, never in the document.
+ * (`file-io/pmd/form-answers.ts`), so that saving with a field back, after an
+ * undo say, brings its answer back: it is in the file only, never in the document.
  *
- * In memory, for as long as the file is open (a registry entry is one opening)
- * and its content is not replaced (a reload, a restore), as the editor's undo
+ * In memory, until the file is closed or its content is replaced (a reload, a
+ * restore), as the editor's undo is. Kept by Y.Doc, which a rename leaves as it
  * is. Document text: never in a log, a notice or an MCP result.
  */
 import path from "node:path";
 import type * as Y from "yjs";
+import { crossBasename } from "../../shared/cross-basename.js";
 import { generateNotificationId } from "../../shared/utils.js";
 import type { FormAnswer } from "../file-io/pmd/form-answers.js";
 import { onNextOwnWindow, ownWindowSubscriberCount, pushNotification } from "../notifications.js";
 import { contentGeneration } from "./content-generation.js";
-import type { OpenDoc } from "./registry.js";
 
-const kept = new WeakMap<OpenDoc, { generation: number; answers: FormAnswer[] }>();
+const kept = new WeakMap<Y.Doc, { generation: number; answers: readonly FormAnswer[] }>();
 
-export function keptAnswers(entry: OpenDoc | undefined, doc: Y.Doc): readonly FormAnswer[] {
-  const held = entry && kept.get(entry);
+export function keptAnswers(doc: Y.Doc): readonly FormAnswer[] {
+  const held = kept.get(doc);
   return held?.generation === contentGeneration(doc) ? held.answers : [];
 }
 
-/**
- * After a save reached the file: what it took out joins, what it put back goes.
- * `doc` is the document's now, which may not be the one that was saved.
- */
+const keep = (doc: Y.Doc, answers: readonly FormAnswer[]) =>
+  void kept.set(doc, { generation: contentGeneration(doc), answers });
+
+/** After a save reached the file: what it took out joins, what it put back goes. */
 export function noteAnswers(
-  entry: OpenDoc,
   doc: Y.Doc,
   saved: { removed: readonly FormAnswer[]; restored: readonly FormAnswer[] },
 ): void {
   const { removed, restored } = saved;
   if (removed.length === 0 && restored.length === 0) return;
-  // One name has one entry (SPEC 2.3), and the latest answer is the one to keep.
-  const answers = new Map(keptAnswers(entry, doc));
+  // The latest answer to a name is the one to keep. Of two in one file it is
+  // the first, which is the one shown.
+  const answers = new Map(keptAnswers(doc));
   for (const [name] of restored) answers.delete(name);
-  for (const [name, value] of removed) answers.set(name, value);
-  kept.set(entry, { generation: contentGeneration(doc), answers: [...answers] });
+  for (const [name, value] of [...removed].reverse()) answers.set(name, value);
+  keep(doc, [...answers]);
 }
 
 /** Hocuspocus put `to` in the place of `from` (`onDocSwapped`), which counts its content anew. */
-export function moveKeptAnswers(entry: OpenDoc | undefined, from: Y.Doc, to: Y.Doc): void {
-  const answers = [...keptAnswers(entry, from)];
-  if (entry && answers.length > 0) {
-    kept.set(entry, { generation: contentGeneration(to), answers });
-  }
-}
+export const moveKeptAnswers = (from: Y.Doc, to: Y.Doc): void => keep(to, keptAnswers(from));
+
+/** The file was closed, and the same Y.Doc may serve its next opening. */
+export const forgetAnswers = (doc: Y.Doc): void => void kept.delete(doc);
 
 /**
  * Claude's save is answered to Claude, and the answers it took out were the
@@ -60,7 +58,7 @@ export function tellAnswersRemoved(source: string, filePath: string, notices: st
       id: generateNotificationId(),
       type: "annotation-error",
       severity: "warning",
-      message: `${path.basename(filePath)}: ${notices.join(" ")}`,
+      message: `${crossBasename(filePath)}: ${notices.join(" ")}`,
       dedupKey: `form-answers:${path.resolve(filePath)}`,
       timestamp: Date.now(),
     });

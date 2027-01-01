@@ -24,6 +24,7 @@ interface Fields {
   choice: Map<string, Set<string>>;
 }
 
+const FIELD_NAMES: ReadonlySet<string> = new Set(["field", "check", "choice"]);
 const FIELD = /(?<![A-Za-z0-9:]):(field|check|choice)(?=\{)/g;
 
 function noteField(into: Fields, kind: string, name?: string, value = ""): void {
@@ -43,7 +44,7 @@ function noteField(into: Fields, kind: string, name?: string, value = ""): void 
  */
 function maybeFields(leaf: LeafBlock, into: Fields): void {
   if (leaf.node.type === "code") return;
-  readFields(leaf, into);
+  runsOf(leaf, into, true);
   for (const { text } of leaf.lines) {
     for (const m of text.matchAll(FIELD)) {
       const block = parseAttrBlock(text, m.index + m[0].length);
@@ -55,14 +56,30 @@ function maybeFields(leaf: LeafBlock, into: Fields): void {
 /** How deep in the brackets of other marks (`:mark[…]`) a field is looked for. */
 const MAX_NESTING = 50;
 
-function readRun(run: string, into: Fields, depth = 0): void {
+/** The fields in a raw run. `labelled`: those with a `[label]` too, which the format refuses. */
+function readRun(run: string, into: Fields, labelled: boolean, depth = 0): void {
   for (const p of scanRawRun(run)) {
     if (p.kind !== "directive") continue;
+    const refused = p.content !== undefined && FIELD_NAMES.has(p.name);
+    if (refused && !labelled) continue;
     noteField(into, p.name, p.fieldName, p.value);
     if (p.content && depth < MAX_NESTING) {
-      readRun(run.slice(p.content.from, p.content.to), into, depth + 1);
+      readRun(run.slice(p.content.from, p.content.to), into, labelled, depth + 1);
     }
   }
+}
+
+function runsOf(leaf: LeafBlock, into: Fields, labelled: boolean): void {
+  const visit = (nodes: readonly { type: string }[]) => {
+    for (const n of nodes) {
+      if ("children" in n) visit(n.children as { type: string }[]);
+      if (n.type !== "html") continue;
+      readRun((n as unknown as { value: string }).value, into, labelled);
+    }
+  };
+  if (leaf.node.type !== "html") visit([leaf.node]);
+  // A table kept raw: its rows were read for what is in them.
+  else if (leaf.cells) for (const l of leaf.lines) visit(parseInlines(l.text).nodes);
 }
 
 /**
@@ -70,18 +87,7 @@ function readRun(run: string, into: Fields, depth = 0): void {
  * what an answer may be put back for, as one with no field makes the file not
  * valid.
  */
-function readFields(leaf: LeafBlock, into: Fields): void {
-  const visit = (nodes: readonly { type: string }[]) => {
-    for (const n of nodes) {
-      if ("children" in n) visit(n.children as { type: string }[]);
-      if (n.type !== "html") continue;
-      readRun((n as unknown as { value: string }).value, into);
-    }
-  };
-  if (leaf.node.type !== "html") visit([leaf.node]);
-  // A table kept raw: its rows were read for what is in them.
-  else if (leaf.cells) for (const l of leaf.lines) visit(parseInlines(l.text).nodes);
-}
+const readFields = (leaf: LeafBlock, into: Fields) => runsOf(leaf, into, false);
 
 function fieldsOf(body: string, read: typeof maybeFields): Fields {
   const out: Fields = { text: new Set(), check: new Set(), choice: new Map() };
