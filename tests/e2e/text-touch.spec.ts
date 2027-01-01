@@ -6,7 +6,9 @@ import {
   cleanupAllOpenDocuments,
   cleanupFixtureDir,
   createFixtureDir,
+  EDITOR_CONTEXT_MENU_ITEMS,
   McpTestClient,
+  standInForDesktopShell,
 } from "./helpers";
 
 /**
@@ -180,6 +182,32 @@ for (const theme of ["light", "console"]) {
 
     const composer = await openComposer(page);
     expect(composer.bottom).toBeLessThanOrEqual(at.top);
+  });
+
+  test(`${theme}: a double tap in the Windows app brings no right-click menu`, async ({ page }) => {
+    await standInForDesktopShell(page, { context_menu_items: EDITOR_CONTEXT_MENU_ITEMS });
+    // Windows asks for the menu in the middle of the second tap, at the word's left edge.
+    await page.addInitScript(() => {
+      window.addEventListener(
+        "mouseup",
+        (e) => {
+          if (e.detail !== 2) return;
+          const word = getSelection()!.getRangeAt(0).getBoundingClientRect();
+          const init = { bubbles: true, cancelable: true, clientY: e.clientY };
+          e.target?.dispatchEvent(
+            new PointerEvent("contextmenu", { ...init, clientX: word.left + 1 }),
+          );
+        },
+        true,
+      );
+    });
+    await open(page, { theme });
+    const cdp = await page.context().newCDPSession(page);
+    await doubleTap(page, cdp, "target");
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => getSelection()?.toString().trim())).toBe("target");
+    await expect(page.getByTestId("context-menu")).toHaveCount(0);
+    await expect(page.getByTestId("popup-annotate-btn")).toBeVisible();
   });
 
   test(`${theme}: a composer with no room above moves under the word and stays there`, async ({

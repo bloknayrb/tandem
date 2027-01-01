@@ -17,6 +17,31 @@ export function lastPressWasTouch(): boolean {
   return finger;
 }
 
+/**
+ * In the Windows app, a double tap that selects a word also asks for the right-click
+ * menu, between that tap's `mousedown` and `mouseup` (seen in WebView2, 2027-01-01). The
+ * menu covered the word, and opening it lost the selection. A long press, which is how a
+ * finger asks for the menu, sends no `mousedown` first.
+ */
+function keepMenuOffTaps(doc: Document): () => void {
+  let inTap = false;
+  const onPress = (e: Event) => {
+    inTap = e.type === "mousedown" && finger;
+  };
+  const onContextMenu = (e: Event) => {
+    if (!inTap) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  const presses = ["pointerdown", "mousedown", "mouseup"] as const;
+  for (const type of presses) doc.addEventListener(type, onPress, { capture: true, passive: true });
+  doc.addEventListener("contextmenu", onContextMenu, true);
+  return () => {
+    for (const type of presses) doc.removeEventListener(type, onPress, true);
+    doc.removeEventListener("contextmenu", onContextMenu, true);
+  };
+}
+
 /** Longer than the click that follows a finger's lift, so nothing moves under that click. */
 const AFTER_CLICK_MS = 400;
 
@@ -30,6 +55,7 @@ const AFTER_CLICK_MS = 400;
  * rule above instead.
  */
 export function installInputMode(doc: Document = document): () => void {
+  const removeTapMenuGuard = keepMenuOffTaps(doc);
   const root = doc.documentElement;
   let inUse = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -69,6 +95,7 @@ export function installInputMode(doc: Document = document): () => void {
   doc.addEventListener("wheel", onWheel, options);
   doc.addEventListener("keydown", onKeyDown, options);
   return () => {
+    removeTapMenuGuard();
     setInUse(false);
     doc.removeEventListener("pointerdown", onPointerDown, options);
     doc.removeEventListener("pointerup", onPointerEnd, options);

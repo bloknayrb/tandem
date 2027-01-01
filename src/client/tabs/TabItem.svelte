@@ -436,12 +436,16 @@ const tagPrefix = $derived(ownerBadge && ownerTag ? `${ownerTag} ` : "");
     type="button"
     class="tab-close"
     onclick={(e) => {
-      // A tap makes its tab hovered first, which uncovers this under the finger.
+      // A tap makes its tab hovered first, which uncovers this under the finger. Or it
+      // was beside this (below).
       if (e.detail > 0 && lastPressWasTouch() && !pressedClose) return;
       e.stopPropagation();
       onclose(tab.id);
     }}
     onpointerdown={(e) => {
+      // The browser moves a tap to the nearest small button, and the end of the name is
+      // near. Where the finger really is: on this, or on the tab, which takes it then.
+      if (document.elementFromPoint(e.clientX, e.clientY) !== e.currentTarget) return;
       e.stopPropagation();
       pressedClose = true;
     }}

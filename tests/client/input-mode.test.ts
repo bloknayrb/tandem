@@ -75,3 +75,36 @@ it("marks the page once a tap is over, until a mouse moves, presses or scrolls",
   vi.advanceTimersByTime(1000);
   expect(marked()).toBe(false);
 });
+
+it("keeps the right-click menu off a tap, and not off a long press or a mouse", () => {
+  stop = installInputMode();
+  const send = (type: string, pointerType = "") => {
+    const e = new PointerEvent(type, { pointerType, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(e);
+    return e;
+  };
+  const opened = vi.fn();
+  document.body.addEventListener("contextmenu", opened);
+  const asks = () => {
+    opened.mockClear();
+    const { defaultPrevented } = send("contextmenu");
+    expect(defaultPrevented).toBe(opened.mock.calls.length === 0);
+    return !defaultPrevented;
+  };
+
+  send("pointerdown", "touch");
+  expect(asks(), "a long press").toBe(true);
+  send("mousedown");
+  expect(asks(), "the middle of a tap").toBe(false);
+  send("mouseup");
+  expect(asks(), "after it").toBe(true);
+
+  send("mousedown");
+  send("pointerdown", "touch"); // that tap never ended
+  expect(asks(), "the next long press").toBe(true);
+
+  send("pointerdown", "mouse");
+  send("mousedown");
+  expect(asks(), "a right click").toBe(true);
+  document.body.removeEventListener("contextmenu", opened);
+});

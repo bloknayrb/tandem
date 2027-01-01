@@ -9,7 +9,7 @@
 .finger-rows :is(button, [role^="menuitem"]):not(.ntl-search-clr) {
   min-height: 40px;
 }
-.finger-rows .highlight-picker-swatches button {
+.finger-rows :is(.highlight-picker-swatches button, .highlight-picker-close) {
   min-width: 36px;
 }
 
@@ -52,10 +52,7 @@ html[data-finger]
     .chat-header-action,
     .toast-card .dismiss,
     .toast-row .dismiss,
-    [data-testid="status-word-count"],
-    [data-testid="annotation-sort-toggle"],
-    [data-testid="filter-bar-toggle"],
-    [data-testid="comments-export-open"]
+    [data-testid="status-word-count"]
   )::before {
   inset: -8px -4px;
 }
@@ -68,6 +65,19 @@ html[data-finger] .margin-pin-btn::before {
 /* Pinned, it is drawn turned half round, and its area with it. */
 html[data-finger] .margin-pin-btn.is-pinned::before {
   inset: -3px -12px -8px -4px;
+}
+/* These can wrap in a narrow panel: 8px apart, and 4px. Half of it each, and their own
+ * 1px line. */
+html[data-finger]
+  :is(
+    [data-testid="annotation-sort-toggle"],
+    [data-testid="filter-bar-toggle"],
+    [data-testid="comments-export-open"]
+  )::before {
+  inset: -5px;
+}
+html[data-finger] .bulk-row > button::before {
+  inset: -3px 0;
 }
 /* The comment's own text is 4px above these. */
 html[data-finger] .aca-btn::before {

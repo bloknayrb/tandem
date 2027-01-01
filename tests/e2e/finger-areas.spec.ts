@@ -62,9 +62,10 @@ const MENUS = [
 ] as const;
 
 /** A real tap, in a browser that also has a mouse: a phone-like page shows every ×. */
-async function tap(page: Page, x: number, y: number) {
+async function tap(page: Page, x: number, y: number, radius = 1) {
   const cdp = await page.context().newCDPSession(page);
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+  const finger = { x, y, radiusX: radius, radiusY: radius };
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [finger] });
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await cdp.detach();
 }
@@ -93,6 +94,34 @@ test.describe("with a mouse as well", () => {
     await tap(page, r.x + r.width / 2, r.y + r.height / 2);
     await expect(page.locator(".tab-pill")).toHaveCount(1);
   });
+
+  // The browser moves a tap to the nearest small button under the finger.
+  for (const theme of ["light", "console"]) {
+    test(`${theme}: a tap on the end of a tab's name never closes the tab`, async ({ page }) => {
+      await open(page, theme);
+      await mcp.callTool("tandem_scratchpad", {});
+      const tabs = page.locator(".tab-pill");
+      await expect(tabs).toHaveCount(2);
+      await tap(page, 700, 600);
+      await expect(page.locator("html")).toHaveAttribute("data-finger", "");
+      // Up to 2px is still the button's, for a mouse too.
+      for (const beside of [3, 6, 9, 12]) {
+        const other = page.locator(".tab-pill[aria-selected='false']");
+        const name = await other.getAttribute("data-testid");
+        const r = (await other.locator(".tab-close").boundingBox())!;
+        await tap(page, r.x - beside, r.y + r.height / 2, 12);
+        await expect(page.getByTestId(name!), `${beside}px`).toHaveAttribute(
+          "aria-selected",
+          "true",
+        );
+        await expect(tabs).toHaveCount(2);
+      }
+      const close = tabs.first().locator(".tab-close");
+      const r = (await close.boundingBox())!;
+      await tap(page, r.x + 2, r.y + r.height / 2, 12);
+      await expect(tabs).toHaveCount(1);
+    });
+  }
 
   test("a tab is renamed by finger", async ({ page }) => {
     await open(page, "light");
@@ -129,8 +158,21 @@ test("buttons that wrap in a narrow panel keep their own taps", async ({ page })
       ([px, py]) => document.elementFromPoint(px, py)?.closest("button")?.dataset.testid,
       [x, y],
     );
-  expect(await at(accept!.x + 20, accept!.y + accept!.height - 1)).toBe("bulk-accept-btn");
+  const below = (r: typeof accept, by: number) => at(r!.x + 20, r!.y + r!.height + by);
+  expect(await below(accept, -1)).toBe("bulk-accept-btn");
+  expect(await below(accept, 1)).toBe("bulk-accept-btn");
+  expect(await at(dismiss!.x + 20, dismiss!.y - 1)).toBe("bulk-dismiss-btn");
   expect(await at(dismiss!.x + 20, dismiss!.y + 1)).toBe("bulk-dismiss-btn");
+
+  // Export goes under Filter in a panel of the usual width.
+  const [filter, exporting] = await Promise.all(
+    ["filter-bar-toggle", "comments-export-open"].map((id) => page.getByTestId(id).boundingBox()),
+  );
+  if (exporting!.y > filter!.y + filter!.height) {
+    const x = Math.max(filter!.x, exporting!.x) + 4;
+    expect(await at(x, filter!.y + filter!.height + 3)).toBe("filter-bar-toggle");
+    expect(await at(x, exporting!.y - 3)).toBe("comments-export-open");
+  }
 });
 
 for (const theme of ["light", "console"]) {
@@ -224,7 +266,6 @@ test("a press just outside a small button reaches it, by finger only", async ({ 
         '.format-tools [aria-label="Bold"]',
         '[data-testid="chat-tab"]',
         '[data-testid="annotation-sort-toggle"]',
-        '[data-testid="bulk-accept-btn"]',
         ".aca-btn",
         ".tab-add-pill",
         ".tandem-list-checkbox",
@@ -237,7 +278,7 @@ test("a press just outside a small button reaches it, by finger only", async ({ 
       });
     }, finger);
   expect(await tops(false)).toEqual([]);
-  expect(await tops(true)).toHaveLength(8);
+  expect(await tops(true)).toHaveLength(7);
 });
 
 test("beside a Console card's keys a press reaches them, by finger only", async ({ page }) => {
