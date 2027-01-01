@@ -348,10 +348,12 @@ async function discard(): Promise<CommitOutcome> {
   try {
     await waitForSync(provider, LOAD_SYNC_WAIT_MS);
     const source = await loadSource(sourceDocumentId, sourceFormat);
+    if (gone) return "applied";
     base = source;
     currentMarkdown = source.markdown;
     return "applied";
   } catch (err) {
+    if (gone) return "applied";
     const why = err instanceof Error ? err.message : "";
     if (wasKept) {
       // From before the question about the file: a reload may have replaced it.
@@ -379,6 +381,7 @@ async function handleDiscard(): Promise<void> {
   committing = done;
   await done;
   await tick();
+  if (gone) return;
   // The button that had the focus is gone.
   textarea?.focus();
 }
