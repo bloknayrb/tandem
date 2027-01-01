@@ -154,3 +154,33 @@ test("Reopen last closed is hidden until a real-file tab is closed", async ({ pa
     timeout: 5_000,
   });
 });
+
+for (const theme of ["light", "console"]) {
+  test(`no action's name is cut off (${theme})`, async ({ page }) => {
+    await seedRecents(page);
+    await page.addInitScript((name) => {
+      localStorage.setItem("tandem:settings", JSON.stringify({ theme: name }));
+    }, theme);
+    await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample.md") });
+    await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample2.md") });
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    const tab = page.locator("[data-testid^='tab-name-']", { hasText: "sample2.md" });
+    await expect(tab).toBeVisible();
+    await page.keyboard.press("Control+w");
+    await expect(tab).toHaveCount(0);
+
+    await page.locator(OPEN_BTN).click();
+    // The longest of the three, there only once a file was closed.
+    await expect(page.locator("[data-testid='new-tab-reopen-closed']")).toBeVisible();
+    const cut = await page
+      .locator(`${MENU} .ntl-lbl`)
+      .evaluateAll((names) =>
+        names.filter((n) => n.scrollWidth > n.clientWidth).map((n) => n.textContent),
+      );
+    expect(cut).toEqual([]);
+    // The recent files keep room for a name of their own.
+    const recents = await page.locator(`${MENU} .ntl-left`).evaluate((el) => el.clientWidth);
+    expect(recents).toBeGreaterThan(180);
+  });
+}
