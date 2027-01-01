@@ -1,27 +1,23 @@
-import { readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import {
   cleanupAllOpenDocuments,
   cleanupFixtureDir,
   createFixtureDir,
+  EDITOR_CONTEXT_MENU_ITEMS,
   McpTestClient,
   ownsItsPixels,
   selectTextStable,
   setRailVisible,
+  standInForDesktopShell,
   switchToAnnotationsTab,
 } from "./helpers";
 
 /**
  * #1370: the right-click menus Tandem draws itself. They exist only in the
- * desktop app, so this stands in for its shell: the menu commands answer with
- * what Rust returns (the editor's from the fixture a Rust test holds to it),
- * and every other command is refused.
+ * desktop app, so this stands in for its shell (`standInForDesktopShell`).
  */
 
-const EDITOR_ITEMS = JSON.parse(
-  readFileSync(path.join(import.meta.dirname, "../fixtures/editor-context-menu.json"), "utf8"),
-);
 const TAB_ITEMS = [
   { type: "item", id: "ctx:tab:close", label: "Close", enabled: true },
   { type: "item", id: "ctx:tab:rename", label: "Rename", enabled: true },
@@ -41,26 +37,11 @@ test.beforeEach(async ({ page }) => {
   await mcp.connect();
   tmpDir = createFixtureDir("sample.md");
   await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample.md") });
-  await page.addInitScript(
-    (items) => {
-      Object.defineProperty(navigator, "platform", { get: () => "Win32" });
-      Object.assign(window, {
-        __TAURI_INTERNALS__: {
-          transformCallback: () => 0,
-          metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
-          invoke: async (command: string) => {
-            if (command in items) return items[command];
-            throw new Error(`${command} is not available in this test`);
-          },
-        },
-      });
-    },
-    {
-      context_menu_items: EDITOR_ITEMS,
-      tab_context_menu_items: TAB_ITEMS,
-      annotation_context_menu_items: CARD_ITEMS,
-    } as Record<string, unknown>,
-  );
+  await standInForDesktopShell(page, {
+    context_menu_items: EDITOR_CONTEXT_MENU_ITEMS,
+    tab_context_menu_items: TAB_ITEMS,
+    annotation_context_menu_items: CARD_ITEMS,
+  });
 });
 
 test.afterEach(async () => {

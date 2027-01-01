@@ -199,6 +199,7 @@ function waysToRead(text: string): { math: boolean; evenTables: boolean; as?: Wr
   return [
     ...(keptAsSource
       ? [
+          { math: true, evenTables: true, as: "1.6.1" as const },
           { math: true, evenTables: true, as: "1.6.0" as const },
           { math: true, evenTables: true },
         ]
@@ -214,12 +215,13 @@ function waysToRead(text: string): { math: boolean; evenTables: boolean; as?: Wr
 // open this document, so the read below reaches nothing the open did not.
 /**
  * The file as older versions read it, newest first, or nothing where it holds
- * nothing they read differently. Those are the versions before revisions 9 (what
- * is kept as source had backslashes in `[[a]]` and `==a==`, and lacked one in a
+ * nothing they read differently. Those are the versions before revisions 10 (what
+ * is kept as source had a link in `[[a@b.example]]`, and other backslashes in a few
+ * rarer places), 9 (it had backslashes in `[[a]]` and `==a==`, and lacked one in a
  * `\[a&b]` whose definition is spelled `[a&amp;b]:`), 7 (short table rows,
  * more backslashes in what is kept as source), and 6 (math). Before 7 a table was
  * stored even or not, depending on whether an editor had shown it, so math is
- * tried with both. All but the first keep source as 1.2.1 did: 6 and 7 came out
+ * tried with both. All but the first two keep source as 1.2.1 did: 6 and 7 came out
  * together. A `.pmd` has the one reading of its own, from before revision 8.
  */
 async function* olderReadings(filePath: string, format: string): AsyncGenerator<OldText> {

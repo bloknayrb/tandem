@@ -9,6 +9,8 @@
  */
 
 import type { Platform } from "../editor/context-menu/detect";
+import { lastPressWasTouch } from "../input-mode";
+import type { ClickedLine } from "./menu-position";
 
 export type EditCommand = "undo" | "redo" | "cut" | "copy" | "paste" | "selectAll";
 
@@ -30,23 +32,40 @@ export interface ThemedMenuRequest {
   edit?: { enabled: (command: EditCommand) => boolean; run: (command: EditCommand) => void };
   /** Put focus back before a pick runs. Default: whatever had it at the right-click. */
   restoreFocus?: () => void;
+  /**
+   * Editor menu only: the row of text clicked, which the selection popup and the menu
+   * then stand around. Read as the menu opens, since the text can move before that.
+   */
+  line?: () => ClickedLine | null;
+  /** The system draws this menu after all. Called just before it does. */
+  onNative?: () => void;
 }
 
-export interface OpenMenu extends Omit<ThemedMenuRequest, "event" | "load"> {
+export interface OpenMenu extends Omit<ThemedMenuRequest, "event" | "load" | "line" | "onNative"> {
   entries: MenuEntry[];
   x: number;
   y: number;
   target: Node;
+  line: ClickedLine | null;
+  /** A finger opened it, so its rows are finger-sized. */
+  touch: boolean;
   restoreFocus: () => void;
 }
 
 let current = $state.raw<OpenMenu | null>(null);
-/** The newest right-click, until its menu closes. An answer for an older one is dropped. */
+/**
+ * The newest right-click, until its menu closes or turns out to have nothing to offer.
+ * An answer for an older one is dropped.
+ */
 let latest: { target: Node } | null = null;
 
 export const themedMenu = {
   get current(): OpenMenu | null {
     return current;
+  },
+  /** A menu is open, or a right-click is still fetching one. */
+  get expected(): boolean {
+    return latest !== null;
   },
 };
 
@@ -73,16 +92,23 @@ export async function openThemedMenu(request: ThemedMenuRequest): Promise<boolea
   try {
     entries = await load();
   } catch {
-    return mine !== latest;
+    if (mine !== latest) return true;
+    latest = null;
+    return false;
   }
-  // A later right-click, a tab switch or a teardown got in first, or there is
-  // nothing to offer.
-  if (mine !== latest || entries.length === 0) return true;
+  // A later right-click, a tab switch or a teardown got in first.
+  if (mine !== latest) return true;
+  if (entries.length === 0) {
+    latest = null;
+    return true;
+  }
   current = {
     entries,
     x: event.clientX,
     y: event.clientY,
     target,
+    line: request.line?.() ?? null,
+    touch: lastPressWasTouch(),
     run,
     edit,
     restoreFocus:

@@ -14,6 +14,7 @@ const ENTRY = "src/server/file-io/md-parse-worker.ts";
 
 const REACHABLE = [
   "src/server/file-io/block-join.ts",
+  "src/server/file-io/bracket-names.ts",
   "src/server/file-io/code-block.ts",
   "src/server/file-io/escape-noise.ts",
   "src/server/file-io/hardbreak-normalize.ts",
@@ -120,6 +121,7 @@ function reachable(entry: string): string[] {
 const PAGES_ENTRY = "src/server/file-io/pmd-pages-worker.ts";
 const PAGES_REACHABLE = [
   "src/server/file-io/block-join.ts",
+  "src/server/file-io/bracket-names.ts",
   "src/server/file-io/code-block.ts",
   "src/server/file-io/escape-noise.ts",
   "src/server/file-io/hardbreak-normalize.ts",

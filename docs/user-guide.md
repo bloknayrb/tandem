@@ -76,6 +76,10 @@ When text is selected, a floating popup appears with two parts:
 
 The popup also includes a toggle to show or hide the formatting bar, and mirrors the bar's **Decorations** and **Display** menus so both stay reachable while the bar is hidden.
 
+**With the right-click menu.** In the desktop app on Windows, right-clicking text shows the popup above the menu, so formatting and colors are one press away. With nothing selected, it shows the formatting part only. On macOS and Linux, and in the browser, the popup moves above the words you right-click if they are selected and there is room.
+
+**By touch.** Hold a finger on a word to select it and get both: the popup above the word and the menu below, with larger buttons and rows.
+
 If you'd rather not see the popup at all, turn off **Settings → Editor → Show toolbar when I select text**. The formatting bar still works; `Ctrl+Alt+M` (comment on selection) needs the popup, so it stops working while the popup is off.
 
 ### Slash Menu
@@ -144,6 +148,8 @@ Hover over a heading and a small chevron appears to its left. Click it to collap
 - **In the document:** Undo/Redo, Cut/Copy/Paste, **Paste as Raw Text** (`Ctrl+Shift+V`), and Select All. Right-clicking a link gives Open / Copy / Edit / Remove Link; right-clicking inside a table gives row and column submenus plus Merge Cells, Split Cell, and Delete Table. With text selected, four more items appear: **Ask AI about selection…**, **Comment to AI…**, **Private Note…**, and a **Highlight** submenu with the four colors and **Remove Highlight**. (On macOS, plain text keeps the native menu so Look Up and Services still work.)
 - **On a tab:** Close, Close Tabs to the Left / Others / to the Right, Rename, Save or Save As…, **Save a Copy as Portable Markdown…** (Markdown documents), View Markdown Source, Copy File Name, Copy Path, and Reveal in Finder / Show in File Explorer / Show in File Manager (macOS / Windows / Linux).
 - **On an annotation card** (side panel or margin): Accept, Dismiss, **Resolve** (your own comments), Reply…, Edit…, **Send to Claude**, Copy text, and Remove (or Archive, for notes). Each item appears only where it applies: Accept is left out while a suggestion [can't be applied](#one-at-a-time), and Remove is left out for a comment of yours that has replies, so the card's **Delete thread?** two-step is the only way to delete a conversation (see [Your own comments](#your-own-comments)). The card's own button and this menu item read **Send to Claude**; the annotate popup's outbound choice reads **Claude**. While Tandem runs OpenCode or Codex, all three name that instead. They also follow what you connect yourself: with only Codex connected they say **Codex**, and with an app Tandem doesn't know, **Assistant**. If Claude is connected too, or Tandem's own Claude is on, they say **Claude**.
+
+Holding a finger on text opens the same menu. In the document, the [selection popup](#selection-popup) stands above the menu on Windows; press `Tab` to go from the menu to it.
 
 Right-clicking empty app chrome — rails, panel padding, the status bar — deliberately does nothing.
 
