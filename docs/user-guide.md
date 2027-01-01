@@ -702,7 +702,7 @@ The first time Tandem's Claude starts on a new install, it says hello in the cha
 
 ### Text Anchors
 
-If you have text selected in the editor when you send a message, the selection is attached as a clickable anchor. The anchor quote shows a preview that expands on hover to reveal the full text. Clicking the anchor scrolls the editor back to that passage.
+If you have text selected in the editor when you send a message, the selection is attached as a clickable anchor, whether the chat was already open or not. It shows above the message box while you write, and the × beside it takes it off the message. (Your AI can still look up what is selected in the document, until you click somewhere else in it.) A quote goes with one message: select again to attach it to another. Up to 10,000 characters go along as they are, 4,000 for a local model; your AI can read the rest of a longer one in the document. In the chat, the anchor quote shows a preview that expands on hover to reveal the full text. Clicking the anchor scrolls the editor back to that passage.
 
 ### Responses
 

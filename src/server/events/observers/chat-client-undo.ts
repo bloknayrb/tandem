@@ -67,6 +67,7 @@ export const CHAT_FIELD_CATEGORY: Readonly<Record<keyof ChatMessage, ChatFieldCa
     timestamp: "client",
     documentId: "client",
     anchor: "client",
+    noQuote: "client",
   });
 
 /** The values the fixed fields must have on a row a client adds. */

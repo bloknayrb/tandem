@@ -1,10 +1,10 @@
 import { Editor } from "@tiptap/core";
+import { TextSelection } from "@tiptap/pm/state";
 import { flushSync } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MENU_CLASS } from "../../src/client/context-menu/themed-menu.svelte.js";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions.js";
 import { createCommentReveal } from "../../src/client/layout/comment-reveal.svelte.js";
-import type { RailTab } from "../../src/client/layout/model.svelte.js";
 import {
   createRailContentModel,
   type RailContentModel,
@@ -12,7 +12,7 @@ import {
 } from "../../src/client/layout/rail-content.svelte.js";
 import type { CommentAnswerItem } from "../../src/client/notifications/comment-attention.js";
 import { ESCAPE_OWNER_ATTR } from "../../src/client/utils/escape-owner.js";
-import { SNAPSHOT_CAP } from "../../src/shared/snapshot.js";
+import { CHAT_QUOTE_CAP } from "../../src/shared/snapshot.js";
 import type { Annotation, CapturedAnchor } from "../../src/shared/types.js";
 import { makeAnnotation } from "../helpers/ydoc-factory.js";
 
@@ -42,7 +42,7 @@ afterEach(() => {
 
 /** `$state`-backed stand-ins for everything the model reads through a thunk. */
 function railStubs(overrides: Partial<RailContentOptions> = {}) {
-  let activeRailTab = $state<RailTab>("annotations");
+  let openDocuments = $state<string[] | null>(["doc-1", "doc-2", "doc-3"]);
   let rightVisible = $state(false);
   let findBarOpen = $state(false);
   let activeTabId = $state<string | null>("doc-1");
@@ -50,11 +50,11 @@ function railStubs(overrides: Partial<RailContentOptions> = {}) {
   let firstTarget = $state<Annotation | undefined>(undefined);
 
   const opts: RailContentOptions = {
-    getActiveRailTab: () => activeRailTab,
     getEffectiveRightVisible: () => rightVisible,
     getFindBarOpen: () => findBarOpen,
     getEditor: () => null,
     getActiveTabId: () => activeTabId,
+    getOpenDocumentIds: () => openDocuments,
     getVisibleAnnotations: () => annotations,
     getFirstReviewTarget: () => firstTarget,
     ...overrides,
@@ -62,8 +62,8 @@ function railStubs(overrides: Partial<RailContentOptions> = {}) {
 
   return {
     opts,
-    setRailTab(next: RailTab) {
-      activeRailTab = next;
+    setOpenDocuments(ids: string[] | null) {
+      openDocuments = ids;
       flushSync();
     },
     setRightVisible(next: boolean) {
@@ -236,7 +236,9 @@ describe("createRailContentModel — reveal lifecycle", () => {
     // call being uncoverable -- the handler only needs `view.focus` to exist, so
     // a spy stands in for a real editor. Review pushed back and was right.
     const focus = vi.fn();
-    const h = mount({ getEditor: () => ({ view: { focus } }) as unknown as Editor });
+    const h = mount({
+      getEditor: () => ({ view: { focus }, on() {}, off() {} }) as unknown as Editor,
+    });
     h.model.openReveal();
     flushSync();
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
@@ -254,7 +256,7 @@ describe("createRailContentModel — reveal lifecycle", () => {
     const focusEditor = vi.fn();
     const onEscapeClose = vi.fn();
     const h = mount({
-      getEditor: () => ({ view: { focus: focusEditor } }) as unknown as Editor,
+      getEditor: () => ({ view: { focus: focusEditor }, on() {}, off() {} }) as unknown as Editor,
       onEscapeClose,
     });
     const escape = () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
@@ -391,13 +393,26 @@ describe("createRailContentModel — captured anchor", () => {
     editor.destroy();
   });
 
-  it("truncates a selection longer than SNAPSHOT_CAP, ellipsis included in the cap", () => {
+  it("quotes nothing for a selection of spaces alone", () => {
+    const editor = new Editor({
+      extensions: buildSchemaExtensions(),
+      content: "<p>hello world</p>",
+    });
+    const h = mount({ getEditor: () => editor });
+    editor.commands.setTextSelection({ from: 6, to: 7 });
+
+    h.model.captureSelectionForChat();
+    expect(h.model.capturedAnchor).toBeNull();
+    editor.destroy();
+  });
+
+  it("truncates a selection longer than CHAT_QUOTE_CAP, ellipsis included in the cap", () => {
     // The cap is what keeps a whole-document selection out of every chat
     // message and out of the tandem_checkInbox payload. Length is asserted as
-    // exactly SNAPSHOT_CAP, not merely bounded: the ellipsis is spent from
+    // exactly CHAT_QUOTE_CAP, not merely bounded: the ellipsis is spent from
     // INSIDE the budget (`slice(0, CAP - 3)`), so a version that appended it
     // afterwards would sit at CAP + 3 and pass a `toBeLessThanOrEqual`.
-    const long = "x".repeat(SNAPSHOT_CAP * 2);
+    const long = "x".repeat(CHAT_QUOTE_CAP * 2);
     const editor = new Editor({
       extensions: buildSchemaExtensions(),
       content: `<p>${long}</p>`,
@@ -407,18 +422,18 @@ describe("createRailContentModel — captured anchor", () => {
 
     h.model.captureSelectionForChat();
     const snapshot = h.model.capturedAnchor?.textSnapshot ?? "";
-    expect(snapshot).toHaveLength(SNAPSHOT_CAP);
+    expect(snapshot).toHaveLength(CHAT_QUOTE_CAP);
     expect(snapshot.endsWith("...")).toBe(true);
     editor.destroy();
   });
 
-  it("leaves a selection of exactly SNAPSHOT_CAP characters untruncated", () => {
+  it("leaves a selection of exactly CHAT_QUOTE_CAP characters untruncated", () => {
     // The boundary, and the ONLY length at which `>` and `>=` disagree. The spec
-    // above uses SNAPSHOT_CAP * 2, where both operators truncate identically --
+    // above uses CHAT_QUOTE_CAP * 2, where both operators truncate identically --
     // so on its own it leaves the comparison unpinned, and a `>=` would shorten
     // a legitimately full-length snapshot by three characters and append an
     // ellipsis it did not earn.
-    const exact = "y".repeat(SNAPSHOT_CAP);
+    const exact = "y".repeat(CHAT_QUOTE_CAP);
     const editor = new Editor({
       extensions: buildSchemaExtensions(),
       content: `<p>${exact}</p>`,
@@ -431,20 +446,160 @@ describe("createRailContentModel — captured anchor", () => {
     editor.destroy();
   });
 
-  it("refuses to capture while the Chat tab is already selected", () => {
-    const editor = new Editor({
-      extensions: buildSchemaExtensions(),
-      content: "<p>hello world</p>",
-    });
-    const h = mount({ getEditor: () => editor });
-    editor.commands.setTextSelection({ from: 1, to: 6 });
-    h.setRailTab("chat");
+  /** An editor in the model's hands, with its listener attached. */
+  function withEditor(content: string) {
+    const editor = new Editor({ extensions: buildSchemaExtensions(), content });
+    let localPeriod = $state<boolean | null>(false);
+    const h = mount({ getEditor: () => editor, getLocalPeriodNow: () => localPeriod });
+    return {
+      ...h,
+      editor,
+      select: (from: number, to: number) => editor.commands.setTextSelection({ from, to }),
+      quote: () => h.model.capturedAnchor?.textSnapshot ?? null,
+      setLocalPeriod(next: boolean | null) {
+        localPeriod = next;
+        flushSync();
+      },
+    };
+  }
 
-    // The whole point of the anchor is to carry context the user was looking at
-    // when they LEFT the document. Already being in Chat means there is none.
+  it("quotes the server's text, so the quote and its offsets agree", () => {
+    const h = withEditor("<p>intro</p><h2>Title</h2><p>one<br>two</p>");
+    const text = "intro\n## Title\none\ntwo";
+    h.editor.commands.selectAll();
     h.model.captureSelectionForChat();
-    expect(h.model.capturedAnchor).toBeNull();
-    editor.destroy();
+    expect(h.quote()).toBe(text);
+    expect(h.model.capturedAnchor).toMatchObject({ from: 0, to: text.length });
+    h.editor.destroy();
+  });
+
+  it("a selection goes with one message: it is not captured again until the user selects anew", () => {
+    const h = withEditor("<p>hello world</p>");
+    h.select(1, 6);
+    h.model.captureSelectionForChat();
+    h.model.quoteSent();
+
+    h.model.captureSelectionForChat();
+    expect(h.quote()).toBeNull();
+    // An edit that moves the selection is not a new one.
+    h.editor.commands.insertContentAt(0, "<p>above</p>");
+    h.model.captureSelectionForChat();
+    expect(h.quote()).toBeNull();
+
+    h.select(8, 13);
+    h.model.captureSelectionForChat();
+    expect(h.quote()).toBe("hello");
+    h.editor.destroy();
+  });
+
+  it("lets go of a quote from another document, and only of that", () => {
+    const h = withEditor("<p>hello world</p>");
+    h.select(1, 6);
+    h.model.captureSelectionForChat();
+    h.model.dropForeignQuote();
+    expect(h.quote()).toBe("hello");
+
+    h.setActiveTabId("doc-2");
+    h.model.dropForeignQuote();
+    expect(h.quote()).toBeNull();
+    // What is selected in the document on screen can still be quoted.
+    h.model.captureSelectionForChat();
+    expect(h.model.chatContext().documentId).toBe("doc-2");
+    h.editor.destroy();
+  });
+
+  it("lets go of a quote when its document is closed", () => {
+    const h = withEditor("<p>hello world</p>");
+    h.select(1, 6);
+    h.model.captureSelectionForChat();
+    h.setActiveTabId("doc-2");
+    h.setOpenDocuments(["doc-1", "doc-2"]);
+    // A server restart takes every tab away for a moment.
+    h.setOpenDocuments(null);
+    expect(h.quote()).toBe("hello");
+
+    h.setOpenDocuments([]);
+    expect(h.quote()).toBeNull();
+    h.editor.destroy();
+  });
+
+  it("sends the quote on show, not what was selected after it", () => {
+    const h = withEditor("<p>hello world</p>");
+    h.select(1, 6);
+    h.model.captureSelectionForChat();
+    h.select(7, 12);
+    expect(h.model.chatContext().anchor?.textSnapshot).toBe("hello");
+    // The new one has not gone yet, so the next message takes it, once.
+    h.model.quoteSent();
+    expect(h.model.chatContext().anchor?.textSnapshot).toBe("world");
+    h.model.quoteSent();
+    expect(h.model.chatContext().anchor).toBeNull();
+    h.editor.destroy();
+  });
+
+  it("sends nothing after the user took the quote off, until a newer selection is on show", () => {
+    const h = withEditor("<p>hello world</p>");
+    h.select(1, 6);
+    h.model.captureSelectionForChat();
+    h.select(1, 12);
+    h.model.setCapturedAnchor(null);
+    expect(h.model.chatContext().anchor).toBeNull();
+
+    h.model.captureSelectionForChat();
+    expect(h.quote()).toBe("hello world");
+    h.model.setCapturedAnchor(null);
+    h.model.captureSelectionForChat();
+    expect(h.quote()).toBeNull();
+    h.editor.destroy();
+  });
+
+  it("a quote waits out an outage while the local model answers", () => {
+    const h = withEditor("<p>hello world</p>");
+    h.setLocalPeriod(true);
+    h.select(1, 6);
+    h.model.captureSelectionForChat();
+    h.setLocalPeriod(null);
+    h.setLocalPeriod(true);
+    expect(h.quote()).toBe("hello");
+    h.setLocalPeriod(null);
+    h.setLocalPeriod(false);
+    expect(h.quote()).toBeNull();
+    h.editor.destroy();
+  });
+
+  it("text the user just dropped somewhere is a new selection", () => {
+    const h = withEditor("<p>hello world</p>");
+    h.select(1, 6);
+    h.model.setCapturedAnchor(null);
+    const { tr } = h.editor.state;
+    tr.insertText("moved ", 7).setSelection(TextSelection.create(tr.doc, 7, 12));
+    h.editor.view.dispatch(tr.setMeta("uiEvent", "drop"));
+    h.model.captureSelectionForChat();
+    expect(h.quote()).toBe("moved");
+    h.editor.destroy();
+  });
+
+  it("`again` captures a selection that already went with a message", () => {
+    const h = withEditor("<p>hello world</p>");
+    h.select(1, 6);
+    h.model.setCapturedAnchor(null);
+    h.model.captureSelectionForChat({ again: true });
+    expect(h.quote()).toBe("hello");
+    h.editor.destroy();
+  });
+
+  it("what was selected while the local model answered is not quoted afterwards", () => {
+    const h = withEditor("<p>hello world</p>");
+    h.setLocalPeriod(true);
+    h.select(1, 6);
+    h.model.captureSelectionForChat();
+    expect(h.quote()).toBe("hello");
+
+    h.setLocalPeriod(false);
+    expect(h.quote()).toBeNull();
+    h.model.captureSelectionForChat();
+    expect(h.quote()).toBeNull();
+    h.editor.destroy();
   });
 
   it("refuses to capture an empty selection or with no editor", () => {
@@ -664,6 +819,25 @@ describe("createRailContentModel: what belongs to one document", () => {
 
     h.model.setCapturedAnchor(null);
     expect(h.model.chatContext()).toEqual({ documentId: "doc-2", anchor: null });
+  });
+
+  it("names the document of the quote on show, and none without a quote", () => {
+    const h = mount();
+    const seen: (string | null)[] = [];
+    const stop = $effect.root(() => {
+      $effect(() => {
+        seen.push(h.model.quoteDocumentId);
+      });
+    });
+    flushSync();
+    h.model.setCapturedAnchor(anchor);
+    h.setActiveTabId("doc-2");
+    expect(h.model.quoteDocumentId).toBe("doc-1");
+
+    h.model.setCapturedAnchor(null);
+    flushSync();
+    expect(seen).toEqual([null, "doc-1", null]);
+    stop();
   });
 
   it("a notification for a resolved comment here lets go of the selected one", () => {
