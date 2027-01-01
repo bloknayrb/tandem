@@ -2709,7 +2709,7 @@ async fn perform_install(
     // newly fail.
     let bytes = match update
         .download(
-            |chunk_len, total| log::debug!("Update download: {chunk_len}/{total:?} bytes"),
+            |chunk, total| log::debug!("Update download: +{chunk} of {} bytes", total.unwrap_or(0)),
             // #1118: the pending-update marker is written HERE, at
             // download-finish, and neither of the two places that look obvious.
             //
