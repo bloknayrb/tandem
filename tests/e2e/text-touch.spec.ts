@@ -168,6 +168,10 @@ for (const theme of ["light", "console"]) {
     await expect(arrow).toHaveAttribute("data-collapsed", "false");
     await pressAndMove(0);
     await expect(arrow).toHaveAttribute("data-collapsed", "true");
+    // At its widest the panel doesn't follow, and it is still a drag.
+    await handle.press("End");
+    await pressAndMove(8);
+    await expect(arrow).toHaveAttribute("data-collapsed", "true");
   });
 
   test(`${theme}: a double tap brings the popup up above the word`, async ({ page }) => {

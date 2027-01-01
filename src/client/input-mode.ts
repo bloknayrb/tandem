@@ -25,8 +25,8 @@ export function lastPressWasTouch(): boolean {
  */
 function keepMenuOffTaps(doc: Document): () => void {
   let inTap = false;
-  const onPress = (e: Event) => {
-    inTap = e.type === "mousedown" && finger;
+  const onPress = (e: MouseEvent) => {
+    inTap = e.type === "mousedown" && e.button === 0 && finger;
   };
   const onContextMenu = (e: Event) => {
     if (!inTap) return;

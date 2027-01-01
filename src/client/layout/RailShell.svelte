@@ -76,16 +76,21 @@ function onPointerEnter(e: PointerEvent) {
     Looked up where the finger came down: Chromium moves a tap's click some px, toward
     the middle of what it takes as its target, and that can be off the arrow. The press
     says what pointer it was: in WebKit the click may not. */
-const pressed = { x: 0, y: 0, width: 0, byFinger: false };
+const pressed = { x: 0, y: 0, travel: 0, byFinger: false };
 function onHandlePointerDown(e: PointerEvent) {
+  drag.handleResizeStart(e);
+  if (!e.isPrimary || e.button !== 0) return;
   pressed.x = e.clientX;
   pressed.y = e.clientY;
-  pressed.width = drag.width;
+  pressed.travel = 0;
   pressed.byFinger = !isHoverPointer(e.pointerType);
-  drag.handleResizeStart(e);
+}
+/** Not the panel's width, which stands still at its widest and narrowest. */
+function onHandlePointerMove(e: PointerEvent) {
+  if (e.isPrimary) pressed.travel = Math.max(pressed.travel, Math.abs(e.clientX - pressed.x));
 }
 function onHandleClick() {
-  if (!pressed.byFinger || Math.abs(drag.width - pressed.width) > TAP_SLOP_PX) return;
+  if (!pressed.byFinger || pressed.travel > TAP_SLOP_PX) return;
   const [, ...beneath] = document.elementsFromPoint(pressed.x, pressed.y);
   beneath[0]?.closest("button")?.click();
 }
@@ -168,6 +173,7 @@ function onHandleKeydown(e: KeyboardEvent) {
     aria-valuemax={100}
     tabindex="0"
     onpointerdown={onHandlePointerDown}
+    onpointermove={onHandlePointerMove}
     onmousedown={(e) => e.preventDefault()}
     onclick={onHandleClick}
     onkeydown={onHandleKeydown}

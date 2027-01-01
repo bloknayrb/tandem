@@ -56,10 +56,15 @@ async function centre(page: Page, index: number) {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
-const send = (cdp: CDPSession, type: "touchStart" | "touchMove" | "touchEnd", x = 0, y = 0) =>
+const send = (
+  cdp: CDPSession,
+  type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel",
+  x = 0,
+  y = 0,
+) =>
   cdp.send("Input.dispatchTouchEvent", {
     type,
-    touchPoints: type === "touchEnd" ? [] : [{ x, y }],
+    touchPoints: type === "touchEnd" || type === "touchCancel" ? [] : [{ x, y }],
   });
 
 async function slide(cdp: CDPSession, from: { x: number; y: number }, dx: number) {
@@ -163,7 +168,7 @@ test("another tab opening under a resting finger moves nothing", async ({ page }
   }
 });
 
-test("a menu asked for under the finger opens on the lift, unless the tab was dragged", async ({
+test("a menu asked for under the finger opens on the lift, or when the system takes the finger, unless the tab was dragged", async ({
   page,
 }) => {
   await standInForDesktopShell(page, {
@@ -191,6 +196,14 @@ test("a menu asked for under the finger opens on the lift, unless the tab was dr
   expect(await ask()).toBe(true);
   await expect(menu).toHaveCount(0);
   await send(cdp, "touchEnd");
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+
+  await send(cdp, "touchStart", at.x, at.y);
+  await expect(page.locator("[data-lifted='true']")).toHaveCount(1);
+  expect(await ask()).toBe(true);
+  await send(cdp, "touchCancel");
   await expect(menu).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);

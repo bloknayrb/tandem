@@ -632,7 +632,9 @@ function onWindowPointerUp(e: PointerEvent) {
 function onWindowPointerCancel(e: PointerEvent) {
   if (pointerId === null || e.pointerId !== pointerId) return;
   // No click suppressor: a cancelled pointer emits no trailing click.
+  const menu = press.moved ? null : heldMenu;
   abandonDrag();
+  if (menu) void handleTabContextMenu(menu);
 }
 function abandonDrag() {
   if (dragging) revertDragMotion(dragWrappers);

@@ -103,6 +103,10 @@ it("keeps the right-click menu off a tap, and not off a long press or a mouse", 
   send("pointerdown", "touch"); // that tap never ended
   expect(asks(), "the next long press").toBe(true);
 
+  const right = { button: 2, bubbles: true };
+  document.body.dispatchEvent(new MouseEvent("mousedown", right));
+  expect(asks(), "a long press sent as the right button").toBe(true);
+
   send("pointerdown", "mouse");
   send("mousedown");
   expect(asks(), "a right click").toBe(true);

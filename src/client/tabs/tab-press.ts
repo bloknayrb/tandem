@@ -79,6 +79,7 @@ export function installClickSuppressor({ stillDown = false } = {}) {
   const remove = () => {
     clearTimeout(timer);
     window.removeEventListener("click", suppress, true);
+    window.removeEventListener("pointerdown", remove, true);
     for (const type of RELEASES) window.removeEventListener(type, released, true);
   };
   const released = () => {
@@ -86,6 +87,8 @@ export function installClickSuppressor({ stillDown = false } = {}) {
   };
   window.addEventListener("click", suppress, true);
   if (!stillDown) return released();
+  // The release can be lost, and the next press is no part of this.
+  window.addEventListener("pointerdown", remove, true);
   for (const type of RELEASES) window.addEventListener(type, released, true);
 }
 

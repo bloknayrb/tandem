@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { HOLD_MS, TabPress } from "../../src/client/tabs/tab-press";
+import { HOLD_MS, installClickSuppressor, TabPress } from "../../src/client/tabs/tab-press";
 
 const at = (x: number) => ({ clientX: x, clientY: 0 }) as PointerEvent;
 
@@ -62,4 +62,20 @@ it("a new press starts clean", () => {
   press.start(at(50));
   expect([press.moved, press.held]).toEqual([false, false]);
   expect(press.move(at(52))).toBe("wait");
+});
+
+it("a click after a drag that Escape cancelled is swallowed, and never a later press's", () => {
+  const clicked = vi.fn();
+  document.body.addEventListener("click", clicked);
+  const send = (type: string) =>
+    document.body.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }));
+  installClickSuppressor({ stillDown: true });
+  send("pointerup");
+  send("click");
+  expect(clicked).not.toHaveBeenCalled();
+
+  installClickSuppressor({ stillDown: true }); // and the release never comes
+  for (const type of ["pointerdown", "pointerup", "click"]) send(type);
+  expect(clicked).toHaveBeenCalledTimes(1);
+  document.body.removeEventListener("click", clicked);
 });
