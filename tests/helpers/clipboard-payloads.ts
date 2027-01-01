@@ -328,7 +328,7 @@ export const CLIPBOARD_PAYLOADS: ClipboardPayload[] = [
   {
     name: "text md table aligned",
     text: "| A | B |\n|:--|--:|\n| 1 | 2 |\n\nInline ![pic](https://x.test/a.png) image",
-    md: "| A | B |\n| :- | -: |\n| 1 | 2 |\n\nInline ![pic](https://x.test/a.png) image\n",
+    md: "| A | B |\n|:--|--:|\n| 1 | 2 |\n\nInline ![pic](https://x.test/a.png) image\n",
   },
   {
     name: "text indented code",
