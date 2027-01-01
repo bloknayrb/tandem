@@ -1202,7 +1202,7 @@ export function createAiReadiness(deps: {
       return launcherHeldForLocalModel;
     },
     get launcherHeldKnown() {
-      return launcherFresh && !serverUnreachable;
+      return status !== null && launcherFresh && !serverUnreachable;
     },
     get launcherStartsOnMessage() {
       return launcherStartsOnMessage;
