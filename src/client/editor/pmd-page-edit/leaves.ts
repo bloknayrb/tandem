@@ -14,6 +14,7 @@ import {
   type LeafAccess,
   layoutPathsOf,
   leavesOf,
+  MAX_LEAF_DEPTH,
   pathKey,
   unitDigest,
 } from "../../../shared/pmd/leaf-walk.js";
@@ -154,7 +155,9 @@ export function leafLayoutKeys(
  */
 export function leafDepth($pos: ResolvedPos): number {
   for (let d = 1; d <= $pos.depth; d++) {
-    if (!WINDOW_CONTAINERS.has($pos.node(d).type.name)) return d;
+    // A container at the cap is one leaf, as `leavesOf` walks it (PR 3027
+    // review 7, finding 4).
+    if (!WINDOW_CONTAINERS.has($pos.node(d).type.name) || d >= MAX_LEAF_DEPTH) return d;
   }
   return 0;
 }

@@ -35,16 +35,21 @@ function touchesContainer(
   after: PmNode,
   from: number,
   to: number,
-  map: (p: number) => number,
+  map: (p: number, assoc?: number) => number,
 ): boolean {
   for (const $p of [at(before, from), at(before, to), at(after, map(from)), at(after, map(to))])
     if ($p && inContainer($p)) return true;
   // Or a container the step removes whole, between two top-level blocks
-  // (PR 3027 review 3, finding 4).
+  // (PR 3027 review 3, finding 4), or inserts whole, as a pasted list
+  // (PR 3027 review 7, finding 2).
+  return holdsContainer(before, from, to) || holdsContainer(after, map(from, -1), map(to, 1));
+}
+
+function holdsContainer(doc: PmNode, from: number, to: number): boolean {
   let holds = false;
-  const end = Math.min(to, before.content.size);
+  const end = Math.min(to, doc.content.size);
   if (from < end)
-    before.nodesBetween(from, end, (n) => {
+    doc.nodesBetween(from, end, (n) => {
       if (WINDOW_CONTAINERS.has(n.type.name)) holds = true;
       return !holds;
     });
@@ -90,7 +95,8 @@ export function isStructural(tr: Transaction): boolean {
     const range = stepRange(step);
     if (!range) continue;
     const map = step.getMap();
-    if (touchesContainer(before, after, range.from, range.to, (p) => map.map(p))) return true;
+    if (touchesContainer(before, after, range.from, range.to, (p, side) => map.map(p, side)))
+      return true;
   }
   return false;
 }
@@ -122,7 +128,7 @@ export function syncStructural(before: PmNode, after: PmNode): boolean {
   const map = syncStepMap(before, after);
   let touches = false;
   map.forEach((from, to) => {
-    touches = touchesContainer(before, after, from, to, (p) => map.map(p));
+    touches = touchesContainer(before, after, from, to, (p, side) => map.map(p, side));
   });
   return touches;
 }

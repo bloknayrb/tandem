@@ -106,6 +106,20 @@ describe("a structural edit", () => {
     expect(judged(trs)).toBe(true);
   });
 
+  it("is a paste of a list into a top-level paragraph", () => {
+    // PR 3027 review 7, finding 2: no step end sits in a container.
+    for (const at of ["", "alpha"]) {
+      const { e, trs } = setup(
+        at ? "<p>alpha beta</p><p>gamma</p>" : "<p>x</p><p>gamma</p>",
+        at || "x",
+        at ? 5 : 1,
+      );
+      e.commands.insertContent("<ul><li><p>a</p></li><li><p>b</p></li></ul>");
+      expect(e.state.doc.textContent).toContain("ab");
+      expect(judged(trs), at || "end").toBe(true);
+    }
+  });
+
   it("is Mod-Shift-8, Mod-Shift-7 and Mod-Shift-B on a paragraph", () => {
     for (const cmd of ["toggleBulletList", "toggleOrderedList", "toggleBlockquote"] as const) {
       const { e, trs } = setup("<p>alpha</p><p>beta</p>", "beta");

@@ -122,4 +122,18 @@ describe("the window's leaves", () => {
     expect(tooDeep(parse(nest(16)))).toBe(true);
     expect(editEndNote({ kind: "refused", reason: "too-deep" })).toMatch(/nested too deeply/);
   });
+
+  it("names the capped container as the leaf holding a place inside it (PR 3027 review 7, finding 4)", () => {
+    const html = `${"<ul><li>".repeat(16)}<p>deep</p>${"</li></ul>".repeat(16)}`;
+    const el = document.createElement("div");
+    el.innerHTML = html;
+    const doc = DOMParser.fromSchema(schema).parse(el);
+    let pos = -1;
+    doc.descendants((n, p) => {
+      if (n.isText) pos = p + 1;
+    });
+    const capped = docLeaves(doc).find((l) => l.capped);
+    expect(capped).toBeDefined();
+    expect(leafAt(doc.resolve(pos))?.pos).toBe(capped?.pos);
+  });
 });

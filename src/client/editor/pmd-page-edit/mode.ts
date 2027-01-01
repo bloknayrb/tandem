@@ -166,6 +166,21 @@ export function waitClears(why: EditWhy): boolean {
   return why === "not-live" || why === "no-hits" || why === "pages 0";
 }
 
+/**
+ * Whether the Pages view takes a new answer while the mode runs, rather than
+ * keep its last good one: not for a reason waiting clears. It takes no
+ * conflict flag, so no hits under a conflict stay "no-hits" here and the mode
+ * ends itself, waiting out a composition (PR 3027 review 7, finding 1).
+ */
+export function takesWhileEditing(
+  pages: PmdPages,
+  engine: PmdPagesEngine | null,
+  scale: number,
+): boolean {
+  const why = editWhyNot(pages, engine, scale, false);
+  return !(why && waitClears(why));
+}
+
 /** Whether the mode may be offered: the server offers this engine, at a checked scale. */
 export function editOffered(
   pages: PmdPages | null,

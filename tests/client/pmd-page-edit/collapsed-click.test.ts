@@ -46,6 +46,22 @@ describe("nearBlock", () => {
     expect(nearBlock(table, 380_000, 116_000)).toEqual([5]);
   });
 
+  it("does not reach across the gutter for a block that runs on into the next column (PR 3027 review 7, finding 3)", () => {
+    // Column 1's last two lines, then column 2's first two, of one block.
+    const flow: PmdPageHits = {
+      rows: [
+        [700_000, 72_000, 250_000, 0],
+        [720_000, 72_000, 250_000, 0],
+        [80_000, 330_000, 520_000, 0],
+        [100_000, 330_000, 520_000, 0],
+      ],
+      paths: [[6]],
+    };
+    expect(nearBlock(flow, 320_000, 716_000)).toBeNull();
+    expect(nearBlock(flow, 200_000, 716_000)).toEqual([6]);
+    expect(nearBlock(flow, 500_000, 96_000)).toEqual([6]);
+  });
+
   it("skips rows that name no block", () => {
     const none: PmdPageHits = { rows: [[100_000, 0, 100_000, -1]], paths: [] };
     expect(nearBlock(none, 50_000, 96_000)).toBeNull();

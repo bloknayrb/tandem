@@ -23,7 +23,7 @@ import { setPmdPagesMode } from "../utils/pmd-pages-mode.svelte.js";
 import { pagesProblem } from "../utils/pmd-pages-problem.js";
 import type { PmdPagesSession } from "../utils/pmd-pages-session.svelte.js";
 import { tooDeep } from "./pmd-page-edit/leaves.js";
-import { cssZoom, editWhyNot, startPageEdit, waitClears } from "./pmd-page-edit/mode.js";
+import { cssZoom, editWhyNot, startPageEdit, takesWhileEditing } from "./pmd-page-edit/mode.js";
 import { editEndNote, editWhyNote } from "./pmd-page-edit/why-note.js";
 
 /** How long after the last edit the depth check (`tooDeep`) is read again. */
@@ -87,8 +87,7 @@ export function pageEditView(inputs: PageEditInputs) {
   $effect(() => {
     const { pages: p, session: s, mode } = inputs;
     const editing = mode === "edit" && s === keptFor && untrack(() => keptPages) !== null;
-    const why = p && editing ? editWhyNot(p, engine, scale, false, conflicted) : null;
-    if (p && !(why && waitClears(why))) keptPages = p;
+    if (p && (!editing || takesWhileEditing(p, engine, scale))) keptPages = p;
     else if (!p && !editing) keptPages = null;
     keptFor = s;
   });

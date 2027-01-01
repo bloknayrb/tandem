@@ -93,26 +93,40 @@ function plainClick(event: MouseEvent): boolean {
  * or in another column's gutter, finds nothing (PR 3009 review 4).
  */
 export function nearBlock(hits: PmdPageHits, x: number, y: number): number[] | null {
-  // Beside a block's rows, measured against the block's whole width (all its
-  // rows): a click in a table's empty cell is level with its rows and inside
-  // its extent (PR 3027 review 5, finding 3).
-  const extent = new Map<number, [number, number]>();
-  for (const [, firstX, lastX, path] of hits.rows) {
-    const e = extent.get(path);
-    extent.set(path, e ? [Math.min(e[0], firstX), Math.max(e[1], lastX)] : [firstX, lastX]);
+  const byPath = new Map<number, PmdPageHits["rows"]>();
+  for (const row of hits.rows) {
+    const list = byPath.get(row[3]);
+    if (list) list.push(row);
+    else byPath.set(row[3], [row]);
   }
-  const near = hits.rows.some(([baseline, , , path]) => {
-    const e = extent.get(path) as [number, number];
-    return (
-      path >= 0 &&
-      Math.abs(y - (baseline - ROW_MIDDLE)) <= NEAR_ROW &&
-      x >= e[0] - NEAR_SIDE &&
-      // `lastX` is a last word's start: on the right, as far as `blockAt`
-      // reaches past it (PR 3027 review 4, finding 2).
-      x <= e[1] + Math.max(NEAR_SIDE, PAST_LAST_WORD)
-    );
+  const near = hits.rows.some((row) => {
+    const [baseline, , , path] = row;
+    if (path < 0 || Math.abs(y - (baseline - ROW_MIDDLE)) > NEAR_ROW) return false;
+    const [left, right] = rowExtent(row, byPath.get(path) ?? []);
+    // `lastX` is a last word's start: on the right, as far as `blockAt`
+    // reaches past it (PR 3027 review 4, finding 2).
+    return x >= left - NEAR_SIDE && x <= right + Math.max(NEAR_SIDE, PAST_LAST_WORD);
   });
   return near ? blockAt(hits, x, y) : null;
+}
+
+/**
+ * A row's reach beside it: its block's width in its own column, the block's
+ * rows that overlap it or share its line. A table's empty cell is level with
+ * its rows and inside that width (PR 3027 review 5, finding 3); a block
+ * running on into the next column does not span the gutter between them
+ * (PR 3027 review 7, finding 3).
+ */
+function rowExtent(row: PmdPageHits["rows"][number], rows: PmdPageHits["rows"]): [number, number] {
+  const [baseline, firstX, lastX] = row;
+  let left = firstX;
+  let right = lastX;
+  for (const [b, f, l] of rows)
+    if (b === baseline || (f <= lastX && l >= firstX)) {
+      left = Math.min(left, f);
+      right = Math.max(right, l);
+    }
+  return [left, right];
 }
 
 /**

@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { MAX_EDIT_PAGES } from "../../../src/client/editor/pmd-page-edit/apply-layout";
-import { editWhyNot, waitClears } from "../../../src/client/editor/pmd-page-edit/mode";
+import {
+  editWhyNot,
+  takesWhileEditing,
+  waitClears,
+} from "../../../src/client/editor/pmd-page-edit/mode";
 import {
   CONFLICT_NOTE,
   editEndNote,
@@ -117,6 +121,14 @@ describe("editWhyNote", () => {
       "not-offered",
     ] as const)
       expect(waitClears(why)).toBe(false);
+  });
+
+  it("keeps the last good answer for no hits under a conflict while editing", () => {
+    // PR 3027 review 7, finding 1: the mode ends itself, after a composition.
+    expect(editWhyNot({ ...base, hits: false }, "msedge", 1, false, true)).toBe("conflict");
+    expect(takesWhileEditing({ ...base, hits: false }, "msedge", 1)).toBe(false);
+    expect(takesWhileEditing({ ...base, unmerged: true }, "msedge", 1)).toBe(true);
+    expect(takesWhileEditing(base, "msedge", 1)).toBe(true);
   });
 
   it("blames the window, not the document, for a window that can't run the mode", () => {
