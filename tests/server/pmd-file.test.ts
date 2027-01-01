@@ -533,7 +533,7 @@ describe("PMD save, second review round", () => {
       { type: "text", value: " " },
       { type: "link", url: "u|v", children: [{ type: "text", value: "l" }] },
     ];
-    expect(bodyOf(savePmd(text, tree).text)).toBe("| h |\n|--|\n| a\\|b [l](u%7Cv) |");
+    expect(bodyOf(savePmd(text, tree).text)).toBe("| h |\n|---|\n| a\\|b [l](u%7Cv) |");
   });
 
   it("keeps a comment on an edited block when the block before it is deleted", () => {
@@ -1282,7 +1282,7 @@ describe("PMD save, thirteenth review round", () => {
       { type: "inlineCode", value: "a" },
       { type: "text", value: " or |" },
     ];
-    expect(bodyOf(savePmd(text, tree).text)).toBe("| a | b |\n|--|--|\n| `a` or \\| | y |");
+    expect(bodyOf(savePmd(text, tree).text)).toBe("| a | b |\n|---|---|\n| `a` or \\| | y |");
   });
 
   it("keeps a raw run's later lines unescaped when its paragraph is edited", () => {

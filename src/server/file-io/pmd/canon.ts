@@ -14,6 +14,7 @@ import type { Nodes, Root, RootContent } from "mdast";
 import * as Y from "yjs";
 import { withInternal } from "../../../shared/origins.js";
 import { mdastToYDoc, yDocToMdast } from "../mdast-ydoc.js";
+import { dropSeparators } from "./write-tables.js";
 
 /**
  * Drop unist `position` fields at every depth. Safe by name because the input
@@ -42,7 +43,10 @@ function roundTrip(children: RootContent[]): RootContent[] {
   try {
     // A scratch doc no one observes, but every Y.Doc write is origin-tagged.
     withInternal(doc, () => mdastToYDoc(doc, { type: "root", children } as Root));
-    return yDocToMdast(doc).children;
+    const root = yDocToMdast(doc);
+    // A table pasted from a `.md` file holds what no table read from a `.pmd` does.
+    dropSeparators(root);
+    return root.children;
   } finally {
     doc.destroy();
   }

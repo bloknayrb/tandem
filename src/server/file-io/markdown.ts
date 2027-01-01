@@ -11,7 +11,13 @@ import type {
   RootContent,
   Text,
 } from "mdast";
-import { defaultHandlers, type Info, type State } from "mdast-util-to-markdown";
+import {
+  defaultHandlers,
+  type Handle,
+  type Info,
+  type Options,
+  type State,
+} from "mdast-util-to-markdown";
 import remarkFrontmatter from "remark-frontmatter";
 import remarkGfm from "remark-gfm";
 import remarkStringify from "remark-stringify";
@@ -43,6 +49,7 @@ import {
 import { crossNodeDollars, settleMaybeBlocks, shieldMath } from "./math-save.js";
 import { FRONTMATTER_FLAVOURS, mdParser } from "./md-parser.js";
 import { FRONTMATTER_ATTR, mdastToYDoc, yDocToMdast } from "./mdast-ydoc.js";
+import { withSeparator } from "./table-separator.js";
 
 /**
  * Normalize a reference label the way micromark compares labels: whitespace
@@ -236,13 +243,7 @@ const RAW_REF_DEFS: Record<Writer, RegExp> = {
   "1.2.1": RAW_REF_DEF_12,
 };
 
-/**
- * The project's configured markdown stringifier, frozen once (mirrors the
- * `mdParser` pattern). The custom `text` handler reads `activeRefDefs` at call
- * time, so the same frozen processor serves every tree.
- */
-const mdStringifier = unified()
-  .use(remarkFrontmatter, FRONTMATTER_FLAVOURS)
+const GFM = {
   // `tablePipeAlign: false` MUST go on remarkGfm, not on remarkStringify below.
   // Tables are a GFM extension and it owns their serialization, so the option
   // placed on remarkStringify — which is where this repo puts every other
@@ -255,10 +256,33 @@ const mdStringifier = unified()
   // Width-padding every cell to the widest value in its column is what made a
   // one-word edit produce a 262-line diff: change any cell and every row in the
   // table reflows. This decouples the delimiter and body rows from cell width.
-  // It does NOT reproduce hand-authored `|---|---|` geometry, and no option can
-  // — mdast carries no source markers — so compact delimiter rows still change
-  // once, and only once.
-  .use(remarkGfm, { tablePipeAlign: false })
+  // The delimiter row the file came with is put back by `withSeparator`.
+  tablePipeAlign: false,
+};
+
+/** GFM's own way to write `type`, for a handler here that only adds to it. */
+function gfmHandler(type: "table" | "inlineCode"): Handle {
+  const find = (extensions: readonly Options[]): Handle | undefined => {
+    for (const extension of extensions) {
+      const own = extension.handlers?.[type] ?? find(extension.extensions ?? []);
+      if (own) return own;
+    }
+  };
+  const handler = find(unified().use(remarkGfm, GFM).freeze().data().toMarkdownExtensions ?? []);
+  if (!handler) throw new Error(`remark-gfm no longer says how to write ${type}`);
+  return handler;
+}
+const gfmTable = gfmHandler("table");
+const gfmInlineCode = gfmHandler("inlineCode");
+
+/**
+ * The project's configured markdown stringifier, frozen once (mirrors the
+ * `mdParser` pattern). The custom `text` handler reads `activeRefDefs` at call
+ * time, so the same frozen processor serves every tree.
+ */
+const mdStringifier = unified()
+  .use(remarkFrontmatter, FRONTMATTER_FLAVOURS)
+  .use(remarkGfm, GFM)
   .use(remarkStringify, {
     ...stringifyOptions,
     join: [
@@ -271,6 +295,18 @@ const mdStringifier = unified()
           state.unsafe = narrowUnsafe(state.unsafe, writer === "1.6.0");
         }
         return defaultHandlers.root(node, parent, state, info);
+      },
+      table(node, parent, state, info) {
+        const table = gfmTable(node, parent, state, info);
+        return isNow() ? withSeparator(table, node) : table;
+      },
+      // A line feed in code is a space, and in a cell it would end the row.
+      inlineCode(node, parent, state, info) {
+        const value =
+          isNow() && state.stack.includes("tableCell")
+            ? node.value.replace(/\r\n?|\n/g, " ")
+            : node.value;
+        return gfmInlineCode({ ...node, value }, parent, state, info);
       },
       // Source kept as it stood, a picture's or a tag's. One written outside a table
       // has its bars bare, and in a cell each of those would start another column.

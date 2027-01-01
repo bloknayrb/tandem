@@ -1,4 +1,4 @@
-import type { AlignType, ListItem, PhrasingContent, Root, RootContent, Table } from "mdast";
+import type { ListItem, PhrasingContent, Root, RootContent, Table } from "mdast";
 import * as Y from "yjs";
 import { RAW_MARKDOWN_MARK } from "../../shared/constants.js";
 import { sanitizeImageSrc } from "../../shared/image-src-safety.js";
@@ -7,6 +7,7 @@ import { cellBlockText, codeToMdast, codeToYxml } from "./code-block.js";
 import { normalizeHardBreaks } from "./hardbreak-normalize.js";
 import { serializeMdastBlock, serializeMdastInline, withLabelsOf } from "./markdown.js";
 import { coalescePhrasing, hoistEdgeWhitespace } from "./phrasing-tidy.js";
+import { setTableAttributes, tableAttributes } from "./table-separator.js";
 
 /** A pass-2 text population op: attach the Y.XmlText first, then run these. */
 export type DeferredText = {
@@ -304,17 +305,16 @@ function blockToYxml(
 
     case "table": {
       // GFM table: first MDAST tableRow becomes a row of tableHeader cells;
-      // subsequent rows become tableCell rows. Column alignment is stored as
-      // a JSON-stringified table-level "align" attribute (matches MDAST's
-      // table-level storage and avoids per-cell alignment plumbing).
+      // subsequent rows become tableCell rows. Column alignment is stored on
+      // the table (matches MDAST's table-level storage and avoids per-cell
+      // alignment plumbing).
       //
       // Per CLAUDE.md "Y.XmlText must be attached before populating": each
       // cell's paragraph + Y.XmlText is attached to the tree first, and the
       // inline children are pushed to deferred[] for the second pass — same
       // pattern used by paragraph/heading above.
       const tableEl = new Y.XmlElement("table");
-      const align: (AlignType | null | undefined)[] = node.align ?? [];
-      tableEl.setAttribute("align", JSON.stringify(align) as any);
+      setTableAttributes(tableEl, node);
       node.children.forEach((row, rowIdx) => {
         const rowEl = new Y.XmlElement("tableRow");
         const cellNodeName = rowIdx === 0 ? "tableHeader" : "tableCell";
@@ -757,19 +757,6 @@ export function yxmlToMdast(el: Y.XmlElement): RootContent | null {
       return { type: "thematicBreak" };
 
     case "table": {
-      // Read column alignment from the table-level "align" attribute (stored
-      // as JSON). Default to [] if missing or unparseable — alignment is
-      // optional in GFM, body-row alignment attrs are ignored.
-      let align: (AlignType | null)[] = [];
-      const rawAlign = el.getAttribute("align");
-      if (typeof rawAlign === "string" && rawAlign.length > 0) {
-        try {
-          const parsed = JSON.parse(rawAlign);
-          if (Array.isArray(parsed)) align = parsed as (AlignType | null)[];
-        } catch {
-          // fall through with empty align
-        }
-      }
       const rows: any[] = [];
       for (const rowChild of el.toArray()) {
         if (!(rowChild instanceof Y.XmlElement) || rowChild.nodeName !== "tableRow") {
@@ -787,7 +774,7 @@ export function yxmlToMdast(el: Y.XmlElement): RootContent | null {
         }
         rows.push({ type: "tableRow", children: cells });
       }
-      return { type: "table", align, children: rows } as Table;
+      return { type: "table", ...tableAttributes(el), children: rows } as Table;
     }
 
     case "image": {

@@ -10,9 +10,8 @@
  * Matching is by canonical equality (`canon.ts`) with a bounded diff, recursing
  * into lists and quotes so an edit inside one item leaves its siblings' bytes
  * alone. The output is then read back and must equal the edited document;
- * otherwise the save escalates (blank lines everywhere, then a full rewrite)
- * and as a last resort refuses rather than write a file that reads differently
- * from the editor.
+ * otherwise the save escalates (blank lines everywhere, then a full rewrite), and at
+ * last refuses rather than write a file that reads differently from the editor.
  *
  * It also returns a line map, old body line → new body line, for the comments
  * section's `at=` attributes.
@@ -66,6 +65,7 @@ import {
 } from "./write.js";
 import { guardUnderDefinitions } from "./write-definitions.js";
 import { boxSpelling, itemLines, textOnBoxLine } from "./write-items.js";
+import { withDiskSeparator } from "./write-tables.js";
 
 export interface OutLine {
   text: string;
@@ -172,7 +172,7 @@ function emitEntry(e: Entry, ctx: Ctx, listAvoid?: string): OutLine[] {
     return keepOrigin(quoteOut(lines, e.disk), e.disk);
   }
   const fresh = writeBlock(e.node as BlockContent, ctx.report, listAvoid);
-  return keepOrigin(written(fresh), e.disk, e.noOrigin);
+  return keepOrigin(written(withDiskSeparator(fresh, e, ctx.mode)), e.disk, e.noOrigin);
 }
 
 /** The bullet or delimiter a line's list marker uses, or "". */

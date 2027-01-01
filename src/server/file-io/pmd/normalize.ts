@@ -551,6 +551,7 @@ function table(node: Table, report: NormalizeReport): Nodes | null {
   const width = node.children[0]?.children.length ?? 0;
   const align = Array.from({ length: width }, (_, k) => node.align?.[k] ?? null);
   const out = container(node, report) as Table | null;
+  if (out) delete out.data;
   return out && { ...out, align };
 }
 
