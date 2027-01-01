@@ -324,12 +324,10 @@ function blockToYxml(
           // Y.Doc structure matches what the editor would produce.
           const para = new Y.XmlElement("paragraph");
           const text = new Y.XmlText();
-          // Attach in order: row → cell → paragraph → text. Each child is
-          // attached to its parent before deferring inline population.
+          // Attach in order, before deferring inline population. By index, never
+          // `rowEl.length`: that warns (see `ensureBlockChild`), and closed the app.
           cellEl.insert(0, [para]);
           para.insert(0, [text]);
-          // By index, never `rowEl.length`: see `ensureBlockChild` on reading a
-          // detached element. Once per cell, it closed the desktop app.
           rowEl.insert(cellIdx, [cellEl]);
           deferred.push({ xmlText: text, nodes: cell.children });
         });
