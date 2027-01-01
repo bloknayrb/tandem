@@ -1,0 +1,20 @@
+# Where Tandem's Linux packages are tried: by release-trial.yml on a pull request
+# that touches the build, and by linux-distro-check.yml every week on the packages
+# people can download. tauri-release.yml keeps its own shorter list, and its own
+# copy of the `docker run` and exit codes in linux-distros.sh.
+#
+# `moving` marks an image that changes without us. On a pull request its failure is
+# only a warning. Drop a version once it leaves support (#2373): its package
+# mirrors go away, and it then only ever reports "not checked".
+deb ubuntu:22.04
+deb ubuntu:24.04
+deb ubuntu:26.04
+deb ubuntu:26.10
+deb ubuntu:devel moving
+deb debian:12
+deb debian:13
+deb debian:testing moving
+rpm fedora:44
+rpm fedora:45
+rpm fedora:rawhide moving
+rpm opensuse/tumbleweed moving

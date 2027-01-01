@@ -26,6 +26,10 @@
  * marks are now listed in order of their names (`sortKeys`): with that sort the old writer
  * gives the same hash. `tests/server/delta-segments.test.ts` compares the two writers.
  *
+ * 2027-01-01: the goldens of files with a table were written again, for the
+ * `separator` attribute a table now carries. With `noteSeparators` taken out of the
+ * parser, every one of the old ones still matched.
+ *
  * The corpus is frozen under `tests/fixtures/populate-equivalence/` rather than
  * read live from `sample/` and the e2e fixtures, so an edit to those does not
  * churn these goldens.

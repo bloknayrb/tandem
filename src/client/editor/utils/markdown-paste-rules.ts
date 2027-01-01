@@ -1,5 +1,5 @@
 // The markdown-it rules that make pasted Markdown keep what the file loader keeps:
-// its line ends, task lists, list spacing, column alignment, a few inline tags and
+// its line ends, task lists, list spacing, a table's attributes, a few inline tags and
 // the definitions nothing refers to. `markdown-paste.ts` registers them.
 
 import MarkdownIt, { type StateBlock, type StateInline } from "markdown-it";
@@ -178,18 +178,24 @@ export function readListSpacing({ src, tokens }: MdCoreState): void {
   }
 }
 
-/** The header cells' alignments, as the table stores them. */
-export function readTableAlign({ tokens }: MdCoreState): void {
+/**
+ * What a table stores beside its cells: the alignments, and how its separator line is
+ * spelled, read as the file loader does (`noteSeparators`, `md-tree.ts`).
+ */
+export function readTableAttrs({ src, tokens }: MdCoreState): void {
+  const lines = src.split("\n");
   let table: MdToken | null = null;
   let align: (string | null)[] = [];
   for (const tok of tokens) {
     if (tok.type === "table_open") {
       table = tok;
       align = [];
+      const line = tok.map ? lines[tok.map[0] + 1] : undefined;
+      tok.meta = { separator: /^[ \t>]*(\|[ \t|:-]*\|)[ \t]*$/.exec(line ?? "")?.[1] ?? null };
     } else if (tok.type === "th_open") {
       align.push(/text-align:\s*(\w+)/.exec(attrString(tok, "style") ?? "")?.[1] ?? null);
     } else if (tok.type === "thead_close" && table && align.some((a) => a)) {
-      table.meta = { align: JSON.stringify(align) };
+      table.meta.align = JSON.stringify(align);
     }
   }
 }

@@ -28,30 +28,36 @@ serde_json = "1.0"
 serde = { version = "1.0.184", features = ["derive"] }
 log = "0.4"
 # Crash reporting (#921), opt-in / off by default. `sentry::init` with an empty
-# DSN yields a disabled (no-op) client. The default feature set does NOT install
-# a global `tracing` subscriber (only the optional `sentry-tracing` integration
-# does), so there is no collision with `tauri-plugin-log` or the `devtools`
-# feature — both of which own the global subscriber. Minidumps come from
+# DSN yields a disabled (no-op) client. None of these features installs a global
+# `tracing` subscriber (only the optional `sentry-tracing` integration does), so
+# there is no collision with `tauri-plugin-log` or the `devtools` feature — both
+# of which own the global subscriber. Minidumps come from
 # `sentry::integrations::minidump::MinidumpIntegration`, which the plugin's
-# default `minidump` feature enables on `sentry` (tauri-plugin-sentry 0.7
-# removed the old `tauri_plugin_sentry::minidump` re-export); no separate
-# `sentry-minidump` dependency is needed.
+# `minidump` feature below turns on.
+#
+# No defaults: `transport` links OpenSSL, which stopped Tandem from starting on
+# the newest distributions. `rustls-no-provider`, because `rustls` adds aws-lc-sys.
+# `rustls` and `sentry-reqwest` are for the HTTP client that
+# `src/sentry_reporting.rs` builds; keep the latter on the version sentry uses.
+#
 # src/minidump_scrub.rs parses the stream layout of minidump-writer 0.12.0
 # (pulled in by sentry's minidump support). Re-check the scrub, and its test
 # against a real dump, whenever an update changes that version in Cargo.lock.
-sentry = "0.49"
-tauri-plugin-sentry = "0.9"
+sentry = { version = "0.49", default-features = false, features = ["backtrace", "contexts", "debug-images", "logs", "metrics", "panic", "release-health", "reqwest", "rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+sentry-reqwest = { package = "reqwest", version = "0.13", default-features = false }
+# `webview-crashes` (the plugin's other default) stays off: it needs webkit2gtk 2,
+# and Cargo allows one version of that library in a build; tauri 2.13 uses 3.
+tauri-plugin-sentry = { version = "0.9", default-features = false, features = ["minidump"] }
 # Substring search for the minidump scrub (`src/minidump_scrub.rs`, #2161),
 # which zeroes copies of the environment and arguments in a crash dump. Already
 # in the graph through several dependencies; this pins it as a direct one.
 memchr = "2"
-# linux-libxdo: makes native Cut/Copy/Paste/Select All PredefinedMenuItems work
-# on Linux (muda uses libxdo to synthesize them); off by default. Required by
-# the editor context menu (#923).
-# This adds a hard DT_NEEDED on libxdo.so.3, which the bundler does NOT infer:
-# the matching deb/rpm `depends` live in tauri.conf.json and must stay in sync.
-# Shipping without them made the app unlaunchable for 9 releases (#1227).
-tauri = { version = "2.11.1", features = ["tray-icon", "linux-libxdo"] }
+# A feature that links another C library (as `linux-libxdo` did until muda 0.22
+# ran Cut, Copy, Paste and Select All through WebKit itself) adds a dependency
+# the bundler does NOT infer: put it in the deb/rpm `depends` in tauri.conf.json.
+# Shipping without one made the app unlaunchable for 9 releases (#1227).
+tauri = { version = "2.13.1", features = ["tray-icon"] }
 tauri-plugin-log = "2"
 tauri-plugin-shell = "2"
 tauri-plugin-fs = "2"
@@ -103,23 +109,22 @@ tauri-plugin-prevent-default = "6"
 tauri-plugin-decorum = "1"
 
 # Linux-only: the tray backend pre-check (#2359, src/tray_probe.rs).
-# `libloading` is the loader `libappindicator-sys` itself uses. That crate still
-# pulls 0.7.4; the probe uses 0.9.1, whose Unix `Library::new` is the same
-# `dlopen(name, RTLD_LAZY | RTLD_LOCAL)`
-# with the same flag values on Linux, so the probe and the crate's lazy `LIB`
-# dlopen the same names the same way. A move of either `libloading` version
-# needs its `Library::new` re-read; the version test in tray_probe.rs fails
-# until then. `libappindicator-sys` is not called directly: the exact pin plus
-# `backcompat` exist so feature unification keeps the crate's soname list
-# identical to the probe's. `backcompat` is on today through the default
-# features of the crates above; naming it here keeps it on if one of them ever
-# goes `default-features = false` (it would drop the two unversioned names, and
-# a host with only those would pass the probe and then panic in the tray build).
+# `libloading` is the loader `libappindicator-sys` itself uses, in the same
+# version since its 0.10, so the probe and the crate's lazy `LIB` dlopen the
+# same names the same way. If the two versions part, compare their Unix
+# `Library::new`; the version test in tray_probe.rs fails until then.
+#
+# `libappindicator-sys` is not called directly: the exact pin plus `backcompat`
+# exist so feature unification keeps the crate's soname list identical to the
+# probe's. `backcompat` is on today through the default features of the crates
+# above; naming it here keeps it on if one of them ever goes
+# `default-features = false` (it would drop the two unversioned names, and a
+# host with only those would pass the probe and then panic in the tray build).
 # Bumping libappindicator-sys, libappindicator or tray-icon needs the crate
 # source re-read; the tests in tray_probe.rs fail until then.
 [target.'cfg(target_os = "linux")'.dependencies]
 libloading = "0.9"
-libappindicator-sys = { version = "=0.9.0", features = ["backcompat"] }
+libappindicator-sys = { version = "=0.10.0", features = ["backcompat"] }
 
 # macOS-only: removes Tandem's delivered notifications through
 # NSUserNotificationCenter when the window is focused, to release a parked

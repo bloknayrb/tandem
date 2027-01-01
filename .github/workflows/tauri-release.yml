@@ -240,9 +240,7 @@ jobs:
         if: matrix.platform == 'ubuntu-22.04'
         run: |
           sudo apt-get update
-          # libxdo-dev: required by the tauri `linux-libxdo` feature (#923) so
-          # native context-menu Cut/Copy/Paste/Select All items link on Linux.
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev \
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good
 
       # The SDK an app links decides how its window looks on macOS 26, and
@@ -585,7 +583,7 @@ jobs:
       # This exists because compile, package, and install are three different
       # questions from LOAD, and nothing in this pipeline ever loaded the
       # binary. #1227 shipped for nine releases behind a fully green matrix:
-      # `tandem-desktop` hard-links libxdo.so.3, no package declared it, both
+      # `tandem-desktop` hard-linked libxdo.so.3, no package declared it, both
       # formats installed with exit 0, and the app then refused to start. An
       # undeclared runtime library is invisible to dpkg/rpm and only surfaces
       # when the dynamic loader runs.
@@ -661,10 +659,11 @@ jobs:
           # out (N-1 is the rule of thumb). The spike originally used fedora:39,
           # which was already ~20 months EOL: EOL Fedora loses its mirror
           # metadata, so the gate would have started reporting ENVIRONMENT
-          # faults forever against a distro no user runs. Verified 2026-07-22
-          # that the harness runs clean on 44's dnf5 and that `libxdo` is still
-          # the right package name there (same soname as on 39, which is why
-          # tauri.conf.json pins no version).
+          # faults forever against a distro no user runs.
+          #
+          # Newer and moving distributions are release-trial.yml's and
+          # linux-distro-check.yml's (scripts/smoke/linux-distros.txt), not this
+          # job's: it holds the signing keys, so it runs no image it doesn't need.
           #
           # ubuntu:24.04, debian:12 and debian:13 cover the current LTS and
           # Debian's oldstable and stable. The appindicator dependency resolves
