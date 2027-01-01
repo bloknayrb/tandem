@@ -201,6 +201,38 @@ for (const colors of ["classic", "slate"]) {
   });
 }
 
+/** Every shadow with a blur, as `rgb(...) 0px 0px 8px 2px` has. */
+const glow = (page: Page, id: string) =>
+  card(page, id).evaluate((el) =>
+    getComputedStyle(el)
+      .boxShadow.split(/,(?![^(]*\))/)
+      .filter((shadow) => Number.parseFloat(shadow.match(/-?[\d.]+px/g)?.[2] ?? "0") > 0),
+  );
+
+for (const colors of ["classic", "slate"]) {
+  test(`a card doesn't glow under the mouse or when selected (${colors})`, async ({ page }) => {
+    const { active, short } = await crowdedPair();
+    await boot(page, WIDTH.compact, colors);
+    const el = card(page, short);
+    const band = el.locator(".ach-row");
+    await page.mouse.move(2, 2);
+    await expect(band).toHaveCSS("filter", "none");
+    await el.hover({ position: { x: 60, y: 10 } });
+    await expect(band).toHaveCSS("filter", "brightness(1.15)");
+    await expect.poll(() => glow(page, short)).toEqual([]);
+    // Its expand arrow lies over the card's corner, but isn't part of it.
+    await page.getByTestId(`margin-pin-btn-${short}`).hover();
+    await nextFrames(page, 12);
+    expect(await glow(page, short)).toEqual([]);
+
+    // Selected, the card has its ring, and the mouse doesn't take it away.
+    const chosen = card(page, active);
+    await chosen.click({ position: { x: 60, y: 10 } });
+    await chosen.hover({ position: { x: 60, y: 10 } });
+    await expect(chosen).toHaveCSS("box-shadow", /0px 0px 0px 2px$/);
+  });
+}
+
 test("High Contrast keeps the short card's edges and its type in words", async ({ page }) => {
   const { active, short } = await crowdedPair();
   await enableForcedColors(page);

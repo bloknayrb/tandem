@@ -130,7 +130,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/file-io/mdast-ydoc.ts": {
-      "lines": 1272,
+      "lines": 1269,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/index.ts": {

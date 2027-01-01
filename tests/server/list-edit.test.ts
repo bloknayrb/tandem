@@ -88,7 +88,7 @@ describe("insert", () => {
     // Build OUTSIDE the transaction, attach inside — a detached Y.XmlText
     // reverses segment order on attach, and a throw during the build would
     // otherwise land mid-transaction.
-    const { items, deferred } = buildListItemsFromTree(mdParser.parse(markdown) as Root);
+    const { items, deferred } = buildListItemsFromTree(doc, mdParser.parse(markdown) as Root);
     doc.transact(() =>
       attachItems(target.list, after ? target.index + 1 : target.index, items, deferred),
     );
@@ -239,7 +239,7 @@ describe("hard breaks in an inserted item", () => {
     const doc = docFor("- alpha\n");
     const { target } = targetFor(doc, "alpha");
     if ("error" in target) throw new Error(target.error);
-    const { items, deferred } = buildListItemsFromTree(mdParser.parse("- one\\\ntwo") as Root);
+    const { items, deferred } = buildListItemsFromTree(doc, mdParser.parse("- one\\\ntwo") as Root);
     doc.transact(() => attachItems(target.list, target.index + 1, items, deferred));
 
     let sawEmbed = false;
@@ -286,11 +286,21 @@ describe("format gate", () => {
 });
 
 describe("offsets stay usable after an edit", () => {
+  it("a footnote in an inserted item sees the definitions of the file", () => {
+    const doc = docFor("- alpha\n\n[a]: /u\n");
+    const { target } = targetFor(doc, "alpha");
+    if ("error" in target) throw new Error(target.error);
+    const markdown = "- one[^1]\n\n  [^1]: see \\[[a]] and [[Note]]";
+    const { items, deferred } = buildListItemsFromTree(doc, mdParser.parse(markdown) as Root);
+    doc.transact(() => attachItems(target.list, target.index + 1, items, deferred));
+    expect(saveMarkdown(doc)).toMatch(/see (\\\[){1,2}\[?a\]\] and \[\[Note\]\]/);
+  });
+
   it("re-resolves the neighbouring item after an insert", () => {
     const doc = docFor("- alpha\n- beta\n");
     const { target } = targetFor(doc, "alpha");
     if ("error" in target) throw new Error(target.error);
-    const { items, deferred } = buildListItemsFromTree(mdParser.parse("- inserted") as Root);
+    const { items, deferred } = buildListItemsFromTree(doc, mdParser.parse("- inserted") as Root);
     doc.transact(() => attachItems(target.list, target.index + 1, items, deferred));
     // The flat projection now carries the new item, and every item is still
     // addressable — the property a caller relies on for a follow-up call.

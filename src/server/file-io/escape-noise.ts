@@ -197,6 +197,36 @@ function freeBrackets(
   });
 }
 
+/**
+ * `[[Note]]` and `![[picture.png]]` without the backslashes `s` has in them. To
+ * Markdown they are plain text, and to Obsidian and other note apps a link and a
+ * picture, which one backslash breaks. The last step: what it judges is the label
+ * as it will stand in the file.
+ *
+ * Safe wherever it applies, because a label can hold no bare bracket: the outer
+ * pair can only be the text of a link, which needs `(` or `[` right after it, and
+ * the inner pair, with a `]` after it, is a link only if its label is defined.
+ */
+export function freeDoubleBrackets(
+  s: string,
+  node: Nodes,
+  state: State,
+  info: Info,
+  context: NoiseContext,
+  isDefined: (label: string) => boolean,
+): string {
+  if (!s.includes("\\[") || state.stack.includes("label")) return s;
+  const after = info.after.slice(0, 1) + (context.facts.get(node)?.next ?? "");
+  // A pair at a time, so that `C:\\[[a]]` keeps the backslash that is text.
+  return s.replace(DOUBLE_BRACKETS, (match, label: string | undefined, at: number) => {
+    if (label === undefined || (at === 0 && followsReference(info, context))) return match;
+    if (at + match.length === s.length && /[([]/.test(after)) return match;
+    return isDefined(label) ? match : `[[${label}]]`;
+  });
+}
+
+const DOUBLE_BRACKETS = /\\\[\\?\[((?:\\[^\n[\]]|[^\\[\]\n`])+)\]\](?![([])|\\[\s\S]/g;
+
 function freeRun(s: string, char: "_" | "*", info: Info): string {
   const run = char === "_" ? /(?<!\\)(?:\\_)+(?!\w)|(?<![\w\\])(?:\\_)+/g : /(?<!\\)(?:\\\*)+/g;
   return s.replace(run, (match, at: number) => {
@@ -208,19 +238,24 @@ function freeRun(s: string, char: "_" | "*", info: Info): string {
 }
 
 /**
- * The library's table of characters to escape, with two rules narrowed to what
+ * The library's table of characters to escape, with three rules narrowed to what
  * CommonMark reads:
  * - `&` starts a character reference only as `&name;`, `&#1;` or `&#x1;`. One
  *   that runs to the end of the text may go on in the next node.
  * - `#` starts a heading only as one to six of them before a space, a tab or the
  *   end of the line.
+ * - `=` underlines a heading only when the rest of its line is `=` and blanks, so
+ *   `==marked== text` is written as typed. Where the text ends first, the next
+ *   node may go on with either; `<` is what the library says for a raw one.
+ *   Versions up to 1.6.0 escaped every one that starts a line (`everyEquals`).
  *
  * Every `after` also becomes a lookahead. The library's own form takes the
  * character in, so of two lines starting alike (`\+` over `\+ x`) the second
  * lost its backslash and came back as a bullet.
  */
-export function narrowUnsafe(unsafe: Unsafe[]): Unsafe[] {
+export function narrowUnsafe(unsafe: Unsafe[], everyEquals = false): Unsafe[] {
   return unsafe.map((pattern) => {
+    if (everyEquals && pattern.character === "=") return pattern;
     let narrowed = NARROWED.get(pattern);
     if (!narrowed) {
       let { after } = pattern;
@@ -228,6 +263,8 @@ export function narrowUnsafe(unsafe: Unsafe[]): Unsafe[] {
         after = "#?[A-Za-z0-9]+;|#?[A-Za-z0-9]*$";
       } else if (pattern.character === "#" && pattern.atBreak) {
         after = "#{0,5}(?:[ \\t\\r\\n]|$)";
+      } else if (pattern.character === "=" && pattern.atBreak) {
+        after = "=*[ \\t]*(?:[\\r\\n]|<?$)";
       }
       // `_compiled` is the library's cache of the pattern it was made from.
       narrowed = after ? { ...pattern, after: `(?=${after})`, _compiled: undefined } : pattern;

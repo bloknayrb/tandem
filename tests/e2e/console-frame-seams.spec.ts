@@ -1,6 +1,6 @@
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { TANDEM_SETTINGS_KEY } from "../../src/shared/constants";
+import { LEFT_PANEL_WIDTH_KEY, TANDEM_SETTINGS_KEY } from "../../src/shared/constants";
 import {
   cleanupAllOpenDocuments,
   cleanupFixtureDir,
@@ -10,18 +10,27 @@ import {
 } from "./helpers";
 
 /**
- * The Console frame has no lines through it at any zoom level.
+ * The Console frame has no lines through it, and no step in its edge, at any
+ * zoom level.
  *
  * Its corners are several boxes in one color. Zoom and display scaling put
- * their edges between screen pixels, and where two of them only touched, a dark
- * line showed. No computed style says so, so this looks at the pixels.
+ * their edges between screen pixels. Where two of them only touched, a dark
+ * line showed, and where two rounded differently, one stuck out by a pixel. No
+ * computed style says so, so this looks at the pixels.
+ *
+ * Each zoom level is a browser started at that scale. Playwright's own
+ * `deviceScaleFactor` lays the page out in whole CSS pixels and enlarges it
+ * after, which rounds in other places than the app does.
  */
 
-test.describe.configure({ timeout: 120_000 });
+/** One test starts a browser for each zoom level. */
+test.describe.configure({ timeout: 240_000 });
 
 /** The app's zoom levels at 125% display scaling, on one 1500x1000 window. */
 const ZOOM = [0.5, 2 / 3, 0.75, 0.9, 1, 1.1, 1.25, 2];
 const [WIDTH, HEIGHT, SCALE] = [1500, 1000, 1.25];
+/** Not a whole number of screen pixels at any of these zooms. */
+const PANEL_WIDTH = 311;
 
 let mcp: McpTestClient;
 let dir: string;
@@ -40,7 +49,8 @@ test.afterEach(async () => {
 
 /**
  * Lines at most three pixels thick and at least eight long, with one color on
- * both sides. Returns how many areas were read too, so a check of nothing fails.
+ * both sides. Returns which areas were read too, so a check of nothing fails, and
+ * where the column's right edge is beside each piece of the frame.
  */
 async function seams(page: Page) {
   // In a narrow window the toolbar runs through the corner, and its keys have cuts.
@@ -105,48 +115,86 @@ async function seams(page: Page) {
         }
       }
     }
-    return { found, read: Object.keys(areas) };
+
+    // The first unlit pixel to the right, from inside the column. Not in a narrow
+    // window, where the leg is a thin spine that curves out to meet the title.
+    const edges: Record<string, number> = {};
+    const edgeAt = (name: string, y: number) => {
+      const from = Math.round(((title?.right ?? 0) - 12) * devicePixelRatio);
+      const row = Math.round(y * devicePixelRatio);
+      const { data } = ink.getImageData(from, row, Math.ceil(40 * devicePixelRatio), 1);
+      let x = 0;
+      while (data[x * 4] + data[x * 4 + 1] + data[x * 4 + 2] > 150) x++;
+      // Zero is a start outside the column, which would agree with any other.
+      edges[name] = x === 0 ? Number.NaN : from + x;
+    };
+    if (title && innerWidth > 1100) {
+      edgeAt("corner", title.top - 4);
+      edgeAt("title", title.top + 3);
+      edgeAt("title's end", title.bottom - 3);
+      if (areas["bottom left"] && footer) edgeAt("bottom corner", footer.bottom + 7);
+    }
+    return { found, read: Object.keys(areas), edges };
   }, shot);
 }
 
 for (const colors of ["classic", "slate"]) {
-  test(`the frame has no lines through it at any zoom level: ${colors}`, async ({ browser }) => {
+  test(`the frame has no lines or steps at any zoom level: ${colors}`, async ({ browser }) => {
     for (const zoom of ZOOM) {
-      const deviceScaleFactor = zoom * SCALE;
-      const context = await browser.newContext({
-        baseURL: test.info().project.use.baseURL,
-        deviceScaleFactor,
-        viewport: {
-          width: Math.round(WIDTH / deviceScaleFactor),
-          height: Math.round(HEIGHT / deviceScaleFactor),
-        },
+      const scale = zoom * SCALE;
+      const size = [WIDTH, HEIGHT].map((side) => Math.round(side / scale));
+      const scaled = await browser.browserType().launch({
+        ...test.info().project.use.launchOptions,
+        args: [
+          ...(test.info().project.use.launchOptions?.args ?? []),
+          `--force-device-scale-factor=${scale}`,
+        ],
       });
       try {
+        const context = await scaled.newContext({
+          baseURL: test.info().project.use.baseURL,
+          viewport: null,
+        });
         await context.addInitScript(
-          ([key, set]) => {
+          ([settings, set, widthKey, width]) => {
             localStorage.setItem("tandem:console-unlocked", "1");
             localStorage.setItem("tandem:console-colors", set);
+            localStorage.setItem(widthKey, width);
             localStorage.setItem(
-              key,
+              settings,
               JSON.stringify({ theme: "console", rightPanelVisible: true }),
             );
           },
-          [TANDEM_SETTINGS_KEY, colors] as const,
+          [TANDEM_SETTINGS_KEY, colors, LEFT_PANEL_WIDTH_KEY, String(PANEL_WIDTH)] as const,
         );
         const page = await context.newPage();
+        // Only the size: a scale of 0 leaves the browser's own.
+        const cdp = await context.newCDPSession(page);
+        await cdp.send("Emulation.setDeviceMetricsOverride", {
+          width: size[0],
+          height: size[1],
+          deviceScaleFactor: 0,
+          mobile: false,
+        });
         await page.goto("/");
         await expect(page.locator(".tiptap p").first()).toBeVisible({ timeout: 15_000 });
         await setRailVisible(page, "left", true);
-        const result = await seams(page);
         const at = `${Math.round(zoom * 100)}%`;
+        // A browser that ignored its arguments would have nothing to round.
+        expect(await page.evaluate(() => devicePixelRatio), at).toBeCloseTo(scale, 2);
+        const result = await seams(page);
         expect.soft(result.found, at).toEqual([]);
         // Zooming in drops the column of keys, and then the bottom corner.
         const areas = ["top left"];
         if (zoom < 2) areas.push("bottom left");
         if (zoom <= 1) areas.push("top right", "key strip");
         expect.soft(result.read, at).toEqual(areas);
+        const { corner, ...rest } = result.edges;
+        for (const [piece, edge] of Object.entries(rest))
+          expect.soft(edge, `${at}: ${piece} ends where the corner does`).toBe(corner);
+        if (zoom <= 1) expect.soft(Object.keys(rest), at).toHaveLength(3);
       } finally {
-        await context.close();
+        await scaled.close();
       }
     }
   });
