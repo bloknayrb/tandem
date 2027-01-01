@@ -800,6 +800,7 @@ const FAN_OUT = [
   "server/documents/pmd-restore.ts -> server/file-io/doc-backup.ts (value) x1",
   "server/documents/pmd-restore.ts -> server/file-io/index.ts (type) x1",
   "server/documents/pmd-restore.ts -> server/file-io/pmd-adapter.ts (value) x1",
+  "server/documents/pmd-restore.ts -> server/file-io/pmd/backup.ts (value) x1",
   "server/documents/pmd-restore.ts -> server/file-io/pmd/container.ts (value) x1",
   "server/documents/pmd-restore.ts -> server/file-io/pmd/form-answers.ts (value) x1",
   "server/documents/pmd-restore.ts -> server/platform.ts (value) x1",

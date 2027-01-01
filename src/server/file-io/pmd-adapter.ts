@@ -14,14 +14,15 @@
  *    is merged into it), so they are made only by `documents/pmd-save.ts` on an
  *    explicit save. Every caller that reads `adapter.save` as "the file's
  *    bytes" therefore skips a `.pmd` rather than overwrite one with Markdown.
- *  - **`backupText` is standard Markdown**, for the unsaved-edits backup only.
+ *  - **`backupText` is standard Markdown**, for the unsaved-edits backup only,
+ *    and a restore reads it with this format's reader (`pmd/backup.ts`).
  *    Compare writes both its sides in the worker instead (`pmd/compare.ts`).
  */
 
 import type * as Y from "yjs";
 import { MIN_STATE_BYTES_PER_BLOCK } from "../documents/block-count.js";
 import { MAX_DOCUMENT_STATE_BYTES } from "../yjs/provider.js";
-import { type MarkdownRoot, saveMarkdown } from "./markdown.js";
+import { type MarkdownRoot, pmdBackupText } from "./markdown.js";
 import { loadPmdInWorker, PmdWorkerRefusal } from "./md-parse.js";
 import type { PmdLoadPayload } from "./md-parse-worker.js";
 import { mdastToYDoc } from "./mdast-ydoc.js";
@@ -107,6 +108,7 @@ export async function parsePmd(content: string | Buffer, asBefore8 = false): Pro
     issues: loadIssues(payload),
     unsafe: bom || cr || unterminated,
     hidden: payload.hidden,
+    tooDeep: payload.tooDeep,
   };
 }
 
@@ -118,6 +120,6 @@ export const pmdAdapter: FormatAdapter = {
     return [];
   },
   backupText(doc: Y.Doc) {
-    return saveMarkdown(doc, { math: false }); // SPEC has no math: `$*a*$` is text.
+    return pmdBackupText(doc);
   },
 };

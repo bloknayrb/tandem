@@ -29,6 +29,7 @@ import {
 import { crossNodeDollars, settleMaybeBlocks, shieldMath } from "./math-save.js";
 import { FRONTMATTER_FLAVOURS, mdParser } from "./md-parser.js";
 import { FRONTMATTER_ATTR, mdastToYDoc, yDocToMdast } from "./mdast-ydoc.js";
+import { escapePmdMarks } from "./pmd/backup.js";
 
 /**
  * Normalize a reference label the way micromark compares labels: whitespace
@@ -145,6 +146,16 @@ export function saveMarkdown(doc: Y.Doc, options?: { math?: boolean }): string {
   return restoreBom(doc, restoreLineEndings(doc, markdown));
 }
 
+/** The text of a `.pmd`'s unsaved-edits backup: `pmd/backup.ts`. */
+export function pmdBackupText(doc: Y.Doc): string {
+  try {
+    pmdMarks = true;
+    return saveMarkdown(doc, { math: false }); // SPEC has no math: `$*a*$` is text.
+  } finally {
+    pmdMarks = false;
+  }
+}
+
 /**
  * Saved Markdown whose first block only looks like the start of front matter: a
  * rule spelled `---` with another one further down, a paragraph `+++`, or a raw
@@ -187,6 +198,8 @@ let fileRefDefs = NO_LABELS;
  */
 export type Writer = "now" | "1.6.0" | "1.2.1";
 let writer: Writer = "now";
+/** Escape what a `.pmd` reads as a mark of its own, set and safe on the same terms. */
+let pmdMarks = false;
 /** Dollars to escape in that tree, set and safe on the same terms (`math-save.ts`). */
 let activeDollars: ReadonlyMap<Nodes, readonly number[]> = new Map();
 /** What surrounds each text in that tree, on the same terms (`escape-noise.ts`). */
@@ -373,7 +386,8 @@ const mdStringifier = unified()
         s = s.replace(/\\~/g, (match, offset: number) => {
           const after = offset + match.length === s.length ? afterText : s.slice(offset + 2);
           const before = offset === 0 ? beforeText : s.slice(0, offset);
-          if (tildeAdjacent(after, true) || tildeAdjacent(before, false)) return match;
+          // To a `.pmd` reader `~x~` is struck text.
+          if (pmdMarks || tildeAdjacent(after, true) || tildeAdjacent(before, false)) return match;
           return "~";
         });
 
@@ -405,6 +419,7 @@ const mdStringifier = unified()
           });
         }
 
+        if (pmdMarks) s = escapePmdMarks(s, info.before, state.stack.includes("headingAtx"));
         return math.restore(s);
       },
       // A `$$` block keeps the layout it was read with. Text that could not be

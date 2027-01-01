@@ -19,7 +19,8 @@
  * file has no answer to that field: the file's own answer stays.
  *
  * Two backup kinds reach here: a disk snapshot (a whole `.pmd`) and an
- * unsaved-edits backup (Markdown). Both are parsed in the worker.
+ * unsaved-edits backup (Markdown, which `pmd/backup.ts` has the `.pmd` reader
+ * take, or its boxes would come back as text). Both are parsed in the worker.
  */
 
 import path from "node:path";
@@ -27,6 +28,7 @@ import type * as Y from "yjs";
 import { MAX_FILE_SIZE } from "../../shared/constants.js";
 import { acknowledgeKeptEdits } from "../file-io/doc-backup.js";
 import type { Prepared } from "../file-io/index.js";
+import { backupAsPmd } from "../file-io/pmd/backup.js";
 import { looksLikePmd } from "../file-io/pmd/container.js";
 import { answersIn, type FormAnswer } from "../file-io/pmd/form-answers.js";
 import { decodePmd } from "../file-io/pmd-adapter.js";
@@ -62,7 +64,9 @@ export async function replacePmdBody(
   const doc = getOrCreateDocument(id);
   // A whole `.pmd` (a disk snapshot) or Markdown (an unsaved-edits backup).
   const whole = looksLikePmd(text);
-  const prepared = await assertSourceFits(doc, whole ? "pmd" : "md", text, fileName);
+  const prepared = whole
+    ? await assertSourceFits(doc, "pmd", text, fileName)
+    : await readUnsavedEdits(doc, text, fileName);
   const answers = whole ? answersIn(text) : undefined;
   const done = { diskKept: false, formAnswers: answers !== undefined && answers.length > 0 };
 
@@ -91,6 +95,16 @@ export async function replacePmdBody(
     actor,
   });
   return unsavedEditsKept ? { ...done, unsavedEditsKept } : done;
+}
+
+/**
+ * An unsaved-edits backup, with its boxes and form fields. One nested deeper
+ * than the `.pmd` reader goes is read as the plain Markdown it also is.
+ */
+async function readUnsavedEdits(doc: Y.Doc, text: string, fileName: string): Promise<Prepared> {
+  const prepared = await assertSourceFits(doc, "pmd", backupAsPmd(text), fileName);
+  if (prepared.format === "pmd" && !prepared.tooDeep) return prepared;
+  return assertSourceFits(doc, "md", text, fileName);
 }
 
 /**

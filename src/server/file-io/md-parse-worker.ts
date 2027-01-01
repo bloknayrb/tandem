@@ -21,7 +21,7 @@ import { MAX_FILE_SIZE } from "../../shared/constants.js";
 import type { PmdViewData } from "../../shared/pmd/view-data.js";
 import { extractText } from "../mcp/document-model.js";
 import { restoreBom, restoreLineEndings } from "./line-endings.js";
-import { saveMarkdown } from "./markdown.js";
+import { pmdBackupText, saveMarkdown } from "./markdown.js";
 import { mdParser } from "./md-parser.js";
 import { stripPositionsAndMeasureDepth } from "./md-tree.js";
 import { readImageAssets } from "./pmd/assets.js";
@@ -89,6 +89,8 @@ export interface PmdLoadPayload {
   issueCount: number;
   /** Does the file hold hidden text (SPEC 4)? The text itself never leaves the worker this way. */
   hidden: boolean;
+  /** Is some of it nested deeper than the reader goes, and so read as text? */
+  tooDeep: boolean;
   conditions: { bom: boolean; cr: boolean; unterminated: boolean };
 }
 
@@ -178,7 +180,7 @@ export function sessionText(ydocState: string, format: string): string {
   const doc = new Y.Doc();
   Y.applyUpdate(doc, Buffer.from(ydocState, "base64"));
   if (format === "md") return saveMarkdown(doc);
-  if (format === "pmd") return saveMarkdown(doc, { math: false });
+  if (format === "pmd") return pmdBackupText(doc);
   if (format === "txt") return restoreBom(doc, restoreLineEndings(doc, extractText(doc)));
   throw new Error(`No backup text for a ${format} session`);
 }
@@ -230,6 +232,7 @@ function pmdLoad(message: Extract<WorkerRequest, { kind: "pmd-load" }>): WorkerR
       // Lines, not issues: one line can hold two (raw HTML inside an unclosed directive).
       issueCount: new Set(loaded.issues.map((i) => i.line)).size,
       hidden: fileHoldsHiddenText(message.text, loaded.reads),
+      tooDeep: loaded.issues.some((i) => i.code === "too-deep"),
       conditions: loaded.conditions,
     };
     return capped(JSON.stringify(payload), message.maxReplyChars);
