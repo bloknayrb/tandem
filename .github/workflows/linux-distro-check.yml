@@ -1,0 +1,85 @@
+name: Linux distribution check
+
+# Tries the .deb and .rpm people can download today on current and coming Linux
+# distributions, every week. A release is checked when it is built, but a
+# distribution can drop a library afterwards: 1.6.1 stopped starting on Ubuntu
+# 26.10 and Fedora 45 that way, and nothing here would have said so.
+#
+# A package that fails twice in a row in a run opens an issue, or adds to the open
+# one. Two jobs, so that the one that runs the containers can't write anything, and
+# the one that can write runs no container and reads only the lines it expects.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: linux-distro-check
+
+permissions:
+  contents: read
+
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      tag: ${{ steps.packages.outputs.tag }}
+      results: ${{ steps.distros.outputs.results }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the newest release's packages
+        id: packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/packages" \
+            --pattern '*.deb' --pattern '*.rpm'
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Install and load them on every distribution
+        id: distros
+        run: |
+          bash scripts/smoke/linux-distros.sh "$RUNNER_TEMP/packages" "$RUNNER_TEMP/distros"
+          { echo "results<<END_OF_RESULTS"; cat "$RUNNER_TEMP/distros"; echo END_OF_RESULTS; } >> "$GITHUB_OUTPUT"
+          # One unreachable mirror is ordinary. None reachable means nothing was checked.
+          grep -qv '^unchecked ' "$RUNNER_TEMP/distros"
+
+  report:
+    needs: try
+    if: contains(needs.try.outputs.results, 'failed ')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open an issue, or add to the open one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.try.outputs.tag }}
+          RESULTS: ${{ needs.try.outputs.results }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          failed=$(grep -E '^failed (deb|rpm) [a-z]+(/[a-z]+)?:?[a-z0-9.]* (fixed|moving)( [A-Za-z0-9_.+-]+\.so[0-9.]*)*$' <<< "$RESULTS" \
+            | while read -r _ mode image _ missing; do
+                why="doesn't install or load"
+                [ -z "$missing" ] || why="missing ${missing// /, }"
+                echo "- $image, the .$mode: $why"
+              done || true)
+          if [ -z "$failed" ]; then
+            echo "$TAG installs and loads everywhere it could be tried."
+            exit 0
+          fi
+          body="The Linux packages of $TAG don't install or start on:"$'\n\n'"$failed"$'\n\n'"[The run]($RUN_URL) has the full output. The list of distributions is \`scripts/smoke/linux-distros.txt\`."
+          open=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&labels=linux-distro-check&creator=github-actions%5Bbot%5D" --jq '.[0].number // empty')
+          if [ -n "$open" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$open/comments" -f body="$body" --silent
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues" -f title="The Linux packages don't start on every distribution" \
+              -f body="$body" -f 'labels[]=linux-distro-check' --silent
+          fi

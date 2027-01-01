@@ -228,7 +228,7 @@ build replaces it with the full third-party notices.)
 On Debian/Ubuntu also install:
 
 ```sh
-apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev
+apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 ```
 
 Debian has no `libappindicator3-dev`; install `libayatana-appindicator3-dev` in its place. Neither
@@ -237,10 +237,6 @@ differs is a local `npx tauri build`: tauri-cli reads whichever pkg-config file 
 the `.deb`'s tray dependency, so a package built against ayatana depends on
 `libayatana-appindicator3-1`. Release builds pin libappindicator on purpose; the reason is at
 `TAURI_LINUX_AYATANA_APPINDICATOR` in `.github/workflows/tauri-release.yml`.
-
-`libxdo-dev` is the one people miss. It is pulled in by a Cargo feature, so omitting it surfaces as
-a bare `rust-lld: error: unable to find library -lxdo` thousands of lines into linker output, long
-after the GTK packages everyone remembers are already installed.
 
 The `dist/` list must stay in sync with `bundle.resources` in `src-tauri/tauri.conf.json`, not with
 whatever happens to be in `dist/`.

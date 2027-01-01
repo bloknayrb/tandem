@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A `.pmd` file's sheet sits straight on the editor's background.** The text side drew a second, lighter backing behind the sheet, which in the dark theme read as a gray box behind a dark page. It is gone. A page break still shows as a gap between two sheets, now in the editor's own background colour with each sheet's edge drawn, and the pages of the page-editing mode keep the theme's page edge.
 - **Line widths in the Console theme are as wide as in the other themes.** Narrow, Comfortable, and Wide came out about 30% narrower there, because Console's letters are. Settings no longer names a number of characters for each width, which was wrong in every theme.
 - **The selection popup stands above the right-click menu, as in Word.** On Windows, right-click text and you get formatting, highlight colors, and comments above the menu, without covering the words. With nothing selected, it shows the formatting buttons. Pressing one closes the menu and keeps the popup. In the browser, on macOS, and on Linux, the popup moves above the words you right-click if they are selected and there is room.
+- **The desktop app is built on Tauri 2.13** (from 2.12). On Linux it no longer needs OpenSSL or `libxdo`. Crash reporting, which is off unless you set `TANDEM_SENTRY_DSN`, now refuses a server whose own certificate is self-signed on Linux; a certificate from a private authority that the computer trusts still works.
 - **Larger buttons for fingers.** When you open the popup or a right-click menu by holding a finger on the screen, its buttons and rows are larger.
 - **By finger, the popup stands above the words you select.** Double-tap a word, and the popup comes up above it, where your hand doesn't cover it. Near the top of the window it stands below the words instead.
 - **Menus and small buttons are easier to tap.** A menu you open with a finger has taller rows. Around the small buttons of the tabs, the toolbar, the side panels, and the comment cards, a tap just outside the button counts too. With the mouse, nothing changes.
@@ -28,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Tandem starts on the newest Linux versions.** The `.deb` and `.rpm` installed on Ubuntu 26.10, Fedora 45, and Arch and then didn't open, because those systems had replaced OpenSSL 3 and `libxdo` 3. The `.rpm` also installs on openSUSE Tumbleweed now. See [Troubleshooting](https://github.com/bloknayrb/tandem/blob/master/docs/troubleshooting.md#tandem-doesnt-start-on-a-new-linux-version) for getting there from 1.6.1 or older.
+- **Cut, Copy, Paste, and Select All in the right-click menu work on Linux under Wayland**, and Undo, Redo, and Select All there do what Ctrl+Z, Ctrl+Y, and Ctrl+A do.
 - **Holding a finger on a word no longer puts the menu over the popup and the word.** The popup now goes above the word and the menu below it.
 - **A comment you have started writing stays when you scroll.** The popup used to close with your text in it once you had clicked away from the text box.
 - **A private note you are writing stays private when you press Ctrl+Alt+M.** The shortcut used to switch the note to a comment for Claude, with your text in it.

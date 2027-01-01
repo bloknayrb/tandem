@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CONTEXT_MENU_ACTION_IDS } from "../../src/client/editor/context-menu/types.js";
 import { ANNOTATION_CONTEXT_MENU_ACTION_IDS } from "../../src/client/panels/annotation-context-menu.js";
+import { rustSources } from "../docs/rust-sources.js";
 
 const rust = readFileSync(join(__dirname, "../../src-tauri/src/context_menu.rs"), "utf8");
 // Only the production spec builders, not the test modules' fixtures.
@@ -38,5 +39,23 @@ describe("editor context-menu action ids: Rust and TS agree", () => {
       .filter((id) => !/^ctx:(annotation|tab):/.test(id))
       .sort();
     expect(rustIds).toEqual([...CONTEXT_MENU_ACTION_IDS].sort());
+  });
+});
+
+/**
+ * The OS's own Undo and Redo run the webview's history, which would take back an
+ * accepted suggestion or a remote edit behind Tandem's, and its Select All leaves
+ * out an image or a table at the edge of the document. Not seen here: the macOS menu
+ * bar, where `Menu::default` brings its own Edit menu.
+ */
+describe("no menu we build uses the OS's own Undo, Redo or Select All", () => {
+  const sources = rustSources();
+  it("reads the file that builds the menus", () => {
+    expect(sources.map((s) => s.rel)).toContain("src-tauri/src/context_menu.rs");
+  });
+  it.each(sources)("$rel", ({ code }) => {
+    expect(code).not.toMatch(
+      /PredefinedMenuItem::(undo|redo|select_all)\(|\.(undo|redo|select_all)\(\)/,
+    );
   });
 });

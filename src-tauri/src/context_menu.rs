@@ -85,16 +85,13 @@ struct ContextMenuActionPayload {
 }
 
 /// One item in a context menu. Predefined variants map to OS-native
-/// `PredefinedMenuItem`s (Cut/Copy/Paste/Select All operate on the focused
+/// `PredefinedMenuItem`s (Cut/Copy/Paste operate on the focused
 /// webview); `Custom` items carry a `ctx:` id routed back to the editor.
 #[derive(Debug, PartialEq, Eq)]
 enum CtxItem {
-    Undo,
-    Redo,
     Cut,
     Copy,
     Paste,
-    SelectAll,
     Separator,
     /// (id, label, enabled)
     Custom(&'static str, &'static str, bool),
@@ -200,8 +197,13 @@ fn build_context_menu_spec(req: &ContextMenuRequest) -> Vec<CtxItem> {
         }
         ContextMenuKind::EditorText => {
             let mut spec = vec![
-                CtxItem::Undo,
-                CtxItem::Redo,
+                // Never the OS's predefined Undo, Redo or Select All: on Linux
+                // those are WebKit's own. Its undo knows nothing of Tandem's
+                // history and would take back an accepted suggestion behind its
+                // back, and its Select All leaves out an image or a table at the
+                // edge of the document.
+                CtxItem::Accelerated("ctx:undo", "Undo", ed, "CmdOrCtrl+Z"),
+                CtxItem::Accelerated("ctx:redo", "Redo", ed, "CmdOrCtrl+Y"),
                 CtxItem::Separator,
                 CtxItem::Cut,
                 CtxItem::Copy,
@@ -213,7 +215,7 @@ fn build_context_menu_spec(req: &ContextMenuRequest) -> Vec<CtxItem> {
                     "CmdOrCtrl+Shift+V",
                 ),
                 CtxItem::Separator,
-                CtxItem::SelectAll,
+                CtxItem::Accelerated("ctx:selectAll", "Select All", true, "CmdOrCtrl+A"),
             ];
             if req.has_selection {
                 spec.push(CtxItem::Separator);
@@ -233,12 +235,9 @@ fn build_menu_items_from_spec(
     for item in spec {
         let boxed: Box<dyn IsMenuItem<tauri::Wry>> =
             match item {
-                CtxItem::Undo => Box::new(PredefinedMenuItem::undo(window, None)?),
-                CtxItem::Redo => Box::new(PredefinedMenuItem::redo(window, None)?),
                 CtxItem::Cut => Box::new(PredefinedMenuItem::cut(window, None)?),
                 CtxItem::Copy => Box::new(PredefinedMenuItem::copy(window, None)?),
                 CtxItem::Paste => Box::new(PredefinedMenuItem::paste(window, None)?),
-                CtxItem::SelectAll => Box::new(PredefinedMenuItem::select_all(window, None)?),
                 CtxItem::Separator => Box::new(PredefinedMenuItem::separator(window)?),
                 CtxItem::Custom(id, label, enabled) => Box::new(MenuItem::with_id(
                     window,
@@ -314,12 +313,9 @@ fn menu_entries(spec: &[CtxItem]) -> Vec<MenuEntry> {
     let edit = |command| MenuEntry::Edit { command };
     spec.iter()
         .map(|item| match item {
-            CtxItem::Undo => edit("undo"),
-            CtxItem::Redo => edit("redo"),
             CtxItem::Cut => edit("cut"),
             CtxItem::Copy => edit("copy"),
             CtxItem::Paste => edit("paste"),
-            CtxItem::SelectAll => edit("selectAll"),
             CtxItem::Separator => MenuEntry::Separator,
             CtxItem::Custom(id, label, enabled) => MenuEntry::Item {
                 id,
@@ -775,10 +771,7 @@ mod context_menu_tests {
     #[test]
     fn editor_text_menu_has_undo_clipboard_paste_plain_select_all() {
         let spec = build_context_menu_spec(&req(ContextMenuKind::EditorText, true));
-        assert_eq!(custom_ids(&spec), vec!["ctx:pastePlain"]);
-        assert!(spec.contains(&CtxItem::Undo));
-        assert!(spec.contains(&CtxItem::Redo));
-        assert!(spec.contains(&CtxItem::SelectAll));
+        assert_eq!(custom_ids(&spec), vec!["ctx:undo", "ctx:redo", "ctx:pastePlain", "ctx:selectAll"]);
         assert!(spec.contains(&CtxItem::Paste));
         assert!(spec.contains(&CtxItem::Accelerated(
             "ctx:pastePlain",
@@ -1597,24 +1590,18 @@ mod themed_menu_tests {
     #[test]
     fn every_spec_item_reaches_the_webview() {
         let spec = [
-            CtxItem::Undo,
-            CtxItem::Redo,
             CtxItem::Cut,
             CtxItem::Copy,
             CtxItem::Paste,
-            CtxItem::SelectAll,
             CtxItem::Separator,
             CtxItem::Submenu("More", vec![CtxItem::Custom("ctx:x", "X", false)]),
         ];
         assert_eq!(
             serde_json::to_value(menu_entries(&spec)).unwrap(),
             serde_json::json!([
-                { "type": "edit", "command": "undo" },
-                { "type": "edit", "command": "redo" },
                 { "type": "edit", "command": "cut" },
                 { "type": "edit", "command": "copy" },
                 { "type": "edit", "command": "paste" },
-                { "type": "edit", "command": "selectAll" },
                 { "type": "separator" },
                 {
                     "type": "submenu",

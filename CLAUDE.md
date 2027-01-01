@@ -131,7 +131,7 @@ you cannot diagnose from the error alone:
 
 - **`ExitPlanMode` is refused** unless an agent call follows the last write to a plan under user-level `~/.claude/plans/`. Prepend `Agent feedback incorporated` only when a review really happened elsewhere.
 - **The `--no-verify` flag is blocked anywhere in a command**, even in text you are only writing about; put that text in a file and pass the file. Fix the complaint, never route around it.
-- **The pre-push hook runs biome, `npm run typecheck:tests`, vitest and `cargo test` on the working tree**, so an edit made meanwhile is what gets tested. A fresh clone needs the Rust prerequisites first, `libxdo-dev` included ([docs/gotchas.md](docs/gotchas.md#testing--e2e)).
+- **The pre-push hook runs biome, `npm run typecheck:tests`, vitest and `cargo test` on the working tree**, so an edit made meanwhile is what gets tested. A fresh clone needs the Rust prerequisites first ([docs/gotchas.md](docs/gotchas.md#testing--e2e)).
 
 For plan and code review use the agents in `.claude/agents/`: `annotation-model-reviewer`,
 `crdt-reviewer`, `svelte-migration-reviewer`, `security-reviewer`, and `license-reviewer` (**not

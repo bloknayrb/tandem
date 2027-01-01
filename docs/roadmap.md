@@ -116,7 +116,7 @@ Each has a tracked issue. At its date the outcome is keep, replace or retire.
 | 2027-02-26 | #1633 | ui-inspector screenshots on Windows |
 | 2027-02-27 | #2593, #2600 | Context audit; the Dependabot knip hold |
 | 2027-02-28 | #1671 | Accepted: caller-named write destinations |
-| 2027-03-13 | #1363 | Native theme push on Linux; sooner if tao in `src-tauri/Cargo.lock` passes 0.37.1 |
+| 2027-03-13 | #1363 | Native theme push on Linux. Possible since tao 0.38, which the next release has |
 | 2027-03-17 | #2752 | Whether to widen the audience beyond Claude users |
 | 2027-03-31 | #2887 | Keep or retire `ACP_ENABLED` / `CODEX_AGENT_ENABLED` |
 | 2027-04-22 | #2278 | Accepted: Windows DACL and ownership not kept on save |
