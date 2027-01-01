@@ -7,7 +7,8 @@
  * raw run, or the other way around. Saved as it stands, every such block would
  * look edited, and its `:` and `{` would be escaped. So the document says that
  * it is one of those (`Y_MAP_PMD_OLDER_FORMS`), until it is read from its file
- * again, and every save, page view and comparison starts here:
+ * again, and every save, page view and comparison starts here (a restored backup
+ * of unsaved edits says so too, as it holds the same text):
  *
  * - blocks that read the same as blocks of the file, but for what is text and
  *   what is raw, become the file's;
@@ -15,17 +16,22 @@
  *   file becomes that run, and a raw run in a cell loses the backslashes
  *   before its `|`, which are no part of it now.
  *
- * Never for another document: there a typed `::: note` is text.
+ * Never for another document: there a typed `::: note` is text. Nor here for what
+ * the older rules took for a raw run as well, since that as text was typed.
  */
 import type { Nodes, PhrasingContent, Root, RootContent } from "mdast";
 import { parseInlines } from "../../../shared/pmd/inlines.js";
 import { NO_REFS } from "../../../shared/pmd/refs.js";
-import { trimBlanks } from "../../../shared/pmd/space.js";
-import type { YDocRoot } from "../mdast-ydoc.js";
-import { type PmdBlock, parseBody } from "./blocks.js";
+import { isSpaceOrTab, trimBlanks, trimEndBy } from "../../../shared/pmd/space.js";
+import { pipesPlain } from "../../../shared/pmd/table.js";
+import type { YDocRoot } from "../pmd-older-mark.js";
+import type { ParseBodyResult, PmdBlock } from "./blocks.js";
 import { canonicalize, keyOf } from "./canon.js";
+import { pushAll } from "./push-all.js";
 
-const pipesPlain = (raw: string): string => raw.replaceAll("\\|", "|");
+/** A box line, a directive or a heading's attributes, so plain that every version read it as one. */
+const ALWAYS_RAW =
+  /^(?::::|:{2,3} [a-z][a-z0-9-]*|:[a-z][a-z0-9-]*(?:\[[\w ]*\]|\{[\w #=-]*\})|\{[\w #=-]*\})$/;
 
 /** What `raw` reads as when its first character only stands for itself, as text it once was. */
 function asText(raw: string): PhrasingContent[] {
@@ -34,19 +40,23 @@ function asText(raw: string): PhrasingContent[] {
 
 /** A text's raw runs are taken as their source (false), or read as text (true). */
 function inlineKey(nodes: readonly Nodes[], read: boolean): string {
-  let out = "";
+  const out: string[] = [];
   for (const n of nodes) {
-    if (n.type === "text") out += n.value;
+    if (n.type === "text") out.push(n.value);
     else if (n.type === "html") {
       const raw = pipesPlain(n.value);
-      out += read ? inlineKey(asText(raw), false) : raw;
-    } else if (n.type === "break") out = `${out.replace(/(?<![ \t])[ \t]+$/, "")}${BREAK}\n`;
-    else if ("children" in n) {
+      out.push(read ? inlineKey(asText(raw), false) : raw);
+    } else if (n.type === "break") {
+      // The blanks before it go, in however many texts they are.
+      let last = "";
+      while (last === "" && out.length > 0) last = trimEndBy(out.pop() as string, isSpaceOrTab);
+      out.push(last, `${BREAK}\n`);
+    } else if ("children" in n) {
       const { children, position: _, ...own } = n;
-      out += `\u0002${JSON.stringify(own)}${inlineKey(children, read)}\u0003`;
-    } else out += `\u0002${keyOf(n)}\u0003`;
+      out.push(`\u0002${JSON.stringify(own)}${inlineKey(children, read)}\u0003`);
+    } else out.push(`\u0002${keyOf(n)}\u0003`);
   }
-  return out;
+  return out.join("");
 }
 
 /** Ends a line that a hard break ended, or would if it were text. */
@@ -135,12 +145,15 @@ function sameAsFile(
     for (const start of runs.get(firstLine(mine[way]))?.slice(0, MAX_ALIKE) ?? []) {
       for (const theirs of [0, 1] as const) {
         const found = stepped(keys, at, way, start, theirs);
-        if (found) return found;
+        if (found && !(found.count === 1 && isAlwaysRaw(found.nodes))) return found;
       }
     }
   }
   return null;
 }
+
+const isAlwaysRaw = ([node, ...more]: readonly RootContent[]): boolean =>
+  more.length === 0 && node.type === "html" && ALWAYS_RAW.test(node.value);
 
 /** Each step compares all the text so far, so their number is held. */
 const MAX_TOGETHER = 200;
@@ -191,7 +204,7 @@ function rawRuns(root: readonly Nodes[]): Runs {
   const texts = new Map<string, string>();
   const visit = (n: Nodes, inText: boolean): void => {
     if (n.type === "html") {
-      if (!inText) return;
+      if (!inText || ALWAYS_RAW.test(n.value)) return;
       for (const text of [n.value, textOfRun(n.value)]) {
         if (text && text.length > START && !texts.has(text)) texts.set(text, n.value);
       }
@@ -251,7 +264,7 @@ function editedBlock<T extends Nodes>(node: T, runs: Runs, inCell = false): T {
   let taken = 0;
   node.children.forEach((c: Nodes, k) => {
     if (c.type === "text") {
-      children.push(...withRuns(c.value.slice(taken), runs));
+      pushAll(children, withRuns(c.value.slice(taken), runs));
       taken = 0;
     } else if (c.type === "html") {
       const value = cell ? pipesPlain(c.value) : c.value;
@@ -271,21 +284,21 @@ function editedBlock<T extends Nodes>(node: T, runs: Runs, inCell = false): T {
  */
 export function fromOlderForms(
   edited: YDocRoot,
-  diskBody: string,
+  disk: ParseBodyResult,
 ): { root: Root; resplit: boolean } {
-  if (!edited.data?.pmdOlderForms) return { root: edited, resplit: false };
-  const { blocks } = parseBody(diskBody);
-  const disk = canonicalize(blocks.map((b) => b.node as RootContent));
+  if (edited.data?.pmdOlderForms === undefined) return { root: edited, resplit: false };
+  const { blocks } = disk;
+  const canon = canonicalize(blocks.map((b) => b.node as RootContent));
   const asOnDisk = new Set<string>();
   const note = (n: Nodes): void => {
     asOnDisk.add(keyOf(n));
     if (n.type === "blockquote" || n.type === "list" || n.type === "listItem")
       n.children.forEach(note);
   };
-  disk.forEach(note);
-  const runs = fileRuns(blocks, disk);
+  canon.forEach(note);
+  const runs = fileRuns(blocks, canon);
   let resplit = false;
-  const raw = rawRuns(disk);
+  const raw = rawRuns(canon);
   const siblings = (nodes: readonly RootContent[]): RootContent[] => {
     const same = nodes.map((n) => asOnDisk.has(keyOf(n)));
     const keys = nodes.map((n, k): [string, string] | null => {
@@ -297,7 +310,7 @@ export function fromOlderForms(
       const n = nodes[i];
       const found = sameAsFile(keys, i, runs);
       if (found) {
-        out.push(...structuredClone(found.nodes));
+        pushAll(out, structuredClone(found.nodes));
         i += found.count - 1;
         if (found.count !== found.nodes.length) resplit = true;
       } else if (same[i]) out.push(n);

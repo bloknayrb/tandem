@@ -32,7 +32,7 @@ import type {
 } from "mdast";
 import { parseAttrBlock } from "../../../shared/pmd/attrs.js";
 import { readsAsLink } from "../../../shared/pmd/inlines.js";
-import { charUpTo, isLetterOrDigit } from "../../../shared/pmd/letters.js";
+import { keepsColon } from "../../../shared/pmd/letters.js";
 import { type RefMap } from "../../../shared/pmd/refs.js";
 import {
   isAnySpace,
@@ -258,7 +258,11 @@ function phrasing(
     // An inline directive only starts at a `:` that does not follow a letter,
     // digit or colon (SPEC 3.3); one that now does is read, and so kept, as text.
     const prev = out[k - 1];
-    if (n.value.startsWith(":") && prev?.type === "text" && keepsColon(prev.value)) {
+    if (
+      n.value.startsWith(":") &&
+      prev?.type === "text" &&
+      keepsColon(prev.value, prev.value.length)
+    ) {
       report.droppedMarks = true;
       return { type: "text", value: n.value };
     }
@@ -270,12 +274,6 @@ function phrasing(
       ? { type: "html", value: `${n.value}[]` }
       : n;
   });
-}
-
-/** Does `before` end in what makes a `:` right after it text? */
-function keepsColon(before: string): boolean {
-  const last = charUpTo(before, before.length);
-  return last === ":" || isLetterOrDigit(last);
 }
 
 function mapsOf(report: NormalizeReport) {
@@ -312,17 +310,19 @@ function trimEdges(nodes: PhrasingContent[]): PhrasingContent[] {
  */
 function trimAroundBreaks(nodes: PhrasingContent[]): PhrasingContent[] {
   const out: PhrasingContent[] = [];
-  for (const n of nodes) {
-    const prev = out[out.length - 1];
+  let touching: string[] = [];
+  nodes.forEach((n, k) => {
     if (n.type !== "text") {
       out.push(n);
-      continue;
+      return;
     }
-    const joined = prev?.type === "text" ? (out.pop() as typeof n).value + n.value : n.value;
-    let value = replaceBreakRuns(joined, isLineSpace, "\n");
+    touching.push(n.value);
+    if (nodes[k + 1]?.type === "text") return;
+    let value = replaceBreakRuns(touching.join(""), isLineSpace, "\n");
+    touching = [];
     if (out[out.length - 1]?.type === "break") value = trimStartBy(value, isSpaceOrTab);
     if (value !== "") out.push({ ...n, value });
-  }
+  });
   return out;
 }
 

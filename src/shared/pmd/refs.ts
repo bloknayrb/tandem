@@ -4,15 +4,7 @@
  * point at them. Read as CommonMark 0.31.2 reads its link reference
  * definitions, but for a tab, which is a space here wherever a space is allowed.
  */
-import { unescapeString } from "./entities.js";
-import {
-  angleTarget,
-  matchTitle,
-  pastBlanks,
-  pastLineEnd,
-  plainTarget,
-  titleText,
-} from "./inline-spans.js";
+import { matchTitle, pastBlanks, pastLineEnd, readTarget, titleText } from "./inline-spans.js";
 import { charFrom } from "./letters.js";
 import { isLineSpace } from "./space.js";
 
@@ -88,12 +80,9 @@ function parseOne(s: string, from: number): ParsedDef | null {
   if (labelEnd === -1 || s[labelEnd] !== ":") return null;
   const key = normalizeLabel(s.slice(open + 1, labelEnd - 1));
   const destStart = pastLineEnd(s, labelEnd + 1);
-  const angle = s[destStart] === "<";
-  const destEnd = angle ? angleTarget(s, destStart) : plainTarget(s, destStart);
-  if (destEnd === -1) return null;
-  const url = unescapeString(
-    angle ? s.slice(destStart + 1, destEnd - 1) : s.slice(destStart, destEnd),
-  );
+  const dest = readTarget(s, destStart);
+  if (!dest) return null;
+  const { url, end: destEnd } = dest;
   // A title needs space before it; with anything after it on its line, the
   // definition is the target alone, which must then end its line.
   const titleStart = pastLineEnd(s, destEnd);

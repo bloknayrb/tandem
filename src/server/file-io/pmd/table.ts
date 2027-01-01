@@ -5,9 +5,8 @@
  * fits becomes an mdast `table`, and any other is carried raw by the caller.
  */
 import type { Table, TableCell, TableRow } from "mdast";
-import { parseInlines } from "../../../shared/pmd/inlines.js";
-import { NO_REFS, type RefMap } from "../../../shared/pmd/refs.js";
-import { alignOf, type PmdTable, type Row } from "../../../shared/pmd/table.js";
+import type { InlineResult } from "../../../shared/pmd/inlines.js";
+import { alignOf, type PmdTable } from "../../../shared/pmd/table.js";
 
 /** Can Tandem's GFM-shaped editor table hold this table exactly? */
 function fitsEditorTable(t: PmdTable): boolean {
@@ -17,27 +16,20 @@ function fitsEditorTable(t: PmdTable): boolean {
 }
 
 /**
- * An mdast table, or null when the caller must carry the table raw. `trimCell`
- * is another one only to read a file as an older version did (`asBefore8`).
+ * An mdast table, or null when the caller must carry the table raw. `read` is
+ * given only to read its cells as an older version did (`asBefore8`).
  */
-export function tableToMdast(
-  t: PmdTable,
-  refs: RefMap = NO_REFS,
-  trimCell: (cell: string) => string = (c) => c,
-): Table | null {
+export function tableToMdast(t: PmdTable, read?: (cell: string) => InlineResult): Table | null {
   if (!fitsEditorTable(t)) return null;
-  const toRow = (r: Row): TableRow => ({
+  const toRow = (k: number): TableRow => ({
     type: "tableRow",
-    children: r.cells.map(
-      (c): TableCell => ({
-        type: "tableCell",
-        children: parseInlines(trimCell(c), refs).nodes as TableCell["children"],
-      }),
+    children: (read ? t.rows[k].cells.map(read) : t.cells[k]).map(
+      (c): TableCell => ({ type: "tableCell", children: c.nodes as TableCell["children"] }),
     ),
   });
   return {
     type: "table",
     align: t.rows[1].cells.map(alignOf),
-    children: [toRow(t.rows[0]), ...t.rows.slice(2).map(toRow)],
+    children: [toRow(0), ...t.rows.slice(2).map((_, k) => toRow(k + 2))],
   };
 }

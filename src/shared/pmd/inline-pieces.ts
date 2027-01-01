@@ -12,7 +12,7 @@ import { type AttrBlock, AttrScan } from "./attrs.js";
 import { ASCII_PUNCT, matchEntity } from "./entities.js";
 import { matchAutolink, matchInlineHtml } from "./html.js";
 import { CodeRuns, codeSpanValue, matchTarget, runEnd } from "./inline-spans.js";
-import { charFrom, charUpTo, isLetterOrDigit, isPunctuation, isUnicodeSpace } from "./letters.js";
+import { charFrom, charUpTo, flanks, isPunctuation, keepsColon } from "./letters.js";
 import { matchLabel, normalizeLabel, type RefMap } from "./refs.js";
 import { isSpaceOrTab, trimEndBy } from "./space.js";
 
@@ -85,12 +85,9 @@ const PLAIN = /[^][^\\\n`*_~[\]!:<&]*/y;
 
 /** Whether a run can open and can close (SPEC 3.3, Emphasis, Struck text). */
 function flanking(ch: string, before: string, after: string): [open: boolean, close: boolean] {
-  // The start and the end of the text count as whitespace. U+0000 reads as
-  // U+FFFD (CommonMark 2.3), a symbol, after the inline read.
-  const space = (c: string) => c === "" || isUnicodeSpace(c);
   const punct = (c: string) => c === "\0" || isPunctuation(c);
-  const left = !space(after) && (!punct(after) || space(before) || punct(before));
-  const right = !space(before) && (!punct(before) || space(after) || punct(after));
+  const left = flanks(before, after);
+  const right = flanks(after, before);
   if (ch !== "_") return [left, right];
   return [left && (!right || punct(before)), right && (!left || punct(after))];
 }
@@ -259,8 +256,7 @@ class Reader {
   /** `:name{attrs}`, or the start of `:name[content]{attrs}`. */
   private directive(): boolean {
     const { s, pos: at } = this;
-    const before = charUpTo(s, at);
-    if (before === ":" || isLetterOrDigit(before)) return false;
+    if (keepsColon(s, at)) return false;
     NAME.lastIndex = at + 1;
     const name = NAME.exec(s)?.[0];
     if (name === undefined) return false;

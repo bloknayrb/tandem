@@ -673,16 +673,15 @@ function reshapedTarget(diskBody: string, editedCanon: RootContent[], reads: Dis
  * swallow what follows, so no mode could save it. One the disk does not hold
  * open as written gets its closer back, as a deleted `:::` marker line does.
  */
-function closeRawDirectives(edited: Root, diskBody: string): { root: Root; count: number } {
-  const disk = rawSources(diskBody);
+function closeRawDirectives(edited: Root, disk: Set<string>): { root: Root; count: number } {
   let count = 0;
   const fix = (node: RootContent): RootContent => {
     if (node.type === "html") {
       const value = node.value.replace(/\r\n?/g, "\n");
-      const issues = parseBody(value).issues;
-      const table = isDirectiveOpen(value.split("\n")[0])?.name === "table";
-      const open = issues.some((i) => i.line === 1 && i.code === "unclosed-directive");
-      if (!table || !open || disk.has(value)) return node;
+      if (isDirectiveOpen(value.split("\n", 1)[0])?.name !== "table" || disk.has(value))
+        return node;
+      const { issues } = parseBody(value);
+      if (!issues.some((i) => i.line === 1 && i.code === "unclosed-directive")) return node;
       count++;
       return { ...node, value: `${value}\n:::` };
     }
@@ -751,12 +750,13 @@ function directiveDepth(value: string): number {
 
 /** The edited tree in the form a save compares and writes it in. */
 export function normalizedEdit(diskBody: string, editedIn: Root) {
-  const before = diskReads(parseBody(diskBody));
-  const older = fromOlderForms(editedIn, diskBody);
-  const typed = withoutTypedControls(older.root, diskBody);
-  const { root: closed, count: rawClosed } = closeRawDirectives(typed, diskBody);
+  const disk = parseBody(diskBody);
+  const before = diskReads(disk);
+  const diskRaw = rawSources(disk);
+  const older = fromOlderForms(editedIn, disk);
+  const typed = withoutTypedControls(older.root, disk);
+  const { root: closed, count: rawClosed } = closeRawDirectives(typed, diskRaw);
   const edited = typedDefinitions(closed, before);
-  const diskRaw = rawSources(diskBody);
   const refs = treeRefs(edited.children);
   const reads = savedReads(diskBody, refs, before);
   const normal = normalizeForPmd(edited, diskRaw, refs, reads);

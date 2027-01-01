@@ -16,9 +16,9 @@
  * because a comment can quote a passage in any table's cell (SPEC 2.4).
  */
 import type { AlignType } from "mdast";
-import { type AttrBlock, AttrScan, attrId } from "./attrs.js";
+import { type AttrBlock, AttrScan, attrId, attrReads } from "./attrs.js";
 import { pastBlanks } from "./inline-spans.js";
-import { parseInlines } from "./inlines.js";
+import { type InlineResult, parseInlines } from "./inlines.js";
 import { NO_REFS, type RefMap } from "./refs.js";
 import { isSpaceOrTab, trimEndBy } from "./space.js";
 
@@ -43,6 +43,8 @@ export interface PmdTable {
   rows: Row[];
   /** Index of the delimiter row in `rows`, or -1. */
   delimiterAt: number;
+  /** Each row's cells as written, parsed; none for the delimiter row. */
+  cells: InlineResult[][];
   /** SPEC 2.4 text of every cell, header rows first, delimiter row skipped. */
   cellTexts: string[];
   /** Ids declared by row attribute blocks. */
@@ -59,6 +61,9 @@ export interface PmdTable {
 
 const DELIMITER_CELL = /^:?-+:?$/;
 
+/** A cell's source without the backslash its row needs before each `|` in it. */
+export const pipesPlain = (source: string): string => source.replaceAll("\\|", "|");
+
 /**
  * Split a line into the cells of a row. A pipe straight after a backslash ends
  * no cell, whatever is before the backslash. Where what follows a pipe that
@@ -73,7 +78,7 @@ export function splitRow(text: string): Row {
   const cell = (start: number, end: number) => {
     const at = pastBlanks(line, start);
     row.starts.push(at);
-    row.cells.push(trimEndBy(line.slice(at, end), isSpaceOrTab).replaceAll("\\|", "|"));
+    row.cells.push(pipesPlain(trimEndBy(line.slice(at, end), isSpaceOrTab)));
   };
   let start = lead ? from + 1 : from;
   for (let k = line.indexOf("|", start); k !== -1; k = line.indexOf("|", k + 1)) {
@@ -109,6 +114,10 @@ export function rowCellCount(line: string): number {
   return splitRow(line).cells.length;
 }
 
+/** Can `row` be a header row further up than that, over a delimiter row of `width` cells? */
+const isUpperHeader = (row: Row, width: number): boolean =>
+  row.closed && row.cells.length === width;
+
 /** Can `row` be the header row straight above the delimiter row `delimiter`? */
 const isHeaderOf = (row: Row, delimiter: Row): boolean =>
   row.piped && row.cells.length === delimiter.cells.length && isDelimiterRow(delimiter);
@@ -129,7 +138,7 @@ export function headerStart(lines: { text: string; deep: boolean }[]): number {
   const rows = lines.map((l) => splitRow(l.text));
   const d = rows.findIndex((r, k) => k > 0 && !lines[k].deep && isHeaderOf(rows[k - 1], r));
   let h = d - 1;
-  while (h > 0 && rows[h - 1].closed && rows[h - 1].cells.length === rows[d].cells.length) h--;
+  while (h > 0 && isUpperHeader(rows[h - 1], rows[d].cells.length)) h--;
   return Math.max(h, -1);
 }
 
@@ -146,10 +155,7 @@ export function opensTable(text: string): boolean {
     const row = splitRow(text.slice(at, nl === -1 ? undefined : nl));
     const above = heads[heads.length - 1];
     if (above && isHeaderOf(above, row)) {
-      // As `headerStart` (block-parse.ts) reads them: header rows above the
-      // one next to the delimiter row are closed and as wide.
-      const width = row.cells.length;
-      return heads.slice(0, -1).every((h) => h.closed && h.cells.length === width);
+      return heads.slice(0, -1).every((h) => isUpperHeader(h, row.cells.length));
     }
     if (!row.piped || nl === -1) return false;
     heads.push(row);
@@ -160,12 +166,13 @@ export function opensTable(text: string): boolean {
 
 export function parseTableLines(lines: string[], refs: RefMap = NO_REFS): PmdTable {
   const rows = lines.map(splitRow);
-  // `tableStartsAt` (block-parse.ts) starts a table at its first header row.
+  // The lines start at the table's first header row (`headerStart`).
   const delimiterAt = delimiterOf(rows);
   const width = delimiterAt === -1 ? 0 : rows[delimiterAt].cells.length;
   const htmlRows: number[] = [];
   const badRows: number[] = [];
   const parse = (c: string) => parseInlines(c, refs);
+  const empty = parse("");
   const written = rows.map((r, k) => (k === delimiterAt ? [] : r.cells.map(parse)));
   rows.forEach((r, k) => {
     // Not written with a pipe at each end, or with another number of cells.
@@ -178,7 +185,7 @@ export function parseTableLines(lines: string[], refs: RefMap = NO_REFS): PmdTab
   const read = written.map((cells, k) => {
     if (delimiterAt === -1 || k <= delimiterAt) return cells;
     const out = cells.slice(0, width);
-    while (out.length < width) out.push(parse(""));
+    while (out.length < width) out.push(empty);
     return out;
   });
   read.forEach((cells, k) => {
@@ -189,11 +196,12 @@ export function parseTableLines(lines: string[], refs: RefMap = NO_REFS): PmdTab
   const used = new Set(read.flat().flatMap((c) => c.refsUsed));
   const reads = read.flat().flatMap((c) => c.reads);
   const blocks = rows.flatMap((r) => r.attrs ?? []);
-  for (const b of blocks) for (const { value } of b.items) if (value !== "") reads.push(value);
+  for (const b of blocks) for (const value of attrReads(b)) reads.push(value);
   // Inline directive ids in the cells count whether or not the table renders,
   // a cut cell's too: it is still written in the file.
   const ids = [...blocks.flatMap((b) => attrId(b) ?? []), ...written.flat().flatMap((c) => c.ids)];
-  return { rows, delimiterAt, cellTexts, ids, htmlRows, badRows, refsUsed: [...used], reads };
+  const refsUsed = [...used];
+  return { rows, delimiterAt, cells: written, cellTexts, ids, htmlRows, badRows, refsUsed, reads };
 }
 
 /** A delimiter cell's alignment. */

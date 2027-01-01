@@ -6,7 +6,7 @@
  */
 import type { Nodes, Root, RootContent } from "mdast";
 import { holdsControl, withoutControls } from "../../../shared/pmd/hidden.js";
-import { parseBody } from "./blocks.js";
+import type { ParseBodyResult } from "./blocks.js";
 import { canonicalize } from "./canon.js";
 
 /** The texts of a node that a save writes. */
@@ -37,8 +37,12 @@ function cleared<T extends Nodes>(node: T, kept: ReadonlySet<string>): T {
   return out;
 }
 
-export function withoutTypedControls(edited: Root, diskBody: string): Root {
-  if (withControls(edited.children).size === 0) return edited;
-  const disk = parseBody(diskBody).blocks.map((b) => b.node) as RootContent[];
-  return cleared(edited, withControls(canonicalize(disk)));
+export function withoutTypedControls(edited: Root, disk: ParseBodyResult): Root {
+  const held = withControls(edited.children);
+  if (held.size === 0) return edited;
+  const nodes = disk.blocks.map((b) => b.node) as RootContent[];
+  // As the editor holds them, which is slow: only where a text is not in them as read.
+  const read = withControls(nodes);
+  const asRead = [...held].every((text) => read.has(text));
+  return asRead ? edited : cleared(edited, withControls(canonicalize(nodes)));
 }

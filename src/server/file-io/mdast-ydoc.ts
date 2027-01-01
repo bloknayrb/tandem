@@ -1,16 +1,13 @@
 import type { ListItem, PhrasingContent, Root, RootContent, Table } from "mdast";
 import * as Y from "yjs";
-import {
-  RAW_MARKDOWN_MARK,
-  Y_MAP_DOCUMENT_META,
-  Y_MAP_PMD_OLDER_FORMS,
-} from "../../shared/constants.js";
+import { RAW_MARKDOWN_MARK } from "../../shared/constants.js";
 import { sanitizeImageSrc } from "../../shared/image-src-safety.js";
 import { isBlank } from "../../shared/pmd/space.js";
 import { cellBlockText, codeToMdast, codeToYxml } from "./code-block.js";
 import { normalizeHardBreaks } from "./hardbreak-normalize.js";
 import { serializeMdastBlock, serializeMdastInline, withLabelsOf } from "./markdown.js";
 import { coalescePhrasing, hoistEdgeWhitespace } from "./phrasing-tidy.js";
+import { treeOf, type YDocRoot } from "./pmd-older-mark.js";
 import { setTableAttributes, tableAttributes } from "./table-separator.js";
 
 /** A pass-2 text population op: attach the Y.XmlText first, then run these. */
@@ -655,28 +652,20 @@ function processInline(
   }
 }
 
-/** A document's tree, and whether it holds unsaved `.pmd` text read by older rules. */
-export interface YDocRoot extends Root {
-  data?: Root["data"] & { pmdOlderForms?: true };
-}
-
 /**
  * Convert a Y.Doc's XmlFragment back to an MDAST Root tree.
  */
 export function yDocToMdast(doc: Y.Doc): YDocRoot {
-  const fragment = doc.getXmlFragment("default");
   const children: RootContent[] = [];
 
-  for (const node of fragment.toArray()) {
+  for (const node of doc.getXmlFragment("default").toArray()) {
     if (node instanceof Y.XmlElement) {
       const mdastNode = yxmlToMdast(node);
       if (mdastNode) children.push(mdastNode);
     }
   }
 
-  // Passed on in the tree, since a save and the pages read nothing else of the document.
-  const older = doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_PMD_OLDER_FORMS) === true;
-  return { type: "root", children, ...(older ? { data: { pmdOlderForms: true } } : {}) };
+  return treeOf(doc, children);
 }
 
 /** Convert a Y.XmlElement back to an MDAST block node */

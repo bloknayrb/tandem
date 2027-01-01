@@ -7,7 +7,7 @@
  */
 
 import type { PhrasingContent } from "mdast";
-import { charFrom, charUpTo, isPunctuation, isUnicodeSpace } from "../../../shared/pmd/letters.js";
+import { charFrom, charUpTo, flanks, isUnicodeSpace } from "../../../shared/pmd/letters.js";
 import { matchLabel } from "../../../shared/pmd/refs.js";
 import { isAnySpace } from "../../../shared/pmd/space.js";
 
@@ -36,15 +36,8 @@ export function endsWithBareBang(parts: string[]): boolean {
   return slashes % 2 === 0;
 }
 
-/** Can a run of `*` between `before` and `after` open (or, with the sides swapped, close)? */
-function flanks(before: string | undefined, after: string | undefined): boolean {
-  const ws = (c: string | undefined) => c === undefined || isUnicodeSpace(c);
-  const punct = (c: string | undefined) => c !== undefined && isPunctuation(c);
-  return !ws(after) && (!punct(after) || ws(before) || punct(before));
-}
-
-const lastChar = (s: string): string | undefined => charUpTo(s, s.length) || undefined;
-const firstChar = (s: string): string | undefined => charFrom(s, 0) || undefined;
+const lastChar = (s: string): string => charUpTo(s, s.length);
+const firstChar = (s: string): string => charFrom(s, 0);
 
 /**
  * Emphasis whose `*` runs would not open or close where they stand (SPEC 3.3:
@@ -166,7 +159,7 @@ function markFit(w: string, ch: string, tail: string, next: string | undefined):
   while (close > open && w[close] === ch) close--;
   // Characters are judged whole, as the reader does: an emoji is one.
   const before = lead === 0 ? lastChar(tail) : lastChar(w.slice(0, lead));
-  const after = end === w.length - 1 ? next : firstChar(w.slice(end + 1));
+  const after = end === w.length - 1 ? (next ?? "") : firstChar(w.slice(end + 1));
   // A run that touches a neighbour's run (`*a***b**`) is one run with it.
   const joinsBefore = lead === 0 && endsWithBare(tail, ch);
   const joinsAfter = end === w.length - 1 && next === ch;

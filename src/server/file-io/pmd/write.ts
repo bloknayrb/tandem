@@ -24,16 +24,14 @@ import type {
 } from "mdast";
 import {
   boxOf,
-  isCloserLine,
-  isDirectiveOpen,
-  isLeafDirective,
   startsBlock,
+  startsDirective,
   unindented,
 } from "../../../shared/pmd/block-starts.js";
-import { matchEntity } from "../../../shared/pmd/entities.js";
+import { escapeString, matchEntity } from "../../../shared/pmd/entities.js";
 import { htmlBlockEnds, htmlBlockStart } from "../../../shared/pmd/html.js";
 import { parseInlines } from "../../../shared/pmd/inlines.js";
-import { charFrom, charUpTo, isLetterOrDigit } from "../../../shared/pmd/letters.js";
+import { charFrom, charUpTo, isLetterOrDigit, keepsColon } from "../../../shared/pmd/letters.js";
 import { NO_REFS, type RefMap } from "../../../shared/pmd/refs.js";
 import {
   absentMarkChar,
@@ -104,10 +102,6 @@ function rawBreakFor(children: PhrasingContent[]): string {
 const ALWAYS_ESCAPE = /[\\*`[\]~]/;
 
 /** Would a `&` here be read as a character written by name or number? */
-function startsEntity(value: string, i: number): boolean {
-  return value[i] === "&" && matchEntity(value, i) !== null;
-}
-
 function escapeChar(value: string, i: number, ctx: Ctx): boolean {
   const c = value[i];
   if (ALWAYS_ESCAPE.test(c)) return true;
@@ -116,15 +110,13 @@ function escapeChar(value: string, i: number, ctx: Ctx): boolean {
   // unknown, so it is escaped.
   if (c === "_")
     return !isLetterOrDigit(charUpTo(value, i)) || !isLetterOrDigit(charFrom(value, i + 1));
-  if (c === "&") return startsEntity(value, i);
+  if (c === "&") return matchEntity(value, i) !== null;
   // A `<` before anything but whitespace could start an address or HTML.
   if (c === "<") return !/^[ \t\n]?$/.test(value[i + 1] ?? "");
   if (c === "{") return ctx.inHeading === true;
   if (c === ":") {
-    // An inline directive starts at a colon not preceded by a letter, digit
-    // or colon and followed by a lowercase name (SPEC 3.3).
-    const prev = charUpTo(value, i);
-    return prev !== ":" && !isLetterOrDigit(prev) && /[a-z]/.test(value[i + 1] ?? "");
+    // An inline directive's name starts with a small letter (SPEC 3.3).
+    return !keepsColon(value, i) && /[a-z]/.test(value[i + 1] ?? "");
   }
   return false;
 }
@@ -162,25 +154,13 @@ function encodeUrlChars(url: string): string {
 function escapeUrl(url: string): string {
   // An empty target is written between `<` and `>`.
   if (url === "") return "<>";
-  let out = "";
-  const enc = encodeUrlChars(url);
-  for (let i = 0; i < enc.length; i++) {
-    const c = enc[i];
-    out += /[\\()<>]/.test(c) || startsEntity(enc, i) ? `\\${c}` : c;
-  }
-  return out;
+  return escapeString(encodeUrlChars(url), /[\\()<>]/);
 }
 
 /** A link title as written: between double quotes, `"` and `\` and `&` escaped. */
 function titleSource(title: string | null | undefined): string {
   if (!title) return "";
-  let out = "";
-  for (let i = 0; i < title.length; i++) {
-    const c = title[i];
-    const escaped = c === '"' || c === "\\" || startsEntity(title, i);
-    out += escaped ? `\\${c}` : c;
-  }
-  return ` "${out.replace(/[ \t]*\n[ \t]*/g, " ")}"`;
+  return ` "${escapeString(title, /["\\]/).replace(/[ \t]*\n[ \t]*/g, " ")}"`;
 }
 
 /** An image as PMD source; the reader keeps it as this exact raw run. */
@@ -468,22 +448,14 @@ function writeHeading(node: Heading, ctx: Ctx): string[] {
   return [`${"#".repeat(node.depth)} ${parts.join(" ")}`];
 }
 
-/** An info string as written: backslashes and character references escaped. */
-function escapeInfo(info: string): string {
-  let out = "";
-  for (let i = 0; i < info.length; i++) {
-    const c = info[i];
-    out += c === "\\" || startsEntity(info, i) ? `\\${c}` : c;
-  }
-  return out;
-}
-
 function writeCode(node: Code): string[] {
   const lines = node.value === "" ? [] : node.value.split("\n");
   // Meta without a language would be read as the language: it is dropped in
   // normalization, so only a language leads the info string. An info string
   // after backticks holds no backtick, so one that does takes a tilde fence.
-  const info = node.lang ? escapeInfo([node.lang, node.meta].filter((x) => x).join(" ")) : "";
+  const info = node.lang
+    ? escapeString([node.lang, node.meta].filter((x) => x).join(" "), /\\/)
+    : "";
   const ch = info.includes("`") ? "~" : "`";
   // A line of at least as many fence characters (indented up to three
   // spaces, with spaces after) would close the fence: it is made longer.
@@ -605,12 +577,7 @@ function firstItemBare(list: List): boolean {
 /** Does a raw block's first line end a paragraph above it: a directive marker or HTML of type 1 to 6? */
 function interruptsParagraph(value: string): boolean {
   const line = value.split("\n", 1)[0];
-  return (
-    isDirectiveOpen(line) !== null ||
-    isLeafDirective(line) !== null ||
-    isCloserLine(line) ||
-    htmlBlockStart(line, true) > 0
-  );
+  return startsDirective(line) || htmlBlockStart(line, true) > 0;
 }
 
 function joinBlocks(groups: string[][], blank: boolean, nodes?: BlockContent[]): string[] {
@@ -683,8 +650,8 @@ function writeList(node: List, ctx: Ctx): string[] {
 }
 
 /**
- * A cell of dashes (`-`, `:-:`) would make its row read as the delimiter row,
- * also with a no-break space beside them (`DELIMITER_CELL` in `table.ts`).
+ * A cell of dashes (`-`, `:-:`) would make its row read as the delimiter row. With a
+ * no-break space beside them it does not, but it did up to version 1.6.1.
  */
 function escapeDelimiterCell(cell: string): string {
   return cell.replace(/^(\s*)(:?-+:?\s*)$/, "$1\\$2");

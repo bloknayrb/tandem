@@ -436,9 +436,9 @@ export const Y_MAP_READ_ONLY_FILE = "readOnlyFile";
 /** Whether comments go into this `.pmd` (`PmdCommentsState`): the server's mirror, never an answer. */
 export const Y_MAP_PMD_COMMENTS = "pmdComments";
 /**
- * Set while a `.pmd` holds unsaved edits from before `DOCUMENT_MODEL_REVISION` 11:
- * what it shows was read by older rules (`file-io/pmd/older-forms.ts`). Reading the
- * document from its file again takes it away.
+ * Set while a `.pmd` holds unsaved edits from before `DOCUMENT_MODEL_REVISION` 11,
+ * to their revision: what it shows was read by older rules (`file-io/pmd/older-forms.ts`).
+ * Reading the document from its file again takes it away.
  */
 export const Y_MAP_PMD_OLDER_FORMS = "pmdOlderForms";
 /**

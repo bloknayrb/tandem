@@ -26,7 +26,7 @@ import { resolveExternalConflict } from "../../src/server/documents/reload-famil
 import { clearFileSyncContext } from "../../src/server/events/queue.js";
 import { mdastToYDoc, yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js";
 import { comparableTexts } from "../../src/server/file-io/pmd/compare.js";
-import { savePmd } from "../../src/server/file-io/pmd/file.js";
+import { loadPmd, savePmd } from "../../src/server/file-io/pmd/file.js";
 import { docIdFromPath } from "../../src/server/mcp/document-model.js";
 import { saveDocumentToDisk } from "../../src/server/mcp/document-service.js";
 import { SESSION_DIR } from "../../src/server/platform.js";
@@ -50,7 +50,7 @@ function held(children: RootContent[], older = true): Root {
   const doc = new Y.Doc();
   withInternal(doc, () => {
     mdastToYDoc(doc, { type: "root", children });
-    if (older) doc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_PMD_OLDER_FORMS, true);
+    if (older) doc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_PMD_OLDER_FORMS, 10);
   });
   return yDocToMdast(doc);
 }
@@ -117,6 +117,25 @@ describe("unsaved edits from before spec 73abfee", () => {
     expect(savePmd(file(`Start.\n\n${NOTE}`), edited).text).toContain("\\:::note");
   });
 
+  // Every version took these for what they are, so as text they were typed.
+  it.each(["::: note", ":::", ":kbd[x] is a key", "## A {#b}"])(
+    "leave %s typed as text",
+    (typed) => {
+      const edited = held([para(text("Changed.")), para(text(typed))]);
+      const body = "Start.\n\n::: note\nOne.\n:::\n\n:kbd[x] is so\n\n## B {#b}";
+      const back = savePmd(file(body), edited).text;
+      expect(back).toMatch(/Changed\.\n\n\\?[:#]/);
+      expect(JSON.stringify(loadPmd(back).tree)).toContain(JSON.stringify(text(typed)));
+    },
+  );
+
+  it("find the line that a hard break ended, in however many texts", () => {
+    const bits = Array.from({ length: 4000 }, () => [text("a"), { type: "break" } as const]).flat();
+    const from = performance.now();
+    savePmd(file("x"), held([para(...bits, text("b"))]));
+    expect(performance.now() - from).toBeLessThan(5000);
+  });
+
   it("are looked through in little time", () => {
     const lines = Array.from({ length: 3000 }, () => ":::note");
     const edited = held([para(text(`${lines.join("\n")}\nx`)), para(text("y"))]);
@@ -148,7 +167,7 @@ describe("a session from before spec 73abfee", () => {
     const marked = () => doc().getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_PMD_OLDER_FORMS);
 
     // As the older version left it: the text of the box line in a paragraph, and an edit.
-    await fs.writeFile(at, file("Start.\n\nplain\nText one.\n\nplain"));
+    await fs.writeFile(at, file("Start.\n\nplain\nText one.\n\n:::"));
     await openFromDisk(at);
     expect(marked()).toBeUndefined();
     withBrowser(doc(), () => {
@@ -157,8 +176,6 @@ describe("a session from before spec 73abfee", () => {
       line(0).insert(5, " now");
       line(1).delete(0, 5);
       line(1).insert(0, ":::note");
-      line(2).delete(0, 5);
-      line(2).insert(0, ":::");
     });
     await saveSession(at, "pmd", doc(), { dirty: true });
     await forget();
@@ -170,7 +187,7 @@ describe("a session from before spec 73abfee", () => {
     );
 
     await openFromDisk(at);
-    expect(marked()).toBe(true);
+    expect(marked()).toBe(10);
     await resolveExternalConflict(id, "keep");
     expect((await saveDocumentToDisk(id, "manual")).status).toBe("saved");
     expect(await fs.readFile(at, "utf-8")).toBe(

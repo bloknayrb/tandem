@@ -14,7 +14,7 @@ import {
   Y_MAP_PMD_OLDER_FORMS,
 } from "../../shared/constants.js";
 import { withInternal } from "../../shared/origins.js";
-import type { SessionData } from "../../shared/types.js";
+import { olderRevisionOf } from "../file-io/pmd-older-mark.js";
 
 const owed = new Map<string, { revision: number; trying: boolean }>();
 
@@ -31,23 +31,23 @@ export function cellsGivenUp(filePath: string): void {
 
 export const cellsStillOwed = (filePath: string): boolean => owed.get(filePath)?.trying === true;
 
-/** The last model revision before `.pmd` text was read by the rules of spec 73abfee. */
+/** The first and the last model revision whose `.pmd` text was read as the last one's was. */
+const CELLS_RIGHT = 8;
 const OLDER_FORMS = 10;
 
 /**
- * Say in the document itself that it holds text read by those older rules. Under an older
- * revision, so that once its edits are saved, the next start reads it from its file.
+ * Say in the document itself that it may hold `.pmd` text read by the rules from before
+ * spec 73abfee: a session's, or a restored backup's, which does not say by which it was
+ * read. It is kept under that revision, so that once its edits are saved, the next start
+ * reads it from its file. Cells from before 8 have a note of their own (`oweCells`).
  */
-export function noteOlderForms(
-  doc: Y.Doc,
-  session: Pick<SessionData, "format" | "modelRevision">,
-): void {
-  if (session.format !== "pmd" || (session.modelRevision ?? 0) > OLDER_FORMS) return;
-  withInternal(doc, () => doc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_PMD_OLDER_FORMS, true));
+export function noteOlderForms(doc: Y.Doc, revision = OLDER_FORMS): void {
+  if (revision > OLDER_FORMS) return;
+  const older = Math.max(revision, CELLS_RIGHT);
+  withInternal(doc, () => doc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_PMD_OLDER_FORMS, older));
 }
 
 /** The model revision a session of this file is written under. */
 export function revisionToStamp(filePath: string, doc: Y.Doc): number {
-  const older = doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_PMD_OLDER_FORMS) === true;
-  return owed.get(filePath)?.revision ?? (older ? OLDER_FORMS : DOCUMENT_MODEL_REVISION);
+  return owed.get(filePath)?.revision ?? olderRevisionOf(doc) ?? DOCUMENT_MODEL_REVISION;
 }

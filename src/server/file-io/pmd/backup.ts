@@ -16,6 +16,7 @@ import type { Code, Nodes } from "mdast";
 import { stripBom, toLf } from "../line-endings.js";
 import { mdParser } from "../md-parser.js";
 import { MARKER_PREFIX, serializeContainer } from "./container.js";
+import { pushAll } from "./push-all.js";
 
 /**
  * Where a `.pmd` reader would see one of its own marks in a text node's
@@ -77,7 +78,7 @@ function backslashesForPmd(text: string): number[] {
       guardCode(text, starts, node, at);
       for (let l = node.position.start.line; l < node.position.end.line; l++) inCode.add(l);
     }
-    if ("children" in node) todo.push(...node.children);
+    if ("children" in node) pushAll(todo, node.children);
   }
   // No line of a body may start with the marker. The reader takes the backslash off
   // text again; in a raw block it stays, as the line can't be there without it.

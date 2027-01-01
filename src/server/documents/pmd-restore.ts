@@ -33,6 +33,7 @@ import { looksLikePmd } from "../file-io/pmd/container.js";
 import { answersIn, type FormAnswer } from "../file-io/pmd/form-answers.js";
 import { decodePmd } from "../file-io/pmd-adapter.js";
 import { resolveAppDataDir } from "../platform.js";
+import { noteOlderForms } from "../session/older-cells-owed.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
 import { notifyDetached } from "./detached-notice.js";
 import { settle } from "./just-opened.js";
@@ -128,6 +129,9 @@ function swapBody(
     const remap = keepThroughRestore(doc, backup.answers, () =>
       swapContent(id, doc, existing.filePath, backup.prepared, swapOpts),
     );
+    // An unsaved-edits backup has in it as text what was text in the document, and
+    // doesn't say by which version's rules that was.
+    if (!backup.answers) noteOlderForms(doc);
     notifyDetached(id, doc, remap);
   } finally {
     settle(existing.filePath);

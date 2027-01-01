@@ -324,6 +324,20 @@ describe("long lines", () => {
     }
   });
 
+  it("a paragraph in many pieces is saved in little time", () => {
+    const pieces = Array.from({ length: 8000 }, () => ({ type: "text" as const, value: "a b " }));
+    const from = performance.now();
+    savePmd(file("x"), { type: "root", children: [{ type: "paragraph", children: pieces }] });
+    expect(performance.now() - from).toBeLessThan(4000);
+  });
+
+  it("many rows shorter than their table are read in little time", () => {
+    const from = performance.now();
+    const wide = (cell: string) => `|${cell.repeat(400)}`;
+    loadPmd(file(`${wide(" h |")}\n${wide("--|")}\n${"| a |\n".repeat(2000)}`));
+    expect(performance.now() - from).toBeLessThan(4000);
+  });
+
   it("a box line of spaces is read in little time", () => {
     const from = performance.now();
     loadPmd(file(`::: a${" ".repeat(80_000)}x\n`.repeat(20)));

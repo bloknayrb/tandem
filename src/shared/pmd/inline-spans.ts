@@ -108,10 +108,12 @@ export function plainTarget(s: string, from: number): number {
   return depth === 0 && i > from ? i : -1;
 }
 
-function blankLineAfter(s: string, nl: number): boolean {
-  let k = nl + 1;
-  while (s[k] === " " || s[k] === "\t") k++;
-  return s[k] === "\n";
+/** A target at `from`, in either way of writing one: what it is, and its end. */
+export function readTarget(s: string, from: number): { url: string; end: number } | null {
+  const angle = s[from] === "<";
+  const end = angle ? angleTarget(s, from) : plainTarget(s, from);
+  if (end === -1) return null;
+  return { url: unescapeString(angle ? s.slice(from + 1, end - 1) : s.slice(from, end)), end };
 }
 
 /** A title between `"`, `'` or parentheses, with no blank line in it. End past its close, or -1. */
@@ -127,7 +129,7 @@ export function matchTitle(s: string, from: number): number {
     }
     if (c === close) return i + 1;
     if (open === "(" && c === "(") return -1;
-    if (c === "\n" && blankLineAfter(s, i)) return -1;
+    if (c === "\n" && s[pastBlanks(s, i + 1)] === "\n") return -1;
     i++;
   }
   return -1;
@@ -149,10 +151,9 @@ export function matchTarget(s: string, open: number): Target | null {
   if (s[open] !== "(") return null;
   const from = pastLineEnd(s, open + 1);
   if (s[from] === ")") return { url: "", title: null, end: from + 1 };
-  const angle = s[from] === "<";
-  const destEnd = angle ? angleTarget(s, from) : plainTarget(s, from);
-  if (destEnd === -1) return null;
-  const url = unescapeString(angle ? s.slice(from + 1, destEnd - 1) : s.slice(from, destEnd));
+  const dest = readTarget(s, from);
+  if (!dest) return null;
+  const { url, end: destEnd } = dest;
   const after = pastLineEnd(s, destEnd);
   if (s[after] === ")") return { url, title: null, end: after + 1 };
   if (after === destEnd || !/["'(]/.test(s[after] ?? "")) return null;

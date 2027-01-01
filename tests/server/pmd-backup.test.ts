@@ -329,6 +329,18 @@ describe("restoring it into the open document", () => {
     expect(held(doc)).toContain('"html","value":"::: note"');
   });
 
+  it("one of text that older rules read does not escape the file's own marks", async () => {
+    const { file, id, doc } = await opened("One.\n\n:::note\n\nTwo.\n\n:::");
+    await snapshotUnsavedEdits(file, "One, edited.\n\n\\:::note\n\nTwo.\n\n:::\n", {
+      appDataDir: resolveAppDataDir(),
+    });
+    const [kept] = await versions(file);
+    await restoreDocumentFromBackup(id, kept.name);
+    expect(held(doc)).toContain('"text","value":":::note"');
+    await saveDocumentToDisk(id, "manual");
+    expect(await fs.readFile(file, "utf8")).toContain("One, edited.\n\n:::note\n\nTwo.");
+  });
+
   // A .pmd can't hold it as quotes either, and read as Markdown every box would be text.
   it("text nested past what a .pmd can hold does not cost the boxes", () => {
     const back = held(restored(`${"> ".repeat(40)}deep *x*\n\n::: note\nA\n:::\n`));

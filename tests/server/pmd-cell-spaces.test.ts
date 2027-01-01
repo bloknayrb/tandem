@@ -396,8 +396,8 @@ describe("a file last read by an older version", () => {
     };
     expect(await stamp()).toBe(7);
     await isPutBackLater();
-    // It still holds text read by the rules before revision 11.
-    expect(await stamp()).toBe(10);
+    // It still holds text read by the rules before revision 11, with its cells right.
+    expect(await stamp()).toBe(8);
     expect((await saveDocumentToDisk(id(), "manual")).status).toBe("saved");
     expect(commentIsOn()).toBe("target");
   });

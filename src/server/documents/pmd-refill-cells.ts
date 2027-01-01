@@ -10,7 +10,12 @@ import { LEAF_CHAR } from "../../shared/pmd/block-digest.js";
 import type { SessionData } from "../../shared/types.js";
 import { decodePmd } from "../file-io/pmd-adapter.js";
 import { readRegularFile } from "../file-io/regular-file.js";
-import { cellsGivenUp, cellsPutRight, oweCells } from "../session/older-cells-owed.js";
+import {
+  cellsGivenUp,
+  cellsPutRight,
+  noteOlderForms,
+  oweCells,
+} from "../session/older-cells-owed.js";
 import { isStartupRestoreInProgress } from "../startup-notices.js";
 import type { repairClonedAnchors } from "./annotation-wiring.js";
 import { openAt } from "./hidden-text-told.js";
@@ -170,7 +175,8 @@ async function refillFrom(
  * restored session. Only in a table that is otherwise the one in the file: in one
  * that was edited there is no telling what the user did. Never throws, since the
  * session holds edits that are nowhere else. Once for a session: a fallback is asked
- * about in its own document, and again in the one it is copied into.
+ * about in its own document, and again in the one it is copied into. And either says
+ * so itself if its text was read by older rules.
  */
 export async function refillCellEdges(
   doc: Y.Doc,
@@ -178,7 +184,10 @@ export async function refillCellEdges(
   session: Pick<SessionData, "format" | "modelRevision">,
   repair: Repair,
 ): Promise<void> {
-  if (session.format !== "pmd" || (session.modelRevision ?? 0) >= 8 || asked.has(session)) return;
+  if (session.format !== "pmd") return;
+  const revision = session.modelRevision ?? 0;
+  noteOlderForms(doc, revision);
+  if (revision >= 8 || asked.has(session)) return;
   asked.add(session);
   oweCells(filePath, session.modelRevision);
   await compare(() => (doc.isDestroyed ? undefined : doc), filePath, repair);

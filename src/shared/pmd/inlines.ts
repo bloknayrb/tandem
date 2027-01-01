@@ -16,7 +16,7 @@
  * adds nothing; a character written by name or number adds itself.
  */
 import type { PhrasingContent } from "mdast";
-import { type AttrBlock, attrId } from "./attrs.js";
+import { type AttrBlock, attrId, attrReads } from "./attrs.js";
 import { type Closed, type Piece, type Run, readPieces } from "./inline-pieces.js";
 import { NO_REFS, type RefDef, type RefMap } from "./refs.js";
 import { absentMarkChar } from "./space.js";
@@ -264,7 +264,7 @@ class Tree {
     if (!attrs || this.images > 0) return;
     const id = attrId(attrs);
     if (id !== undefined) this.ids.push(id);
-    for (const { kind, value } of attrs.items) if (kind === "pair") this.reads.push(value);
+    for (const value of attrReads(attrs)) this.reads.push(value);
   }
 }
 

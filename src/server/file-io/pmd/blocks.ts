@@ -20,6 +20,7 @@ import type { BlockContent, Heading, List, ListItem } from "mdast";
 import {
   type AttrBlock,
   attrId,
+  attrReads,
   parseAttrBlock,
   trailingBlock,
 } from "../../../shared/pmd/attrs.js";
@@ -200,7 +201,7 @@ function directiveIds(ctx: Ctx, line: SrcLine): string[] {
 /** Note what a block's attributes say, and give the id they declare, as a list. */
 function attrsRead(ctx: Ctx, attrs: AttrBlock | null | undefined): string[] {
   if (!attrs) return [];
-  for (const { kind, value } of attrs.items) if (kind === "pair") ctx.reads.push(value);
+  pushAll(ctx.reads, attrReads(attrs));
   const id = attrId(attrs);
   return id === undefined ? [] : [id];
 }
@@ -463,8 +464,8 @@ function tableLeaf(ctx: Ctx, leaf: PLeaf): LeafBlock {
   pushAll(ctx.reads, table.reads);
   for (const k of table.htmlRows) ctx.issues.push({ line: leaf.lines[k].abs, code: "raw-html" });
   for (const k of table.badRows) ctx.issues.push({ line: leaf.lines[k].abs, code: "bad-table" });
-  const trimCell = ctx.asBefore8 ? (c: string) => c.trim() : undefined;
-  const node = tableToMdast(table, ctx.refs, trimCell) ?? rawNode(leaf.lines);
+  const asOnce = (c: string) => parseInlines(c.trim(), ctx.refs);
+  const node = tableToMdast(table, ctx.asBefore8 ? asOnce : undefined) ?? rawNode(leaf.lines);
   return { kind: "leaf", node, lines: leaf.lines, gap: 0, cells: table.cellTexts, ids: table.ids };
 }
 

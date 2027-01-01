@@ -10,7 +10,7 @@
  * Every item keeps its source span, so a caller can rewrite one value (a
  * comment's `at` or `quote`) and leave every other byte of the block alone.
  */
-import { matchEntity, unescapeString } from "./entities.js";
+import { escapeString, unescapeString } from "./entities.js";
 import { pastBlanks } from "./inline-spans.js";
 import { isIdChar, isIdName, runWhile } from "./letters.js";
 import { isSpaceOrTab, trimEndBy } from "./space.js";
@@ -117,20 +117,7 @@ function itemOf(s: string, span: Span): AttrItem {
  * Where one text is asked about at many of its `{`, use `AttrScan`.
  */
 export function parseAttrBlock(s: string, start: number): AttrBlock | null {
-  if (s[start] !== "{") return null;
-  const items: AttrItem[] = [];
-  const seen = new Set<string>();
-  let i = pastBlanks(s, start + 1);
-  while (s[i] !== "}") {
-    const span = readSpan(s, i);
-    if (!span) return null;
-    const once = onceKey(s, span);
-    if (once !== null && seen.has(once)) return null;
-    if (once !== null) seen.add(once);
-    items.push(itemOf(s, span));
-    i = pastBlanks(s, span.end);
-  }
-  return { items, start, end: i + 1 };
+  return new AttrScan(s).at(start);
 }
 
 /** An item and the place past the blanks after it, where the next one or the `}` is. */
@@ -281,6 +268,10 @@ export function attrId(block: AttrBlock): string | undefined {
   return pair !== undefined && isIdName(pair) ? pair : undefined;
 }
 
+/** What a block's pairs say, as decoded: text that can hold what nobody sees. */
+export const attrReads = (block: AttrBlock): string[] =>
+  block.items.flatMap(({ value }) => (value === "" ? [] : [value]));
+
 /** The classes of a block, `.a .b` and `class="a b"`, in the order they are written. */
 export function attrClasses(block: AttrBlock): string[] {
   return block.items.flatMap(({ kind, key, value }) => {
@@ -291,8 +282,8 @@ export function attrClasses(block: AttrBlock): string[] {
   });
 }
 
-/** What a value can't hold unless it is quoted, apart from an `&` that starts a character's name. */
-const NEEDS_QUOTES = /[ \t"'{}\\]/;
+/** What a value can't hold unless it is quoted, apart from what is escaped in it. */
+const NEEDS_QUOTES = /[ \t'{}]/;
 
 /**
  * Write one attribute value, as it reads back: quoted whenever it holds
@@ -301,23 +292,8 @@ const NEEDS_QUOTES = /[ \t"'{}\\]/;
  */
 export function formatAttrValue(value: string): string {
   const flat = value.replace(/[\r\n]+/g, " ");
-  const named = namedChars(flat);
-  if (flat !== "" && !NEEDS_QUOTES.test(flat) && named.size === 0) return flat;
-  let out = "";
-  for (let i = 0; i < flat.length; i++) {
-    if (flat[i] === "\\" || flat[i] === '"' || named.has(i)) out += "\\";
-    out += flat[i];
-  }
-  return `"${out}"`;
-}
-
-/** Where in `s` a character is written by name or number, which a value would read. */
-function namedChars(s: string): Set<number> {
-  const at = new Set<number>();
-  for (let i = s.indexOf("&"); i !== -1; i = s.indexOf("&", i + 1)) {
-    if (matchEntity(s, i)) at.add(i);
-  }
-  return at;
+  const escaped = escapeString(flat, /["\\]/);
+  return flat !== "" && escaped === flat && !NEEDS_QUOTES.test(flat) ? flat : `"${escaped}"`;
 }
 
 /**

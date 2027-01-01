@@ -60,7 +60,7 @@ const SPLIT_FREE = 200 * 200;
 const SPLIT_BUDGET = 4 * SPLIT_MAX * SPLIT_MAX;
 
 /** Raw block sources anywhere in a body, as the reader gives them. */
-export function rawSources(body: string): Set<string> {
+export function rawSources(disk: Pick<ParseBodyResult, "blocks">): Set<string> {
   const out = new Set<string>();
   const visit = (blocks: PmdBlock[]) => {
     for (const b of blocks) {
@@ -69,7 +69,7 @@ export function rawSources(body: string): Set<string> {
       if (b.kind === "list") for (const it of b.items) visit(it.children);
     }
   };
-  visit(parseBody(body).blocks);
+  visit(disk.blocks);
   return out;
 }
 
