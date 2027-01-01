@@ -406,7 +406,9 @@ export const inboxChatMessageSchema = z.object({
   anchor: z
     .object({ from: z.number(), to: z.number(), textSnapshot: z.string() })
     .optional()
-    .describe("Text selection the user attached to this message"),
+    .describe(
+      "Text the user selected and attached to this message: that text is what the message is about. A `textSnapshot` ending in `...` may have been cut (at 10,000 characters): tandem_getContext with this `from` and `to` and the message's `documentId` returns all of it as `selection`, unless the document changed since, so check that it starts the same",
+    ),
   replyTo: z.string().optional(),
 });
 
@@ -461,7 +463,13 @@ export const checkInboxOutputShape = {
       .string()
       .nullable()
       .describe(
-        "The most recent non-empty selection in the editor for this document, including one made by clicking an annotation card or chat anchor (≤100 chars). While this document is the active editor tab, it is cleared when the selection collapses, including by a remote edit that deletes it; not cleared when focus leaves the editor, so not necessarily what the user is looking at now. It is null when the text at the recorded offsets is no longer the text the user selected — for instance after an edit to a document no editor is showing (a background tab, or no browser open), or an edit that rewrites the selection without changing its length — rather than whatever now sits there.",
+        "The most recent non-empty selection in the editor for this document, including one made by clicking an annotation card or chat anchor, cut with a closing `...` past 4,000 characters (`selectionRange` has all of it). While this document is the active editor tab, it is cleared when the selection collapses, including by a remote edit that deletes it; not cleared when focus leaves the editor, so not necessarily what the user is looking at now. It is null when the text at the recorded offsets is no longer the text the user selected — for instance after an edit to a document no editor is showing (a background tab, or no browser open), or an edit that rewrites the selection without changing its length — rather than whatever now sits there.",
+      ),
+    selectionRange: z
+      .object({ from: z.number(), to: z.number() })
+      .nullable()
+      .describe(
+        "Where the whole of that selection is, in flat text offsets, for tandem_getContext; null exactly when selectedText is null",
       ),
     selectionAt: z
       .number()

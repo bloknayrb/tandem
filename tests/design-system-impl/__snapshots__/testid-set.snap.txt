@@ -111,6 +111,8 @@ chat-owner-line-action
 chat-panel
 chat-pickup-live
 chat-pickup-status
+chat-quote
+chat-quote-remove
 chat-send-btn
 chat-tab
 chat-tandem-claude-resume-failed

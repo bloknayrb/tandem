@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Your AI gets all of the text you select.** With the chat already open, a question about a long selection reached most AIs with only the first 97 characters of it, and never with more than 200. Now the selection goes with your message, whole up to 10,000 characters (4,000 for a local model), and shows above the message box while you write. **Ask AI about selection…** attaches it too. In a table, a selection of several cells still sends only one of them.
 - **Tandem starts on the newest Linux versions.** The `.deb` and `.rpm` installed on Ubuntu 26.10, Fedora 45, and Arch and then didn't open, because those systems had replaced OpenSSL 3 and `libxdo` 3. The `.rpm` also installs on openSUSE Tumbleweed now. See [Troubleshooting](https://github.com/bloknayrb/tandem/blob/master/docs/troubleshooting.md#tandem-doesnt-start-on-a-new-linux-version) for getting there from 1.6.1 or older.
 - **Cut, Copy, Paste, and Select All in the right-click menu work on Linux under Wayland**, and Undo, Redo, and Select All there do what Ctrl+Z, Ctrl+Y, and Ctrl+A do.
 - **Downloading an update no longer sends your license ID to GitHub.** If you have a license, Tandem sends its ID to Tandem's own update service to ask for a new version. From 1.0 to 1.6.1, the ID also went to GitHub with the download itself. It is a random number, without your name or email address. Your installed version does the downloading, so updating from 1.6.1 or earlier sends it one last time.

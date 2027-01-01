@@ -707,6 +707,8 @@ export interface ChatMessage {
   timestamp: number;
   documentId?: string;
   anchor?: CapturedAnchor;
+  /** The editor sent this without a quote, so the server pushes no selection with it. */
+  noQuote?: true;
   replyTo?: string;
   /**
    * AI inbox state: once set, `tandem_checkInbox` stops handing the user message
