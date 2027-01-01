@@ -42,7 +42,7 @@ export function registerRestoreBackupTool(server: ToolHost): void {
       "first, and unsaved in-memory edits it discards are kept as a backup named in the result as " +
       "backupKept (each entry's kind says which: disk or unsaved); if that backup cannot be kept, " +
       "nothing is restored and the call answers BACKUP_FAILED. Refused for read-only, uploaded and " +
-      "scratchpad documents. A .pmd restore replaces only the text and never writes the file.",
+      "scratchpad documents. A .pmd restore replaces the text, with form answers the file lacks, and never writes the file.",
     {
       documentId: z.string().optional().describe("Target document ID (defaults to active doc)"),
       backup: z
