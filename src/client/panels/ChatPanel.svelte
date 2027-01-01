@@ -483,9 +483,8 @@ async function exportChat() {
   data-testid="chat-panel"
   style="width: 100%; display: flex; flex-direction: column; background: var(--tandem-surface-muted); flex: 1; min-height: 0;"
 >
-  <!-- Header. #1382: no "Chat" title — the rail tab above already says so. With
-       the word gone the row has nothing left to show on an empty chat, so it is
-       gated rather than rendering as a bordered, padded empty strip.
+  <!-- Header. #1382: no "Chat" title here, because the rail tab above says so. That
+       leaves a bordered, padded empty strip on an empty chat, so the row is gated.
 
        `font-weight: 600` stays even though the text it was written for is gone.
        Export/Clear are `.chat-header-action`, which is `font: inherit`
