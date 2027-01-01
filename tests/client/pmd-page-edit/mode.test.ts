@@ -99,6 +99,23 @@ describe("the mode and its page drawings", () => {
     expect(a.ends).toEqual([{ kind: "pages-unavailable" }]);
   });
 
+  // The Pages view keeps its last good answer for these (`waitClears`), so the
+  // mode must really ask again, not end on the first (PR 3005 review 3).
+  it.each(["not-live", "no-hits", "no-pages"] as const)(
+    "a %s refusal is asked again after the quiet time, then ends with its reason",
+    async (reason) => {
+      applied.mockImplementation(async () => ({ kind: "refused", reason }) as never);
+      const a = await started();
+      await vi.advanceTimersByTimeAsync(1600);
+      expect(a.ends).toEqual([]);
+      expect(applied.mock.calls.length).toBe(2);
+      await vi.advanceTimersByTimeAsync(60_000);
+      // The first ask and MAX_STALE (5) more.
+      expect(applied.mock.calls.length).toBe(6);
+      expect(a.ends).toEqual([{ kind: "refused", reason }]);
+    },
+  );
+
   it("ignores trouble from a layout no longer shown", async () => {
     const a = await started(7);
     await a.trouble("refused", 3, 6);
