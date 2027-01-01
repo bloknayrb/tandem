@@ -167,7 +167,7 @@ The left panel is the document outline: every heading in the active document, cl
 
 The right panel toggles between two views. Toggle the panel itself with `Alt+Shift+Right`.
 
-Either rail can be resized by dragging the thin strip between it and the document. The strip is also keyboard-operable: tab to it and use the arrow keys.
+Either rail can be resized by dragging the thin strip between it and the document, with the mouse or a finger. On a touch screen you can also start a little to the document's side of the strip. The strip is also keyboard-operable: tab to it and use the arrow keys.
 
 **Annotations** — Lists all annotations with filtering by type, author, and status. The author chips are **Anyone**, **AI** (Claude's annotations and a local model's), **You** and **Imported**; the status chips are **Any status**, **Pending**, **Accepted** and **Dismissed/resolved**. Each card shows a preview of the annotated text, the annotation content, author badge, and timestamp. Bulk **Accept All** / **Dismiss All** buttons, and **Select…** to pick just some, appear when multiple annotations are pending. When filters are active, bulk actions only affect the filtered subset.
 
