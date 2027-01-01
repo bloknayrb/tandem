@@ -136,7 +136,7 @@ function loneWithin(
   return gone.length === 1 && added.length === 1 && within(step, gone[0], added[0]);
 }
 
-/** Whether `step`'s one range lies inside `x`'s content before and `y`'s after. */
+/** Whether `step`'s one range is a pure insert or delete inside `x`'s content before and `y`'s after. */
 function within(
   step: StepMap,
   x: { node: PmNode; pos: number },
@@ -145,6 +145,9 @@ function within(
   let out = false;
   step.forEach((start, endA, startB, endB) => {
     out =
+      // A pure insert or delete: a replace folds separate edits into one
+      // range, whose runs would squeeze (PR 3025 review 5, finding 1).
+      (endA === start || endB === startB) &&
       start > x.pos &&
       endA < x.pos + x.node.nodeSize &&
       startB > y.pos &&
@@ -214,8 +217,12 @@ function joinsText(
   const $end = before.resolve(endA);
   if (!$end.parent.isTextblock) return false;
   const text = (d: PmNode, from: number, to: number) => d.textBetween(from, to, "\n", "\ufffc");
+  const now = text(after, pos + 1, pos + there.nodeSize - 1);
   const kept = text(before, pos + 1, start) + text(before, endA, $end.end());
-  return kept === text(after, pos + 1, pos + there.nodeSize - 1);
+  // Or every block the change covers, whole and in order, joined with no
+  // break between them: an undo of several Enters (PR 3025 review 5).
+  const all = before.textBetween(pos + 1, $end.end(), "", "\ufffc");
+  return kept === now || all === now;
 }
 
 /**
