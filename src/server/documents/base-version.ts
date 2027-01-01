@@ -40,6 +40,21 @@ export function setBase(id: string, hash: string): void {
   suspended.delete(id);
 }
 
+/**
+ * Wait for `write`, which puts `content` in the file, and stand on it. Not when
+ * the base was replaced or forgotten meanwhile, by a reload or a close: the
+ * document then holds another text, or is gone.
+ */
+export async function writeAsBase(
+  id: string,
+  content: string | Buffer,
+  write: Promise<void>,
+): Promise<void> {
+  const before = bases.get(id);
+  await write;
+  if (bases.get(id) === before) setBase(id, hashVersion(content));
+}
+
 export function forgetBase(id: string): void {
   bases.delete(id);
   suspended.delete(id);
@@ -129,6 +144,6 @@ export function readVersionForEvent(id: string, filePath: string): Promise<DiskV
  * guard, so a save that didn't wait could overwrite it.
  */
 export async function eventsRead(id: string): Promise<void> {
-  const reading = beingRead.get(id);
-  if (reading) await reading;
+  // Again for one that arrived meanwhile: it is the one that gets judged (`onChange`).
+  for (let reading = beingRead.get(id); reading; reading = beingRead.get(id)) await reading;
 }

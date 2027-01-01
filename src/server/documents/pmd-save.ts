@@ -51,7 +51,7 @@ import { rearmWatch, recordSelfWrite, suppressNextChange } from "../file-watcher
 import { resolveAppDataDir } from "../platform.js";
 import { cellsStillOwed } from "../session/older-cells-owed.js";
 import { getDocument } from "../yjs/provider.js";
-import { hashVersion, setBase } from "./base-version.js";
+import { writeAsBase } from "./base-version.js";
 import { contentGeneration } from "./content-generation.js";
 import { mayStillGo } from "./pmd-comments-out.js";
 import { keptAnswers, noteAnswers } from "./pmd-kept-answers.js";
@@ -424,8 +424,7 @@ export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome
   if (changed) return changed;
   try {
     suppressNextChange(docState.filePath);
-    await atomicWrite(docState.filePath, text);
-    setBase(id, hashVersion(text));
+    await writeAsBase(id, text, atomicWrite(docState.filePath, text));
     recordSelfWrite(docState.filePath, text);
   } finally {
     rearmWatch(docState.filePath);

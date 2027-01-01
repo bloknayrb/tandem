@@ -159,7 +159,7 @@ import { moveShortNameRecords, rewriteMovedEnvelope } from "./short-name-records
 import { findStaleText, type StaleAnchors } from "./stale-session-anchors.js";
 import { rescueStrandedEdits, withdrawStrandedNotice } from "./stranded-edits.js";
 import { assertPreparedFits, assertSourceFits, fileTooLargeError } from "./sync-state-cap.js";
-import { checkAgainIfModified, checkAgainIfReplaced, wireFileWatcher } from "./watcher.js";
+import { checkAgainAfterGap, checkAgainIfReplaced, wireFileWatcher } from "./watcher.js";
 
 /**
  * The flat JSON shape a successful open puts on the MCP and HTTP wire.
@@ -715,7 +715,7 @@ async function openResolved(target: ResolvedPath, options: OpenOptions): Promise
 
   // An edit made during the parse (seconds for a large file) came before the watch. Last, so that
   // a restored session's unsaved edits and conflict are marked, and it is weighed against them.
-  await checkAgainIfModified(id, resolved, readAt);
+  await checkAgainAfterGap(id, resolved, readAt);
 
   return {
     ...buildResult(doc, {

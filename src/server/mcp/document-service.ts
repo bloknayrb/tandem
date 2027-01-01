@@ -26,7 +26,7 @@ import { closeStore, createStore } from "../annotations/store.js";
 import { migrateTombstoneLedger, persistSnapshot } from "../annotations/sync.js";
 import { carryThreadFieldsTrustOnRename } from "../annotations/thread-answers-trust.js";
 import { closeAnnotationStore, wireAnnotationStore } from "../documents/annotation-wiring.js";
-import { eventsRead, forgetBase, hashVersion, setBase } from "../documents/base-version.js";
+import { eventsRead, forgetBase, writeAsBase } from "../documents/base-version.js";
 import { forgetClosed, rememberOnClose } from "../documents/closed-attribution.js";
 import {
   baselineAfterRename,
@@ -69,7 +69,7 @@ import {
   previousActiveId,
   readPreviousTabs,
 } from "../documents/tab-order.js";
-import { checkAgainAfterRename, forgetWatcher, wireFileWatcher } from "../documents/watcher.js";
+import { checkAgainAfterGap, forgetWatcher, wireFileWatcher } from "../documents/watcher.js";
 import { dropDocumentDeliveryRound } from "../events/delivery-state.js";
 import { dropPendingUpdates } from "../events/observers/chat-client-undo.js";
 import { notifyDocumentPromoted } from "../events/observers/ctrl-meta.js";
@@ -435,8 +435,7 @@ export async function saveDocumentToDisk(
       // mtime guard, paths with no write at all.
       try {
         suppressNextChange(docState.filePath);
-        await atomicWrite(docState.filePath, output);
-        setBase(safeDocId, hashVersion(output));
+        await writeAsBase(safeDocId, output, atomicWrite(docState.filePath, output));
         recordSelfWrite(docState.filePath, output);
       } finally {
         rearmWatch(docState.filePath);
@@ -798,8 +797,7 @@ export async function saveDocumentAsToDisk(
     // pin, and because `wireFileWatcher` below is what actually fixes save-as.
     try {
       suppressNextChange(resolved);
-      await atomicWrite(resolved, output);
-      setBase(docId, hashVersion(output));
+      await writeAsBase(docId, output, atomicWrite(resolved, output));
       recordSelfWrite(resolved, output);
     } finally {
       rearmWatch(resolved);
@@ -1444,7 +1442,7 @@ export async function renameDocument(docId: string, newName: string): Promise<Re
           }
         },
       );
-      await checkAgainAfterRename(docId, newPath, baseline);
+      await checkAgainAfterGap(docId, newPath, baseline);
     } catch (err) {
       console.error("[Rename] post-commit bookkeeping failed for %s:", docId, err);
     }
@@ -1507,6 +1505,7 @@ export async function closeDocumentById(
   // deleted the session while leaving the document registered, open in every
   // tab, and still holding its save lock. It returned success: true.
   const safeId = path.basename(id);
+  await eventsRead(safeId); // One may be about to raise a conflict, which keeps the session below.
   const docState = openDocs.get(safeId);
   if (!docState) {
     return { success: false, error: `Document ${id} not found.` };

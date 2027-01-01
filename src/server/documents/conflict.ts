@@ -67,12 +67,12 @@ export function initSavedBaseline(doc: Y.Doc, baseline = Date.now()): void {
  * rename kept. Null when it can't be read, or is newer than the version the
  * document stands on: nothing watched either path for a moment, and another
  * program's edit taken for the baseline would be overwritten by the next save.
- * (A conflict already pending holds the saves by itself.)
+ * (A pending conflict about a changed file holds every save by itself.)
  */
 export async function baselineAfterRename(doc: Y.Doc, newPath: string): Promise<number | null> {
   // Safe FS sink (CodeQL js/path-injection): `renameDocument`'s validated target. Dismiss per #1042.
   const mtimeMs = await mtimeOf(newPath);
-  if (mtimeMs === null || readPendingConflict(doc) !== undefined) return mtimeMs;
+  if (mtimeMs === null || readPendingConflict(doc)?.diskChanged) return mtimeMs;
   const savedAt = doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_SAVED_AT_VERSION);
   return changedOnDiskSince(mtimeMs, savedAt) ? null : mtimeMs;
 }

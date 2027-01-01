@@ -11,7 +11,14 @@ import os from "os";
 import path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
-import { readPendingConflict } from "../../src/server/documents/conflict.js";
+import {
+  forgetBase,
+  hashVersion,
+  setBase,
+  standsOn,
+  writeAsBase,
+} from "../../src/server/documents/base-version.js";
+import { baselineAfterRename, readPendingConflict } from "../../src/server/documents/conflict.js";
 import { resetForTesting as resetDirtyState } from "../../src/server/documents/dirty.js";
 import { openFromDisk, openScratchpad } from "../../src/server/documents/open.js";
 import {
@@ -31,7 +38,8 @@ import {
 } from "../../src/server/mcp/document-service.js";
 import * as notifications from "../../src/server/notifications.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
-import { withBrowser } from "../../src/shared/origins.js";
+import { Y_MAP_DOCUMENT_META, Y_MAP_EXTERNAL_CONFLICT } from "../../src/shared/constants.js";
+import { withBrowser, withInternal } from "../../src/shared/origins.js";
 import { clearOpenDocs } from "../helpers/doc-service.js";
 
 const OLD = new Date(Date.now() - 60_000);
@@ -307,17 +315,71 @@ describe("another program's edit is never taken for one", () => {
 });
 
 describe("an event whose file is still being read", () => {
-  /** Holds the watcher's look at the file until the returned function is called. */
-  function holdLook(): () => void {
-    let go = () => {};
-    const held = new Promise<void>((resolve) => (go = resolve));
-    const real = fs.open.bind(fs) as (...args: unknown[]) => Promise<unknown>;
+  /** The content of the watcher's first `count` looks is read, and held until `go(n)`. */
+  function holdLooks(count: number): (n: number) => void {
+    const go: Array<() => void> = [];
+    const held = Array.from({ length: count }, () => new Promise<void>((r) => go.push(r)));
+    const real = fs.open.bind(fs) as (...args: unknown[]) => Promise<fs.FileHandle>;
+    let looks = 0;
     vi.spyOn(fs, "open").mockImplementation((async (...args: unknown[]) => {
-      if (String(args[0]) === file && typeof args[1] === "number") await held;
-      return real(...args);
+      const handle = await real(...args);
+      if (String(args[0]) !== file || typeof args[1] !== "number") return handle;
+      const hold = held[looks++];
+      const close = handle.close.bind(handle);
+      handle.close = async () => {
+        await hold;
+        return close();
+      };
+      return handle;
     }) as never);
-    return go;
+    return (n) => go[n]();
   }
+  const holdLook = () => {
+    const go = holdLooks(1);
+    return () => go(0);
+  };
+
+  it("does not count when a later one found the old version back", async () => {
+    const { doc } = await open();
+    type(doc, "Mine.");
+    const go = holdLooks(1);
+    await writeQuietly("Theirs.\n");
+    await wait(700);
+    await writeQuietly("Original.\n");
+    await wait(700);
+    go(0);
+    await wait(50);
+    expect(readPendingConflict(doc)).toBeUndefined();
+  });
+
+  it("holds a save for the later one too, when two are being read", async () => {
+    const { id, doc } = await open();
+    type(doc, "Mine.");
+    await saveDocumentToDisk(id, "manual");
+    await fs.writeFile(file, "Theirs.\n");
+    type(doc, "More.");
+    const go = holdLooks(2);
+    await wait(700);
+    const saving = saveDocumentToDisk(id, "manual");
+    await fs.writeFile(file, "Theirs again.\n");
+    await wait(700);
+    go(0);
+    await wait(50);
+    go(1);
+    expect(await saving).toMatchObject({ skipCode: "EXTERNAL_CONFLICT" });
+  });
+
+  it("is waited for by a close, which then keeps the edits for the next open", async () => {
+    const { id, doc } = await open();
+    type(doc, "Mine.");
+    const go = holdLook();
+    await writeQuietly("Theirs.\n");
+    await wait(700);
+    const closing = closeDocumentById(id);
+    await wait(50);
+    go();
+    expect(await closing).toMatchObject({ success: true, sessionKept: true });
+  });
 
   it("holds a save, which would otherwise overwrite an edit made right after the last one", async () => {
     const { id, doc } = await open();
@@ -370,6 +432,12 @@ describe("a reload that ends before its swap", () => {
 describe("an edit made while the file is being opened", () => {
   it("is loaded", async () => {
     duringNextParse(() => fs.writeFile(file, "Theirs.\n"));
+    const { doc } = await open();
+    expect(extractText(doc)).toBe("Theirs.");
+  });
+
+  it("is loaded when it keeps the modified time", async () => {
+    duringNextParse(() => writeQuietly("Theirs.\n"));
     const { doc } = await open();
     expect(extractText(doc)).toBe("Theirs.");
   });
@@ -428,5 +496,50 @@ describe("an edit made while the file is being opened", () => {
     expect(extractText(again.doc)).toContain("Mine.");
     expect(await saveDocumentToDisk(again.id, "auto-save")).toMatchObject({ status: "skipped" });
     expect(await fs.readFile(file, "utf-8")).toBe("Theirs.\n");
+  });
+
+  it("is not asked about again when the restored session already asks", async () => {
+    const { id, doc } = await open();
+    type(doc, "Mine.");
+    await persistSkippedSaveSession(id);
+    await fs.writeFile(file, "Theirs.\n");
+    const again = await restart(id);
+    expect(readPendingConflict(again.doc)).toMatchObject({
+      kind: "unsaved-restore",
+      diskChanged: true,
+    });
+  });
+
+  it("is no save baseline after a rename, unless a question about it holds every save", async () => {
+    const { doc } = await open();
+    await fs.writeFile(file, "Theirs.\n");
+    const ask = (diskChanged: boolean) =>
+      withInternal(doc, () =>
+        doc
+          .getMap(Y_MAP_DOCUMENT_META)
+          .set(Y_MAP_EXTERNAL_CONFLICT, { kind: "unsaved-restore", diskChanged, detectedAt: 1 }),
+      );
+    ask(false);
+    expect(await baselineAfterRename(doc, file)).toBeNull();
+    ask(true);
+    expect(await baselineAfterRename(doc, file)).not.toBeNull();
+  });
+});
+
+describe("a write", () => {
+  it("is the version the document stands on, unless a reload or a close came during it", async () => {
+    setBase("d", hashVersion("old"));
+    await writeAsBase("d", "new", Promise.resolve());
+    expect(standsOn("d", hashVersion("new"))).toBe(true);
+
+    const reloaded = writeAsBase("d", "newer", Promise.resolve());
+    setBase("d", hashVersion("theirs"));
+    await reloaded;
+    expect(standsOn("d", hashVersion("theirs"))).toBe(true);
+
+    const closed = writeAsBase("d", "newest", Promise.resolve());
+    forgetBase("d");
+    await closed;
+    expect(standsOn("d", hashVersion("newest"))).toBe(false);
   });
 });

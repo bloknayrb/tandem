@@ -115,7 +115,7 @@ export async function checkFileAgain(id: string): Promise<void> {
 }
 
 /** `checkFileAgain`, when the file's modified time is no longer `before`. */
-export async function checkAgainIfModified(
+async function checkAgainIfModified(
   id: string,
   filePath: string,
   before: number | null,
@@ -130,6 +130,10 @@ export async function checkAgainIfModified(
  * ends in an event.
  */
 export async function checkAgainIfReplaced(id: string, filePath: string): Promise<boolean> {
+  const doc = getDocument(id);
+  const asked = doc && readPendingConflict(doc);
+  // A restored session's question is about that very difference.
+  if (asked?.kind === "unsaved-restore" && asked.diskChanged) return false;
   const version = await readVersion(filePath);
   if (!version || !standsOnAnother(id, version.hash)) return false;
   await checkFileAgain(id);
@@ -137,10 +141,11 @@ export async function checkAgainIfReplaced(id: string, filePath: string): Promis
 }
 
 /**
- * After a rename, during which nothing watched either path. The bytes come
- * first: a write within a second of the last save looks no newer than it.
+ * After an open or a rename, during which nothing watched the file. The bytes
+ * come first: a write can keep the old modified time, and one within a second of
+ * the last save looks no newer than it.
  */
-export async function checkAgainAfterRename(
+export async function checkAgainAfterGap(
   id: string,
   filePath: string,
   before: number | null,
@@ -539,13 +544,15 @@ export function wireFileWatcher(id: string, filePath: string, format: string): v
         );
       };
       const delivery = deliveries;
+      // Closed, or a later event has arrived, which judges the file instead.
+      const outdated = () => delivery !== deliveries || isGone(registered);
       const version = await readVersionForEvent(id, filePath);
-      if (isGone(registered)) return; // Closed meanwhile.
+      if (outdated()) return;
       if (isNoEdit(id, live(), version)) return;
       // Now, not on arrival: a source-view commit that began during the read must see it.
       externalChangeAt.set(id, Date.now());
       const flag = () => {
-        askedAbout(id, delivery === deliveries ? version : null);
+        askedAbout(id, outdated() ? null : version);
         flagExternalConflict(id, live(), filePath, {
           kind: "external-edit",
           diskChanged: true,
