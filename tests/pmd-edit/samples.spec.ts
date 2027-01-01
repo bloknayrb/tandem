@@ -84,22 +84,16 @@ function typedPlace(marker: string) {
       !k.classList.contains("pmd-pe-flow") &&
       !k.classList.contains("pmd-pe-free"),
   );
-  // How far the page's own lines meet the line above them: a face's text box
-  // can be taller than its line, as on the page itself. A typed paragraph at
-  // the page's pitch (`-t`) may come that near, no nearer (PR 3025 review 4).
+  // How far a face's text box stands past its line where the layout set the
+  // pitch itself: the flowing blocks (`flowCss`), not the typed block (`-t`,
+  // `textPitchCss`), so a wrong `-t` pitch cannot widen its own allowance
+  // (PR 3025 review 4). A typed paragraph may meet the line above by that.
   let overhang = 0;
-  for (const k of paired) {
-    // One line: the boxes whose middles fall within the line so far.
-    const sorted: { top: number; bottom: number }[] = [];
-    for (const x of textRects(k).sort((a, b) => a.top - b.top)) {
-      const l = sorted[sorted.length - 1];
-      if (l && (x.top + x.bottom) / 2 <= l.bottom) {
-        l.top = Math.min(l.top, x.top);
-        l.bottom = Math.max(l.bottom, x.bottom);
-      } else sorted.push({ top: x.top, bottom: x.bottom });
-    }
-    for (let i = 1; i < sorted.length; i++)
-      overhang = Math.max(overhang, sorted[i - 1].bottom - sorted[i].top);
+  for (const k of kids) {
+    if (k === kids[at] || !k.classList.contains("pmd-pe-flow")) continue;
+    const lh = Number.parseFloat(getComputedStyle(k).lineHeight);
+    const hs = textRects(k).map((x) => x.height);
+    if (Number.isFinite(lh) && hs.length > 0) overhang = Math.max(overhang, Math.max(...hs) - lh);
   }
   const bodyLeft = Math.min(...paired.flatMap((k) => textRects(k).map((x) => x.left - box.left)));
   return {
@@ -122,8 +116,7 @@ async function expectInPlace(page: import("@playwright/test").Page, marker: stri
   expect(p!.left, where).toBeGreaterThanOrEqual(p!.bodyLeft - 2);
   expect(p!.right, where).toBeLessThanOrEqual(p!.width - p!.bodyLeft + 2);
   // A block with the page's face and pitch (`-t`) comes no nearer than the
-  // page's own lines come to each other (measured on the page's paired
-  // blocks); any other within 2 px, as before.
+  // flowing blocks' text stands past their lines; any other within 2 px.
   const paged = /(^| )pmd-pe-x\d+-t( |$)/.test(p!.classes);
   expect(p!.top, where).toBeGreaterThanOrEqual(
     p!.prevBottom - (paged ? Math.max(2, p!.overhang + 0.5) : 2),
