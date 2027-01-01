@@ -12,7 +12,12 @@ import {
   wasm,
 } from "../../../src/server/file-io/pmd/layout-engine.js";
 import { bodyPaths } from "../../../src/server/file-io/pmd/layout-hits.js";
-import { blockedOwners, stripPage } from "../../../src/server/file-io/pmd/page-strip.js";
+import {
+  blockedOwners,
+  STRIP_BUDGET,
+  StripBudget,
+  stripPage,
+} from "../../../src/server/file-io/pmd/page-strip.js";
 import type { RecordPage } from "../../../src/server/file-io/pmd/record-runs.js";
 import { editorBlocks } from "../../../src/server/file-io/pmd-block-text.js";
 
@@ -486,6 +491,14 @@ describe("blockedOwners: the blocks a page can't be drawn without, known before 
     const hl = { x: 60000, y: 90000, w: 30000, h: 12000 };
     const c = twoLines([{ kind: "rect", ...hl, colour: "ffe98a80", comment: true }]);
     expect([...blockedOwners(c.page, both)]).toEqual([5]);
+  });
+
+  it("names every left-out block once the document's budget is spent", () => {
+    const hl = { x: 60000, y: 90000, w: 30000, h: 12000 };
+    const { page } = twoLines([{ kind: "rect", ...hl, colour: "ffe98a", comment: true }]);
+    const spent = new StripBudget(0);
+    expect([...blockedOwners(page, both, spent)].sort()).toEqual([5, 6]);
+    expect([...blockedOwners(page, both, new StripBudget(STRIP_BUDGET))]).toEqual([]);
   });
 
   it("names every block on a page whose marks could not be read", () => {

@@ -86,9 +86,43 @@ export type ApplyResult =
     };
 
 /** A top-level block's own font size in CSS px, as drawn now (NaN when it has no element). */
-function ownFontSize(editor: Editor, pos: number): number {
+/** The paired block's line-height, as a share of its font size (`blockCss`). */
+const STRUT_LINE_HEIGHT = 0.5;
+
+/**
+ * The px a strut of `size` needs between the line before and its baseline at
+ * the paired line-height: above its baseline, and below the line before's
+ * (taken as the same face), each half the face's extent less the leading.
+ */
+export function strutReach(size: number, ascent: number, descent: number): number {
+  const half = (STRUT_LINE_HEIGHT * size) / 2;
+  return Math.max(0, (ascent - descent) / 2 + half) + Math.max(0, (descent - ascent) / 2 + half);
+}
+
+let metrics: CanvasRenderingContext2D | null | undefined;
+const reachMemo = new Map<string, number>();
+
+/** A block's own strut reach, read from its computed face; its font size where no face metrics are read. */
+function ownStrutReach(editor: Editor, pos: number): number {
   const el = editor.view.nodeDOM(pos);
-  return el instanceof HTMLElement ? Number.parseFloat(getComputedStyle(el).fontSize) : Number.NaN;
+  if (!(el instanceof HTMLElement)) return Number.NaN;
+  const cs = getComputedStyle(el);
+  const size = Number.parseFloat(cs.fontSize);
+  if (!(size > 0)) return Number.NaN;
+  const font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  const known = reachMemo.get(font);
+  if (known !== undefined) return known;
+  if (metrics === undefined) metrics = document.createElement("canvas").getContext("2d");
+  if (!metrics) return size;
+  metrics.font = font;
+  const m = metrics.measureText("x");
+  const reach =
+    m.fontBoundingBoxAscent > 0 && Number.isFinite(m.fontBoundingBoxDescent)
+      ? strutReach(size, m.fontBoundingBoxAscent, m.fontBoundingBoxDescent)
+      : size;
+  if (reachMemo.size > 64) reachMemo.clear();
+  reachMemo.set(font, reach);
+  return reach;
 }
 
 /** Whether the server offers editing on pages to `engine`. */
@@ -166,7 +200,7 @@ export async function applyPageLayout(
   const applied = {
     key: pages.key,
     blocks,
-    models: modelsFor(editor.state.doc, blocks, (pos) => ownFontSize(editor, pos)),
+    models: modelsFor(editor.state.doc, blocks, (pos) => ownStrutReach(editor, pos)),
   };
   // Each page without exactly the blocks paired on it now (plan §1).
   // By ordinal only: prefixes are given to the state's own copy of the

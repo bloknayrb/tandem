@@ -25,9 +25,16 @@ const MAX_STALE = 5;
 /** Busy answers in a row (composition, overtaken face syncs) before giving up: about 30 s. */
 const MAX_BUSY = 20;
 
-/** Refusals that say nothing about whether the page can be drawn. */
+/**
+ * Refusals that say nothing about whether the page can be drawn, asked again
+ * up to `MAX_STALE` times. It holds the refusal of every reason `waitClears`
+ * names (not-live also for unmerged, no-pages for "pages 0"), so the Pages
+ * view's kept answer and the mode agree; the mode test pins it.
+ */
 const TRANSIENT: ReadonlySet<Extract<ApplyResult, { kind: "refused" }>["reason"]> = new Set([
   "stale",
+  "not-live",
+  "no-hits",
   "behind",
   "no-pages",
   "faces",
@@ -119,8 +126,9 @@ export function editWhyNot(
 
 /**
  * Whether waiting can clear this reason: the running mode asks for its own
- * layout and retries these refusals itself, so the Pages view keeps its last
- * good answer rather than end the mode on one.
+ * layout and retries these refusals itself (`TRANSIENT`, up to `MAX_STALE`
+ * times, then it ends with the reason's note), so the Pages view keeps its
+ * last good answer rather than end the mode on one.
  */
 export function waitClears(why: EditWhy): boolean {
   return why === "not-live" || why === "unmerged" || why === "no-hits" || why === "pages 0";

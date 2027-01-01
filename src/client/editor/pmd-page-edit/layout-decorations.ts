@@ -39,14 +39,15 @@ export interface AppliedLayout {
 
 /**
  * The model for each answer block, built once from its own text when the
- * layout is applied. `fontSize` gives a top-level block's own font size in
- * CSS px, by its start (the column-order rule below; anything not a finite
- * positive number counts as none).
+ * layout is applied. `strutReach` gives, by a top-level block's start, the
+ * CSS px its own strut needs between the line before and its first baseline
+ * (the column-order rule below; anything not a finite positive number counts
+ * as none).
  */
 export function modelsFor(
   doc: PmNode,
   blocks: readonly RunBlock[],
-  fontSize: (pos: number) => number = () => Number.NaN,
+  strutReach: (pos: number) => number = () => Number.NaN,
 ): Map<number, ModelBlock | null> {
   const top = topBlocks(doc);
   const pairs = pairRuns(
@@ -64,7 +65,7 @@ export function modelsFor(
       ? blockModel(text.text, rb.runs, { drawn: headingIdTail(text), breaks, softs })
       : null;
     const placed: ModelBlock | null =
-      model && (!before || reachable(before, model, () => fontSize(pos))) ? model : null;
+      model && (!before || reachable(before, model, () => strutReach(pos))) ? model : null;
     out.set(rb.ordinal, placed);
     if (placed) before = placed;
   }
@@ -77,13 +78,13 @@ export function modelsFor(
  * above the first one's end). Blocks stack in flow and a spacer never goes
  * below zero, so a line above, or too little below, the line before cannot be
  * reached: such a block is left to the page's drawing rather than ending the
- * mode. "Too little" is less than the largest of the two lines' sizes and the
- * block's own font size (its strut): a line box at line-height 0.5 reaches
- * about 0.64 of its size above its baseline for common faces, and under one
- * size for any face whose ascent less descent is at most 1.5. A block that
+ * mode. "Too little" is less than the largest of the two lines' sizes, or less
+ * than the block's own strut needs (`reach`, measured from its face by
+ * `strutReach` in apply-layout.ts: about 0.6 of the editor's font size for
+ * common faces, so 10 pt type on 12 pt leading stays placed). A block that
  * passes and still cannot be reached ends the mode, as before.
  */
-export function reachable(before: ModelBlock, next: ModelBlock, fontSize: () => number): boolean {
+export function reachable(before: ModelBlock, next: ModelBlock, reach: () => number): boolean {
   const last = before.lines[before.lines.length - 1];
   const first = next.lines[0];
   if (first.page !== last.page) return first.page > last.page;
@@ -91,7 +92,7 @@ export function reachable(before: ModelBlock, next: ModelBlock, fontSize: () => 
   const gap = first.baseline - last.baseline;
   if (gap < Math.max(size(before, last), size(next, first))) return false;
   // Read only when the lines alone allow it: it is a style read per block.
-  const own = fontSize();
+  const own = reach();
   return !(Number.isFinite(own) && own > 0 && gap < own);
 }
 
