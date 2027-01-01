@@ -196,11 +196,31 @@ describe("a measured block's flow rules", () => {
   it("take a block's main run as the one with most characters", async () => {
     const { mainRun } = await import("../../../src/client/editor/pmd-page-edit/page-sheet");
     const w = (from: number, to: number, run: number) => ({ from, to, run });
+    const plain = { face: 0, size: 10, features: [] as [string, number][] };
+    const bold = { ...plain, face: 1 };
     // A short bold lead-in, then the plain rest: the plain run, not the first.
     expect(
-      mainRun({ lines: [{ words: [w(0, 4, 0), w(5, 12, 1)] }, { words: [w(13, 20, 1)] }] }),
+      mainRun({
+        runs: [bold, plain],
+        lines: [{ words: [w(0, 4, 0), w(5, 12, 1)] }, { words: [w(13, 20, 1)] }],
+      }),
     ).toBe(1);
-    expect(mainRun({ lines: [{ words: [w(0, 3, 0), w(4, 7, 1)] }] })).toBe(0);
-    expect(mainRun({ lines: [] })).toBe(0);
+    expect(mainRun({ runs: [bold, plain], lines: [{ words: [w(0, 3, 0), w(4, 7, 1)] }] })).toBe(0);
+    // One run per line, as real models are: a long bold first line against
+    // four plain lines, each its own run, gives the plain face's first run
+    // (PR 3025 review 2, finding 1).
+    expect(
+      mainRun({
+        runs: [bold, plain, plain, plain, plain],
+        lines: [
+          { words: [w(0, 60, 0)] },
+          { words: [w(60, 110, 1)] },
+          { words: [w(110, 160, 2)] },
+          { words: [w(160, 210, 3)] },
+          { words: [w(210, 260, 4)] },
+        ],
+      }),
+    ).toBe(1);
+    expect(mainRun({ runs: [], lines: [] })).toBe(0);
   });
 });

@@ -345,10 +345,21 @@ function freeSpec(
   const classes =
     column === null || !node.isTextblock
       ? [PE_FREE]
-      : node.content.size > 0 && sameKind
+      : takesFace(node, sameKind)
         ? [PE_FREE, columnClass(column), textClass(column)]
         : [PE_FREE, columnClass(column)];
   return { type: "node", from: pos, to: pos + node.nodeSize, classes, kind: "block" };
+}
+
+/**
+ * Whether a free textblock takes the drawn block's face and pitch (`-t`): a
+ * paragraph with text, of the drawn block's kind. Not a heading: the face's
+ * glyphs are already bold, and `-t` lets the browser synthesize (so a bold
+ * mark shows in a paragraph), which would fake the heading's weight on top
+ * (PR 3025 review 2, finding 2).
+ */
+function takesFace(node: PmNode, sameKind: boolean): boolean {
+  return sameKind && node.type.name === "paragraph" && node.content.size > 0;
 }
 
 /** A once-paired block's specs while it flows (none if its node or model is gone). */
