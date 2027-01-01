@@ -424,15 +424,15 @@ export function enterAtTail(state: EditorState, blocks: readonly KeyBlock[]): Tr
   // finding 1).
   const $b = state.doc.resolve(b.pos);
   const item = $b.depth > 0 ? $b.parent : null;
-  if (item && ITEMS.has(item.type.name)) {
-    tr.split(after, 1, [{ type: item.type }]);
+  if (item?.type.name === "listItem") {
+    // A checkbox item's new item is an unticked one (`ListItemCheckbox`'s
+    // Enter; PR 3027 review 18, finding 1).
+    const attrs = item.attrs.checked == null ? undefined : { checked: false };
+    tr.split(after, 1, [{ type: item.type, attrs }]);
     return tr.setSelection(TextSelection.near(tr.doc.resolve(after + 3))).scrollIntoView(); // selection-ok: a collapsed caret, after the user's Enter
   }
   return tr.setSelection(TextSelection.create(tr.doc, after + 1)).scrollIntoView(); // selection-ok: a collapsed caret, after the user's Enter
 }
-
-/** The list items a heading's Enter splits, as `splitListItem` does. */
-const ITEMS = new Set(["listItem", "taskItem"]);
 
 /** The end of a model's last drawn word (its drawn end when it has none). */
 function lastWordEnd(model: ModelBlock): number {

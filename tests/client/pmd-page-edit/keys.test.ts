@@ -383,5 +383,15 @@ describe("what the reader cannot see", () => {
     expect(list?.child(1).child(0).content.size).toBe(0);
     expect(list?.child(1).child(1).textContent).toBe("more");
     expect(tr?.selection.$head.parent).toBe(list?.child(1).child(0));
+    // In a checkbox item, the new item is an unticked one, as the editor's
+    // Enter makes it (PR 3027 review 18, finding 1).
+    const ticked = full.node("doc", null, [
+      full.node("bulletList", null, [full.node("listItem", { checked: true }, [heading, more])]),
+    ]);
+    const st2 = EditorState.create({ doc: ticked, selection: TextSelection.create(ticked, 5) });
+    const items = enterAtTail(st2, [{ pos: 2, model: tailed }])?.doc.child(0);
+    expect(items?.child(0).attrs.checked).toBe(true);
+    expect(items?.child(1).attrs.checked).toBe(false);
+    expect(list?.child(1).attrs.checked).toBeNull();
   });
 });

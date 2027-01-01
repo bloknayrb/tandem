@@ -58,11 +58,15 @@ function holdsContainer(doc: PmNode, from: number, to: number): boolean {
 
 function crossesBlocks(step: ReplaceStep, doc: PmNode): boolean {
   const { slice } = step;
-  if (slice.openStart > 0 || slice.openEnd > 0) return true;
+  // An open slice of one textblock's inline content (a word pasted, an input
+  // method's or autocorrect's change read back from the page) changes no
+  // leaf when it lands in one textblock (PR 3027 review 18, finding 2).
+  if ((slice.openStart > 0 || slice.openEnd > 0) && !inlineSlice(slice)) return true;
   let block = false;
-  slice.content.forEach((n) => {
-    if (n.isBlock) block = true;
-  });
+  if (slice.openStart === 0)
+    slice.content.forEach((n) => {
+      if (n.isBlock) block = true;
+    });
   if (block) return true;
   const $from = at(doc, step.from);
   const $to = at(doc, step.to);
@@ -70,6 +74,20 @@ function crossesBlocks(step: ReplaceStep, doc: PmNode): boolean {
   // items, as Shift+Down then Delete, or deleting a node-selected item.
   if (!$from || !$to || !$from.parent.isTextblock || !$to.parent.isTextblock) return true;
   return !$from.sameParent($to);
+}
+
+/** Whether `slice` is only inline content, opened down through single nodes to one textblock. */
+function inlineSlice(slice: ReplaceStep["slice"]): boolean {
+  if (slice.openStart !== slice.openEnd) return false;
+  let frag = slice.content;
+  for (let d = 0; d < slice.openStart; d++) {
+    if (frag.childCount !== 1) return false;
+    const n = frag.child(0);
+    if (d === slice.openStart - 1) return n.isTextblock;
+    if (n.isTextblock) return false;
+    frag = n.content;
+  }
+  return true;
 }
 
 /** The kinds of step that can change the leaves, by what the step is. */

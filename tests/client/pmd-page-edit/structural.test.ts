@@ -4,8 +4,9 @@
  * typing pause (typing in a leaf, anything outside lists and quotes).
  */
 import { Editor } from "@tiptap/core";
-import { DOMParser } from "@tiptap/pm/model";
+import { DOMParser, Fragment, Slice } from "@tiptap/pm/model";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
+import { ReplaceStep } from "@tiptap/pm/transform";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensions";
 import { isStructural, syncStructural } from "../../../src/client/editor/pmd-page-edit/structural";
@@ -168,6 +169,18 @@ describe("not a structural edit", () => {
     const j = setup("<p>one</p><p>two</p>", "two");
     expect(j.e.commands.joinBackward()).toBe(true);
     expect(judged(j.trs)).toBe(false);
+  });
+
+  it("is not an open slice of inline content landing in one item's text (PR 3027 review 18, finding 2)", () => {
+    const { e } = setup(LIST, "one");
+    const { schema } = e;
+    const para = (t: string) => schema.node("paragraph", null, [schema.text(t)]);
+    const at = e.state.selection.head;
+    const word = new Slice(Fragment.from(para("word")), 1, 1);
+    expect(isStructural(e.state.tr.step(new ReplaceStep(at, at + 1, word)))).toBe(false);
+    // Two paragraphs' worth is structural: it adds a leaf.
+    const two = new Slice(Fragment.from([para("a"), para("b")]), 1, 1);
+    expect(isStructural(e.state.tr.step(new ReplaceStep(at, at + 1, two)))).toBe(true);
   });
 
   it("is a transaction that changes nothing", () => {
