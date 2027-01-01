@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Edit the source of a Portable Markdown (`.pmd`) file.** `Ctrl+Shift+E` and the `</>` button now work in a `.pmd`, so you can add a box, a page break, or a form field by typing it. You see the file's text, not its styles or pictures. Your changes go into the document when you leave the source, and into the file when you save. If something you typed would leave the file with no pages, a line below the text says what it is and takes you there.
+- **Discard changes** in the source view drops what you typed there and shows the document's text again.
+
+### Fixed
+
+- **Undo no longer brings back parts of the old text after a document's whole content was replaced.** After you edited the source, restored a version, or reloaded the file, Undo could put a paragraph you had deleted before that beside the new text. Undo now starts fresh there.
+
 ## [1.6.2] - 2027-01-02
 
 ### What's New
@@ -21,8 +30,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Edit the source of a Portable Markdown (`.pmd`) file.** `Ctrl+Shift+E` and the `</>` button now work in a `.pmd`, so you can add a box, a page break, or a form field by typing it. You see the file's text, not its styles or pictures. Your changes go into the document when you leave the source, and into the file when you save. If something you typed would leave the file with no pages, a line below the text says what it is and takes you there.
-- **Discard changes** in the source view drops what you typed there and shows the document's text again.
 - **A scale at the document's edge in the Console theme.** It stands for the whole document: the light part is what is on screen and can be dragged, the small blocks are open comments, the numbers are the sections of the outline, and the bar across it is your cursor. In a narrower window it goes without the numbers, so the text keeps its width. To have the plain scrollbar back, turn off **Use the slim scrollbar** in Settings.
 - **Tabs on the side of a comment card in the Console theme** say when a comment is held, waiting, not saved, or edited, and how many replies it has. A shortened card now says how many replies it has too.
 - **The chat in the Console theme has a header that names who answers**: the app, Tandem's own AI, or your local model.
@@ -60,7 +67,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A tap on the right end of a tab switches to it.** When its × wasn't showing yet, that tap closed the file. While you use a finger, every tab now shows its ×.
 - **The fold arrow of a large heading is no longer cut off** where the text starts near the window's edge. It is a little smaller.
 - **Escape cancels a tab you are dragging, and only that.** Letting go of the mouse afterward used to switch to the tab.
-- **Undo no longer brings back parts of the old text after a document's whole content was replaced.** After you edited the source, restored a version, or reloaded the file, Undo could put a paragraph you had deleted before that beside the new text. Undo now starts fresh there.
 - **Restoring a kept copy of your unsaved edits to a `.pmd` brings its boxes and form fields back.** They came back as plain text, such as `::: note`, and the next save put backslashes in front of them, so the file lost the box or the field. Copies kept by earlier versions come back whole now too. In one of those, text you typed that only looks like a box or a field becomes one, because that copy doesn't say which it was.
 - **The text of a `.pmd` shows a form answer another program changed.** With the file open, the Pages tab had the new answer and the text kept the old one until the window took focus or the file was opened again.
 - **Restoring a version of a `.pmd` says what is left to do.** The message said only "Restored." It now says to press Save to put the text into the file, and whether form answers come back with it.
