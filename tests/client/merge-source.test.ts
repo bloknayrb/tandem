@@ -54,25 +54,25 @@ describe("mergeSource", () => {
       `${BASE}\nTheirs.\n`,
     ],
   ])("keeps both sides: %s", (_name, mine, theirs, text) => {
-    expect(mergeSource(BASE, mine, theirs)).toEqual({ text, clashes: [], reshapes: false });
+    expect(mergeSource(BASE, mine, theirs)).toEqual({
+      mine: text,
+      theirs: text,
+      clashes: [],
+      reshapes: false,
+    });
     // Either way around, but for the order of two insertions at one place.
     if (!text.includes("Mine.\n\nTheirs.")) {
-      expect(mergeSource(BASE, theirs, mine).text).toBe(text);
+      expect(mergeSource(BASE, theirs, mine).mine).toBe(text);
     }
   });
 
-  it("lists a line both sides changed, and takes the preferred side's", () => {
+  it("lists a line both sides changed, and gives the text either way", () => {
     const mine = "# Title\n\nOne, mine.\n\nTwo.\n\nThree.\n";
     const theirs = "# Title\n\nOne, theirs.\n\nTwo.\n\nThree, theirs.\n";
-    const clashes = [{ mine: "One, mine.", theirs: "One, theirs." }];
     expect(mergeSource(BASE, mine, theirs)).toEqual({
-      text: "# Title\n\nOne, mine.\n\nTwo.\n\nThree, theirs.\n",
-      clashes,
-      reshapes: false,
-    });
-    expect(mergeSource(BASE, mine, theirs, "theirs")).toEqual({
-      text: theirs,
-      clashes,
+      mine: "# Title\n\nOne, mine.\n\nTwo.\n\nThree, theirs.\n",
+      theirs,
+      clashes: [{ mine: "One, mine.", theirs: "One, theirs." }],
       reshapes: false,
     });
   });
@@ -97,6 +97,8 @@ describe("mergeSource", () => {
     ["a fence in a list", "- ~~~js"],
     ["a formula block", "$$"],
     ["a comment's start", "text <!-- x"],
+    ["a comment's end", "x --> text"],
+    ["a comment's end as browsers also read it", "x --!> text"],
     ["HTML", "> <div>"],
     ["a front matter fence", "---"],
     ["a container", "::: note"],
@@ -110,8 +112,8 @@ describe("mergeSource", () => {
   });
 
   it("merges an emptied document", () => {
-    expect(mergeSource(BASE, "", BASE).text).toBe("");
-    expect(mergeSource("", "Mine.\n", "").text).toBe("Mine.\n");
+    expect(mergeSource(BASE, "", BASE).mine).toBe("");
+    expect(mergeSource("", "Mine.\n", "").mine).toBe("Mine.\n");
     expect(mergeSource(BASE, "", BASE.replace("Two.", "Two!")).clashes).toHaveLength(1);
   });
 
@@ -139,7 +141,7 @@ describe("mergeSource", () => {
       const theirs = edit(base, "t");
       const [b, m, t] = [base, mine, theirs].map((lines) => `${lines.join("\n")}\n`);
       const merged = mergeSource(b, m, t);
-      const seen = [merged.text, ...merged.clashes.flatMap((c) => [c.mine, c.theirs])].join("\n");
+      const seen = [merged.mine, ...merged.clashes.flatMap((c) => [c.mine, c.theirs])].join("\n");
       for (const line of [...mine, ...theirs]) {
         if (/^[mt]/.test(line))
           expect(seen.split("\n"), JSON.stringify({ b, m, t })).toContain(line);
@@ -147,12 +149,12 @@ describe("mergeSource", () => {
       // A line both sides kept is there, as often as in the base.
       if (merged.clashes.length === 0) {
         expect(mergeSource(b, t, m).clashes).toEqual([]);
-        expect(merged.text.split("\n").filter((line) => /^[mt]/.test(line))).toHaveLength(
+        expect(merged.mine.split("\n").filter((line) => /^[mt]/.test(line))).toHaveLength(
           [...mine, ...theirs].filter((line) => /^[mt]/.test(line)).length,
         );
       }
-      expect(mergeSource(b, m, b).text.trimEnd()).toBe(m.trimEnd());
-      expect(mergeSource(b, m, m).text.trimEnd()).toBe(m.trimEnd());
+      expect(mergeSource(b, m, b).mine.trimEnd()).toBe(m.trimEnd());
+      expect(mergeSource(b, m, m).mine.trimEnd()).toBe(m.trimEnd());
     }
   });
 });

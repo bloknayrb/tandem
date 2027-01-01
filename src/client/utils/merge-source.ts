@@ -14,8 +14,10 @@ export interface Clash {
 }
 
 export interface SourceMerge {
-  text: string;
-  /** Where both sides changed the same lines; `text` holds the preferred side's there. */
+  /** With my lines where the two clash, and with theirs. The same text where they don't. */
+  mine: string;
+  theirs: string;
+  /** Where both sides changed the same lines. */
   clashes: Clash[];
   /**
    * Whether a side changed a line that decides how the lines after it read: a
@@ -32,8 +34,8 @@ interface Hunk {
   lines: string[];
 }
 
-/** Past this, the two texts count as different throughout. */
-const DIFF_TIMEOUT_MS = 2000;
+/** Past this, the two texts count as different throughout. The window waits for two of them. */
+const DIFF_TIMEOUT_MS = 1000;
 
 const splitLines = (text: string): string[] => {
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
@@ -42,6 +44,8 @@ const splitLines = (text: string): string[] => {
   if (lines.at(-1) === "") lines.pop();
   return lines;
 };
+
+const joinLines = (lines: string[]): string => (lines.length === 0 ? "" : `${lines.join("\n")}\n`);
 
 const sameLines = (a: string[], b: string[]): boolean =>
   a.length === b.length && a.every((line, i) => line === b[i]);
@@ -109,7 +113,7 @@ function sideText(base: string[], hunks: Hunk[], start: number, end: number): st
 
 /** A line that opens or closes something, past any quote marks, indent, or list marker. */
 const DELIMITER =
-  /```|~~~|\$\$|<!--|-->|^[\s>]*(?:(?:[-*+]|\d+[.)])\s+)*(?:<|:::|(?:-{3,}|\+{3,}|\.{3,})\s*$)/;
+  /```|~~~|\$\$|<!--|--!?>|^[\s>]*(?:(?:[-*+]|\d+[.)])\s+)*(?:<|:::|(?:-{3,}|\+{3,}|\.{3,})\s*$)/;
 
 function changesDelimiter(base: string[], hunks: Hunk[]): boolean {
   return hunks.some((hunk) => {
@@ -154,37 +158,37 @@ function agreed(group: Group, mine: string[], theirs: string[]): string[] | null
 /**
  * `mine` and `theirs`, both made from `base`, as one text. A change both sides
  * made alike goes in once. Where they changed the same lines differently, the
- * text takes `prefer`'s and the place is listed.
+ * place is listed, and the text comes both ways.
  */
-export function mergeSource(
-  base: string,
-  mine: string,
-  theirs: string,
-  prefer: "mine" | "theirs" = "mine",
-): SourceMerge {
+export function mergeSource(base: string, mine: string, theirs: string): SourceMerge {
   const baseLines = splitLines(base);
   const left = hunksOf(baseLines, splitLines(mine));
   const right = hunksOf(baseLines, splitLines(theirs));
   const bothChanged = left.length > 0 && right.length > 0;
   const reshapes = bothChanged && [left, right].some((side) => changesDelimiter(baseLines, side));
 
-  const out: string[] = [];
+  const out: Record<"mine" | "theirs", string[]> = { mine: [], theirs: [] };
   const clashes: Clash[] = [];
   let at = 0;
+  const put = (lines: string[], other = lines): void => {
+    out.mine.push(...lines);
+    out.theirs.push(...other);
+  };
   while (left.length > 0 || right.length > 0) {
     const group = nextGroup(left, right);
-    out.push(...baseLines.slice(at, group.start));
+    put(baseLines.slice(at, group.start));
     at = group.end;
-    const here = {
-      mine: sideText(baseLines, group.mine, group.start, group.end),
-      theirs: sideText(baseLines, group.theirs, group.start, group.end),
-    };
-    const text = agreed(group, here.mine, here.theirs);
-    if (!text) clashes.push({ mine: here.mine.join("\n"), theirs: here.theirs.join("\n") });
-    out.push(...(text ?? here[prefer]));
+    const here = sideText(baseLines, group.mine, group.start, group.end);
+    const there = sideText(baseLines, group.theirs, group.start, group.end);
+    const text = agreed(group, here, there);
+    if (text) put(text);
+    else {
+      put(here, there);
+      clashes.push({ mine: here.join("\n"), theirs: there.join("\n") });
+    }
   }
-  out.push(...baseLines.slice(at));
-  return { text: out.length === 0 ? "" : `${out.join("\n")}\n`, clashes, reshapes };
+  put(baseLines.slice(at));
+  return { mine: joinLines(out.mine), theirs: joinLines(out.theirs), clashes, reshapes };
 }
 
 /** The change that comes first; at one place, an insertion goes in before what follows it. */

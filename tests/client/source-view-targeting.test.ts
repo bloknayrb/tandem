@@ -412,6 +412,44 @@ describe("SourceView exact-document commands", () => {
     expect(onExit).toHaveBeenCalledWith("draft-doc");
   });
 
+  it("opened again while its text is being applied, goes on from what was applied", async () => {
+    const { response, answer } = pending();
+    const first = mount(draftOf("* one\n"), response);
+    const saving = first.commands.current!.save("save");
+    await vi.waitFor(() => expect(first.fetchMock).toHaveBeenCalledTimes(1));
+    first.unmount();
+
+    const { commands, box, fetchMock, sent, onExit } = mount(draftOf("* one\n"), appliedAs("x\n"));
+    const textarea = await box();
+    await vi.waitFor(() => expect(textarea.readOnly).toBe(true));
+    answer(appliedAs("- one\n"));
+    await saving;
+    await vi.waitFor(() => expect(textarea.readOnly).toBe(false));
+    expect(textarea.value).toBe("- one\n");
+
+    await fireEvent.input(textarea, { target: { value: "- one\n\ntwo\n" } });
+    await commands.current!.exit();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(sent(0).revision).toBe(source("- one\n").revision);
+    expect(onExit).toHaveBeenCalledWith("draft-doc");
+  });
+
+  it("opened again while its text is being applied, applies it itself if that fails", async () => {
+    const { response, answer } = pending();
+    const first = mount(draftOf(MINE), response);
+    const saving = first.commands.current!.save("save");
+    await vi.waitFor(() => expect(first.fetchMock).toHaveBeenCalledTimes(1));
+    first.unmount();
+
+    const { commands, fetchMock, sent, onExit } = mount(draftOf(MINE), appliedAs(MINE));
+    const exiting = commands.current!.exit();
+    expect(fetchMock).not.toHaveBeenCalled();
+    answer(new Response("unavailable", { status: 503 }));
+    await Promise.all([saving, exiting]);
+    expect(sent(0).markdown).toBe(MINE);
+    expect(onExit).toHaveBeenCalledWith("draft-doc");
+  });
+
   it("shows the text as Tandem writes it, with the caret beside the same words", async () => {
     const { commands, box } = mount(draftOf("* one\n\n\ntwo\n"), appliedAs("- one\n\ntwo\n"));
     const textarea = await box();
@@ -482,6 +520,52 @@ describe("SourceView exact-document commands", () => {
 
       await fireEvent.click(button);
       expect(textarea.value).toBe(typed(BOTH));
+    });
+
+    it("takes the document's text where the user typed too, and gives theirs back", async () => {
+      const { commands, box, findByTestId } = mount(draftOf(MINE), changedTo(CLASH));
+      await commands.current!.exit();
+      const textarea = await box();
+      const typed = BOTH.replace("One, mine.", "One, mine and more.");
+      await fireEvent.input(textarea, { target: { value: typed } });
+
+      const button = await findByTestId("source-view-switch-side-btn");
+      await fireEvent.click(button);
+      expect(textarea.value).toBe(CLASH);
+      await fireEvent.click(button);
+      expect(textarea.value).toBe(typed);
+    });
+
+    it("leaving during a save that ends in a question shows the question", async () => {
+      const { response, answer } = pending();
+      const { commands, onExit, fetchMock, findByTestId } = mount(draftOf(MINE), response);
+      const saving = commands.current!.save("save");
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      const exiting = commands.current!.exit();
+      answer(changedTo(CLASH));
+      await Promise.all([saving, exiting]);
+      await findByTestId("source-view-review");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(onExit).not.toHaveBeenCalled();
+    });
+
+    it("keeps the question while the box matches the document, and drops it on leaving", async () => {
+      const { commands, onExit, onDraftChange, fetchMock, box, queryByTestId } = mount(
+        draftOf(MINE),
+        changedTo(CLASH),
+      );
+      await commands.current!.exit();
+      await fireEvent.input(await box(), { target: { value: CLASH } });
+      expect(onDraftChange).toHaveBeenLastCalledWith(
+        "draft-doc",
+        expect.objectContaining({ text: CLASH, review: expect.anything() }),
+      );
+      await commands.current!.save("save");
+      expect(queryByTestId("source-view-review")).toBeNull();
+      expect(onDraftChange).toHaveBeenLastCalledWith("draft-doc", null);
+      await commands.current!.exit();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(onExit).toHaveBeenCalledWith("draft-doc");
     });
 
     it("shows a merge that may read differently, rather than apply it unseen", async () => {

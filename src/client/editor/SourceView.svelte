@@ -7,7 +7,9 @@ import LiveRegion from "../components/LiveRegion.svelte";
 import { moveCaret } from "../utils/merge-source.js";
 import { type SyncState, waitForSync } from "../utils/wait-for-sync.js";
 import {
+  appliedMeanwhile,
   applySource,
+  isApplying,
   loadSource,
   type SourceDraft,
   SourceError,
@@ -153,7 +155,10 @@ const annotationWarning = $derived(
 $effect(() => {
   untrack(() => {
     if (base === null) void load(sourceDocumentId);
-    else settleInitialization(true);
+    else {
+      if (isApplying(sourceDocumentId)) committing = awaitEarlierApply();
+      settleInitialization(true);
+    }
   });
   return () => {
     gone = true;
@@ -181,6 +186,25 @@ async function load(id: string): Promise<void> {
 }
 
 /**
+ * This document was left and opened again while its text was being applied, so
+ * this view has the same draft. Hold it until the answer, as the view that sent
+ * it would, or the next apply would meet the user's own text as someone else's.
+ * Whatever is left unapplied is then this view's to apply.
+ */
+async function awaitEarlierApply(): Promise<CommitOutcome> {
+  lockedMarkdown = currentMarkdown;
+  saving = true;
+  try {
+    const source = await appliedMeanwhile(sourceDocumentId);
+    if (source && !gone) await showApplied(source);
+    return "applied";
+  } finally {
+    saving = false;
+    lockedMarkdown = null;
+  }
+}
+
+/**
  * Persist the edited markdown back into the document (replaces its content).
  * `"failed"`: an inline error says why. `"review"`: the document changed
  * meanwhile, and the box now holds a merge for the user to look at. Either way
@@ -199,13 +223,7 @@ async function sendMarkdown(): Promise<CommitOutcome> {
   saving = true;
   errorMessage = null;
   try {
-    // An edit of this window's that arrived after the text went in would be lost.
-    if (!(await waitForSync(provider))) {
-      throw new SourceError(
-        "Some of your earlier edits haven't reached Tandem's server yet. Nothing was applied. Try again in a moment.",
-      );
-    }
-    const result = await applySource(sourceDocumentId, draft, () => gone);
+    const result = await applySource(sourceDocumentId, draft, provider, () => gone);
     if (result.kind === "applied") {
       onDraftChange(sourceDocumentId, null, draft.text);
       if (result.merged) onMerged(sourceDocumentId);
@@ -278,13 +296,28 @@ function handleInput(e: Event): void {
   }
   // `bind:value` may run after this handler.
   currentMarkdown = target.value;
-  onDraftChange(sourceDocumentId, dirty ? currentDraft() : null);
+  // A merge under review is kept even when the box happens to match the document.
+  onDraftChange(sourceDocumentId, dirty || review ? currentDraft() : null);
+}
+
+/**
+ * Apply what the box holds, if the document doesn't hold it already. An apply
+ * under way goes first, and if it ends in a question, that is the answer: what
+ * it put in the box is for the user to see before it is sent.
+ */
+async function settleText(): Promise<CommitOutcome> {
+  const running = saving ? await committing : null;
+  if (running && running !== "applied") return running;
+  if (dirty) return commit();
+  if (review) {
+    review = undefined;
+    onDraftChange(sourceDocumentId, null);
+  }
+  return "applied";
 }
 
 async function handleExit(): Promise<void> {
-  // A save may be applying the text already.
-  if (saving) await committing;
-  const outcome = dirty ? await commit() : "applied";
+  const outcome = await settleText();
   if (gone) return;
   if (outcome === "applied") onExit(sourceDocumentId);
   // The question about the file is asked above the editor, not here.
@@ -293,11 +326,11 @@ async function handleExit(): Promise<void> {
 }
 
 async function saveWithIntent(intent: "save" | "save-as"): Promise<boolean> {
-  if (saveCommandInFlight || saving) return false;
+  if (saveCommandInFlight) return false;
   saveCommandInFlight = true;
   try {
-    if (!(await initialization) || saving) return false;
-    if (dirty && (await commit()) !== "applied") return false;
+    if (!(await initialization)) return false;
+    if ((await settleText()) !== "applied") return false;
     try {
       return await onSave(sourceDocumentId, intent, ydoc);
     } catch (err) {

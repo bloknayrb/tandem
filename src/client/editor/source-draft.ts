@@ -2,6 +2,7 @@ import { API_DOCUMENT_RAW, API_DOCUMENT_RELOAD } from "../../shared/api-paths.js
 import { DOCUMENT_CHANGED, type MarkdownSource } from "../../shared/markdown-source.js";
 import { API_BASE } from "../utils/fileUpload.js";
 import { type Clash, mergeSource } from "../utils/merge-source.js";
+import { type SyncState, waitForSync } from "../utils/wait-for-sync.js";
 
 /**
  * What a source view asks the server, and how its edits meet a document that
@@ -22,7 +23,7 @@ export interface SourceReview {
   clashes: Clash[];
   /** Whose text the box has in those places. */
   prefer: "mine" | "theirs";
-  /** The whole text either way, as it was before the user went on typing. */
+  /** The whole text either way, each as the box last had it. */
   merged: { mine: string; theirs: string };
 }
 
@@ -81,6 +82,17 @@ export async function loadSource(documentId: string): Promise<MarkdownSource> {
   return source;
 }
 
+/** Applies not answered yet, by document: a view opened meanwhile holds the same draft. */
+const applying = new Map<string, Promise<Applied>>();
+
+/** What an earlier view of this document, closed since, is still applying: `null` if it came to nothing. */
+export async function appliedMeanwhile(documentId: string): Promise<MarkdownSource | null> {
+  const result = await applying.get(documentId)?.catch(() => null);
+  return result?.kind === "applied" ? result.source : null;
+}
+
+export const isApplying = (documentId: string): boolean => applying.has(documentId);
+
 /**
  * Put a draft into the document. When the document has changed since the draft's
  * base, the server refuses and says how it reads now; the two are merged and
@@ -91,8 +103,30 @@ export async function loadSource(documentId: string): Promise<MarkdownSource> {
 export async function applySource(
   documentId: string,
   draft: SourceDraft,
+  provider: SyncState,
   isGone: () => boolean,
 ): Promise<Applied> {
+  const answer = send(documentId, draft, provider, isGone);
+  applying.set(documentId, answer);
+  try {
+    return await answer;
+  } finally {
+    if (applying.get(documentId) === answer) applying.delete(documentId);
+  }
+}
+
+async function send(
+  documentId: string,
+  draft: SourceDraft,
+  provider: SyncState,
+  isGone: () => boolean,
+): Promise<Applied> {
+  // An edit of this window's that arrived after the text went in would be lost.
+  if (!(await waitForSync(provider))) {
+    throw new SourceError(
+      "Some of your earlier edits haven't reached Tandem's server yet. Nothing was applied. Try again in a moment.",
+    );
+  }
   let { text, base } = draft;
   for (let attempt = 0; attempt < MAX_TRIES; attempt++) {
     const res = await askServer(API_DOCUMENT_RELOAD, {
@@ -107,17 +141,12 @@ export async function applySource(
     if (res.ok || !source || body.error !== DOCUMENT_CHANGED) throw refusal(res, body);
     if (isGone()) return { kind: "gone" };
 
-    const mine = mergeSource(base.markdown, text, source.markdown);
-    if (mine.clashes.length > 0 || mine.reshapes) {
-      const theirs = mergeSource(base.markdown, text, source.markdown, "theirs");
-      const review: SourceReview = {
-        clashes: mine.clashes,
-        prefer: "mine",
-        merged: { mine: mine.text, theirs: theirs.text },
-      };
-      return { kind: "review", draft: { text: mine.text, base: source, review } };
+    const { mine, theirs, clashes, reshapes } = mergeSource(base.markdown, text, source.markdown);
+    if (clashes.length > 0 || reshapes) {
+      const review: SourceReview = { clashes, prefer: "mine", merged: { mine, theirs } };
+      return { kind: "review", draft: { text: mine, base: source, review } };
     }
-    text = mine.text;
+    text = mine;
     base = source;
   }
   throw new SourceError(
@@ -125,11 +154,17 @@ export async function applySource(
   );
 }
 
-/** The draft with the other side's text in the clashing places, and all typed since kept. */
+/**
+ * The draft with the other side's text in the clashing places. What was typed
+ * elsewhere since goes along; what was typed in those places stays with the side
+ * it was typed on, and is there again on switching back.
+ */
 export function switchSide(draft: SourceDraft, review: SourceReview): SourceDraft {
   const prefer = review.prefer === "mine" ? "theirs" : "mine";
   const before = review.merged[review.prefer];
   const after = review.merged[prefer];
-  const text = draft.text === before ? after : mergeSource(before, draft.text, after).text;
-  return { ...draft, text, review: { ...review, prefer } };
+  const text = draft.text === before ? after : mergeSource(before, draft.text, after).theirs;
+  const merged =
+    prefer === "mine" ? { mine: text, theirs: draft.text } : { mine: draft.text, theirs: text };
+  return { ...draft, text, review: { ...review, prefer, merged } };
 }

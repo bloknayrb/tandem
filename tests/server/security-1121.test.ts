@@ -72,10 +72,19 @@ import { handleResolveExternalConflict } from "../../src/server/mcp/routes/exter
 // Helpers
 // ---------------------------------------------------------------------------
 
-function mockRes(): Response & { _status: number; _json: unknown } {
+function mockRes(): Response & {
+  _status: number;
+  _json: unknown;
+  _headers: Record<string, string>;
+} {
   const res = {
     _status: 200,
     _json: undefined as unknown,
+    _headers: {} as Record<string, string>,
+    setHeader(name: string, value: string) {
+      this._headers[name] = value;
+      return this;
+    },
     status(code: number) {
       this._status = code;
       return this;
@@ -85,7 +94,7 @@ function mockRes(): Response & { _status: number; _json: unknown } {
       return this;
     },
   };
-  return res as unknown as Response & { _status: number; _json: unknown };
+  return res as unknown as ReturnType<typeof mockRes>;
 }
 
 const loopbackReq = (extra: Partial<Request> = {}): Request =>
@@ -245,6 +254,7 @@ describe("POST /api/document/reload — origin gate (#1121 F6)", () => {
     );
     expect(res._status).toBe(409);
     expect(res._json).toMatchObject({ error: "DOCUMENT_CHANGED", ...now });
+    expect(res._headers["Content-Type"]).toContain("application/json");
   });
 
   it("rejects a non-allowlisted Origin before reloading", async () => {

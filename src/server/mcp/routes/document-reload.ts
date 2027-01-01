@@ -75,7 +75,11 @@ export async function handleReloadFromMarkdown(req: Request, res: Response): Pro
     res.json({ success: true, ...source });
   } catch (err: unknown) {
     if (err instanceof DocumentChangedError) {
-      res.status(409).json({ error: err.code, message: err.message, ...err.source });
+      // It carries the document's own text, which no browser may take for a page.
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.status(409);
+      res.json({ error: err.code, message: err.message, ...err.source });
       return;
     }
     sendApiError(res, err);
