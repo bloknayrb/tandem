@@ -66,8 +66,10 @@ export class PmdSaveRefusal extends Error {
     readonly code: "PMD_DISK_INVALID" | "PMD_SAVE_REFUSED" | "PARSE_BUSY",
     /** Flat offsets of the text the save could not write, when that is known. */
     readonly spot?: { from: number; to: number },
+    /** The error behind it, for the log only (which limit refused, say); never shown. */
+    options?: { cause: unknown },
   ) {
-    super(message);
+    super(message, options);
     this.name = "PmdSaveRefusal";
   }
 }
@@ -182,6 +184,9 @@ function workerFailure(err: unknown, doc: Y.Doc | undefined, edited: string): Er
     return new PmdSaveRefusal(
       `This file is too large or complex for Tandem to save into. ${EXPORT_HINT}`,
       "PMD_SAVE_REFUSED",
+      undefined,
+      // The log line prints the cause, whose `reason` names the limit (parse-time…).
+      { cause: err },
     );
   }
   return err instanceof Error ? err : new Error(String(err));

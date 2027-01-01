@@ -54,7 +54,7 @@ export interface PmdPageHits {
 }
 
 /** Why the pages are not shown: the file's own failure, its size, or the server. */
-export type PmdPagesRefusal = "cannot-lay-out" | "too-large" | "unavailable";
+export type PmdPagesRefusal = "cannot-lay-out" | "too-large" | "too-complex" | "unavailable";
 
 const KEY = /^[0-9a-f]{64}:[0-9a-f]{16}$/;
 
@@ -164,10 +164,16 @@ export function readHits(data: unknown): PmdPageHits | null {
   return ok ? { rows: rows as PmdPageHits["rows"], paths: paths as number[][] } : null;
 }
 
-function refusal(status: number): PmdPagesRefusal {
-  if (status === 413) return "too-large";
-  if (status === 422) return "cannot-lay-out";
-  return "unavailable";
+async function refusal(res: Response): Promise<PmdPagesRefusal> {
+  if (res.status === 413) return "too-large";
+  if (res.status !== 422) return "unavailable";
+  // The file's own refusal: one that ran out of time was too big, not broken.
+  try {
+    const body = (await res.json()) as { reason?: unknown } | null;
+    return body?.reason === "time" ? "too-complex" : "cannot-lay-out";
+  } catch {
+    return "cannot-lay-out";
+  }
 }
 
 /** The editor's state vector, as the live request sends it (base64url). */
@@ -215,7 +221,7 @@ export async function fetchPmdPages(
     const res = await fetch(
       `${API_BASE}${API_PMD_PAGES}?documentId=${encodeURIComponent(documentId)}${live}`,
     );
-    if (!res.ok) return { ok: false, refusal: refusal(res.status) };
+    if (!res.ok) return { ok: false, refusal: await refusal(res) };
     const data = (await res.json()) as { behind?: unknown };
     if (data?.behind === true) return { ok: true, behind: true };
     const pages = readPages(data);
@@ -343,5 +349,6 @@ export function pathPosition(
 export const REFUSAL_TEXT: Record<PmdPagesRefusal, string> = {
   "cannot-lay-out": "This file couldn't be laid out into pages.",
   "too-large": "This file is too large to lay out into pages.",
+  "too-complex": "This file is too large or complex to lay out into pages.",
   unavailable: "Pages aren't available right now. Try again in a moment.",
 };

@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Holding a finger on a word no longer puts the menu over the popup and the word.** The popup now goes above the word and the menu below it.
 - **A comment you have started writing stays when you scroll.** The popup used to close with your text in it once you had clicked away from the text box.
+- **A `.pmd` comment stays on its words after lines are added above it in another program.** The file keeps a comment's place as a line number, so after an outside edit added or removed lines above it, the comment landed on a different paragraph, with no word of warning. Now, when the paragraph at that line doesn't hold the quoted words and exactly one other place does, the comment goes there, and the next save that changes the file writes its new place into it. A comment you already have in the margin stays where it is until that save, then moves there too, so the margin and the file agree.
+- **The Pages view says a file is too large or complex when its layout runs out of time**, rather than that it couldn't be laid out, which read as a broken file. Once a file has run out of time twice, Tandem tries it again only after it changes or ten minutes have passed, not every time you come back to it. Each try held up the pages of your other `.pmd` files. A layout held up only because Tandem's page engine was slow to start is now tried again.
+- **Tandem's log names the limit that stopped a `.pmd` from saving**, such as the time it may take to read the file.
 
 ## [1.6.0] - 2026-12-31
 
