@@ -157,6 +157,8 @@ Right-clicking empty app chrome — rails, panel padding, the status bar — del
 
 The editor replaces the usual scrollbar with a slim pill in the right gutter. It fades in as your pointer approaches and flashes briefly whenever you scroll, so it stays out of the way while reading. Drag it to scrub through the document; it isn't a click-to-jump target, and it hides entirely when the document fits on screen. Turn it off in **Settings → Editor → Use the slim scrollbar** to get the system scrollbar back. A `.pmd`'s Pages view has one too, and when its pages are beside the text each side has its own.
 
+In the Console theme the pill is part of a scale that stands for the whole document: the light part is what is on screen, the small blocks are open comments, the numbers are your sections, and the bar across it is your cursor.
+
 ### Outline Panel (left)
 
 The left panel is the document outline: every heading in the active document, click to jump. A thin strip of tick marks beside it previews the document's shape even while the panel is collapsed. In a long document each tick stands for several headings, and the section you are reading is marked. The right panel's strip has a dot for each open comment, in document order, and a count when there are more than 12. Toggle it with `Alt+Shift+Left`. For a `.pmd` file the panel has a second tab, **Pages**: see [Pages of a `.pmd`](#pages-of-a-pmd).

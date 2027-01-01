@@ -158,6 +158,7 @@ import BannerStack from "./shell/BannerStack.svelte";
 import CollaborationControls from "./shell/CollaborationControls.svelte";
 import ConsoleFooter from "./shell/ConsoleFooter.svelte";
 import ConsoleReadout from "./shell/ConsoleReadout.svelte";
+import ConsoleScale from "./shell/ConsoleScale.svelte";
 import { createConsoleSounds } from "./shell/console-sound-events.svelte";
 import FormattingBar from "./shell/FormattingBar.svelte";
 import TitleBar from "./shell/TitleBar.svelte";
@@ -2312,15 +2313,14 @@ const tutorial = createTutorial(
     {/if}
     {/if}
     </div>
-    <!-- Siblings of the scroll container, never children, so they float over the
-         editor column without scrolling with it (mount-point note in `ScrollPill.svelte`).
-         The two bars decide for themselves whether they show. -->
+    <!-- Siblings of the scroller, so they don't scroll with it. The two bars decide if they show. -->
     <ScrollPill
       scrollEl={editorScrollEl}
       enabled={scrollPillEnabled && !pagesOverText}
       reduceMotion={settingsState.settings.reduceMotion}
-      data-testid="editor-scroll-pill"
+      data-testid="editor-scroll-pill" hasScale
     />
+    {#if consoleTheme && editor && scrollPillEnabled && pmdView.pmdPagesMode(activeTab?.id) === "text"}<ConsoleScale {editor} ydoc={activeYdoc} scroller={editorScrollEl} annotations={visibleAnnotations} headings={headingsState.headings} index={sectionIndex} />{/if}
     <DirectEditsBar {editor} />
     <FindReplaceBar
       {editor}

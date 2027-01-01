@@ -1,8 +1,6 @@
 <script lang="ts">
 import type { Annotation } from "../../shared/types.js";
-import { agentTintColor } from "../utils/agent-color.js";
-import { getDisplayAuthor } from "./annotation-card-helpers";
-import { MAX_PEEK_MARKS, openPeekComments, outlineTicks } from "./peek-preview";
+import { MAX_PEEK_MARKS, openPeekComments, outlineTicks, peekMark } from "./peek-preview";
 
 interface Props {
   side: "left" | "right";
@@ -38,31 +36,6 @@ const openComments = $derived(openPeekComments(annotations));
 // The collapsed-state label names the panel so the user knows what they're
 // bringing back. "Annotations" for the right rail matches the default tab.
 const label = $derived(side === "left" ? "Outline" : "Annotations");
-
-// Type→token dot class for the right-rail preview. Maps the PRODUCTION
-// annotation taxonomy (not the bundle's mock `suggest` type, which never
-// exists at runtime): a Claude suggestion is a `comment` carrying
-// `suggestedText`; highlights collapse to a single yellow stand-in; Word
-// imports read as a distinct neutral dot so they aren't mistaken for the
-// user's own marks. Presentation only — never reaches Claude (ADR-027 is a
-// server→Claude boundary; these dots are DOM-only).
-// Type-first, then author: a suggestion (Claude-only `comment` carrying
-// `suggestedText`) must outrank the author check so it reads as "suggest", not
-// "claude". The data model permits but the taxonomy forbids a user-authored
-// suggestion (server validation is the real guard); were one to leak through,
-// "suggest" is still the honest label for the data.
-function dotClass(a: Annotation): string {
-  if (a.type === "highlight") return "hl";
-  if (a.type === "comment" && a.suggestedText != null) return "suggest";
-  // The DISPLAY author (#1714): a promoted import keeps the import dot, so the
-  // sliver agrees with the card it is previewing rather than contradicting it.
-  // The sliver previews the rail it is hiding, so its dot must agree with the
-  // card behind it — a promoted import keeps the import dot (#1714).
-  const author = getDisplayAuthor(a);
-  if (author === "claude") return "claude";
-  if (author === "import") return "import";
-  return "user";
-}
 </script>
 
 <!-- A sliver of the collapsed panel pokes out from the window edge so the
@@ -110,15 +83,14 @@ function dotClass(a: Annotation): string {
         <span class="peek-count">{openComments.length > 99 ? "99+" : openComments.length}</span>
       {/if}
       {#each openComments.slice(0, MAX_PEEK_MARKS) as a (a.id)}
-        {@const cls = dotClass(a)}
-        {@const tint = agentTintColor(a.agentIdentity)}
+        {@const mark = peekMark(a)}
         <!-- #1123 M4: per-agent dot color for a plain claude comment carrying an
              agentIdentity; absent (Claude's own / suggest / highlight) ⇒ no inline style
              ⇒ the CSS class color renders unchanged. -->
         <span
-          class="peek-dot {cls}"
+          class="peek-dot {mark.kind}"
           data-testid="peek-dot-{a.id}"
-          style={cls === "claude" && tint ? `background: ${tint};` : undefined}
+          style={mark.tint ? `background: ${mark.tint};` : undefined}
         ></span>
       {/each}
     {/if}

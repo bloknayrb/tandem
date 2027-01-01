@@ -1003,6 +1003,160 @@
 :root[data-theme="console"] .console-readout ~ .pmd-pages-host > .scroll-pill-track {
   top: calc(var(--readout-bottom) + 12px);
 }
+/* The scale (shell/console-scale.ts sets the attribute, never with forced colors
+   or high contrast): the pill's track is its lane, and the thumb the part of the
+   document on screen. In the padding while slim; the full one gets room of its own. */
+:root[data-theme="console"][data-console-scale] {
+  --scale-lane: 12px;
+  --scale-right: max(4px, calc(var(--tandem-space-2) - 2px));
+  --scale-end: 14px;
+  /* What the padding leaves beside the lane: 2px in the compact density. */
+  --scale-arm: min(6px, calc(var(--tandem-space-5) + 2px - var(--scale-right) - var(--scale-lane)));
+  --scale-bar: 5px;
+}
+:root[data-theme="console"][data-console-scale="full"] {
+  --scale-lane: 14px;
+  --scale-right: 36px;
+  --scale-end: 18px;
+  --scale-arm: 18px;
+  --scale-bar: 9px;
+}
+:root[data-theme="console"][data-console-scale="full"] .editor-scroll {
+  padding-right: 84px !important;
+}
+:root[data-theme="console"][data-console-scale] .editor-column-wrap > .scroll-pill-track,
+:root[data-theme="console"] .console-scale {
+  top: calc(var(--readout-bottom) + 12px + var(--scale-end));
+  right: var(--scale-right);
+  bottom: calc(var(--tandem-space-3) + var(--scale-end));
+  width: var(--scale-lane);
+}
+:root[data-theme="console"][data-console-scale] .editor-column-wrap > .scroll-pill-track {
+  background: var(--tandem-lcars-lilac);
+}
+:root[data-theme="console"][data-console-scale] .editor-column-wrap > .scroll-pill-track[data-fits],
+:root[data-theme="console"][data-console-scale]
+  .editor-column-wrap
+  > .scroll-pill-track
+  > .scroll-pill-thumb::before {
+  background: var(--tandem-lcars-pale, var(--tandem-lcars-tan));
+}
+:root[data-theme="console"][data-console-scale]
+  .editor-column-wrap
+  > .scroll-pill-track
+  > .scroll-pill-thumb::before {
+  inset-inline: 0;
+  box-shadow:
+    0 -3px 0 var(--tandem-lcars-ink),
+    0 3px 0 var(--tandem-lcars-ink);
+}
+:root[data-theme="console"][data-console-scale]
+  .editor-column-wrap
+  > .scroll-pill-track
+  > .scroll-pill-thumb:hover::before {
+  background: var(--tandem-lcars-periwinkle);
+}
+:root[data-theme="console"][data-console-scale]
+  .tandem-scroll-pill-dragging
+  .editor-column-wrap
+  > .scroll-pill-track
+  > .scroll-pill-thumb::before {
+  background: var(--tandem-lcars-orange);
+}
+.console-scale,
+:root:not([data-console-scale]) .console-scale > * {
+  display: none;
+}
+:root[data-theme="console"] .console-scale {
+  display: block;
+  position: absolute;
+  pointer-events: none;
+}
+.console-scale :is(.lane, .mark, .tick, .marker, .end) {
+  position: absolute;
+}
+.console-scale .lane {
+  inset: 0;
+}
+/* The bracket's ends. */
+.console-scale .end {
+  top: calc(-1 * var(--scale-end));
+  right: 0;
+  box-sizing: border-box;
+  width: calc(var(--scale-arm) + var(--scale-lane));
+  height: calc(var(--scale-end) - 3px);
+  border: 0 solid var(--tandem-lcars-amber);
+  border-width: var(--scale-bar) var(--scale-lane) 0 0;
+  border-top-right-radius: 16px;
+}
+.console-scale .end.foot {
+  top: auto;
+  bottom: calc(-1 * var(--scale-end));
+  scale: 1 -1;
+}
+.console-scale .mark {
+  left: 0;
+  width: 100%;
+  height: 8px;
+  margin-top: -4px;
+  background: var(--tandem-author-user);
+  box-shadow:
+    0 -2px 0 var(--tandem-lcars-ink),
+    0 2px 0 var(--tandem-lcars-ink);
+}
+.console-scale .mark[data-kind="claude"] {
+  background: var(--tandem-author-claude);
+}
+.console-scale .mark[data-kind="suggest"] {
+  background: var(--tandem-suggestion);
+}
+.console-scale .mark[data-kind="import"] {
+  background: var(--tandem-fg-muted);
+}
+.console-scale .tick {
+  left: calc(100% + 11px);
+  color: var(--tandem-lcars-bluegrey);
+  font: 500 15px / 20px var(--tandem-font-sans);
+  translate: 0 -50%;
+}
+.console-scale .tick::before {
+  content: "";
+  position: absolute;
+  top: calc(50% - 1px);
+  left: -8px;
+  width: 6px;
+  height: 2px;
+  background: var(--tandem-lcars-amber);
+}
+.console-scale .tick:empty {
+  height: 20px;
+}
+.console-scale .tick.current {
+  color: var(--tandem-lcars-orange);
+}
+/* The cursor: a bar across the lane, with an arm where there is room for one. */
+.console-scale .marker::before,
+.console-scale .marker::after {
+  content: "";
+  position: absolute;
+  top: -5px;
+  right: calc(100% + 3px);
+  width: 19px;
+  height: 10px;
+  background: var(--tandem-lcars-white, var(--tandem-lcars-cream));
+}
+.console-scale .marker::after {
+  right: auto;
+  left: -3px;
+  width: calc(var(--scale-lane) + 3px);
+  box-shadow: 0 0 0 2px var(--tandem-lcars-ink);
+}
+:root[data-console-scale="slim"] .console-scale .tick {
+  display: none;
+}
+:root[data-console-scale="slim"] .console-scale .marker::before {
+  display: none;
+}
 :root[data-theme="console"] .tandem-editor {
   --tandem-h1-size: 2.2em;
   --tandem-h2-size: 1.55em;
@@ -2701,7 +2855,7 @@
     overflow: hidden;
     margin: 0 0 0 24px;
     color: var(--tandem-lcars-lilac);
-    font: 500 25px / 38px var(--tandem-font-sans);
+    font: 500 22px / 38px var(--tandem-font-sans);
     letter-spacing: 0.02em;
     text-align: right;
     text-overflow: ellipsis;

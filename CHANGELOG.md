@@ -41,6 +41,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Pick the Console theme's colors in the Tandem menu.** While Console is on, Classic and Slate are listed right under the color schemes. The choice in **Settings → Appearance** is still there.
 
+- **A scale at the document's edge in the Console theme.** It stands for the whole document: the light part is what is on screen and can be dragged, the small blocks are open comments, the numbers are the sections of the outline, and the bar across it is your cursor. In a narrower window it goes without the numbers, so the text keeps its width. To have the plain scrollbar back, turn off **Use the slim scrollbar** in Settings.
+- **Tabs on the side of a comment card in the Console theme** say when a comment is held, waiting, not saved, or edited, and how many replies it has. A shortened card now says how many replies it has too.
+- **The chat in the Console theme has a header that names who answers**: the app, Tandem's own AI, or your local model.
+
 ### Changed
 
 - **The instructions Tandem gives Claude Code are about 40% shorter.** Claude reads them at the start of a session that uses Tandem, so each one costs less of your plan. The rules that matter most now come first, so a long session that Claude Code compacts keeps them. If you set Tandem up with `tandem setup` or the desktop app, the new version arrives with the update. For the Claude Code plugin, run `claude plugin marketplace update tandem-editor`, then `claude plugin update tandem@tandem-editor`.

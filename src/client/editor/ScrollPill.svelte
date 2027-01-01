@@ -47,6 +47,7 @@
  * alpha — without that, a high-contrast user would have no scroll indicator at
  * all now that the native bar is gone.
  */
+import { consoleScaleForm } from "../shell/console-scale.js";
 import { attachScrollPill } from "./scroll-pill-controller.js";
 
 interface Props {
@@ -63,9 +64,11 @@ interface Props {
   reduceMotion: boolean;
   /** The track's own; written out at each call site, where the test-id scan reads it. */
   "data-testid": string;
+  /** The text's own pill, which the Console theme's scale is drawn round. */
+  hasScale?: boolean;
 }
 
-let { scrollEl, enabled, reduceMotion, ...rest }: Props = $props();
+let { scrollEl, enabled, reduceMotion, hasScale = false, ...rest }: Props = $props();
 
 // Plain `let`, NOT `$state`: these are read inside the effect that also creates
 // the listeners. As `$state` that read would re-trigger the effect on bind,
@@ -74,11 +77,12 @@ let trackEl: HTMLDivElement | null = null;
 let thumbEl: HTMLDivElement | null = null;
 
 $effect(() => {
-  // Read every dependency up front so the tracking set is exactly these four
+  // Read every dependency up front so the tracking set is exactly these five
   // and nothing the controller touches later can join it.
   const scroller = scrollEl;
   const isEnabled = enabled;
   const motionReduced = reduceMotion;
+  const always = hasScale && consoleScaleForm() !== null;
   const track = trackEl;
   const thumb = thumbEl;
   if (!scroller || !track || !thumb || !isEnabled) {
@@ -87,7 +91,7 @@ $effect(() => {
     if (thumb) thumb.style.display = "none";
     return;
   }
-  return attachScrollPill(scroller, track, thumb, { reduceMotion: motionReduced });
+  return attachScrollPill(scroller, track, thumb, { reduceMotion: motionReduced, always });
 });
 </script>
 

@@ -38,7 +38,7 @@ import {
 export const DRAGGING_CLASS = "tandem-scroll-pill-dragging";
 
 /** Marks the trailing-whitespace block so the pill can discount it. */
-const SPACER_SELECTOR = "[data-scroll-spacer]";
+export const SPACER_SELECTOR = "[data-scroll-spacer]";
 
 export interface ScrollPillOptions {
   /**
@@ -51,6 +51,11 @@ export interface ScrollPillOptions {
    * so suppressing it would leave this cohort with nothing.
    */
   reduceMotion: boolean;
+  /**
+   * The thumb never fades: it is the lit part of the Console theme's scale. The
+   * track then says with `data-fits` that there is no thumb, as all is on screen.
+   */
+  always?: boolean;
 }
 
 type ListenerSpec = [EventTarget, string, EventListener, AddEventListenerOptions?];
@@ -180,6 +185,7 @@ export function attachScrollPill(
   }
 
   function paint(): number {
+    if (options.always) track.toggleAttribute("data-fits", !metrics);
     if (!metrics) {
       if (painted) {
         thumb.style.display = "none";
@@ -199,7 +205,7 @@ export function attachScrollPill(
     const elapsed = performance.now() - flashStart;
     const flash = reduceMotion ? (elapsed <= FLASH_HOLD_MS ? 1 : 0) : flashOpacity(elapsed);
     const opacity = composeOpacity({
-      proximity: proximityOpacity(distance),
+      proximity: options.always ? 1 : proximityOpacity(distance),
       flash,
       dragging: drag !== null,
     });
@@ -503,6 +509,7 @@ export function attachScrollPill(
     ro?.disconnect();
     mo?.disconnect();
     thumb.style.display = "none";
+    track.removeAttribute("data-fits");
     painted = null;
   };
 }
