@@ -82,13 +82,14 @@ const byteDifferent: string[] = [];
 const renderDifferent: Finding[] = [];
 let scanned = 0;
 
-/** Structural comparison: `position` is source offsets, not meaning. */
+/** Structural comparison: `position` is source offsets, and a table's `data` its spelling, not meaning. */
 function strip(node: unknown): unknown {
   if (Array.isArray(node)) return node.map(strip);
   if (node && typeof node === "object") {
     const out: Record<string, unknown> = {};
+    const isTable = (node as { type?: unknown }).type === "table";
     for (const key of Object.keys(node as object).sort()) {
-      if (key === "position") continue;
+      if (key === "position" || (isTable && key === "data")) continue;
       out[key] = strip((node as Record<string, unknown>)[key]);
     }
     return out;

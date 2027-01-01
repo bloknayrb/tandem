@@ -88,7 +88,8 @@ describe("ThemedContextMenu", () => {
     const ids = [...container.querySelectorAll("[role='menuitem'][data-testid]")].map((el) =>
       el.getAttribute("data-testid"),
     );
-    expect(ids).toContain("context-menu-edit-select-all");
+    expect(ids).toContain("context-menu-edit-copy");
+    expect(ids).toContain("context-menu-item-select-all");
     expect(ids).toContain("context-menu-item-selection-private-note");
     for (const id of ids) expect(id).toMatch(/^[a-z]+(-[a-z]+)*$/);
   });
@@ -101,10 +102,10 @@ describe("ThemedContextMenu", () => {
     expect(queryByRole("menu")).toBeNull();
   });
 
-  it("routes the clipboard and undo items to the editor", async () => {
-    const edit = { enabled: (c: string) => c !== "undo", run: vi.fn() };
+  it("routes the clipboard items to the editor", async () => {
+    const edit = { enabled: (c: string) => c !== "cut", run: vi.fn() };
     const { row } = await open({ edit });
-    expect((row("Undo") as HTMLButtonElement).disabled).toBe(true);
+    expect((row("Cut") as HTMLButtonElement).disabled).toBe(true);
     await fireEvent.click(row("Paste"));
     expect(edit.run).toHaveBeenCalledExactlyOnceWith("paste");
   });

@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A `.pmd` file's sheet sits straight on the editor's background.** The text side drew a second, lighter backing behind the sheet, which in the dark theme read as a gray box behind a dark page. It is gone. A page break still shows as a gap between two sheets, now in the editor's own background colour with each sheet's edge drawn, and the pages of the page-editing mode keep the theme's page edge.
 - **Line widths in the Console theme are as wide as in the other themes.** Narrow, Comfortable, and Wide came out about 30% narrower there, because Console's letters are. Settings no longer names a number of characters for each width, which was wrong in every theme.
 - **The selection popup stands above the right-click menu, as in Word.** On Windows, right-click text and you get formatting, highlight colors, and comments above the menu, without covering the words. With nothing selected, it shows the formatting buttons. Pressing one closes the menu and keeps the popup. In the browser, on macOS, and on Linux, the popup moves above the words you right-click if they are selected and there is room.
+- **The desktop app is built on Tauri 2.13** (from 2.12). On Linux it no longer needs OpenSSL or `libxdo`. Crash reporting, which is off unless you set `TANDEM_SENTRY_DSN`, now refuses a server whose own certificate is self-signed on Linux; a certificate from a private authority that the computer trusts still works. It also no longer reports a crash of the page inside the window, only of the app itself, because the part that did doesn't support this version of Tauri yet.
 - **Larger buttons for fingers.** When you open the popup or a right-click menu by holding a finger on the screen, its buttons and rows are larger.
 - **By finger, the popup stands above the words you select.** Double-tap a word, and the popup comes up above it, where your hand doesn't cover it. Near the top of the window it stands below the words instead.
 - **Menus and small buttons are easier to tap.** A menu you open with a finger has taller rows. Around the small buttons of the tabs, the toolbar, the side panels, and the comment cards, a tap just outside the button counts too. With the mouse, nothing changes.
@@ -28,17 +29,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Comments in the margin are readable in Solo.** They were faded twice, to about a fifth of full strength, in every theme. They now fade as much as the same comments in the side panel.
-- **The count on a side panel tab no longer covers the tab's name** when the panel is narrow.
-- **The chat's message box stays in view in a small window in the Console theme.** In the smallest window its foot could be cut off. When there is little room, the frame over the chat steps aside, and a long message scrolls in its box.
-- **The chat's empty message box is one line tall on Linux.** It took two lines' height before anything was written in it.
-- **Typing a long chat message on Linux leaves the newest answer in view.** Each key moved the messages down a few lines.
+- **Tandem starts on the newest Linux versions.** The `.deb` and `.rpm` installed on Ubuntu 26.10, Fedora 45, and Arch and then didn't open, because those systems had replaced OpenSSL 3 and `libxdo` 3. The `.rpm` also installs on openSUSE Tumbleweed now. See [Troubleshooting](https://github.com/bloknayrb/tandem/blob/master/docs/troubleshooting.md#tandem-doesnt-start-on-a-new-linux-version) for getting there from 1.6.1 or older.
+- **Cut, Copy, Paste, and Select All in the right-click menu work on Linux under Wayland**, and Undo, Redo, and Select All there do what Ctrl+Z, Ctrl+Y, and Ctrl+A do.
 - **Holding a finger on a word no longer puts the menu over the popup and the word.** The popup now goes above the word and the menu below it.
 - **A comment you have started writing stays when you scroll.** The popup used to close with your text in it once you had clicked away from the text box.
 - **A private note you are writing stays private when you press Ctrl+Alt+M.** The shortcut used to switch the note to a comment for Claude, with your text in it.
 - **Saving a Markdown file no longer breaks a table that holds a picture with a size.** In `![photo\|100](p.png)`, as Obsidian writes it in a table, a save dropped the backslash, and the next one split the row into an extra column. The same happened to a bar in a picture's title, in a link or a picture written by reference, and in a web address.
 - **Saving leaves `[[logo@2x.png]]` and `[[www.example.com]]` as you wrote them.** A name that looks like an email or web address was saved as a link inside the brackets, so Obsidian no longer found the file. Opening and saving a file an earlier version changed puts the name back. An address you put in double brackets on purpose is now plain text too. A name with `://` in it is still saved as a link.
 - **A few more saves that changed text.** An address such as `bob@example.com_x` got another pair of `<` and `>` on every save. In a picture's description, each backslash in a formula doubled on every save. Text in single tildes, `\~like this\~`, lost its backslashes and came back struck through. `a\\@b` lost a backslash. `[[Smith 2020]][^1]`, a note link beside a footnote mark, got a backslash that broke it.
+- **Saving keeps a table's separator line as you wrote it.** `|---|---|` and `|:---|:---:|` came back as `| - | - |` and `| :- | :-: |`, in every table of a Markdown file. In a `.pmd` file it happened to a table you edited. The same goes for a table you paste as Markdown text. The line is written anew while the table has other columns or alignments than it says.
 - **A finger can resize the side panels.** Only a mouse could drag the strip beside a panel. On a touch screen the strip now also takes a press a little to the document's side of it.
 - **One tap opens the closed right panel once.** It used to open and lie over the document at the same time.
 - **A swipe scrolls the tabs.** By finger, every swipe used to drag a tab instead. Now hold a tab until it lifts, then drag it. In the Windows app, keep holding a moment longer and let go for its menu.
@@ -49,6 +48,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Restoring a kept copy of your unsaved edits to a `.pmd` brings its boxes and form fields back.** They came back as plain text, such as `::: note`, and the next save put backslashes in front of them, so the file lost the box or the field. Copies kept by earlier versions come back whole now too. In one of those, text you typed that only looks like a box or a field becomes one, because that copy doesn't say which it was.
 - **The text of a `.pmd` shows a form answer another program changed.** With the file open, the Pages tab had the new answer and the text kept the old one until the window took focus or the file was opened again.
 - **Restoring a version of a `.pmd` says what is left to do.** The message said only "Restored." It now says to press Save to put the text into the file, and whether form answers come back with it.
+- **Comments in the margin are readable in Solo.** They were faded twice, to about a fifth of full strength, in every theme. They now fade as much as the same comments in the side panel.
+- **The count on a side panel tab no longer covers the tab's name** when the panel is narrow.
+- **The chat's message box stays in view in a small window in the Console theme.** In the smallest window its foot could be cut off. When there is little room, the frame over the chat steps aside, and a long message scrolls in its box.
+- **The chat's empty message box is one line tall on Linux.** It took two lines' height before anything was written in it.
+- **Typing a long chat message on Linux leaves the newest answer in view.** Each key moved the messages down a few lines.
 
 ## [1.6.1] - 2027-01-01
 

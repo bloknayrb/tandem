@@ -127,7 +127,7 @@ outcome is keep, replace or retire.
 | 2027-02-24 | #1599 | Accepted: config-mutation lost-update race |
 | 2027-02-26 | #1633 | ui-inspector screenshots on Windows |
 | 2027-02-28 | #1671 | Accepted: caller-named write destinations |
-| 2027-03-13 | #1363 | Native theme push on Linux. Kept 2026-12-13 (tao 0.37.1 still has no release path); re-review when tao in `src-tauri/Cargo.lock` is newer than 0.37.1, or at the date |
+| 2027-03-13 | #1363 | Native theme push on Linux. Kept 2026-12-13 for want of a way to follow the system again; tao 0.38 has one (2027-01-01), so the outcome is replace: push the theme, in its own PR |
 
 ### Open work that bears on v1.0
 

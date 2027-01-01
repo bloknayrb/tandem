@@ -19,6 +19,10 @@
  * itself. The two `legacy*` oracles below are what keep proving equivalence
  * after a refresh for an unrelated reason, because they carry the old code.
  *
+ * 2027-01-01: the goldens of files with a table were written again, for the
+ * `separator` attribute a table now carries. With `noteSeparators` taken out of the
+ * parser, every one of the old ones still matched.
+ *
  * The corpus is frozen under `tests/fixtures/populate-equivalence/` rather than
  * read live from `sample/` and the e2e fixtures, so an edit to those does not
  * churn these goldens.
