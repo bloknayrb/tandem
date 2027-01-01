@@ -49,6 +49,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Restoring a kept copy of your unsaved edits to a `.pmd` brings its boxes and form fields back.** They came back as plain text, such as `::: note`, and the next save put backslashes in front of them, so the file lost the box or the field. Copies kept by earlier versions come back whole now too. In one of those, text you typed that only looks like a box or a field becomes one, because that copy doesn't say which it was.
 - **The text of a `.pmd` shows a form answer another program changed.** With the file open, the Pages tab had the new answer and the text kept the old one until the window took focus or the file was opened again.
 - **Restoring a version of a `.pmd` says what is left to do.** The message said only "Restored." It now says to press Save to put the text into the file, and whether form answers come back with it.
+- **Comments in the margin are readable in Solo.** They were faded twice, to about a fifth of full strength, in every theme. They now fade as much as the same comments in the side panel.
+- **The count on a side panel tab no longer covers the tab's name** when the panel is narrow.
+- **The chat's message box stays in view in a small window in the Console theme.** In the smallest window its foot could be cut off. When there is little room, the frame over the chat steps aside, and a long message scrolls in its box.
+- **The chat's empty message box is one line tall on Linux.** It took two lines' height before anything was written in it.
+- **Typing a long chat message on Linux leaves the newest answer in view.** Each key moved the messages down a few lines.
 
 ## [1.6.1] - 2027-01-01
 
