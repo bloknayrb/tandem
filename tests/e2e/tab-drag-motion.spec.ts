@@ -246,7 +246,10 @@ test("Escape mid-drag cancels without committing and without stranding anything"
   await dragFirstPastSecond(page, before);
   expect(translateX((await readStrip(page))[1].transform)).toBeLessThan(0);
 
+  const active = page.locator('.tab-pill[data-active="true"]');
+  const wasActive = await active.getAttribute("data-testid");
   await page.keyboard.press("Escape");
+  await page.waitForTimeout(50); // a person lets go later than the key
   await page.mouse.up();
 
   await expect
@@ -267,6 +270,27 @@ test("Escape mid-drag cancels without committing and without stranding anything"
       { timeout: 3_000 },
     )
     .toEqual({ names, clean: true });
+  await expect(active).toHaveAttribute("data-testid", wasActive ?? "");
+});
+
+test("letting go over the tab after Escape doesn't switch to it", async ({ page }) => {
+  const before = await openTwoTabs(page, "no-preference");
+  const active = page.locator('.tab-pill[data-active="true"]');
+  const activeId = await active.getAttribute("data-testid");
+  const other = before.find((t) => t.testid !== activeId);
+  const at = (await page.getByTestId(other?.testid ?? "").boundingBox())!;
+  const middle = { x: at.x + at.width / 2, y: at.y + at.height / 2 };
+  await page.mouse.move(middle.x, middle.y);
+  await page.mouse.down();
+  await page.mouse.move(middle.x + 12, middle.y, { steps: 4 });
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(50);
+  await page.mouse.up();
+  await page.waitForTimeout(200);
+  await expect(active).toHaveAttribute("data-testid", activeId ?? "");
+  // And the next click is a click.
+  await page.mouse.click(middle.x, middle.y);
+  await expect(active).toHaveAttribute("data-testid", other?.testid ?? "");
 });
 
 test("the reorder moves the existing element rather than remounting it", async ({ page }) => {

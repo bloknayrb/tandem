@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   attachSelectionToolbarListener,
   computeSelectionToolbarPosition,
+  computeTouchToolbarPosition,
+  SELECTION_POPUP_TOUCH_FORMAT_HEIGHT as KEYS,
   scrollMovesSelection,
 } from "../../src/client/editor/toolbar/selection-toolbar";
 
@@ -166,6 +168,40 @@ describe("selection toolbar position", () => {
     });
 
     expect(position.left).toBe(92);
+  });
+});
+
+describe("the popup brought up by a finger", () => {
+  const args = {
+    anchorX: 80,
+    toolbarHeight: KEYS,
+    toolbarWidth: 160,
+    viewportHeight: 900,
+    viewportWidth: 800,
+  };
+  const rows = (top: number, bottom = top + 20) => ({ top, bottom });
+  const TOP = 48;
+
+  it("stands above the selected rows, by its bottom edge", () => {
+    const at = computeTouchToolbarPosition(args, rows(400), TOP);
+    expect(at).toMatchObject({ placement: "above", left: 80, bottom: 900 - 392 });
+  });
+
+  it("stands under the rows and the handles where it can't reach above", () => {
+    const at = computeTouchToolbarPosition(args, rows(100, 160), TOP);
+    expect(at).toMatchObject({ placement: "below", top: 196 });
+  });
+
+  it("stays on screen when the rows are below the window", () => {
+    const at = computeTouchToolbarPosition(args, rows(1200), TOP);
+    expect(at).toMatchObject({ placement: "above", bottom: 8 });
+  });
+
+  it("stays above while it fits exactly, and doesn't start there", () => {
+    const exact = rows(TOP + KEYS + 8);
+    const above = { ...args, previousPlacement: "above" as const };
+    expect(computeTouchToolbarPosition(above, exact, TOP).placement).toBe("above");
+    expect(computeTouchToolbarPosition(args, exact, TOP).placement).toBe("below");
   });
 });
 

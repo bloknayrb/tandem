@@ -42,6 +42,8 @@ import {
 import { runTabFileAction } from "./tab-file-actions";
 import { measureTabFloor } from "./tab-floor.js";
 import { afterIntro, tabShowedAt } from "./tab-in-view";
+import { installClickSuppressor, TabPress } from "./tab-press";
+import { liveWrappers, tabWrappers } from "./tab-wrappers";
 import { gapFromRects, resolveDragFrame, type TabStripSnapshot } from "./tabDragMotion.js";
 // A29 morph (#798): shared timing tokens + reduced-motion token-zeroing.
 import "../panels/morphTiming.css";
@@ -297,6 +299,13 @@ async function handleTabContextMenu(e: MouseEvent) {
   if (!id) return;
   const tab = tabs.find((t) => t.id === id);
   if (!tab) return;
+  if (press.held) {
+    // Linux asks while the finger is down, Windows after. Opening it now would end the
+    // drag the hold has just made possible.
+    e.preventDefault();
+    heldMenu = e;
+    return;
+  }
 
   const target = { id, ydoc: tab.ydoc };
   ctxTab = target;
@@ -378,11 +387,12 @@ let dropTarget = $state<{ id: string; side: "left" | "right" } | null>(null);
 // never in the template or a $derived (same pattern as `closingIds`).
 let pointerId: number | null = null;
 let pointerStartX = 0;
-let pointerStartY = 0;
-let dragging = false; // crossed the movement threshold?
+let pressScrollLeft = 0;
+let dragging = false; // lifted: moved far enough, or held by a finger
 let captureEl: HTMLElement | null = null;
-
-const DRAG_THRESHOLD_PX = 5;
+/** A menu the system asked for while the finger was still down. It waits for the lift. */
+let heldMenu: MouseEvent | null = null;
+const press = new TabPress();
 
 // ---- A30 tab-reorder drag motion ("lift, part, drop") -------------------
 // The dragged tab tracks the pointer, its siblings part to open the slot it
@@ -425,34 +435,6 @@ let revertWrappers: HTMLElement[] = [];
 
 /** `--a30-settle` plus slack — when the cancel glide has finished. */
 const A30_REVERT_STRIP_MS = 260;
-
-/**
- * The `.tab-flip` wrappers currently in the strip, in render order. Walks live
- * children rather than querying by tab id for the same reason the adaptive-floor
- * pass does: a closing tab lingers ~200ms with its testid intact.
- */
-function tabWrappers(el: HTMLElement): HTMLElement[] {
-  return Array.from(el.children).filter(
-    (c): c is HTMLElement => c instanceof HTMLElement && c.classList.contains("tab-flip"),
-  );
-}
-
-/**
- * The wrappers this gesture may touch: everything except a tab on its way out.
- *
- * `inert` is Svelte's synchronous outro signal (`transitions.js` `out()`), and
- * excluding those is load-bearing — `fix()` *appends* to the same inline
- * `transform`, so clearing it would fling a closing tab to the container origin
- * for the rest of its collapse.
- *
- * Deliberately NOT filtered on `isConnected`. Writing inline style to a
- * detached node is an unobservable no-op, so the check buys nothing — while on
- * the teardown path it would skip every wrapper and silently turn the destroy
- * clear into a no-op (which is exactly what the unmount test caught).
- */
-function liveWrappers(wrappers: HTMLElement[]): HTMLElement[] {
-  return wrappers.filter((w) => !w.inert);
-}
 
 function captureSnapshot(wrappers: HTMLElement[]): TabStripSnapshot | null {
   if (wrappers.length < 2) return null;
@@ -641,23 +623,6 @@ function invalidateDragGeometry() {
   dragDegraded = true;
 }
 
-// A finished drag may emit a trailing synthetic click that would fire the tab's
-// onclick → switch. Swallow it. A no-move press installs nothing, so plain
-// click-to-switch is unaffected. The setTimeout(0) fallback removes the listener
-// if no click arrives (a drag ending over a different tab often fires no click
-// at all) so it can never eat a later legit click.
-function installClickSuppressor() {
-  let timer: ReturnType<typeof setTimeout>;
-  const suppress = (ev: Event) => {
-    ev.stopPropagation();
-    ev.preventDefault();
-    window.removeEventListener("click", suppress, true);
-    clearTimeout(timer);
-  };
-  window.addEventListener("click", suppress, true);
-  timer = setTimeout(() => window.removeEventListener("click", suppress, true), 0);
-}
-
 function onWindowPointerMove(e: PointerEvent) {
   handlePointerMove(e);
 }
@@ -667,23 +632,25 @@ function onWindowPointerUp(e: PointerEvent) {
 function onWindowPointerCancel(e: PointerEvent) {
   if (pointerId === null || e.pointerId !== pointerId) return;
   // No click suppressor: a cancelled pointer emits no trailing click.
+  const menu = press.moved ? null : heldMenu;
+  abandonDrag();
+  if (menu) void handleTabContextMenu(menu);
+}
+function abandonDrag() {
   if (dragging) revertDragMotion(dragWrappers);
   clearDragState();
 }
 function onWindowKeyDown(e: KeyboardEvent) {
   if (e.key !== "Escape") return;
-  if (dragging) {
-    revertDragMotion(dragWrappers);
-    // clearDragState() nulls pointerId, so the real pointerup early-returns and
-    // never installs this — the trailing click reaches onswitch and the tab
-    // activates. Under A30 that reads as "I cancelled, it flew back, and then
-    // it switched anyway."
-    installClickSuppressor();
-  }
-  clearDragState();
+  // clearDragState() nulls pointerId, so the real pointerup never installs this, and
+  // the click after it would switch to the tab that has just flown back.
+  if (dragging) installClickSuppressor({ stillDown: true });
+  abandonDrag();
 }
 
 function clearDragState() {
+  press.end();
+  heldMenu = null;
   if (captureEl && pointerId !== null) {
     try {
       captureEl.releasePointerCapture(pointerId);
@@ -741,8 +708,8 @@ $effect(() => {
   // A30: any change to the ORDERED id list invalidates the snapshot's midpoints
   // and parting magnitudes — not just the removal of a participant, and order
   // deliberately counts (a reorder from another surface moves every left). Gated
-  // on the seed being non-null because `draggedId` is set at pointerdown, up to
-  // 5px before the seed exists — an ungated compare would read the PREVIOUS
+  // on the seed being non-null because `draggedId` is set at pointerdown, before
+  // the lift that makes the seed — an ungated compare would read the PREVIOUS
   // gesture's seed and drop every drag after the first into degraded mode.
   // The drop itself is not caught here: `clearDragState()` nulls the seed
   // synchronously, before the reorder's flush ever reaches this effect.
@@ -832,7 +799,17 @@ $effect(() => {
   const el = scrollEl;
   if (!el) return;
   el.addEventListener("contextmenu", handleTabContextMenu);
-  return () => el.removeEventListener("contextmenu", handleTabContextMenu);
+  // A lifted tab follows the finger: only a cancelled touchmove keeps the strip still.
+  const keepStill = (e: TouchEvent) => dragging && e.cancelable && e.preventDefault();
+  const onTouchStart = (e: TouchEvent) =>
+    captureEl?.contains(e.target as Node) && press.waitForHold(liftHeld);
+  el.addEventListener("touchstart", onTouchStart, { passive: true });
+  el.addEventListener("touchmove", keepStill, { passive: false });
+  return () => {
+    el.removeEventListener("contextmenu", handleTabContextMenu);
+    el.removeEventListener("touchstart", onTouchStart);
+    el.removeEventListener("touchmove", keepStill);
+  };
 });
 
 // Single Tauri listener for the whole strip.
@@ -965,10 +942,11 @@ function handleTabPointerDown(e: PointerEvent, id: string) {
     clearDragState();
   }
   pointerId = e.pointerId;
-  pointerStartX = e.clientX;
-  pointerStartY = e.clientY;
+  pointerStartX = dragLastClientX = e.clientX;
+  pressScrollLeft = scrollEl?.scrollLeft ?? 0;
   dragging = false;
   draggedId = id;
+  press.start(e);
   captureEl = e.currentTarget as HTMLElement;
   try {
     captureEl.setPointerCapture(e.pointerId);
@@ -996,19 +974,22 @@ function tabIdFromElement(el: Element | null | undefined): string | null {
   return el?.getAttribute("data-testid")?.slice("tab-".length) ?? null;
 }
 
+function liftHeld() {
+  // The strip scrolled under the finger: another tab may be there now.
+  if (!draggedId || scrollEl?.scrollLeft !== pressScrollLeft) return clearDragState();
+  lift();
+}
+function lift() {
+  dragging = true;
+  beginDragMotion();
+}
+
 function handlePointerMove(e: PointerEvent) {
   if (pointerId === null || e.pointerId !== pointerId || !draggedId) return;
-  if (!dragging) {
-    const dx = e.clientX - pointerStartX;
-    const dy = e.clientY - pointerStartY;
-    if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
-    dragging = true;
-    // A30 fires the lift here rather than on a 150ms hold. A hold gate needs a
-    // "lifted but never moved" terminal state, and without one a deliberate slow
-    // click would lift the tab, set `dragging`, install the click suppressor —
-    // and the tab would not switch, breaking the contract two lines below.
-    beginDragMotion();
-  }
+  const step = press.move(e);
+  if (step === "abandon") return clearDragState();
+  if (step === "wait") return;
+  if (!dragging) lift();
   e.preventDefault();
   dragLastClientX = e.clientX;
   if (!dragDegraded && dragSnapshot) {
@@ -1042,8 +1023,9 @@ function handlePointerUp(e: PointerEvent) {
   // very flush the reorder below will reconcile in.
   liftedId = null;
   let invoked = false;
+  const menu = press.moved ? null : heldMenu;
   if (
-    wasDragging &&
+    press.moved &&
     from &&
     target &&
     target.id !== from &&
@@ -1092,9 +1074,11 @@ function handlePointerUp(e: PointerEvent) {
       // mid-air — and equally no flip for this CSS revert to race.
       revertDragMotion(wrappers);
     }
-    installClickSuppressor();
+    // Lifted by a hold and let go where it was: that is a slow tap, and it switches.
+    if (press.moved || menu) installClickSuppressor();
   }
   clearDragState();
+  if (menu) void handleTabContextMenu(menu);
 }
 
 // Keyboard reordering (Alt+Arrow swaps with neighbor)
@@ -1106,10 +1090,10 @@ function handleKeyDown(e: KeyboardEvent, id: string) {
   // onWindowKeyDown only intercepts Escape). Interleaving them would commit a
   // keyboard reorder against the pointer gesture's snapshot, leave the parted
   // siblings gliding toward a drop that will no longer happen, and layer a
-  // second reorder on release. Gate on `dragging` — the flag set past the 5px
-  // threshold — NOT on `pointerId !== null`: that is a latch cleared only by
+  // second reorder on release. Gate on `dragging` — the flag set by the
+  // lift — NOT on `pointerId !== null`: that is a latch cleared only by
   // pointerup/pointercancel/Escape/onDestroy, so it would block keyboard
-  // reorder during a press-and-hold, and any missed release would silently kill
+  // reorder while the mouse is merely down, and any missed release would silently kill
   // keyboard reorder for the rest of the session.
   if (dragging) return;
 
@@ -1345,7 +1329,7 @@ $effect(() => {
     ]}
     role="tablist"
     aria-label="Open documents"
-    style="display: flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; padding: 6px 8px;"
+    style="display: flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; padding: 6px 8px;"
   >
     {#each tabs as tab (tab.id)}
       <!-- s3 reorder (#798): a `role="presentation"` flex wrapper carries

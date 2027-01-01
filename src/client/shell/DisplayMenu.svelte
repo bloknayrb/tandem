@@ -2,6 +2,7 @@
 import "../editor/toolbar/toolbar-chrome.css";
 import { untrack } from "svelte";
 import { clickOutside } from "../actions/clickOutside.svelte";
+import { fingerRows } from "../actions/finger-rows";
 import {
   type DisplayPrefsUpdate,
   EDITOR_MEASURE_LABEL,
@@ -142,7 +143,7 @@ function pick(partial: DisplayPrefsUpdate) {
   </button>
 
   {#if menuOpen}
-    <div class="dm-menu" data-testid="display-menu">
+    <div use:fingerRows class="dm-menu" data-testid="display-menu">
       <div bind:this={menuEl} role="menu" aria-label="Display">
         {#if zoom !== null}
           <div role="group" aria-label={`Zoom, now ${zoomLabel(zoom)}`}>
