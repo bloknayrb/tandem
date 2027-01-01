@@ -34,10 +34,15 @@ export function sizeComposer(el: HTMLTextAreaElement): boolean | null {
   // scrollHeight is content + padding (border-box excludes the border), so add
   // the borders back before comparing against a border-box height. Measured from
   // 0, not `auto`: WebKit on Linux adds a scrollbar's height to an `auto` one, so
-  // one line there measured as two.
+  // one line there measured as two. Without its own scrollbar, which would narrow
+  // the text; and with its row held, or the messages above scroll up to fill it.
+  const row = el.parentElement as HTMLElement;
+  row.style.minHeight = `${row.offsetHeight}px`;
+  el.style.overflowY = "hidden";
   el.style.height = "0px";
   const needed = el.scrollHeight + borders;
   el.style.height = `${Math.min(needed, maxHeight)}px`;
+  row.style.minHeight = "";
   syncComposerOverflow(el);
   // Half a line over, because the box's own min-height can be more than one line.
   return needed > 1.5 * lineHeight + padding + borders;
@@ -46,8 +51,10 @@ export function sizeComposer(el: HTMLTextAreaElement): boolean | null {
 /**
  * Scroll only while the box is shorter than its text, because the alternative is
  * text nobody can reach: past COMPOSER_MAX_LINES, or where a theme lets a low
- * panel squeeze the box. Fractional zoom can leave them a pixel apart.
+ * panel squeeze the box. Asked without the scrollbar, which would narrow the text and
+ * so keep itself. Fractional zoom can leave the two a pixel apart.
  */
 export function syncComposerOverflow(el: HTMLTextAreaElement): void {
-  el.style.overflowY = el.scrollHeight > el.clientHeight + 1 ? "auto" : "hidden";
+  el.style.overflowY = "hidden";
+  if (el.scrollHeight > el.clientHeight + 1) el.style.overflowY = "auto";
 }

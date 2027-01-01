@@ -3,7 +3,7 @@
 import { fireEvent, render } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ChatPanel from "../../src/client/panels/ChatPanel.svelte";
-import { COMPOSER_MAX_LINES } from "../../src/client/panels/chat-composer-size";
+import { COMPOSER_MAX_LINES, sizeComposer } from "../../src/client/panels/chat-composer-size";
 
 // sizeComposer() (chat-composer-size.ts) derives its cap from getComputedStyle().
 // happy-dom doesn't resolve the real `var(--tandem-ui-leading)` design token
@@ -98,8 +98,11 @@ describe("ChatPanel composer auto-grow (#1247)", () => {
     // nonzero value like a visible panel would report.
     Object.defineProperty(el, "clientWidth", { value: 300, configurable: true });
     Object.defineProperty(el, "scrollHeight", {
-      // WebKit on Linux counts a scrollbar into an `auto` height, as measured there.
-      get: () => scrollHeightForLines(simulatedLines) + (el.style.height === "auto" ? 17 : 0),
+      // WebKit on Linux counts a scrollbar into an `auto` height, as measured there,
+      // and a scrollbar of the box's own can cost the text a line.
+      get: () =>
+        scrollHeightForLines(simulatedLines + (el.style.overflowY === "auto" ? 1 : 0)) +
+        (el.style.height === "auto" ? 17 : 0),
       configurable: true,
     });
     Object.defineProperty(el, "clientHeight", {
@@ -108,6 +111,22 @@ describe("ChatPanel composer auto-grow (#1247)", () => {
     });
     return el;
   }
+
+  it("holds its row while it measures, so WebKit leaves the messages where they are", () => {
+    const { container } = renderChat();
+    const el = getComposer(container);
+    let held = false;
+    Object.defineProperty(el, "scrollHeight", {
+      get: () => {
+        if (el.style.height === "0px") held = el.parentElement?.style.minHeight !== "";
+        return scrollHeightForLines(1);
+      },
+      configurable: true,
+    });
+    sizeComposer(el);
+    expect(held).toBe(true);
+    expect(el.parentElement?.style.minHeight).toBe("");
+  });
 
   it("stays at the one-line height and hidden overflow for a single-line draft", async () => {
     const { container } = renderChat();
