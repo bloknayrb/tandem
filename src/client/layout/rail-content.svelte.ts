@@ -78,10 +78,12 @@ export interface RailContentModel {
   /** The annotation the review UI is focused on. */
   readonly activeAnnotationId: string | null;
   /**
-   * `null` when the quote went with a message or the user took it off. Its selection
-   * is then not captured again; one made after the quote was taken still can be.
+   * `null` when the user takes the quote off: nothing selected so far goes along
+   * unseen. Going back to the composer still shows a newer selection as the quote.
    */
   setCapturedAnchor(anchor: CapturedAnchor | null): void;
+  /** The quote went with a message. Its selection is used up, one made after it is not. */
+  quoteSent(): void;
   /** Let go of a quote from a document that is not the one on screen. */
   dropForeignQuote(): void;
   /** The document `capturedAnchor` is from, or null without one. */
@@ -101,8 +103,9 @@ export interface RailContentModel {
   /** Tear the reveal down. Idempotent. */
   closeReveal(): void;
   /**
-   * Attach the editor's current selection to the next chat message. A selection
-   * already sent, or taken off its message, is left alone unless `again`.
+   * Attach the editor's current selection to the next chat message, where the user
+   * sees it. A selection already sent, or taken off its message, is left alone
+   * unless `again`.
    */
   captureSelectionForChat(options?: { again?: boolean }): void;
   /** The focused annotation, or the first review target when nothing is focused. */
@@ -158,8 +161,12 @@ export function createRailContentModel(opts: RailContentOptions): RailContentMod
   }
 
   function captureSelectionForChat({ again = false }: { again?: boolean } = {}): void {
+    if (again || !selectionSettled || selectedSinceQuote) captureSelection();
+  }
+
+  function captureSelection(): void {
     const editor = opts.getEditor();
-    if (!editor || (selectionSettled && !again)) return;
+    if (!editor) return;
     const { from, to } = editor.state.selection;
     if (from === to) return;
     const range = pmSelectionToFlat(editor.state.doc, { from: toPmPos(from), to: toPmPos(to) });
@@ -188,7 +195,12 @@ export function createRailContentModel(opts: RailContentOptions): RailContentMod
   function setCapturedAnchor(anchor: CapturedAnchor | null): void {
     capturedAnchorDocumentId = opts.getActiveTabId();
     capturedAnchor = anchor;
-    if (!anchor && !selectedSinceQuote) selectionSettled = true;
+    if (!anchor) selectionSettled = true;
+  }
+
+  function quoteSent(): void {
+    capturedAnchor = null;
+    if (!selectedSinceQuote) selectionSettled = true;
   }
 
   // A new selection is one the user made: an edit, theirs or a remote one, also
@@ -219,13 +231,14 @@ export function createRailContentModel(opts: RailContentOptions): RailContentMod
     if (wasLocalPeriod && !local) {
       capturedAnchor = null;
       selectionSettled = true;
+      selectedSinceQuote = false;
     }
     wasLocalPeriod = local;
   });
 
   // Nobody can open a quote's place once its document is closed, and the message
-  // would be filed under that document. Not known says
-  // nothing: every tab goes when the server restarts, and the same ids come back.
+  // would be filed under that document. Null says nothing: every tab goes when the
+  // server restarts, and the same ids come back.
   $effect(() => {
     if (!capturedAnchor || !capturedAnchorDocumentId) return;
     const open = opts.getOpenDocumentIds();
@@ -361,6 +374,7 @@ export function createRailContentModel(opts: RailContentOptions): RailContentMod
       return activeAnnotationId;
     },
     setCapturedAnchor,
+    quoteSent,
     dropForeignQuote() {
       // Not `setCapturedAnchor(null)`: what is selected here now was never settled.
       if (capturedAnchorDocumentId !== opts.getActiveTabId()) capturedAnchor = null;
@@ -369,7 +383,7 @@ export function createRailContentModel(opts: RailContentOptions): RailContentMod
       return capturedAnchor ? capturedAnchorDocumentId : null;
     },
     chatContext() {
-      if (!capturedAnchor) captureSelectionForChat();
+      if (!capturedAnchor && !selectionSettled) captureSelection();
       return capturedAnchor
         ? { documentId: capturedAnchorDocumentId, anchor: capturedAnchor }
         : { documentId: opts.getActiveTabId(), anchor: null };

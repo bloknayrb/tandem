@@ -120,3 +120,18 @@ test("a selection made after the message was written goes along; a removed quote
   await expect.poll(quotes).toEqual({ "about this?": "Short passage here.", "never mind": null });
   expect(await pushed()).toEqual({ "about this?": "Short passage here.", "never mind": null });
 });
+
+test("a selection made after the quote was taken is still there to ask about", async ({ page }) => {
+  await page.getByTestId("chat-tab").click();
+  await selectTextStable(page.locator(".tiptap p").nth(0));
+  await composer(page).click();
+  await composer(page).fill("one");
+  await selectTextStable(page.locator(".tiptap p").nth(1));
+  await page.getByTestId("chat-send-btn").click();
+  await expect(composer(page)).toHaveValue("");
+  await composer(page).click();
+  await expect(page.getByTestId("chat-quote")).toContainText("Sentence number 1");
+  await send(page, "two");
+  await send(page, "three");
+  await expect.poll(quotes).toEqual({ one: "Short passage here.", two: PARAGRAPH, three: null });
+});

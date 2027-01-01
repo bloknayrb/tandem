@@ -464,7 +464,7 @@ describe("createRailContentModel — captured anchor", () => {
     const h = withEditor("<p>hello world</p>");
     h.select(1, 6);
     h.model.captureSelectionForChat();
-    h.model.setCapturedAnchor(null);
+    h.model.quoteSent();
 
     h.model.captureSelectionForChat();
     expect(h.quote()).toBeNull();
@@ -517,10 +517,26 @@ describe("createRailContentModel — captured anchor", () => {
     h.select(7, 12);
     expect(h.model.chatContext().anchor?.textSnapshot).toBe("hello");
     // The new one has not gone yet, so the next message takes it, once.
-    h.model.setCapturedAnchor(null);
+    h.model.quoteSent();
     expect(h.model.chatContext().anchor?.textSnapshot).toBe("world");
+    h.model.quoteSent();
+    expect(h.model.chatContext().anchor).toBeNull();
+    h.editor.destroy();
+  });
+
+  it("sends nothing after the user took the quote off, until a newer selection is on show", () => {
+    const h = withEditor("<p>hello world</p>");
+    h.select(1, 6);
+    h.model.captureSelectionForChat();
+    h.select(1, 12);
     h.model.setCapturedAnchor(null);
     expect(h.model.chatContext().anchor).toBeNull();
+
+    h.model.captureSelectionForChat();
+    expect(h.quote()).toBe("hello world");
+    h.model.setCapturedAnchor(null);
+    h.model.captureSelectionForChat();
+    expect(h.quote()).toBeNull();
     h.editor.destroy();
   });
 

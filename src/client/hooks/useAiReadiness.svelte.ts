@@ -409,6 +409,8 @@ export interface AiReadiness {
    * B-16).
    */
   readonly launcherHeldForLocalModel: boolean;
+  /** That gate itself: whether the last poll answered, so a `false` above means it. */
+  readonly launcherHeldKnown: boolean;
   /**
    * A chat message sent now would start Tandem's Claude
    * (`LauncherStatus.startsOnMessage`, #2196): it is in standby, no other AI is
@@ -1198,6 +1200,9 @@ export function createAiReadiness(deps: {
     },
     get launcherHeldForLocalModel() {
       return launcherHeldForLocalModel;
+    },
+    get launcherHeldKnown() {
+      return launcherFresh && !serverUnreachable;
     },
     get launcherStartsOnMessage() {
       return launcherStartsOnMessage;

@@ -31,7 +31,7 @@ export interface ChatAnswererViewDeps {
     ReturnType<typeof createYjsSync>,
     "activeTabId" | "ownershipSummary" | "chatOwners" | "bootstrapYdoc" | "ctrlInitialSyncComplete"
   >;
-  aiReadiness: Pick<AiReadiness, "launcherHeldForLocalModel">;
+  aiReadiness: Pick<AiReadiness, "launcherHeldForLocalModel" | "launcherHeldKnown">;
   /** `licenseStore.ui.aiOff`. */
   aiOff: () => boolean;
   /** The active document's published owner fields. */
@@ -112,9 +112,9 @@ export function createChatAnswererView(deps: ChatAnswererViewDeps) {
     get localPeriodNow() {
       return localPeriodNow;
     },
-    /** The same, or null while nothing says: then `localPeriodNow` reads false. */
+    /** The same, or null while neither source answers: `localPeriodNow` is then false. */
     get localPeriodKnown(): boolean | null {
-      return chatAnswerer.known || localPeriodNow ? localPeriodNow : null;
+      return chatAnswerer.known || deps.aiReadiness.launcherHeldKnown ? localPeriodNow : null;
     },
     get localChatSetting() {
       return localChatSetting;
