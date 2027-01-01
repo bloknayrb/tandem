@@ -1,5 +1,5 @@
 import type { Root } from "mdast";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { loadMarkdown, mdParser, saveMarkdown } from "../../src/server/file-io/markdown.js";
 import { mdastToYDoc, xmlTextPlain, yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js";
@@ -1199,5 +1199,28 @@ describe("fence info string survives the round trip (#1799)", () => {
     const el = getFragment(doc).get(0) as Y.XmlElement;
     el.setAttribute("language", "ts evil");
     expect(yDocToMdast(doc).children[0]).toMatchObject({ type: "code", lang: "ts" });
+  });
+});
+
+describe("building blocks never reads a detached element", () => {
+  // yjs warns on each such read ("Invalid access"). A table did it once per cell
+  // and once per row; the desktop app logged every line, which crashed it.
+  it.each([
+    ["a table", "| A | B |\n|---|:-:|\n| 1 | **2** |\n| 3 | |\n"],
+    ["lists", "- a\n  - b\n- [x] c\n-\n\n3. d\n4. e\n"],
+    ["quotes and headings", "# H\n\n> q\n>\n> - r\n\n>\n"],
+    ["code, math, and a rule", "```js\nx\n```\n\n$$\ny\n$$\n\n---\n"],
+    ["raw blocks", "<div>x</div>\n\n[^1]: note\n\n[a]: https://example.com\n"],
+    ["inline marks, breaks, and pictures", "a *b* `c` ~~d~~  \ne ![f](g.png) [h](i) text[^1]\n"],
+  ])("%s", (_name, md) => {
+    const tree = mdParser.parse(md);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const built = loadTree(tree as Root);
+      expect(getFragment(built).length).toBeGreaterThan(0);
+      expect(warn.mock.calls).toEqual([]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

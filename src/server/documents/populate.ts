@@ -21,6 +21,7 @@ import {
   Y_MAP_AWARENESS,
   Y_MAP_DOCUMENT_META,
   Y_MAP_EXTERNAL_CONFLICT,
+  Y_MAP_LINE_ENDING,
   Y_MAP_READ_ONLY,
   Y_MAP_SAVED_AT_VERSION,
   Y_MAP_USER_AWARENESS,
@@ -315,6 +316,17 @@ export async function clearAndReload(
   }
 }
 
+/** What the document records about its file, for a swap that does not read it. */
+function fileFactsOf(doc: Y.Doc): { savedAt?: number; lineEnding?: string } {
+  const meta = doc.getMap(Y_MAP_DOCUMENT_META);
+  const savedAt = meta.get(Y_MAP_SAVED_AT_VERSION);
+  const lineEnding = meta.get(Y_MAP_LINE_ENDING);
+  return {
+    savedAt: typeof savedAt === "number" ? savedAt : undefined,
+    lineEnding: typeof lineEnding === "string" ? lineEnding : undefined,
+  };
+}
+
 async function replaceFromSource(
   id: string,
   doc: Y.Doc,
@@ -333,6 +345,17 @@ async function replaceFromSource(
      * Must not write to the document.
      */
     atSwap?: (doc: Y.Doc) => void;
+    /**
+     * Called synchronously right before the swap, after the last await: throws
+     * to refuse it, leaving the document as it was.
+     */
+    beforeSwap?: () => void;
+    /**
+     * `source` did not come from the file: keep what is known about that. When
+     * Tandem last read or wrote it, so that a save still sees another program's
+     * write since, and its line ending.
+     */
+    keepFileFacts?: boolean;
     /** `source` as a check already parsed it (#2610 review): not parsed again. */
     prepared?: Prepared;
   },
@@ -393,6 +416,7 @@ async function replaceFromSource(
   const lost = reloadTargetLost(id, doc.isDestroyed);
   if (lost) throw lost;
   assertReloadFits(doc, prepared, ctx.displayName);
+  opts?.beforeSwap?.();
   clearFileSyncContext(id);
   syncCtx?.store.cancelPendingWrite();
 
@@ -414,6 +438,7 @@ async function replaceFromSource(
         console.error("[Tandem] clearAndReload: annotation capture failed for %s:", id, err);
       }
       opts?.atSwap?.(doc);
+      const { savedAt, lineEnding } = opts?.keepFileFacts ? fileFactsOf(doc) : {};
       // #2070: a parked local-model turn that captured the old generation sees
       // the replacement through this, since the Y.Doc instance is unchanged.
       bumpContentGeneration(doc);
@@ -435,7 +460,8 @@ async function replaceFromSource(
       meta.set("format", format);
       meta.set("documentId", id);
       meta.set("fileName", path.basename(resolved));
-      meta.set(Y_MAP_SAVED_AT_VERSION, Date.now());
+      meta.set(Y_MAP_SAVED_AT_VERSION, savedAt ?? Date.now());
+      if (lineEnding !== undefined) meta.set(Y_MAP_LINE_ENDING, lineEnding);
       // Content was rebuilt from the caller's source — any pending external-
       // conflict flag (#1069) is moot. Y.Map.delete on a missing key is a no-op.
       //

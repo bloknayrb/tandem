@@ -37,7 +37,7 @@ $effect(() => {
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div style="margin-top: 4px;" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()}>
+<div class="card-form" style="margin-top: 4px;" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()}>
   {#if hasSuggestedText}
     <label
       for="edit-newtext-{annotationId}"
@@ -78,7 +78,7 @@ $effect(() => {
       style={TEXTAREA_STYLE}
     ></textarea>
   {/if}
-  <div style="display: flex; gap: 2px; margin-top: 4px;">
+  <div class="card-form-keys" style="display: flex; gap: 2px; margin-top: 4px;">
     <button
       data-testid="edit-save-btn-{annotationId}"
       onclick={(e) => {

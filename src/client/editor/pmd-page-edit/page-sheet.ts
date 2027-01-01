@@ -15,7 +15,9 @@ import {
   type ChildSelector,
   childRule,
   collapsedCss,
+  columnCss,
   cssRule,
+  flowCss,
   gapCss,
   marginCss,
   markCss,
@@ -26,8 +28,12 @@ import {
 import type { ModelRun } from "../../../shared/pmd/page-model.js";
 import { type BlockIds, type IdSource, prefixOf } from "./block-ids.js";
 import { PE_BREAK, PE_FLOW, PE_FREE, PE_MARK, PE_ZERO, runClass } from "./decoration-specs.js";
+import type { FlowLengths } from "./flow-lengths.js";
 
-/** A paired block: the one kind of block holding spacers. */
+/**
+ * A paired block holds spacers; so does a flowing one (line 0's, at its last
+ * height, placing it where its first line was), which `MARKED` tells apart.
+ */
 export const HOLDS_SPACERS: ChildSelector = { classes: [], has: [PE_BREAK] };
 /** The blocks marked by a node decoration of their own, and widgets. */
 export const MARKED: ChildSelector = { classes: [PE_FLOW, PE_FREE, "ProseMirror-widget"], has: [] };
@@ -71,6 +77,18 @@ export interface BlockLengths {
   gaps: ReadonlyMap<string, number>;
   /** Margin id → margin-inline-start (a line's x, or a split word's gap). */
   margins: ReadonlyMap<string, number>;
+  /** Where it goes once it flows (`-f`), and a new block after it (`-c`). */
+  flow?: FlowLengths;
+}
+
+/** A flowing block's class (`flowCss`): on the block that gives it its spacer. */
+export function flowClass(prefix: string): string {
+  return `${prefix}-f`;
+}
+
+/** The column class a free textblock takes from the drawn block before it (`columnCss`). */
+export function columnClass(prefix: string): string {
+  return `${prefix}-c`;
 }
 
 /** The class on the editor's root in the mode (`plugin.ts` sets it), scoping every rule. */
@@ -86,6 +104,10 @@ export function pageSheetText(blocks: readonly BlockLengths[]): string {
     });
     for (const [id, v] of b.gaps) out.push(cssRule("gap", id, gapCss(v), PE_ON));
     for (const [id, v] of b.margins) out.push(cssRule("margin", id, marginCss(v), PE_ON));
+    if (b.flow) {
+      out.push(cssRule("flow", flowClass(b.prefix), flowCss(b.flow), PE_ON));
+      out.push(cssRule("flow", columnClass(b.prefix), columnCss(b.flow), PE_ON));
+    }
   }
   return out.join("\n");
 }

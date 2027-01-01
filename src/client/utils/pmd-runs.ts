@@ -19,6 +19,7 @@ import {
 import { PMD_EDIT_ON_PAGES, type PmdPagesEngine } from "../../shared/pmd/edit-on-pages.js";
 import { API_BASE } from "./fileUpload.js";
 import { facesOffered } from "./pmd-faces.js";
+import { type PmdPageHits, readHits } from "./pmd-pages.js";
 
 /** `[blockOffset, length, x, flags]`, as `server/file-io/pmd/block-runs.ts` sends it. */
 export type RunWord = [offset: number, length: number, x: number, flags: number];
@@ -254,14 +255,14 @@ export async function fetchModePage(
   makeUrl: (svg: string) => string,
   fetchImpl: typeof fetch = fetch,
   signal?: AbortSignal,
-): Promise<PageAnswer<{ url: string }>> {
+): Promise<PageAnswer<{ url: string; hits: PmdPageHits | null }>> {
   const q = new URLSearchParams({ documentId, key, n: String(n) });
   try {
     const res = await fetchImpl(`${API_BASE}${API_PMD_PAGE}?${q}`, { signal });
     if (!res.ok) return byStatus(res.status);
-    const { svg } = (await res.json()) as { svg?: unknown };
+    const { svg, hits } = (await res.json()) as { svg?: unknown; hits?: unknown };
     if (typeof svg !== "string" || !svg.startsWith("<svg ")) return "refused";
-    return { ok: { url: makeUrl(svg) } };
+    return { ok: { url: makeUrl(svg), hits: readHits(hits) } };
   } catch {
     return thrown(signal);
   }

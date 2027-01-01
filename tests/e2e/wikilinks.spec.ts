@@ -113,6 +113,15 @@ test("the keys show the source to edit, and Ctrl+click or Alt+Enter follows it",
   await expect(editor(page)).toContainText("The plan itself.");
 });
 
+test("keys pressed right after a click move the caret from where they left it", async ({
+  page,
+}) => {
+  await openEditor(page);
+  // The press ends a moment after the click, and draws the editor again: in about
+  // one round of four that put the caret back.
+  for (let i = 0; i < 12; i++) await caretIntoPlan(page);
+});
+
 test("Alt+Enter follows an ordinary link too", async ({ page }) => {
   await openEditor(page);
   await page.getByText("An ordinary link").click({ position: { x: 2, y: 8 } });

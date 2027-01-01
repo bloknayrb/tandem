@@ -1024,7 +1024,7 @@ bound in full, and the conditions that void the acceptance.
 
   **Files to watch:** `src/cli/doctor.ts`, `src/shared/integrations/`, `src/server/integrations/node-binary.ts`.
 
-- **[#1666](https://github.com/bloknayrb/tandem/issues/1666) — `tandem_open`'s resolver applies no root containment. ACCEPTED by Bryan 2026-09-16; no revisit date, deliberately.** `resolveAndValidatePath` (`src/server/documents/open.ts:701-774`, measured at `ade78f8f`) screens the UNC / extended-length / device-namespace prefixes on the raw, resolved *and* `realpath`'d forms, enforces `SUPPORTED_EXTENSIONS` and a 16 MB cap — and contains the result to no directory. Since #2400 it also replaces a Windows 8.3 short component of the `realpath`'d string with the long name of the same directory entry (`src/server/file-io/short-names.ts`), after the third screen and before a fourth on the final string; that step calls the native `realpath` on each short-shaped prefix (which opens a handle on it) and `lstat`s that prefix and its long-named twin, creates nothing, never changes the drive prefix, and adds no containment, so the property below is unchanged. The file holds **zero** `allowedRoots` and **zero** `assertPathSafe` calls; that is the verified property, re-derived after #1661 relocated the function.
+- **[#1666](https://github.com/bloknayrb/tandem/issues/1666) — `tandem_open`'s resolver applies no root containment. ACCEPTED by Bryan 2026-09-16, and again 2027-01-01 once Tandem knew about notes folders; no revisit date, deliberately.** `resolveAndValidatePath` (`src/server/documents/open.ts:701-774`, measured at `ade78f8f`) screens the UNC / extended-length / device-namespace prefixes on the raw, resolved *and* `realpath`'d forms, enforces `SUPPORTED_EXTENSIONS` and a 16 MB cap — and contains the result to no directory. Since #2400 it also replaces a Windows 8.3 short component of the `realpath`'d string with the long name of the same directory entry (`src/server/file-io/short-names.ts`), after the third screen and before a fourth on the final string; that step calls the native `realpath` on each short-shaped prefix (which opens a handle on it) and `lstat`s that prefix and its long-named twin, creates nothing, never changes the drive prefix, and adds no containment, so the property below is unchanged. The file holds **zero** `allowedRoots` and **zero** `assertPathSafe` calls; that is the verified property, re-derived after #1661 relocated the function.
 
   **Files to watch:** `src/server/documents/open.ts`.
 
@@ -1032,11 +1032,13 @@ bound in full, and the conditions that void the acceptance.
 
   **Containment was considered and rejected, on the same reasoning that settled #1654:** it aims at the target rather than blocking it. `assertPathSafe`'s default roots are `[homedir(), tmpdir()]`, which contain essentially every document a user would open — so that is not containment either. Real containment needs an opened-workspace notion Tandem does not have.
 
+  **Decided again 2027-01-01, for `[[links]]`.** Following one made Tandem look for the folder a note's links count from: the nearest one at or above the document that holds `.obsidian`, otherwise the document's own (`folderFor` in `src/server/file-io/find-by-name.ts`). That makes containment expressible for a document in such a folder, which is the first condition below. Asked whether to limit the AI to the notes folder, Bryan chose to keep its file access unchanged. So that folder bounds only what a click on a link can find. No tool reads it, and it is worked out at each click, never kept as a workspace the user opened.
+
   **No revisit date, for the reason #1609 and #1488 carry none:** the bound is a property of the product's shape, not a bet that expires.
 
   **This is what keeps #1654's acceptance standing.** That entry's revisit criterion is void if this resolver *gains* root containment; it is not gaining it, so #1654 stands on the ground it was decided on rather than being weakened by this decision.
 
-  **The acceptance is void — reopen it — if either becomes true:** Tandem gains a real opened-workspace concept, at which point containment becomes expressible and this is re-decided; or `tandem_open` gains the ability to **create** files, which is a different capability from the one accepted here.
+  **The acceptance is void — reopen it — if either becomes true:** Tandem gains a real opened-workspace concept (one the user opens and Tandem keeps, more than the folder above), at which point this is re-decided; or `tandem_open` gains the ability to **create** files, which is a different capability from the one accepted here.
 
   **CodeQL alert 16 stays OPEN and must not be dismissed as a false positive.**
 

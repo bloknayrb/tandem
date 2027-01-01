@@ -24,6 +24,7 @@ import { type Breaks, findBreaks, markerOf, tableOuters } from "./pmd-breaks";
 import { decorateTable, type FormatBudget, laterBuild, MAX_FORMAT_WORK } from "./pmd-table";
 import { imageDecoration, token, widget } from "./pmd-widgets";
 import { pressHold } from "./press-hold";
+import { paragraphSoftOffsets } from "./soft-offsets.js";
 
 /**
  * Draw a `.pmd` body's PMD constructs over their source (the pmd-render plan).
@@ -458,7 +459,7 @@ function blockInfo(block: PmNode): BlockInfo {
         parts: attrs ? [] : scanRawRun(run.text),
       };
     }),
-    softs: block.type.name === "paragraph" ? softBreakOffsets(block) : [],
+    softs: paragraphSoftOffsets(block),
   };
   blockCache.set(block, info);
   return info;
@@ -509,19 +510,6 @@ function decorateTextblock(block: PmNode, pos: number, ctx: Ctx, out: Decoration
   for (const i of info.softs) {
     out.push(Decoration.inline(start + i, start + i + 1, { class: "pmd-soft" }));
   }
-}
-
-/** A soft line end draws as a space, as LAYOUT 6.1 joins the lines; the text keeps its `\n`. */
-export function softBreakOffsets(block: PmNode): number[] {
-  const out: number[] = [];
-  block.forEach((child, offset) => {
-    if (!child.isText) return;
-    if (child.marks.some((mk) => mk.type.name === "code" || mk.type.name === RAW_MARKDOWN_MARK))
-      return;
-    const s = child.text ?? "";
-    for (let i = s.indexOf("\n"); i !== -1; i = s.indexOf("\n", i + 1)) out.push(offset + i);
-  });
-  return out;
 }
 
 // -- Plugin -------------------------------------------------------------------

@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
-import { onDestroy, tick } from "svelte";
+import { onDestroy, tick, untrack } from "svelte";
 import type * as Y from "yjs";
 import { Y_MAP_DIRTY, Y_MAP_DOCUMENT_META } from "../../shared/constants.js";
 import { commentsExportStem } from "../panels/comments-export.js";
@@ -26,15 +26,8 @@ import { problemPlace } from "../utils/pmd-pages-problem.js";
 import { attachPmdPages, type PmdPagesSession } from "../utils/pmd-pages-session.svelte.js";
 import { exportPmdPdf, type PmdPdfOutcome, pdfOutcomeText } from "../utils/pmd-pdf.js";
 import PmdPagesProblem from "./PmdPagesProblem.svelte";
-import { MAX_EDIT_PAGES, offeredTo } from "./pmd-page-edit/apply-layout.js";
-import {
-  cssZoom,
-  type EditEnd,
-  editWhyNot,
-  layoutTimeOffered,
-  pageCountOffered,
-  startPageEdit,
-} from "./pmd-page-edit/mode.js";
+import { cssZoom, editWhyNot, startPageEdit, waitClears } from "./pmd-page-edit/mode.js";
+import { editEndNote, editWhyNote } from "./pmd-page-edit/why-note.js";
 import ScrollPill from "./ScrollPill.svelte";
 import { DRAGGING_CLASS } from "./scroll-pill-controller.js";
 
@@ -154,24 +147,8 @@ $effect(() => {
   return () => a.session.need(a.viewer, null);
 });
 
-const TOO_LONG_NOTE = `Editing on the page is available for documents of up to ${MAX_EDIT_PAGES} pages.`;
-const SLOW_NOTE = "This file takes too long to lay out for editing on the page.";
 /** How long a passing note (a deletion refused on a page still loading) stays. */
 const PASSING_NOTE_MS = 3000;
-
-function endNote(why: EditEnd): string {
-  if (why.kind === "display")
-    return "Editing on the page isn't available on this display: it draws letters at whole-pixel widths, so words can't be placed exactly.";
-  if (why.kind === "refused" && why.reason === "not-live")
-    return "Your edits can't be laid out on the page yet (unsaved changes from elsewhere, or a conflict), so it's back in the Text view.";
-  if (why.kind === "refused" && why.reason === "not-offered")
-    return "Editing on the page isn't available for this document now.";
-  if (why.kind === "refused" && why.reason === "too-long") return TOO_LONG_NOTE;
-  if (why.kind === "refused" && why.reason === "too-many-words")
-    return "This document has too many words for editing on the page.";
-  if (why.kind === "pages-unavailable") return "Pages aren't available right now.";
-  return "This page couldn't be drawn exactly for editing, so it's back in the Text view.";
-}
 
 function setMode(next: PmdViewMode): void {
   setPmdPagesMode(documentId, next);
@@ -200,19 +177,24 @@ $effect(() => {
     media?.removeEventListener("change", read);
   };
 });
-// While editing on the page, the last answer stands when the session drops
-// one (a refusal mid-typing): the mode asks for its own layout and retries
-// its own refusals, so it, not this view, decides when to give up.
+// While editing on the page, the last good answer stands when the session
+// drops one (a refusal mid-typing) or gives one that waiting clears (not live,
+// no hits, no pages): the mode asks for its own layout and retries its own refusals,
+// so it, not this view, decides when to give up. A document reopened in the
+// mode has no good answer to keep yet and no mode running to retry, so a
+// passing first answer ends it with its note (below), as any first refusal does.
 let keptPages = $state<PmdPages | null>(null);
 let keptFor: PmdPagesSession | null = null;
 $effect(() => {
   const p = pages;
   const s = session;
-  if (p) keptPages = p;
-  else if (mode !== "edit" || s !== keptFor) keptPages = null;
+  const editing = mode === "edit" && s === keptFor && untrack(() => keptPages) !== null;
+  const why = p && editing ? editWhyNot(p, engine, scale, false) : null;
+  if (p && !(why && waitClears(why))) keptPages = p;
+  else if (!p && !editing) keptPages = null;
   keptFor = s;
 });
-const known = $derived(pages ?? keptPages);
+const known = $derived(mode === "edit" ? (keptPages ?? pages) : (pages ?? keptPages));
 // Rule 7's layout time is judged on entering the mode (the button, and the start
 // below the first time it runs), never while editing. $state, so leaving the mode
 // judges it again; the start effect's write changes nothing it reads.
@@ -224,16 +206,8 @@ const editWhy = $derived(editWhyNot(known, engine, scale, timeJudgedFor !== docu
 const canEdit = $derived(editWhy === null);
 let editNote = $state("");
 $effect(() => {
-  if (mode === "edit" && !canEdit && known) {
-    editNote = !offeredTo(known, engine)
-      ? "Editing on the page isn't available for this document now."
-      : known.pages > MAX_EDIT_PAGES
-        ? TOO_LONG_NOTE
-        : !pageCountOffered(known)
-          ? "Editing on the page isn't available for this document now."
-          : timeJudgedFor !== documentId && !layoutTimeOffered(known)
-            ? SLOW_NOTE
-            : "Editing on the page isn't available at this zoom.";
+  if (mode === "edit" && editWhy !== null && known) {
+    editNote = editWhyNote(editWhy);
     setMode("text");
   } else if (mode === "edit" && !known && refusal && refusal !== "unavailable") {
     // A document reopened in the mode whose first answer is refused: no
@@ -263,7 +237,7 @@ $effect(() => {
     ydoc,
     (why) => {
       if (!alive) return;
-      editNote = endNote(why);
+      editNote = editEndNote(why);
       setPmdPagesMode(id, "text");
     },
     // Called a microtask after the refused transaction, never inside it.

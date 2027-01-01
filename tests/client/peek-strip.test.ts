@@ -114,6 +114,12 @@ describe("PeekStrip annotation dots — a promoted import keeps the import dot (
   });
 });
 
+it("draws a stored author it doesn't know as the user's", () => {
+  const author = "someone" as Annotation["author"];
+  const { container } = renderStrip([makeAnnotation({ author })]);
+  expect(container.querySelector("[data-testid='peek-dot-a1']")?.className).toContain("user");
+});
+
 describe("PeekStrip shows what is still open (#832)", () => {
   const at = (id: string, from: number, more: Partial<Annotation> = {}) =>
     makeAnnotation({ id, range: { from, to: from + 1 }, ...more } as Partial<Annotation>);

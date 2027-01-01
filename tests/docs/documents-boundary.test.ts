@@ -297,6 +297,8 @@ const FAN_IN = [
   "server/mcp/document-service.ts -> server/documents/just-opened.ts (value) x1",
   "server/mcp/document-service.ts -> server/documents/not-reopened.ts (value) x1",
   "server/mcp/document-service.ts -> server/documents/closed-attribution.ts (value) x1",
+  "server/mcp/routes/document-raw.ts -> server/documents/markdown-source.ts (value) x1",
+  "server/mcp/routes/document-reload.ts -> server/documents/markdown-source.ts (value) x1",
   "server/mcp/routes/sessions.ts -> server/documents/closed-attribution.ts (value) x1",
   // #2610: the md adapter's parse skips the (bounded but costly) parse when the
   // pre-parse block count already refuses the document, by the same function
@@ -463,6 +465,9 @@ const FAN_OUT = [
   "server/documents/dirty.ts -> server/yjs/provider.ts (value) x1",
   "server/documents/dirty.ts -> shared/constants.ts (value) x1",
   "server/documents/dirty.ts -> shared/origins.ts (value) x1",
+  "server/documents/markdown-source.ts -> server/file-io/line-endings.ts (value) x1",
+  "server/documents/markdown-source.ts -> server/file-io/markdown.ts (value) x1",
+  "server/documents/markdown-source.ts -> shared/markdown-source.ts (value) x1",
   "server/documents/pmd-comment-choice.ts -> server/annotations/pmd-comment-store.ts (value) x1",
   "server/documents/pmd-comment-choice.ts -> shared/constants.ts (value) x1",
   "server/documents/pmd-comment-choice.ts -> shared/origins.ts (value) x1",
@@ -530,6 +535,7 @@ const FAN_OUT = [
   "server/documents/annotation-wiring.ts -> server/annotations/unread-envelope.ts (value) x1",
   "server/documents/annotation-wiring.ts -> server/startup-notices.ts (value) x1",
   // Why a document can't be renamed for the moment.
+  "server/documents/reload-family.ts -> shared/markdown-source.ts (type) x1",
   "server/documents/rename-blocked.ts -> server/annotations/unread-envelope.ts (value) x1",
   "server/documents/annotation-wiring.ts -> server/events/file-sync-registry.ts (value) x1",
   "server/documents/annotation-wiring.ts -> server/events/queue.ts (value) x1",
@@ -805,6 +811,7 @@ const FAN_OUT = [
   "server/documents/pmd-restore.ts -> server/file-io/index.ts (type) x1",
   "server/documents/pmd-restore.ts -> server/file-io/pmd-adapter.ts (value) x1",
   "server/documents/pmd-restore.ts -> server/file-io/pmd/container.ts (value) x1",
+  "server/documents/pmd-restore.ts -> server/file-io/pmd/form-answers.ts (value) x1",
   "server/documents/pmd-restore.ts -> server/platform.ts (value) x1",
   "server/documents/pmd-restore.ts -> server/yjs/provider.ts (value) x1",
   "server/documents/pmd-restore.ts -> shared/constants.ts (value) x1",

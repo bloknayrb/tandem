@@ -1,4 +1,5 @@
 import type { EditorView } from "@tiptap/pm/view";
+import { readSelectionNow } from "../read-selection-now";
 
 /** What ends a press: mouseup, or what ends a native drag instead (no mouseup follows one). */
 const RELEASE_EVENTS = ["mouseup", "dragend", "drop", "pointercancel", "blur"] as const;
@@ -15,7 +16,11 @@ export function pressHold(setHeld: (view: EditorView, held: boolean) => void) {
       setHeld(view, true);
       const end = () => {
         if (release === done) release = null;
-        if (!view.isDestroyed) setHeld(view, false);
+        if (view.isDestroyed) return;
+        // A key right after the press may have moved the caret already; drawing
+        // now would put it back.
+        readSelectionNow(view);
+        setHeld(view, false);
       };
       const done = (e?: Event) => {
         // The capture listener sees every element's blur; only the window's ends the hold

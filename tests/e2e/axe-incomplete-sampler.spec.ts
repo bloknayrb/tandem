@@ -196,3 +196,47 @@ test.describe("axe incomplete sampler — behind-modal bookkeeping", () => {
     expect(states.at(-1)?.state, trace).toBe("covered");
   });
 });
+
+test.describe("axe incomplete sampler — a background image behind a solid key", () => {
+  const KEY = "position: absolute; left: 20px; top: 20px; color: #000; padding: 6px;";
+  const at = (frame: string, key: string) =>
+    `${STYLE}<div style="position: absolute; width: 300px; height: 90px; ${frame}"><button id="pt" style="${KEY} ${key}">Bold</button></div>`;
+  const STRIPES = "background: linear-gradient(90deg, red, blue)";
+
+  test("a flat, opaque key hides the frame's image, and is measured", async ({ page }) => {
+    await page.setContent(at(STRIPES, "background: #ddd"));
+    expect((await sample(page, null)).unresolvable).toEqual([]);
+  });
+
+  test("so does a round one with room for its words", async ({ page }) => {
+    await page.setContent(at(STRIPES, "background: #ddd; border-radius: 99px; padding: 6px 16px"));
+    expect((await sample(page, null)).unresolvable).toEqual([]);
+  });
+
+  for (const [what, frame, key] of [
+    ["a see-through key", STRIPES, "background: rgba(255, 255, 255, 0.5)"],
+    ["a faded key", STRIPES, "background: #ddd; opacity: 0.5"],
+    [
+      "a key smaller than its words",
+      STRIPES,
+      "background: #ddd; width: 10px; overflow: visible; white-space: nowrap; text-align: left",
+    ],
+    ["a key with an image of its own", "", STRIPES],
+    [
+      "a round key whose words reach its corners",
+      STRIPES,
+      "background: #ddd; border: 0; border-radius: 99px; padding: 0 1px",
+    ],
+    ["a clipped key", STRIPES, "background: #ddd; clip-path: inset(50%)"],
+  ]) {
+    test(`${what} doesn't`, async ({ page }) => {
+      await page.setContent(at(frame, key));
+      expect((await sample(page, null)).unresolvable.join()).toContain("background-image on");
+    });
+  }
+
+  test("a filter on the frame is still a reason", async ({ page }) => {
+    await page.setContent(at(`${STRIPES}; filter: brightness(1.2)`, "background: #ddd"));
+    expect((await sample(page, null)).unresolvable.join()).toContain("filter on <div>");
+  });
+});

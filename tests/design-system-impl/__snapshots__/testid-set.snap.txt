@@ -156,6 +156,7 @@ connection-banner
 connection-banner-live
 connection-banner-retry
 console-colors-{*}-btn
+console-scale
 console-sounds-toggle
 console-sounds-volume
 context-menu
@@ -726,9 +727,13 @@ slash-command-menu
 source-view-annotation-warning
 source-view-container
 source-view-copy-btn
+source-view-discard-btn
 source-view-error
 source-view-exit-btn
+source-view-kept
 source-view-live
+source-view-review
+source-view-switch-side-btn
 source-view-textarea
 status-ai-indicator
 status-ai-session-count

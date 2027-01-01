@@ -31,6 +31,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 const { closeThemedMenu, themedMenu } = await import(
   "../../src/client/context-menu/themed-menu.svelte"
 );
+const { menuPopup } = await import("../../src/client/context-menu/menu-popup-pair.svelte");
 const { installContextMenu } = await import("../../src/client/editor/context-menu/install");
 
 function stubEditor(): { editor: Editor; target: HTMLElement } {
@@ -42,7 +43,7 @@ function stubEditor(): { editor: Editor; target: HTMLElement } {
   // A live, non-empty selection, so the Ask-AI and comment arms are reachable.
   const selection = { from: 1, to: 5, empty: false, eq: (o: unknown) => o === selection };
   const editor = {
-    view: { dom, posAtCoords: () => null, focus: vi.fn() },
+    view: { dom, posAtCoords: () => null, focus: vi.fn(), state: { selection } },
     state: { selection },
     isEditable: true,
     isDestroyed: false,
@@ -156,6 +157,7 @@ describe("installContextMenu — who draws the menu (#1370)", () => {
 
   afterEach(() => {
     closeThemedMenu();
+    menuPopup.besideSystemMenu = null;
     invoke.mockImplementation(async () => []);
   });
 
@@ -199,6 +201,8 @@ describe("installContextMenu — who draws the menu (#1370)", () => {
     invoke.mockImplementation(async (cmd) => {
       if (cmd === "context_menu_items") throw new Error("unknown command");
     });
+    const besideSystemMenu = vi.fn();
+    menuPopup.besideSystemMenu = besideSystemMenu;
     install("windows").press();
     await vi.waitFor(() =>
       expect(invoke.mock.calls.map(([cmd]) => cmd)).toEqual([
@@ -207,6 +211,7 @@ describe("installContextMenu — who draws the menu (#1370)", () => {
       ]),
     );
     expect(themedMenu.current).toBeNull();
+    expect(besideSystemMenu).toHaveBeenCalledOnce();
   });
 
   it("goes straight to the native menu off Windows, where Paste needs it", async () => {

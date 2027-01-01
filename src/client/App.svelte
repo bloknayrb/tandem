@@ -158,6 +158,7 @@ import BannerStack from "./shell/BannerStack.svelte";
 import CollaborationControls from "./shell/CollaborationControls.svelte";
 import ConsoleFooter from "./shell/ConsoleFooter.svelte";
 import ConsoleReadout from "./shell/ConsoleReadout.svelte";
+import ConsoleScale from "./shell/ConsoleScale.svelte";
 import { createConsoleSounds } from "./shell/console-sound-events.svelte";
 import FormattingBar from "./shell/FormattingBar.svelte";
 import TitleBar from "./shell/TitleBar.svelte";
@@ -2116,7 +2117,7 @@ const tutorial = createTutorial(
       use:scrollFade={"y"}
       role="main"
       aria-label="Document editor"
-      style={`position: relative; flex: 1; overflow: auto; padding: max(var(--tandem-space-7), 52px) var(--tandem-space-5) var(--tandem-space-7) var(--tandem-space-5); border: ${fileDrop.fileDragOver || tauriFileDrop.fileDragOver ? "2px dashed var(--tandem-accent)" : "2px solid transparent"}; background: ${fileDrop.fileDragOver || tauriFileDrop.fileDragOver ? "var(--tandem-accent-bg)" : "var(--tandem-bg)"}; border-radius: ${fileDrop.fileDragOver || tauriFileDrop.fileDragOver ? "var(--tandem-r-5)" : "0"};`}
+      style={`position: relative; flex: 1; overflow: auto; padding: max(var(--tandem-space-7), 52px) var(--tandem-space-5) var(--tandem-space-7) var(--tandem-space-5); border: ${fileDrop.fileDragOver || tauriFileDrop.fileDragOver ? "2px dashed var(--tandem-accent)" : "2px solid transparent"}; --tandem-editor-ground: ${fileDrop.fileDragOver || tauriFileDrop.fileDragOver ? "var(--tandem-accent-bg)" : "var(--tandem-bg)"}; background: var(--tandem-editor-ground); border-radius: ${fileDrop.fileDragOver || tauriFileDrop.fileDragOver ? "var(--tandem-r-5)" : "0"};`}
       ondragover={fileDrop.handleEditorDragOver}
       ondragleave={fileDrop.handleEditorDragLeave}
       ondrop={fileDrop.handleEditorDrop}
@@ -2199,18 +2200,18 @@ const tutorial = createTutorial(
            there's no bind:this feedback loop (the storm INVARIANT 1 guards is a
            self-triggering cycle, not a one-way unmount on an external toggle). -->
       <!-- Keyed on the tab ID so switching to another source-view tab remounts
-           a fresh SourceView that re-fetches + restores that tab's own draft —
-           rather than reactively swapping documentId on a shared instance. -->
+           a fresh SourceView with that tab's own text or draft, never a shared one. -->
       {#key activeTab.id}
         <SourceView
           documentId={activeTab.id}
           ydoc={activeYdoc!}
+          provider={activeTab.provider}
           initialDraft={documentWorkspace.sourceDrafts.get(activeTab.id)}
-          onDraftChange={(documentId, text, dirty) => documentWorkspace.updateSourceDraft(documentId, text, dirty)}
-          onSave={(documentId, intent, ydoc) =>
-            documentWorkspace.saveDocumentTargetAfterSourceCommit(documentId, intent, ydoc)}
+          onDraftChange={documentWorkspace.updateSourceDraft}
+          onSave={documentWorkspace.saveDocumentTargetAfterSourceCommit}
           onCommandsChange={documentWorkspace.updateSourceViewCommands}
           onExit={documentWorkspace.exitSourceView}
+          onMerged={documentWorkspace.sayMerged}
           lineWrap={settingsState.settings.sourceViewLineWrap}
         />
       {/key}
@@ -2312,15 +2313,14 @@ const tutorial = createTutorial(
     {/if}
     {/if}
     </div>
-    <!-- Siblings of the scroll container, never children, so they float over the
-         editor column without scrolling with it (mount-point note in `ScrollPill.svelte`).
-         The two bars decide for themselves whether they show. -->
+    <!-- Siblings of the scroller, so they don't scroll with it. The two bars decide if they show. -->
     <ScrollPill
       scrollEl={editorScrollEl}
       enabled={scrollPillEnabled && !pagesOverText}
       reduceMotion={settingsState.settings.reduceMotion}
-      data-testid="editor-scroll-pill"
+      data-testid="editor-scroll-pill" hasScale
     />
+    {#if consoleTheme && editor && scrollPillEnabled && pmdView.pmdPagesMode(activeTab?.id) === "text"}<ConsoleScale {editor} ydoc={activeYdoc} scroller={editorScrollEl} annotations={visibleAnnotations} headings={headingsState.headings} index={sectionIndex} />{/if}
     <DirectEditsBar {editor} />
     <FindReplaceBar
       {editor}

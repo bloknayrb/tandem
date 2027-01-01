@@ -104,14 +104,14 @@ test("editor-measure presets thread through to the stage's --editor-measure CSS 
   // matrix. If a Stage C/D refactor relocates the var onto a child grid cell
   // (e.g. per-side `--editor-measure-left/-right`), this baseline check fails
   // informatively ("stage no longer carries --editor-measure") instead of the
-  // matrix below silently timing out with `"" !== "58ch"` × 4 = 12s wasted.
+  // matrix below silently timing out with `"" !== "calc(58 *"` × 4 = 12s wasted.
   expect(await readMeasureVar(), "stage must carry --editor-measure").not.toBe("");
 
   const cases: Array<{ preset: "narrow" | "comfortable" | "wide" | "full"; expected: string }> = [
-    { preset: "narrow", expected: "58ch" },
-    { preset: "wide", expected: "82ch" },
+    { preset: "narrow", expected: "calc(58 *" },
+    { preset: "wide", expected: "calc(82 *" },
     { preset: "full", expected: "100%" },
-    { preset: "comfortable", expected: "68ch" },
+    { preset: "comfortable", expected: "calc(68 *" },
   ];
 
   const modal = page.locator("[data-testid='settings-modal']");

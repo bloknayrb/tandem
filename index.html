@@ -232,7 +232,6 @@
         --tandem-swatch-warm: oklch(0.945 0.012 70);
         --tandem-swatch-console: #ff9900;
         --tandem-h-fmtbar: 36px;
-        --tandem-page-bg: #e8e8e8;
         --tandem-page-paper: #ffffff;
         --tandem-page-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
         /* density spacing scale — cozy defaults */
@@ -752,7 +751,6 @@
         --tandem-highlight-green: rgba(72, 200, 80, 0.38);
         --tandem-highlight-blue: rgba(56, 168, 255, 0.38);
         --tandem-highlight-pink: rgba(240, 80, 160, 0.38);
-        --tandem-page-bg: #2a2a2a;
         --tandem-page-paper: #1a1a1a;
         --tandem-page-shadow: 0 2px 12px rgba(0, 0, 0, 0.4);
         /* A black inset SATURATES on a near-black base, so raising its alpha
@@ -802,6 +800,8 @@
         --tandem-lcars-blue: #99ccff;
         --tandem-lcars-green: #99cc99;
         --tandem-lcars-pink: #ff99cc;
+        /* The cursor on the scale. */
+        --tandem-lcars-cream: #fff3d6;
         /* Frame pieces and plain keys. Red itself marks errors and removal. */
         --tandem-lcars-trim: #cc6666;
         /* Rules and quote bars in the document. */
@@ -875,7 +875,6 @@
         --tandem-highlight-green: rgba(72, 200, 80, 0.38);
         --tandem-highlight-blue: rgba(56, 168, 255, 0.38);
         --tandem-highlight-pink: rgba(240, 80, 160, 0.38);
-        --tandem-page-bg: #000000;
         --tandem-page-paper: #0b0b0b;
         --tandem-page-shadow: 0 0 0 1px #5c5c8a;
         /* Same two-layer recess as dark: a black inset alone vanishes on #000. */
@@ -969,7 +968,6 @@
         --tandem-fg-faint: oklch(0.50 0.005 280); /* Ladder mirrors :root — rationale, measured ratios and the second-consumer-class note live there; full results in docs/a11y-gate-results.md. Warm is where the light-theme minima actually fall (all three worst cases are on warm --tandem-surface-sunk), so retuning either block means re-measuring both. */
         --tandem-scrollbar-track: oklch(0.94 0.012 70);
         --tandem-scrollbar-thumb: oklch(0.78 0.010 75);
-        --tandem-page-bg: oklch(0.925 0.012 70);
         --tandem-page-paper: oklch(0.985 0.005 75);
         --tandem-page-shadow: 0 2px 8px oklch(0 0 0 / 0.12);
         /* Floating-pill shadow stack — consumed by the shared
@@ -1083,6 +1081,56 @@
       * {
         scrollbar-width: thin;
         scrollbar-color: var(--tandem-scrollbar-thumb) var(--tandem-scrollbar-track);
+      }
+
+      /* Console's scrollbars: a flat block with a short piece at each end, on
+         one thin line. The size is in `:where()`, and after the rule above, so
+         that a list that hides its bar still does. The rest is not: Chromium
+         ignores `:hover` and `:horizontal` on a scrollbar when the selector
+         holds `:where()` or `:is()`. The two standard properties go back to
+         `auto` because either one turns the drawn parts off. Firefox can't draw
+         them, and keeps its thin bar in the theme's colors. */
+      @media (forced-colors: none) {
+        @supports selector(::-webkit-scrollbar) {
+          :where(html[data-theme="console"]:not([data-high-contrast="true"])),
+          :where(html[data-theme="console"]:not([data-high-contrast="true"])) * {
+            scrollbar-width: auto;
+            scrollbar-color: auto;
+          }
+          :where(html[data-theme="console"]:not([data-high-contrast="true"])) *::-webkit-scrollbar {
+            width: 10px;
+            height: 10px;
+          }
+          html[data-theme="console"]:not([data-high-contrast="true"]) *::-webkit-scrollbar-track {
+            background: linear-gradient(var(--tandem-scrollbar-thumb) 0 0) center / 2px 100%
+              no-repeat var(--tandem-lcars-ink);
+          }
+          html[data-theme="console"]:not([data-high-contrast="true"]) *::-webkit-scrollbar-track:horizontal {
+            background-size: 100% 2px;
+          }
+          html[data-theme="console"]:not([data-high-contrast="true"]) *::-webkit-scrollbar-thumb {
+            min-width: 36px;
+            min-height: 36px;
+            border-radius: 0;
+            background: linear-gradient(
+              var(--turn, 180deg),
+              var(--tandem-lcars-tan) 0 8px,
+              var(--tandem-lcars-ink) 0 11px,
+              var(--bar, var(--tandem-lcars-bluegrey)) 0 calc(100% - 11px),
+              var(--tandem-lcars-ink) 0 calc(100% - 8px),
+              var(--tandem-lcars-tan) 0
+            );
+          }
+          html[data-theme="console"]:not([data-high-contrast="true"]) *::-webkit-scrollbar-thumb:horizontal {
+            --turn: 90deg;
+          }
+          html[data-theme="console"]:not([data-high-contrast="true"]) *::-webkit-scrollbar-thumb:hover {
+            --bar: var(--tandem-lcars-periwinkle);
+          }
+          html[data-theme="console"]:not([data-high-contrast="true"]) *::-webkit-scrollbar-thumb:active {
+            --bar: var(--tandem-lcars-orange);
+          }
+        }
       }
 
       /* Phase 1.3 ADOPT — semantic type utility classes. Reach for these

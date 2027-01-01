@@ -12,7 +12,9 @@
  */
 import type { Editor } from "@tiptap/core";
 import type { Node as PmNode } from "@tiptap/pm/model";
+import { TextSelection } from "@tiptap/pm/state";
 import * as Y from "yjs";
+import { Y_MAP_DOCUMENT_META, Y_MAP_EXTERNAL_CONFLICT } from "../../../shared/constants.js";
 import type { PmdPagesEngine } from "../../../shared/pmd/edit-on-pages.js";
 import {
   familyFor,
@@ -21,9 +23,9 @@ import {
   syncPmdFaces,
   windowEngine,
 } from "../../utils/pmd-faces.js";
-import { fetchPmdPages, type PmdPages } from "../../utils/pmd-pages.js";
+import { blockMap, fetchPmdPages, type PmdPages } from "../../utils/pmd-pages.js";
 import { loadRuns, type RunsReply } from "../../utils/pmd-runs.js";
-import { type AppliedLayout, modelsFor, pairedModels } from "./layout-decorations.js";
+import { type AppliedLayout, collapsesAt, modelsFor, pairedModels } from "./layout-decorations.js";
 import {
   blockPages,
   joinWindows,
@@ -57,14 +59,20 @@ export type ApplyResult =
   | { kind: "applied"; pages: PmdPages; runs: RunsReply }
   /** An input method was composing at the end: nothing applied, ask again later (plan §9). */
   | { kind: "busy" }
+  /** The caret is in a block this layout would collapse (typed into a list): the Text view, at `pos`. */
+  | { kind: "collapsed"; pos: number }
   | {
       kind: "refused";
       reason:
         | "not-offered"
+        | "no-hits"
         | "not-live"
+        | "conflict"
         | "behind"
         | "no-pages"
         | "faces"
+        /** The server or this window turned the document's fonts down (not TrueType, too big). */
+        | "faces-refused"
         | "runs"
         | "underlay"
         | "pages-busy"
@@ -73,6 +81,65 @@ export type ApplyResult =
         | "too-many-words"
         | "stale";
     };
+
+/** The paired block's line-height, as a share of its font size (`blockCss`). */
+const STRUT_LINE_HEIGHT = 0.5;
+
+/**
+ * The px a strut of `size` needs between the line before and its baseline at
+ * the paired line-height: above its baseline, and below the line before's
+ * (taken as the same face), each half the face's extent less the leading.
+ */
+export function strutReach(size: number, ascent: number, descent: number): number {
+  const half = (STRUT_LINE_HEIGHT * size) / 2;
+  return Math.max(0, (ascent - descent) / 2 + half) + Math.max(0, (descent - ascent) / 2 + half);
+}
+
+let metrics: CanvasRenderingContext2D | null | undefined;
+const reachMemo = new Map<string, number>();
+const SENTINEL_FONT = "1px serif";
+
+/** Whether `font`'s face has loaded; false where the check can't say (it throws on a string it can't parse). */
+function faceLoaded(font: string): boolean {
+  try {
+    return typeof document.fonts?.check !== "function" || document.fonts.check(font);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A block's own strut reach, read from its computed face; a common face's
+ * (ascent 0.93, descent 0.24 of the size) where no metrics are read, never
+ * the whole size, which refuses tight leading (PR 3006 review 4). Kept only
+ * when read from the face itself, once it has loaded: a reading of a fallback
+ * face is not kept for the session.
+ */
+function ownStrutReach(editor: Editor, pos: number): number {
+  const el = editor.view.nodeDOM(pos);
+  if (!(el instanceof HTMLElement)) return Number.NaN;
+  const cs = getComputedStyle(el);
+  const size = Number.parseFloat(cs.fontSize);
+  if (!(size > 0)) return Number.NaN;
+  const font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  const known = reachMemo.get(font);
+  if (known !== undefined) return known;
+  if (metrics === undefined) metrics = document.createElement("canvas").getContext("2d");
+  const common = strutReach(size, 0.93 * size, 0.24 * size);
+  if (!metrics) return common;
+  // A font string the canvas can't parse is ignored, leaving the last one set:
+  // a sentinel first shows it (PR 3006 review 5), and nothing is kept then.
+  metrics.font = SENTINEL_FONT;
+  metrics.font = font;
+  if (metrics.font === SENTINEL_FONT) return common;
+  const m = metrics.measureText("x");
+  if (!(m.fontBoundingBoxAscent > 0 && Number.isFinite(m.fontBoundingBoxDescent))) return common;
+  const reach = strutReach(size, m.fontBoundingBoxAscent, m.fontBoundingBoxDescent);
+  if (!faceLoaded(font)) return reach;
+  if (reachMemo.size > 64) reachMemo.clear();
+  reachMemo.set(font, reach);
+  return reach;
+}
 
 /** Whether the server offers editing on pages to `engine`. */
 export function offeredTo(pages: PmdPages, engine: PmdPagesEngine | null): boolean {
@@ -83,6 +150,11 @@ const BEHIND_TRIES = 40;
 const BEHIND_WAIT_MS = 250;
 
 type Reason = Extract<ApplyResult, { kind: "refused" }>["reason"];
+
+/** The external-conflict flag on the client's copy of the document's meta. */
+function conflicted(ydoc: Y.Doc): boolean {
+  return !!ydoc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_EXTERNAL_CONFLICT);
+}
 
 /** The live pages for the editor's state, waiting out `behind`; a reason on any refusal. */
 async function livePages(
@@ -102,9 +174,15 @@ async function livePages(
   const pages = answer.pages;
   if (!offeredTo(pages, engine)) return "not-offered";
   // Rule 1: only a layout of the editor's own text, merged and with no conflict.
-  if (!pages.live || pages.unmerged) return "not-live";
+  // Unmerged is the saved file's layout (a conflict, or a vector too long to
+  // merge): never waited out, so it ends the mode at once (PR 3005 review 5).
+  if (pages.unmerged) return "conflict";
+  if (!pages.live) return "not-live";
   // No hit data: nothing to pair words against, for this layout.
-  if (!pages.hits) return "not-offered";
+  // Under an external conflict the server answers live with no hits
+  // (mergeLive). The flag names it only then: the server's hits outrank a
+  // flag whose removal hasn't synced yet (PR 3005 reviews 6 and 7).
+  if (!pages.hits) return conflicted(ydoc) ? "conflict" : "no-hits";
   return pages;
 }
 
@@ -137,6 +215,7 @@ export async function applyPageLayout(
   const fetchedDoc = editor.state.doc;
   const pages = await livePages(documentId, ydoc, alive, engine);
   if (typeof pages === "string") return refuse(pages);
+  const flagged = conflicted(ydoc);
   const sized = pageCountReason(pages);
   if (sized) return refuse(sized);
   const faceSet = await loadFaces(documentId, pages.key, alive);
@@ -146,7 +225,11 @@ export async function applyPageLayout(
   if (!alive() || editor.isDestroyed) return refuse("stale");
   const families = familiesOf(documentId, runs);
   const blocks = runs.blocks.filter((b) => families.has(b.ordinal));
-  const applied = { key: pages.key, blocks, models: modelsFor(editor.state.doc, blocks) };
+  const applied = {
+    key: pages.key,
+    blocks,
+    models: modelsFor(editor.state.doc, blocks, (pos) => ownStrutReach(editor, pos)),
+  };
   // Each page without exactly the blocks paired on it now (plan §1).
   // By ordinal only: prefixes are given to the state's own copy of the
   // layout (`withIds`), and working them out here would be thrown away.
@@ -163,19 +246,40 @@ export async function applyPageLayout(
   }
   // Nothing awaited from here to the dispatch: a block typed during the
   // wait has refused the layout as stale.
-  const reason = stillGood(editor, documentId, fetchedDoc, applied, before, faceSet.set, alive);
+  const reason = stillGood(
+    editor,
+    documentId,
+    ydoc,
+    fetchedDoc,
+    applied,
+    before,
+    faceSet.set,
+    alive,
+    flagged,
+  );
   if (reason) {
     images.destroy();
     return refuse(reason);
   }
   const underlay = makeUnderlay(pages, images);
   return (
-    dispatchLayout(editor, { applied, families, underlay, blockPages: located }) ?? {
+    dispatchLayout(editor, {
+      applied,
+      families,
+      underlay,
+      blockPages: located,
+      blockMap: blockMapOf(fetchedDoc, pages),
+    }) ?? {
       kind: "applied",
       pages,
       runs,
     }
   );
+}
+
+/** The layout's block index to the editor's, where the layout has a click map. */
+function blockMapOf(doc: PmNode, pages: PmdPages): readonly number[] | null {
+  return pages.hits ? blockMap(doc, pages.kinds) : null;
 }
 
 /**
@@ -238,7 +342,8 @@ async function loadWindow(
 
 /** The refusal for a window's trouble, or null for none. */
 function troubleReason(trouble: PageTrouble | "timeout" | null): Reason | null {
-  if (trouble === "conflict") return "not-live";
+  // Its own reason, never asked again: rule 1 holds no layout under a conflict.
+  if (trouble === "conflict") return "conflict";
   if (trouble === "stale") return "stale";
   // A busy server (a 503, a dropped request) is asked again by the mode,
   // and ends it as "pages aren't available" rather than "couldn't be drawn".
@@ -261,12 +366,35 @@ function dispatchLayout(
     releaseUnderlay(underlay);
     return { kind: "busy" };
   }
+  const caret = caretCollapsing(editor, apply.applied);
+  if (caret !== null) {
+    releaseUnderlay(underlay);
+    return { kind: "collapsed", pos: caret };
+  }
   editor.view.dispatch(editor.state.tr.setMeta(pmdPageEditKey, meta));
   // A plugin's filterTransaction can drop the meta: its page images are then
   // nobody's, and are released here.
   if (pmdPageEditKey.getState(editor.state)?.layout?.underlay === underlay) return null;
   releaseUnderlay(underlay);
   return { kind: "refused", reason: "stale" };
+}
+
+/**
+ * The caret, when a re-layout would collapse the block it is in and that
+ * block was not collapsed before: paired, flowing or new (a paragraph turned
+ * into a list, or a new paragraph the layout can't place). The mode then
+ * opens the Text view there rather than hide what the person is typing in.
+ * Only a text caret's head, only with focus, never on the first layout.
+ */
+function caretCollapsing(editor: Editor, applied: AppliedLayout): number | null {
+  const st = pmdPageEditKey.getState(editor.state);
+  const { selection, doc } = editor.state;
+  if (!st?.layout || !editor.view.hasFocus() || !(selection instanceof TextSelection)) return null;
+  const head = selection.$head;
+  if (head.depth < 1) return null;
+  const start = head.before(1);
+  if (st.collapsed.includes(start)) return null;
+  return collapsesAt(doc, applied, start) ? selection.head : null;
 }
 
 type RunsAnswer = Awaited<ReturnType<typeof loadAllRuns>>;
@@ -344,6 +472,7 @@ async function loadFaces(
   // Overtaken by another sync of the same document's faces (the pages
   // session's, on its own new layout): asked again, not counted as a refusal.
   if (faces === "stale") return alive() ? { kind: "busy" } : { kind: "refused", reason: "stale" };
+  if (faces === "refused") return { kind: "refused", reason: "faces-refused" };
   if (faces !== "loaded") return { kind: "refused", reason: "faces" };
   // A swap before dispatch is caught against this.
   const set = heldFaceSet(documentId);
@@ -354,13 +483,21 @@ async function loadFaces(
 function stillGood(
   editor: Editor,
   documentId: string,
+  ydoc: Y.Doc,
   fetchedDoc: PmNode,
   applied: AppliedLayout,
   before: readonly { ordinal: number }[],
   faceSet: string,
   alive: () => boolean,
+  /** The flag as it stood when the server's answer was taken. */
+  flagged: boolean,
 ): Reason | null {
   if (!alive() || editor.isDestroyed || !editor.state.doc.eq(fetchedDoc)) return "stale";
+  // A conflict flagged while the drawings loaded: no layout under it (rule 1).
+  // Asked again, the server's answer then says no hits, and the mode ends.
+  // A flag already set when the server answered with hits is its removal not
+  // yet synced: the hits outrank it, as in `livePages` (PR 3005 review 8).
+  if (conflicted(ydoc) && !flagged) return "stale";
   // The drawings were stripped of exactly the blocks paired before they
   // loaded. An edit meanwhile that pairs another (still drawn) or unpairs one
   // (drawn by neither layer, and collapsed at dispatch) makes them wrong.
