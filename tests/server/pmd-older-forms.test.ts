@@ -129,6 +129,34 @@ describe("unsaved edits from before spec 73abfee", () => {
     },
   );
 
+  // The same, where only the session tells: it holds the run of the file as one.
+  it.each([
+    ':abbr[HTML]{title="Hyper Text"}',
+    ":a[b [c]]{.x}",
+    ':a[b]{t="c \\"d\\""}',
+    "::: note {#n .wide}",
+  ])("leave %s typed as text, in a file that has one", (run) => {
+    const block = run.startsWith(":::");
+    const body = block ? `Start.\n\n${run}\nOne.\n:::` : `Start.\n\nSee ${run}.`;
+    const own = block
+      ? [raw(run) as RootContent, para(text("One.")), raw(":::") as RootContent]
+      : [para(text("See "), raw(run), text("."))];
+    for (const typed of [run, `So ${run} it is`]) {
+      const back = savePmd(
+        file(body),
+        held([para(text("Start.")), para(text(typed)), ...own]),
+      ).text;
+      expect(back).toContain(body.slice("Start.\n\n".length));
+      expect(loadPmd(back).tree.children[1]).toMatchObject(para(text(typed)));
+    }
+  });
+
+  it("leave plain markup typed as text when the run of the file is gone", () => {
+    const run = ':abbr[HTML]{title="Hyper Text"}';
+    const back = savePmd(file(`See ${run}.`), held([para(text(`Typed ${run}.`))])).text;
+    expect(loadPmd(back).tree.children).toMatchObject([para(text(`Typed ${run}.`))]);
+  });
+
   it("find the line that a hard break ended, in however many texts", () => {
     const bits = Array.from({ length: 4000 }, () => [text("a"), { type: "break" } as const]).flat();
     const from = performance.now();

@@ -17,7 +17,9 @@
  *   before its `|`, which are no part of it now.
  *
  * Never for another document: there a typed `::: note` is text. Nor here for what
- * the older rules took for a raw run as well, since that as text was typed.
+ * the older rules took for a raw run as well, since that as text was typed: what
+ * the session itself still holds as one, or what is plain enough for every version
+ * (`ALWAYS_RAW`).
  */
 import type { Nodes, PhrasingContent, Root, RootContent } from "mdast";
 import { parseInlines } from "../../../shared/pmd/inlines.js";
@@ -29,9 +31,26 @@ import type { ParseBodyResult, PmdBlock } from "./blocks.js";
 import { canonicalize, keyOf } from "./canon.js";
 import { pushAll } from "./push-all.js";
 
+/** Attributes with no escape, no single quote and no dot in a name. */
+const PLAIN_ATTRS = String.raw`\{(?:(?:[#.][\w:-]+|[a-z][\w-]*=(?:"[^"\\&|\n]*"|[\w.:/#=-]+))(?: +|(?=\})))*\}`;
+const PLAIN_LABEL = String.raw`\[[^[\]{}\\&|\x60\n]*\]`;
+
 /** A box line, a directive or a heading's attributes, so plain that every version read it as one. */
-const ALWAYS_RAW =
-  /^(?::::|:{2,3} [a-z][a-z0-9-]*|:[a-z][a-z0-9-]*(?:\[[\w ]*\]|\{[\w #=-]*\})|\{[\w #=-]*\})$/;
+const ALWAYS_RAW = new RegExp(
+  `^(?::::|:{2,3} [a-z][a-z0-9-]*(?: ${PLAIN_ATTRS})?|` +
+    `:[a-z][a-z0-9-]*(?:${PLAIN_LABEL}(?:${PLAIN_ATTRS})?|${PLAIN_ATTRS})|${PLAIN_ATTRS})$`,
+);
+
+/** What the session holds as raw runs, so what its version read as such. */
+function heldRaw(root: Root): Set<string> {
+  const held = new Set<string>();
+  const visit = (n: Nodes): void => {
+    if (n.type === "html") held.add(n.value).add(pipesPlain(n.value));
+    else if ("children" in n) n.children.forEach(visit);
+  };
+  visit(root);
+  return held;
+}
 
 /** What `raw` reads as when its first character only stands for itself, as text it once was. */
 function asText(raw: string): PhrasingContent[] {
@@ -138,6 +157,7 @@ function sameAsFile(
   keys: readonly ([string, string] | null)[],
   at: number,
   runs: ReadonlyMap<string, FileRun[]>,
+  wasRaw: (raw: string) => boolean,
 ): { count: number; nodes: RootContent[] } | null {
   const mine = keys[at];
   if (!mine) return null;
@@ -145,15 +165,17 @@ function sameAsFile(
     for (const start of runs.get(firstLine(mine[way]))?.slice(0, MAX_ALIKE) ?? []) {
       for (const theirs of [0, 1] as const) {
         const found = stepped(keys, at, way, start, theirs);
-        if (found && !(found.count === 1 && isAlwaysRaw(found.nodes))) return found;
+        if (found && !(found.count === 1 && isOneRun(found.nodes, wasRaw))) return found;
       }
     }
   }
   return null;
 }
 
-const isAlwaysRaw = ([node, ...more]: readonly RootContent[]): boolean =>
-  more.length === 0 && node.type === "html" && ALWAYS_RAW.test(node.value);
+const isOneRun = (
+  [node, ...more]: readonly RootContent[],
+  wasRaw: (raw: string) => boolean,
+): boolean => more.length === 0 && node.type === "html" && wasRaw(node.value);
 
 /** Each step compares all the text so far, so their number is held. */
 const MAX_TOGETHER = 200;
@@ -200,11 +222,11 @@ function textOfRun(raw: string): string | null {
 type Runs = Map<string, [text: string, raw: string][]>;
 const START = 2;
 
-function rawRuns(root: readonly Nodes[]): Runs {
+function rawRuns(root: readonly Nodes[], wasRaw: (raw: string) => boolean): Runs {
   const texts = new Map<string, string>();
   const visit = (n: Nodes, inText: boolean): void => {
     if (n.type === "html") {
-      if (!inText || ALWAYS_RAW.test(n.value)) return;
+      if (!inText || wasRaw(n.value)) return;
       for (const text of [n.value, textOfRun(n.value)]) {
         if (text && text.length > START && !texts.has(text)) texts.set(text, n.value);
       }
@@ -298,7 +320,9 @@ export function fromOlderForms(
   canon.forEach(note);
   const runs = fileRuns(blocks, canon);
   let resplit = false;
-  const raw = rawRuns(canon);
+  const held = heldRaw(edited);
+  const wasRaw = (raw: string): boolean => ALWAYS_RAW.test(raw) || held.has(raw);
+  const raw = rawRuns(canon, wasRaw);
   const siblings = (nodes: readonly RootContent[]): RootContent[] => {
     const same = nodes.map((n) => asOnDisk.has(keyOf(n)));
     const keys = nodes.map((n, k): [string, string] | null => {
@@ -308,7 +332,7 @@ export function fromOlderForms(
     const out: RootContent[] = [];
     for (let i = 0; i < nodes.length; i++) {
       const n = nodes[i];
-      const found = sameAsFile(keys, i, runs);
+      const found = sameAsFile(keys, i, runs, wasRaw);
       if (found) {
         pushAll(out, structuredClone(found.nodes));
         i += found.count - 1;
