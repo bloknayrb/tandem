@@ -390,15 +390,16 @@ describe("a save with the text as the file has it", () => {
 
   it("drops a recorded layout and keeps the signature, as any save that writes does", async () => {
     const f = await open("signed.pmd");
-    const file = FILE.replace("who: Ann-secret\n", "").replace(
-      "%PMD:form",
-      "%PMD:layout\nx\n%PMD:form",
-    );
+    const file = FILE.replace("who: Ann-secret\n", "")
+      .replace("%PMD:form", "%PMD:layout\nx\n%PMD:form")
+      .replace("%PMD:end", "%PMD:signature\nsigned\n%PMD:end");
     const saved = savePmd(file, yDocToMdast(f.doc), undefined, [["who", "Ann"]]);
     expect(saved.notices).toEqual([
       { kind: "answers-restored", count: 1 },
       { kind: "layout-dropped" },
+      { kind: "signature-kept" },
     ]);
+    expect(saved.text).toContain("%PMD:signature\nsigned\n");
     expect(saved.text).toContain("city: Oslo-secret\nwho: Ann\n");
     expect(saved.text).not.toContain("%PMD:layout");
   });

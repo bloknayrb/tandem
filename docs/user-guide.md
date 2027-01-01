@@ -326,7 +326,7 @@ file. Tandem opens the document's text for editing; everything else stays in the
   or no end marker), and says so when you open it.
 - **Restoring a version.** Restoring a `.pmd` from Version history puts that version's text in the
   editor and leaves the file alone until you press Save. Form answers the file no longer has come back
-  with their fields; where the file has an answer, it stays as it is.
+  with their fields. Where the file has an answer to a field of that version, the file's answer stays.
 - **Characters that can't be seen.** Text can be hidden in a file with characters no page shows, for
   an AI or another program to read. Portable Markdown doesn't allow it. Tandem tells you when a `.pmd`
   you open holds some, and when a save puts some in (they can come with pasted text). It leaves your

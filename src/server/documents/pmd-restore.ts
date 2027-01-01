@@ -16,7 +16,7 @@
  * an answer out of the file with its field, and points at Version history, so
  * the field must not come back from there without it. The version's answers are
  * kept (`pmd-kept-answers.ts`) for the next save to put in, each only where the
- * file has the field and no answer: the file's own answer stays.
+ * file has no answer to that field: the file's own answer stays.
  *
  * Two backup kinds reach here: a disk snapshot (a whole `.pmd`) and an
  * unsaved-edits backup (Markdown). Both are parsed in the worker.
