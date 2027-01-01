@@ -39,6 +39,12 @@ export interface PmdPages {
   /** Clicks can find their block, while the editor's top-level blocks match `kinds`. */
   hits: boolean;
   kinds: string[];
+  /**
+   * Each list, item and quote's child kinds by its layout path key ("3.0"):
+   * how the editor's leaves inside them map to the pages (`leaf-walk.ts`).
+   * Absent or empty without hits, or past the server's cap: nothing nested maps.
+   */
+  inner?: ReadonlyMap<string, readonly string[]>;
   /** Each page's first and last block path (null: none), when `hits` is on. */
   ranges?: { starts: (number[] | null)[]; ends: (number[] | null)[] };
   /** The engines the server offers editing on pages to (ADR-063 rule 7); empty while dark. */
@@ -98,6 +104,26 @@ export function readPages(data: unknown): PmdPages | null {
   };
 }
 
+/** `inner` from the answer: well-formed entries only (a malformed one maps nothing nested). */
+function readInner(v: unknown): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  if (!Array.isArray(v)) return out;
+  for (const e of v) {
+    if (!Array.isArray(e) || typeof e[0] !== "string" || !Array.isArray(e[1])) continue;
+    out.set(
+      e[0],
+      e[1].map((k: unknown) => String(k)),
+    );
+  }
+  return out;
+}
+
+/** `inner`, set only when the answer maps something nested (as the server sends it). */
+function innerOf(hits: boolean, v: unknown): Pick<PmdPages, "inner"> {
+  const inner = hits ? readInner(v) : null;
+  return inner?.size ? { inner } : {};
+}
+
 /** How long the layout took, ms; null when missing or not a duration. */
 function readLayoutMs(v: unknown): number | null {
   return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
@@ -105,7 +131,7 @@ function readLayoutMs(v: unknown): number | null {
 
 function readLive(
   d: Partial<PmdPages> & { starts?: unknown; ends?: unknown },
-): Pick<PmdPages, "live" | "unmerged" | "hits" | "kinds" | "ranges" | "editOnPages"> {
+): Pick<PmdPages, "live" | "unmerged" | "hits" | "kinds" | "inner" | "ranges" | "editOnPages"> {
   const hits = d.hits === true;
   const pages = d.pages as number;
   const starts = hits ? readPaths(d.starts, pages) : null;
@@ -115,6 +141,7 @@ function readLive(
     unmerged: d.unmerged === true,
     hits,
     kinds: Array.isArray(d.kinds) ? d.kinds.map((k) => String(k)) : [],
+    ...innerOf(hits, (d as { inner?: unknown }).inner),
     ...(starts && ends ? { ranges: { starts, ends } } : {}),
     // A string first: `Object.hasOwn` turns ["msedge"] into the key "msedge".
     editOnPages: Array.isArray(d.editOnPages)

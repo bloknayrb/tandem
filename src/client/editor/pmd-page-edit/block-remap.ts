@@ -1,5 +1,6 @@
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { StepMap } from "@tiptap/pm/transform";
+import { type DocLeaf, docLeaves } from "./leaves.js";
 
 /**
  * Where each top-level block start of `before` went in `after`, matched by
@@ -138,10 +139,9 @@ function startsBefore(pos: number, step: StepMap): boolean {
   return out;
 }
 
-function starts(doc: PmNode): { node: PmNode; pos: number }[] {
-  const out: { node: PmNode; pos: number }[] = [];
-  doc.forEach((node, pos) => out.push({ node, pos }));
-  return out;
+/** The leaves the mode places (`leaves.ts`), by start. */
+function starts(doc: PmNode): readonly DocLeaf[] {
+  return docLeaves(doc);
 }
 
 /**

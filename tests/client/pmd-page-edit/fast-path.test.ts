@@ -6,6 +6,7 @@
 import { Editor } from "@tiptap/core";
 import { splitBlock } from "@tiptap/pm/commands";
 import { Fragment, type Node as PmNode, Slice } from "@tiptap/pm/model";
+import { liftListItem, sinkListItem, splitListItem } from "@tiptap/pm/schema-list";
 import { Plugin, PluginKey, Selection, type Transaction } from "@tiptap/pm/state";
 import type { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
@@ -19,6 +20,7 @@ import {
   pairedBlocks,
   topBlocks,
 } from "../../../src/client/editor/pmd-page-edit/layout-decorations";
+import { type DocLeaf, leafDigest } from "../../../src/client/editor/pmd-page-edit/leaves";
 import {
   type PageEditMeta,
   pmdPageEditKey,
@@ -52,11 +54,33 @@ const HTML = [
 /** The block indexes the layout answers for (5 and 7 are left out: collapsed). */
 const ANSWERED = [0, 1, 2, 3, 4, 6, 8];
 
-function answers(doc: PmNode): RunBlock[] {
-  const texts = topBlocks(doc).map((t) => textOfNode(t.node as unknown as PmNodeLike)!);
-  return ANSWERED.map((i) => {
+/** Lists and a quote (plan L2b): the same text in and out of a list is two leaves. */
+const LISTS = [
+  "<p>alpha beta gamma</p>",
+  "<ul><li><p>same words here</p></li><li><p>item two text</p>",
+  "<ul><li><p>nested item words</p></li><li><p>left out nested</p></li></ul></li>",
+  "<li><p>item three text</p></li></ul>",
+  "<p>same words here</p>",
+  "<blockquote><p>quoted line here</p><p>left out quoted</p></blockquote>",
+  "<ol><li><p>first numbered item</p></li><li><p>second numbered item</p></li></ol>",
+  "<p>closing words now</p>",
+].join("");
+/** Its leaf indexes answered (4 and 8, the ones saying so, left out). */
+const LISTS_ANSWERED = [0, 1, 2, 3, 5, 6, 7, 9, 10, 11];
+
+type Variant = { html: string; answered: readonly number[] };
+const PLAIN: Variant = { html: HTML, answered: ANSWERED };
+const NESTED: Variant = { html: LISTS, answered: LISTS_ANSWERED };
+
+function answers(doc: PmNode, answered: readonly number[]): RunBlock[] {
+  const leaves = topBlocks(doc);
+  const texts = leaves.map((t) => {
+    const x = textOfNode(t.node as unknown as PmNodeLike)!;
+    return { ...x, digest: leafDigest(x.digest, t as DocLeaf) };
+  });
+  return answered.map((i) => {
     const t = texts[i];
-    const same = ANSWERED.filter((j) => texts[j].digest === t.digest);
+    const same = answered.filter((j) => texts[j].digest === t.digest);
     const words: [number, number, number, number][] = [];
     for (const m of t.text.matchAll(/\S+/g))
       words.push([m.index, m[0].length, words.length * 50_000, 0]);
@@ -98,10 +122,10 @@ function withOwnLayout(tr: Transaction, copies: WeakMap<AppliedLayout, AppliedLa
 
 const refKey = new PluginKey<PageEditState>("pmdPageEditReference");
 
-function setup() {
+function setup(variant: Variant = PLAIN) {
   const element = document.createElement("div");
   document.body.appendChild(element);
-  const e = new Editor({ element, content: HTML, extensions: buildSchemaExtensions() });
+  const e = new Editor({ element, content: variant.html, extensions: buildSchemaExtensions() });
   editors.push(e);
   e.registerPlugin(pmdPageEditPlugin({ zoom: () => null, onFail: () => {} }), (p, ps) => [
     p,
@@ -126,14 +150,14 @@ function setup() {
       },
     }),
   );
-  const blocks = answers(e.state.doc);
+  const blocks = answers(e.state.doc, variant.answered);
   const meta: PageEditMeta = {
     apply: {
       applied: { key: "k", blocks, models: modelsFor(e.state.doc, blocks) },
-      families: new Map(ANSWERED.map((i) => [i, [`pmd-${"a".repeat(59)}`]])),
+      families: new Map(variant.answered.map((i) => [i, [`pmd-${"a".repeat(59)}`]])),
       underlay: null,
       blockPages: null,
-      blockMap: null,
+      leafPaths: null,
     },
   };
   e.view.dispatch(e.state.tr.setMeta(pmdPageEditKey, meta));
@@ -204,7 +228,7 @@ function step(e: Editor, rand: () => number, original: PmNode): string {
   const pick = <T>(xs: readonly T[]) => xs[Math.floor(rand() * xs.length)];
   const at = pick(textPositions(doc));
   const top = topBlocks(doc);
-  const kind = Math.floor(rand() * 20);
+  const kind = Math.floor(rand() * 22);
   const { tr } = e.state;
   const $a = doc.resolve(at);
   switch (kind) {
@@ -323,6 +347,20 @@ function step(e: Editor, rand: () => number, original: PmNode): string {
       );
       return "y-sync reorder";
     }
+    case 16: {
+      // Tab or Shift+Tab in a list (a leaf changes its containers).
+      const item = e.schema.nodes.listItem;
+      e.view.dispatch(tr.setSelection(Selection.near($a)));
+      const cmd = rand() < 0.5 ? sinkListItem(item) : liftListItem(item);
+      return cmd(e.state, e.view.dispatch) ? `tab at ${at}` : "skip";
+    }
+    case 17: {
+      // Enter in a list item.
+      e.view.dispatch(tr.setSelection(Selection.near($a)));
+      return splitListItem(e.schema.nodes.listItem)(e.state, e.view.dispatch)
+        ? `item enter at ${at}`
+        : "skip";
+    }
     case 15: {
       // Typing while composing: the mapped path, then its rebuild.
       e.view.dispatch(tr.insertText("c", at).setMeta("composition", 1));
@@ -354,6 +392,35 @@ describe("the fast path", () => {
       expect(stats.fast).toBeLessThan(stats.all);
     });
   }
+
+  for (const seed of [21, 22, 23, 24, 25, 26, 27, 28]) {
+    it(`does so in lists and quotes too (seed ${seed})`, () => {
+      const { e, stats } = setup(NESTED);
+      const original = e.state.doc;
+      const rand = rng(seed);
+      const log: string[] = [];
+      compare(e, "applied");
+      for (let k = 0; k < 80; k++) {
+        log.push(step(e, rand, original));
+        compare(e, log.join(" | "));
+        if (!pmdPageEditKey.getState(e.state)?.layout) break;
+      }
+      expect(stats.fast).toBeGreaterThan(5);
+      expect(stats.fast).toBeLessThan(stats.all);
+    });
+  }
+
+  it("takes typing in one list item as that item alone", () => {
+    const { e, stats } = setup(NESTED);
+    // Leaf 3, a nested item: the first key unpairs it (the full path).
+    const at = topBlocks(e.state.doc)[3].pos + 3;
+    for (let k = 0; k < 4; k++) e.view.dispatch(e.state.tr.insertText("x", at + k));
+    compare(e, "typed");
+    expect(stats).toEqual({ fast: 3, all: 4 });
+    const st = pmdPageEditKey.getState(e.state)!;
+    const m = samePairing(e.state.tr.insertText("y", at), st.layout!.applied)!;
+    expect([m.head, m.oldEnd, m.newEnd]).toEqual([3, 4, 4]);
+  });
 
   it("takes steady typing in a block once it has unpaired", () => {
     const { e, stats } = setup();

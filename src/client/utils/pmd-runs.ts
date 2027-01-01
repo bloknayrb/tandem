@@ -44,6 +44,12 @@ export interface RunBlock {
   copy: number;
   align: null;
   runs: RunLine[];
+  /**
+   * Its list marker's box on the page, `[page, left, right, top, bottom]` in
+   * thousandths of a point (the server's `MarkerBox`; lists-and-quotes plan
+   * L2b, option C). Read with care: it is checked where it is used.
+   */
+  markers?: [number, number, number, number, number][];
 }
 
 export interface RunsReply {

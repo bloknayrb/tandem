@@ -30,6 +30,7 @@ import {
   columnOf,
   type FlowColumn,
   flowLengths,
+  nestedBlock,
 } from "./flow-lengths.js";
 import { type BlockLengths, mainRun, pageSheetText } from "./page-sheet.js";
 import { probeScale, probeWholePixel, WholePixelAdvances } from "./probes.js";
@@ -433,8 +434,16 @@ function placeFlows(
   blocks.forEach((b, bi) => {
     const own = rights[bi];
     if (!own) return;
-    const centred = centredBlock(b.desc?.el ?? view.nodeDOM(b.pos));
-    const flow = flowLengths(b.model, own, bodyLeft, pageWidth, centred, columns);
+    const el = b.desc?.el ?? view.nodeDOM(b.pos);
+    const flow = flowLengths(
+      b.model,
+      own,
+      bodyLeft,
+      pageWidth,
+      centredBlock(el),
+      columns,
+      nestedBlock(el),
+    );
     if (flow) lengths[bi].flow = flow;
   });
   return rights.some(Boolean);

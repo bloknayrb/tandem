@@ -1,0 +1,130 @@
+/**
+ * Option C (lists-and-quotes plan L2b): the markers of the items a new item
+ * moves are papered over until the page catches up; the items above keep theirs.
+ */
+import { getSchema } from "@tiptap/core";
+import { DOMParser, type Node as PmNode } from "@tiptap/pm/model";
+import { sinkListItem, splitListItem } from "@tiptap/pm/schema-list";
+import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
+import { describe, expect, it } from "vitest";
+import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensions";
+import {
+  type AppliedLayout,
+  modelsFor,
+} from "../../../src/client/editor/pmd-page-edit/layout-decorations";
+import { docLeaves, leafDigest } from "../../../src/client/editor/pmd-page-edit/leaves";
+import { COVER_PAD, movedMarkers } from "../../../src/client/editor/pmd-page-edit/moved-markers";
+import { type PmNodeLike, type RunBlock, textOfNode } from "../../../src/client/utils/pmd-runs";
+
+const schema = getSchema(buildSchemaExtensions());
+const parse = (html: string): PmNode => {
+  const el = document.createElement("div");
+  el.innerHTML = html;
+  return DOMParser.fromSchema(schema).parse(el);
+};
+
+/** Every leaf answered, on `pages[k]` (page 0 by default), a list item's with a marker box at its line. */
+function layout(d: PmNode, pages: number[] = []): AppliedLayout {
+  const blocks: RunBlock[] = docLeaves(d).map((l, k) => {
+    const t = textOfNode(l.node as unknown as PmNodeLike)!;
+    const words: [number, number, number, number][] = [];
+    for (const m of t.text.matchAll(/\S+/g))
+      words.push([m.index, m[0].length, 90_000 + words.length * 50_000, 0]);
+    const baseline = 20_000 * (k + 1);
+    const page = pages[k] ?? 0;
+    const item = l.context.at(-1) === "listItem";
+    return {
+      ordinal: k,
+      digest: leafDigest(t.digest, l),
+      copies: 1,
+      copy: 0,
+      align: null,
+      runs: [
+        {
+          page,
+          baseline,
+          face: 0,
+          size: 11_000,
+          colour: "000000",
+          features: [],
+          lang: null,
+          right: null,
+          words,
+        },
+      ],
+      ...(item ? { markers: [[page, 72_000, 90_000, baseline - 11_000, baseline + 4_000]] } : {}),
+    } as RunBlock;
+  });
+  return { key: "k", blocks, models: modelsFor(d, blocks) };
+}
+
+/** Enter at the end of the leaf holding `text`, as the editor's command does it. */
+function enterAfter(d: PmNode, text: string): Transaction {
+  let at = -1;
+  d.descendants((n, p) => {
+    if (at < 0 && n.isText && n.text === text) at = p + text.length;
+  });
+  const state = EditorState.create({ doc: d, selection: TextSelection.create(d, at) });
+  let out: Transaction | null = null;
+  splitListItem(schema.nodes.listItem)(state, (tr) => (out = tr));
+  return out as unknown as Transaction;
+}
+
+const PX = 96 / 72 / 1000;
+
+describe("the markers a new item moves", () => {
+  it("include the item an indent moved, which is paired no longer", () => {
+    const d = parse("<ul><li><p>one</p></li><li><p>two</p></li><li><p>three</p></li></ul>");
+    const a = layout(d);
+    let at = -1;
+    d.descendants((n, p) => {
+      if (at < 0 && n.isText && n.text === "two") at = p + 1;
+    });
+    const state = EditorState.create({ doc: d, selection: TextSelection.create(d, at) });
+    let tr: Transaction | null = null;
+    sinkListItem(schema.nodes.listItem)(state, (t) => (tr = t));
+    expect(tr).not.toBeNull();
+    const covers = movedMarkers(tr as unknown as Transaction, a);
+    // Item two's own marker (leaf 1) and three's (leaf 2).
+    expect(covers.map((c) => Math.round((c.top + COVER_PAD) / PX))).toEqual([
+      40_000 - 11_000,
+      60_000 - 11_000,
+    ]);
+  });
+
+  it("are the items' below it on its page, a later list's too, not the one it follows", () => {
+    const d = parse(
+      "<ul><li><p>one</p></li><li><p>two</p></li><li><p>three</p></li></ul>" +
+        "<p>between</p><ol><li><p>other</p></li></ol><ol><li><p>next page</p></li></ol>",
+    );
+    const a = layout(d, [0, 0, 0, 0, 0, 1]);
+    const covers = movedMarkers(enterAfter(d, "one"), a);
+    // Items two, three and "other" (leaves 1, 2 and 4), at their marker boxes
+    // in CSS px; not "next page", whose page's lines do not move.
+    expect(covers.map((c) => Math.round((c.top + COVER_PAD) / PX))).toEqual([
+      40_000 - 11_000,
+      60_000 - 11_000,
+      100_000 - 11_000,
+    ]);
+    for (const c of covers) {
+      expect(c.page).toBe(0);
+      expect(c.left).toBeCloseTo(72_000 * PX - COVER_PAD, 6);
+      expect(c.width).toBeCloseTo(18_000 * PX + 2 * COVER_PAD, 6);
+      expect(c.height).toBeCloseTo(15_000 * PX + 2 * COVER_PAD, 6);
+    }
+  });
+
+  it("are none when the new item is the list's last, and skip a box of the wrong shape", () => {
+    const d = parse("<ul><li><p>one</p></li><li><p>two</p></li></ul>");
+    const a = layout(d);
+    expect(movedMarkers(enterAfter(d, "two"), a)).toEqual([]);
+    const bad: AppliedLayout = {
+      ...a,
+      blocks: a.blocks.map((b) => ({
+        ...b,
+        markers: [[0, 5, 5, 1, 2] as [number, number, number, number, number]],
+      })),
+    };
+    expect(movedMarkers(enterAfter(d, "one"), bad)).toEqual([]);
+  });
+});

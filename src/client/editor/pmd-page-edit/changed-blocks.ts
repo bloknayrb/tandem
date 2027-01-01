@@ -16,6 +16,7 @@
 import type { Node as PmNode } from "@tiptap/pm/model";
 import type { Mapping, Step } from "@tiptap/pm/transform";
 import type { PairedBlock } from "./layout-decorations.js";
+import { docLeaves } from "./leaves.js";
 import { kindOf } from "./page-sheet.js";
 
 /** A top-level block's decoration state and the pages it lies on. */
@@ -35,7 +36,7 @@ export interface BlockKey {
   pages: readonly number[];
 }
 
-/** Each top-level block's start with its decoration state and pages. */
+/** Each leaf's (`leaves.ts`) start with its decoration state and pages. */
 export function blockKeys(
   doc: PmNode,
   paired: readonly PairedBlock[],
@@ -44,10 +45,10 @@ export function blockKeys(
 ): Map<number, BlockKey> {
   const keys = new Map<number, string>();
   const kinds = new Map<number, string>();
-  doc.forEach((node, pos) => {
+  for (const { pos, node } of docLeaves(doc)) {
     keys.set(pos, "");
     kinds.set(pos, kindOf(node));
-  });
+  }
   const add = (pos: number | null, key: string) => {
     if (pos === null) return;
     const was = keys.get(pos);
@@ -207,7 +208,7 @@ export function changedStarts(
     from.set(r.pos, was !== undefined ? null : key);
   }
   const starts = new Set<number>();
-  doc.forEach((node, pos) => {
+  for (const { node, pos } of docLeaves(doc)) {
     const end = pos + node.nodeSize;
     const was = from.get(pos);
     const now = newKeys.get(pos);
@@ -221,7 +222,7 @@ export function changedStarts(
       addPages(was);
       addPages(now);
     }
-  });
+  }
   return { starts, pages };
 }
 

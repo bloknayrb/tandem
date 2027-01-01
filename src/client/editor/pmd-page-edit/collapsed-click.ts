@@ -1,7 +1,9 @@
 import type { EditorView } from "@tiptap/pm/view";
+import { pathKey } from "../../../shared/pmd/leaf-walk.js";
 import { PX_PER_PT } from "../../../shared/pmd/page-model.js";
 import { blockAt, type PmdPageHits } from "../../utils/pmd-pages.js";
 import { PE_BREAK, PE_FLOW, PE_FREE } from "./decoration-specs.js";
+import { leafElement } from "./leaves.js";
 import { probeScale } from "./probes.js";
 import { pmdPageEditKey } from "./state.js";
 import type { Underlay } from "./underlay.js";
@@ -20,6 +22,8 @@ import type { Underlay } from "./underlay.js";
 const MILLI_PER_PX = 1000 / PX_PER_PT;
 /** Farther than this from every row's middle, a click is on no block: about a line of 12 pt text. */
 const NEAR_ROW = 18_000;
+/** How far beside a row's words (milli-points, a half inch) a click still counts as near it. */
+const NEAR_SIDE = 36_000;
 /** A row's middle above its baseline, as `blockAt` reckons it. */
 const ROW_MIDDLE = 4_500;
 
@@ -44,7 +48,8 @@ export function clickOnCollapsed(
   const hits = spot && u.images.hits(spot.n);
   const path = hits ? nearBlock(hits, spot.x, spot.y) : null;
   if (!path) return false;
-  const k = st.collapsedIds.indexOf(path[0]);
+  // The whole path: a code block in one item must not claim a click on another.
+  const k = st.collapsedIds.indexOf(pathKey(path));
   // A collapsed block whose start was deleted: the click goes on, as if no block were named.
   const pos = k < 0 ? null : st.collapsed[k];
   if (pos === null) return false;
@@ -82,10 +87,18 @@ function plainClick(event: MouseEvent): boolean {
   );
 }
 
-/** `blockAt`, but only for a click within about a line of some row. */
+/**
+ * `blockAt`, but only for a click within about a line of some row, above or
+ * below it and beside it: a click level with a line but far out in the margin,
+ * or in another column's gutter, finds nothing (PR 3009 review 4).
+ */
 export function nearBlock(hits: PmdPageHits, x: number, y: number): number[] | null {
   const near = hits.rows.some(
-    ([baseline, , , path]) => path >= 0 && Math.abs(y - (baseline - ROW_MIDDLE)) <= NEAR_ROW,
+    ([baseline, firstX, lastX, path]) =>
+      path >= 0 &&
+      Math.abs(y - (baseline - ROW_MIDDLE)) <= NEAR_ROW &&
+      x >= firstX - NEAR_SIDE &&
+      x <= lastX + NEAR_SIDE,
   );
   return near ? blockAt(hits, x, y) : null;
 }
@@ -97,8 +110,7 @@ export function nearBlock(hits: PmdPageHits, x: number, y: number): number[] | n
  * width, beside other columns' blocks): the click map decides for it.
  */
 function onOwnLines(view: EditorView, event: MouseEvent): boolean {
-  let el = event.target instanceof Element ? event.target : null;
-  while (el && el.parentElement !== view.dom) el = el.parentElement;
+  const el = leafElement(event.target instanceof Element ? event.target : null, view.dom);
   if (!el || !(el.classList.contains(PE_FREE) || el.classList.contains(PE_FLOW))) return false;
   const r = el.getBoundingClientRect();
   const spacer = el.querySelector(`:scope > .${PE_BREAK}`);

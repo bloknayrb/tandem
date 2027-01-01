@@ -20,6 +20,7 @@ import type { Node as PmNode } from "@tiptap/pm/model";
 import { type EditorState, Selection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { charEnd, type ModelBlock } from "../../../shared/pmd/page-model.js";
 import { type AppliedLayout, pairedBlocks } from "./layout-decorations.js";
+import { docLeaves, lastLeafFrom, leafAt, leafDepth } from "./leaves.js";
 
 export interface KeyBlock {
   pos: number;
@@ -47,13 +48,11 @@ export function lineEdge(blocks: readonly KeyBlock[], head: number, end: boolean
 
 /** The collapsed block (start and end) that `pos` lies inside, if any. */
 function inside(doc: PmNode, collapsed: readonly (number | null)[], pos: number) {
-  // Collapsed blocks are top-level: the one `pos` is inside, if any, is the
-  // top-level block around it (one resolve, not a lookup per collapsed block).
+  // Collapsed blocks are leaves: the one `pos` is inside, if any, is the
+  // leaf around it (one resolve, not a lookup per collapsed block).
   if (pos < 0 || pos > doc.content.size) return null;
-  const $p = doc.resolve(pos);
-  if ($p.depth < 1) return null;
-  const at = $p.before(1);
-  return collapsed.includes(at) ? { at, end: $p.after(1) } : null;
+  const leaf = leafAt(doc.resolve(pos));
+  return leaf && collapsed.includes(leaf.pos) ? { at: leaf.pos, end: leaf.end } : null;
 }
 
 /** The first text position past every collapsed block in a row from `hit`, one way. */
@@ -80,18 +79,19 @@ export function joinsHidden(
   back: boolean,
 ): boolean {
   const { $head, empty } = state.selection;
-  if (!empty || $head.depth < 1) return false;
-  // An empty top-level block is only removed, which leaves its neighbour as it is.
-  if ($head.depth === 1 && $head.parent.content.size === 0) return false;
-  // At the edge of the top-level block, not only of a nested one (a list
+  const leaf = leafDepth($head);
+  if (!empty || leaf === 0) return false;
+  // An empty leaf is only removed, which leaves its neighbour as it is.
+  if ($head.depth === leaf && $head.parent.content.size === 0) return false;
+  // At the edge of the leaf, not only of a block nested in it (a list
   // item's paragraph joins inside its list).
   const atEdge = back ? $head.parentOffset === 0 : $head.parentOffset === $head.parent.content.size;
   if (!atEdge) return false;
-  for (let d = 1; d < $head.depth; d++) {
+  for (let d = leaf; d < $head.depth; d++) {
     const last = $head.node(d).childCount - 1;
     if ($head.index(d) !== (back ? 0 : last)) return false;
   }
-  const boundary = back ? $head.before(1) : $head.after(1);
+  const boundary = back ? $head.before(leaf) : $head.after(leaf);
   const neighbour = back
     ? state.doc.resolve(boundary).nodeBefore
     : state.doc.resolve(boundary).nodeAfter;
@@ -236,10 +236,15 @@ export function onlyCollapsed(
   from: number,
   to: number,
 ): boolean {
-  for (let pos = from; pos < to; ) {
-    const node = doc.nodeAt(pos);
-    if (!node || !collapsed.includes(pos)) return false;
-    pos += node.nodeSize;
+  // Every leaf between the two is collapsed, whole: only containers' own
+  // edges lie between them (lists-and-quotes plan, C5).
+  const leaves = docLeaves(doc);
+  for (let i = Math.max(0, lastLeafFrom(leaves, from)); i < leaves.length; i++) {
+    const { pos, node } = leaves[i];
+    const end = pos + node.nodeSize;
+    if (end <= from) continue;
+    if (pos >= to) break;
+    if (pos < from || end > to || !collapsed.includes(pos)) return false;
   }
   return true;
 }
@@ -302,11 +307,9 @@ export function keepsHidden(
   );
 }
 
-/** The top-level blocks by start (one walk; `nodeAt` scans the children for each). */
+/** The leaves by start (one walk; `nodeAt` scans the children for each). */
 function blockStarts(doc: PmNode): Map<number, PmNode> {
-  const out = new Map<number, PmNode>();
-  doc.forEach((node, pos) => out.set(pos, node));
-  return out;
+  return new Map(docLeaves(doc).map((l) => [l.pos, l.node]));
 }
 
 /**

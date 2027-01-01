@@ -85,7 +85,7 @@ function setup(html: string) {
       ),
       underlay: null,
       blockPages: null,
-      blockMap: null,
+      leafPaths: null,
     },
   };
   e.view.dispatch(e.state.tr.setMeta(pmdPageEditKey, meta));

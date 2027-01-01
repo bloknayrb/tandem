@@ -10,6 +10,7 @@ import {
   NOT_AVAILABLE_NOTE,
   NOT_EXACT_NOTE,
   NOT_LIVE_NOTE,
+  PROBLEM_NOTE,
   SLOW_NOTE,
   TOO_LONG_NOTE,
   WINDOW_NOTE,
@@ -78,11 +79,29 @@ describe("editWhyNote", () => {
     );
   });
 
+  // Lists-and-quotes plan L0 (owed by PR 3005's reviews).
+  it("says a reopened document's missing hits are the conflict's, under one", () => {
+    const why = editWhyNot({ ...base, hits: false }, "msedge", 1, true, true);
+    expect(why).toBe("conflict");
+    expect(editWhyNote(why!)).toBe(CONFLICT_NOTE);
+    expect(editWhyNot({ ...base, hits: false }, "msedge", 1, true, false)).toBe("no-hits");
+  });
+
+  it("names the file's problem when no pages are because of one", () => {
+    const why = editWhyNot({ ...base, pages: 0 }, "msedge", 1);
+    expect(editWhyNote(why!, true)).toBe(PROBLEM_NOTE);
+    // Else the note the mode ends with when there are no pages (PR 3005 review 8).
+    expect(editWhyNote(why!, false)).toBe(editEndNote({ kind: "refused", reason: "no-pages" }));
+    // Only the empty layout: a long one's limit is its own.
+    expect(editWhyNote(`pages ${MAX_EDIT_PAGES + 1}`, true)).toBe(TOO_LONG_NOTE);
+  });
+
   it("lets the mode wait out only the reasons that pass", () => {
     for (const why of ["not-live", "no-hits", "pages 0"] as const)
       expect(waitClears(why)).toBe(true);
     for (const why of [
       "unmerged",
+      "conflict",
       "pages 80",
       "slow 1200 ms",
       "scale 1.5",

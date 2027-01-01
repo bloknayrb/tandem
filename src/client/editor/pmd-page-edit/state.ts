@@ -38,6 +38,7 @@ import {
   toDecorations,
   unsupportedStarts,
 } from "./layout-decorations.js";
+import { docLeaves, leafAt } from "./leaves.js";
 import type { Spacers } from "./spacers.js";
 import type { Underlay } from "./underlay.js";
 import type { Disturber } from "./vertical.js";
@@ -50,8 +51,11 @@ export interface PageEditApply {
   underlay: Underlay | null;
   /** By the editor's top-level block index at dispatch, the pages it lies on; null if unknown. */
   blockPages: ReadonlyMap<number, readonly number[]> | null;
-  /** The layout's top-level block index to the editor's at dispatch (`blockMap`); null if unknown. */
-  blockMap: readonly number[] | null;
+  /**
+   * By leaf index at dispatch (`docLeaves`), its laid-out path key, the one the
+   * click maps name it by (`leafLayoutKeys`); null if unknown.
+   */
+  leafPaths: readonly (string | null)[] | null;
 }
 
 /** `rebuild`: decorations mapped through a composition are built again once it ends. */
@@ -65,11 +69,11 @@ export interface PageEditState {
   /** Per collapsed block, the pages it lies on (null: unknown, so it counts as on every one). */
   collapsedPages: (readonly number[] | null)[];
   /**
-   * Per collapsed block, its top-level index in the layout (the hits' paths
-   * name it so); null when unknown. Fixed at dispatch: it names the layout's
-   * block, whatever edits move it in the editor.
+   * Per collapsed block, its laid-out path key (the hits' paths name it so);
+   * null when unknown. Fixed at dispatch: it names the layout's block,
+   * whatever edits move it in the editor.
    */
-  collapsedIds: (number | null)[];
+  collapsedIds: (string | null)[];
   /** The mapped run spans of each block that stopped pairing (see `nextRuns`). */
   runs: Map<string, RunSpec[]>;
   decos: DecorationSet;
@@ -148,27 +152,24 @@ function mapBlock(tr: Transaction, pos: number | null): number | null {
 }
 
 /**
- * The top-level children of `doc` and their starts, worked out once per
- * document: `doc.nodeAt` and `doc.resolve` scan the children from the first,
- * which for each of a hundred flowing blocks at thousands of blocks costs
- * milliseconds a keystroke.
+ * The leaves of `doc` (`leaves.ts`: the top-level blocks until lists and
+ * quotes are placed) and their starts, worked out once per document:
+ * `doc.nodeAt` and `doc.resolve` scan the children from the first, which for
+ * each of a hundred flowing blocks at thousands of blocks costs milliseconds
+ * a keystroke.
  */
 const topsMemo = new WeakMap<PmNode, { starts: number[]; nodes: PmNode[] }>();
 function tops(doc: PmNode): { starts: number[]; nodes: PmNode[] } {
   let t = topsMemo.get(doc);
   if (!t) {
-    const starts: number[] = [];
-    const nodes: PmNode[] = [];
-    doc.forEach((n, at) => {
-      starts.push(at);
-      nodes.push(n);
-    });
-    topsMemo.set(doc, (t = { starts, nodes }));
+    const leaves = docLeaves(doc);
+    t = { starts: leaves.map((l) => l.pos), nodes: leaves.map((l) => l.node) };
+    topsMemo.set(doc, t);
   }
   return t;
 }
 
-/** The index of the last top-level child starting at or before `pos`, or -1. */
+/** The index of the last leaf starting at or before `pos`, or -1. */
 function topIndex(doc: PmNode, pos: number): number {
   const { starts } = tops(doc);
   let lo = 0;
@@ -184,13 +185,13 @@ function topIndex(doc: PmNode, pos: number): number {
   return found;
 }
 
-/** The top-level child starting exactly at `pos`, or null. */
+/** The leaf starting exactly at `pos`, or null. */
 function topAt(doc: PmNode, pos: number): PmNode | null {
   const i = topIndex(doc, pos);
   return i >= 0 && tops(doc).starts[i] === pos ? tops(doc).nodes[i] : null;
 }
 
-/** The start of the top-level child holding `pos` strictly inside it, or null (`$pos.before(1)`). */
+/** The start of the leaf holding `pos` strictly inside it, or null (`leafAt`). */
 function topStartOf(doc: PmNode, pos: number): number | null {
   const i = topIndex(doc, pos);
   if (i < 0) return null;
@@ -455,7 +456,7 @@ function nextDecos(
     // unmarked cannot wait for the composition to end. The composed block is
     // built too when it lost its own marks (`stillMarked`).
     const head = tr.doc.resolve(tr.selection.head);
-    const own = head.depth > 0 ? head.before(1) : undefined;
+    const own = leafAt(head)?.pos;
     return { decos: incremental(tr, old, through, steps, parts, spacers, own).decos, pages: null };
   }
   if (old.mapped) {
@@ -580,10 +581,11 @@ function applied(
   const flowing = startsOf(doc, layout);
   const collapsed = unsupportedStarts(doc, layout.applied);
   const located = layout.blockPages;
-  const tops = collapsed.map((at) => topIndex(doc, at));
-  const collapsedPages = tops.map((top) => located?.get(top) ?? null);
-  const layoutIndex = new Map(layout.blockMap?.map((editor, i) => [editor, i]) ?? []);
-  const collapsedIds = tops.map((top) => layoutIndex.get(top) ?? null);
+  const leaves = docLeaves(doc);
+  const at = collapsed.map((start) => topIndex(doc, start));
+  // A leaf in a list or quote lies on its top-level block's pages, or fewer.
+  const collapsedPages = at.map((i) => (i < 0 ? null : (located?.get(leaves[i].top) ?? null)));
+  const collapsedIds = at.map((i) => (i < 0 ? null : (layout.leafPaths?.[i] ?? null)));
   const runs = new Map<string, RunSpec[]>();
   const paired = pairedBlocks(doc, layout.applied);
   const re =

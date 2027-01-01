@@ -38,7 +38,16 @@ function headOf(why: EditWhy): Head {
   return (why === "no :has" || sp === -1 ? why : why.slice(0, sp)) as Head;
 }
 
-export function editWhyNote(why: EditWhy): string {
+/** No pages because of an error in the file (the Pages view names it). */
+export const PROBLEM_NOTE =
+  "This file has a problem that keeps its pages from being laid out, so it's back in the Text view. The Pages view shows where it is.";
+
+/**
+ * The note for `why`; `stopped`: the layout has no pages because of an error
+ * in the file (`pagesProblem`), which "pages 0" alone can't tell from a
+ * layout that simply isn't there yet.
+ */
+export function editWhyNote(why: EditWhy, stopped = false): string {
   const head = headOf(why);
   switch (head) {
     case "no-engine":
@@ -50,12 +59,14 @@ export function editWhyNote(why: EditWhy): string {
     case "not-live":
       return NOT_LIVE_NOTE;
     case "unmerged":
+    case "conflict":
       return CONFLICT_NOTE;
     case "no-hits":
       return NO_HITS_NOTE;
     case "pages":
       // No pages yet is passing (waitClears), so not a limit of the file's.
-      return why === "pages 0" ? PAGES_UNAVAILABLE_NOTE : TOO_LONG_NOTE;
+      if (why !== "pages 0") return TOO_LONG_NOTE;
+      return stopped ? PROBLEM_NOTE : PAGES_UNAVAILABLE_NOTE;
     case "slow":
       return SLOW_NOTE;
     case "scale":
@@ -113,6 +124,7 @@ const REFUSAL_NOTES: Readonly<Record<Refusal, string>> = {
   "no-hits": NO_HITS_NOTE,
   "too-long": TOO_LONG_NOTE,
   "too-many-words": "This document has too many words for editing on the page.",
+  "too-deep": "This document's lists or quotes are nested too deeply for editing on the page.",
   "faces-refused": FACES_NOTE,
   // The pages couldn't be fetched, the server stayed behind, or it was too busy to draw them.
   "no-pages": PAGES_UNAVAILABLE_NOTE,

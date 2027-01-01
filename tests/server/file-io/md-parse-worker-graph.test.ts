@@ -216,6 +216,7 @@ const PAGES_REACHABLE = [
   "src/shared/pmd/html.ts",
   "src/shared/pmd/inline-spans.ts",
   "src/shared/pmd/inlines.ts",
+  "src/shared/pmd/leaf-walk.ts",
   "src/shared/pmd/refs.ts",
   "src/shared/pmd/space.ts",
   "src/shared/pmd/table.ts",
@@ -269,6 +270,7 @@ describe("pages worker import graph", () => {
       "src/server/file-io/pmd/slow-layout.ts",
       "src/shared/pmd/block-digest.ts",
       "src/shared/pmd/block-map.ts",
+      "src/shared/pmd/leaf-walk.ts",
     ]);
   });
 });

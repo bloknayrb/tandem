@@ -9,18 +9,21 @@ import type { Node as PmNode } from "@tiptap/pm/model";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensions";
 import { blockDescs, keptCheck, unkept } from "../../../src/client/editor/pmd-page-edit/descs";
+import { docLeaves } from "../../../src/client/editor/pmd-page-edit/leaves";
 
 const editors: Editor[] = [];
 afterEach(() => {
   for (const e of editors.splice(0)) e.destroy();
 });
 
-function setup() {
+function setup(
+  content = "<p>alpha beta</p><h2>a heading</h2><p>one <strong>bold</strong> word</p>",
+) {
   const element = document.createElement("div");
   document.body.appendChild(element);
   const e = new Editor({
     element,
-    content: "<p>alpha beta</p><h2>a heading</h2><p>one <strong>bold</strong> word</p>",
+    content,
     extensions: buildSchemaExtensions(),
   });
   editors.push(e);
@@ -95,6 +98,39 @@ describe("blockDescs", () => {
         expect([own.node, own.offset]).toEqual([pm.node, pm.offset]);
       }
     });
+  });
+
+  it("files each list item's and quote's paragraph as docLeaves walks them, not the lists", () => {
+    const e = setup(
+      "<p>before</p><ul><li><p>one</p><ol><li><p>deep</p></li></ol></li><li><p>two</p></li></ul>" +
+        "<blockquote><p>quoted</p></blockquote><p>after</p>",
+    );
+    const descs = blockDescs(e.view)!;
+    const leaves = docLeaves(e.state.doc).map((l) => l.pos);
+    expect([...descs.keys()]).toEqual(leaves);
+    expect(leaves).toHaveLength(6);
+    for (const pos of leaves) {
+      expect(descs.get(pos)!.el).toBe(e.view.nodeDOM(pos));
+      const own = descs.get(pos)!.domFromPos(1, 1);
+      const pm = e.view.domAtPos(pos + 2, 1);
+      expect([own.node, own.offset]).toEqual([pm.node, pm.offset]);
+    }
+  });
+
+  it("keeps the other items' DOM matched when a new item is added", () => {
+    const e = setup("<ul><li><p>one</p></li><li><p>two</p></li><li><p>three</p></li></ul>");
+    const before = blockDescs(e.view)!;
+    const [one, two, three] = docLeaves(e.state.doc).map((l) => l.pos);
+    const was = [one, two, three].map((p) => before.get(p)!.state);
+    // Enter at the end of "one": a new item after it.
+    e.commands.setTextSelection(one + 4); // selection-ok: a test places the caret
+    e.commands.splitListItem("listItem");
+    const now = docLeaves(e.state.doc).map((l) => l.pos);
+    expect(now).toHaveLength(4);
+    const after = blockDescs(e.view)!;
+    // "two" and "three" moved by the new item's size, and still match.
+    expect(after.get(now[2])!.matches(was[1])).toBe(true);
+    expect(after.get(now[3])!.matches(was[2])).toBe(true);
   });
 
   it("matches the DOM a length was read on until that block is edited", () => {

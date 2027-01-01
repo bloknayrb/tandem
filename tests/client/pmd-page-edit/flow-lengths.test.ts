@@ -6,6 +6,7 @@ import {
   centredBlock,
   columnOf,
   flowLengths,
+  nestedBlock,
   pitchOf,
 } from "../../../src/client/editor/pmd-page-edit/flow-lengths";
 import { type ModelBlock, PX_PER_PT } from "../../../src/shared/pmd/page-model";
@@ -87,6 +88,34 @@ describe("flowLengths", () => {
     )!;
     expect([across.left, across.left + across.width, across.indent]).toEqual([60, 381, 20]);
     expect(columnOf(model([60], [100]), [300])).toBeNull();
+  });
+
+  it("starts a one-line list item's column at its own text, right of its marker (L2b)", () => {
+    const cols = [columnOf(model([436, 436], [100, 116]), [756, 750])!];
+    // An item's text at 454, in the second column whose paragraphs start at 436.
+    const item = flowLengths(model([454], [200]), [600], 60, 816, false, cols, true)!;
+    expect([item.left, item.left + item.width, item.indent]).toEqual([454, 757, 0]);
+    // The same line as a paragraph takes the column's left, its start an indent.
+    const para = flowLengths(model([454], [200]), [600], 60, 816, false, cols)!;
+    expect([para.left, para.indent]).toEqual([436, 18]);
+    // With no column holding it, its right is the body's.
+    const lone = flowLengths(model([90], [200]), [300], 60, 816, false, [], true)!;
+    expect([lone.left, lone.left + lone.width]).toEqual([90, 816 - 60 + 1]);
+    // Two lines or more: its wrapped lines' start, as any block.
+    const two = flowLengths(model([90, 90], [200, 216]), [500, 480], 60, 816, false, [], true)!;
+    expect([two.left, two.indent]).toEqual([90, 0]);
+  });
+
+  it("knows a leaf in a list, item or quote from one at the top level", () => {
+    const root = document.createElement("div");
+    root.innerHTML = "<p>a</p><ul><li><p>b</p></li></ul><blockquote><p>c</p></blockquote>";
+    const [top, inItem, inQuote] = [...root.querySelectorAll("p")];
+    expect([nestedBlock(top), nestedBlock(inItem), nestedBlock(inQuote)]).toEqual([
+      false,
+      true,
+      true,
+    ]);
+    expect(nestedBlock(null)).toBe(false);
   });
 
   it("gives a centred block no indent, and never runs past the page", () => {

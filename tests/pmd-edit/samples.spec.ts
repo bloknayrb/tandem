@@ -47,13 +47,19 @@ const SAMPLES: readonly { file: string; words: number }[] = [
  * Where the block holding `marker` is drawn, in client px from the page's
  * left: its text's left and right, its text's top and the bottom of the text
  * of the nearest drawn block before it, and the body's left margin (the
- * smallest start of a paired block's text). Run in the page.
+ * smallest start of a paired block's text). Blocks are leaves: a list item's
+ * paragraph, not the list. Run in the page.
  */
 function typedPlace(marker: string) {
   const root = document.querySelector(".pmd-pe-on");
   if (!root) return null;
   const box = root.getBoundingClientRect();
-  const kids = [...root.children];
+  // The leaves: a list's, item's or quote's children stand in for it (L2b).
+  const leavesOf = (el: Element): Element[] =>
+    [...el.children].flatMap((c) =>
+      /^(UL|OL|LI|BLOCKQUOTE)$/.test(c.tagName) ? leavesOf(c) : [c],
+    );
+  const kids = leavesOf(root);
   const textRects = (el: Element) => {
     const out: DOMRect[] = [];
     const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -108,6 +114,47 @@ async function expectInPlace(page: import("@playwright/test").Page, marker: stri
   // No nearer than the page's own lines come to each other.
   expect(p!.top, where).toBeGreaterThanOrEqual(p!.prevBottom - Math.max(2, p!.overhang + 0.5));
   return p!;
+}
+
+/** Whether the caret is inside a node of kind `kind`. */
+function caretIn(page: import("@playwright/test").Page, kind: string): Promise<boolean> {
+  return page.evaluate((k) => {
+    // biome-ignore lint/suspicious/noExplicitAny: the Tiptap editor on its own element
+    const ed = (document.querySelector(".ProseMirror") as any)?.editor;
+    const $head = ed.state.selection.$head;
+    for (let d = $head.depth; d > 0; d--) if ($head.node(d).type.name === k) return true;
+    return false;
+  }, kind);
+}
+
+/**
+ * Deletes the text `marker` with the editor's own command (an empty item or
+ * paragraph it leaves is deleted too), as the person's Backspaces would.
+ */
+async function removeText(page: import("@playwright/test").Page, marker: string): Promise<void> {
+  await page.evaluate((m) => {
+    // biome-ignore lint/suspicious/noExplicitAny: the Tiptap editor on its own element
+    const ed = (document.querySelector(".ProseMirror") as any)?.editor;
+    let at = -1;
+    let whole: { from: number; to: number } | null = null;
+    ed.state.doc.descendants((n: any, p: number) => {
+      if (at >= 0 || !n.isTextblock) return;
+      const i = n.textContent.indexOf(m);
+      if (i < 0) return;
+      at = p + 1 + i;
+      if (n.textContent === m) whole = { from: p, to: p + n.nodeSize };
+    });
+    if (at < 0) return;
+    if (whole) {
+      // An item holding only the marker: lifted out and removed, as Backspace twice.
+      const w = whole as { from: number; to: number };
+      const $ = ed.state.doc.resolve(w.from);
+      const li = $.depth > 0 && $.parent.type.name === "listItem" ? $.before() : null;
+      const from = li ?? w.from;
+      const to = li === null ? w.to : from + ed.state.doc.nodeAt(from).nodeSize;
+      ed.commands.deleteRange({ from, to });
+    } else ed.commands.deleteRange({ from: at, to: at + m.length });
+  }, marker);
 }
 
 let mcp: ReturnType<typeof newMcp>;
@@ -288,7 +335,7 @@ if (LEG === "msedge") {
       expect(p.worstStart, p.worstStartAt).toBeLessThanOrEqual(PMD_EDIT_START_PT);
     });
 
-    test("samples: a click on a list opens the Text view with the caret in that list", async ({
+    test("samples: a click on a table opens the Text view with the caret in that table", async ({
       page,
     }) => {
       test.setTimeout(90_000);
@@ -316,10 +363,13 @@ if (LEG === "msedge") {
           const id = st.collapsedIds[k];
           if (pos === null || id === null) continue;
           const node = ed.state.doc.nodeAt(pos);
-          if (!node || !/List$/.test(node.type.name)) continue;
+          if (!node || node.type.name !== "table") continue;
           for (let n = 0; n < u.images.count; n++) {
             const hits = u.images.hits(n);
-            const row = hits?.rows.find((r: number[]) => r[3] >= 0 && hits.paths[r[3]][0] === id);
+            // A collapsed leaf's id is its layout path's key ("3" for the fourth block).
+            const row = hits?.rows.find(
+              (r: number[]) => r[3] >= 0 && String(hits.paths[r[3]][0]) === id,
+            );
             if (!row) continue;
             const top = n * (u.height + u.gap);
             const pageY = () =>
@@ -335,50 +385,97 @@ if (LEG === "msedge") {
         }
         return null;
       });
-      expect(at, "a list drawn on a page whose click map came").not.toBeNull();
+      expect(at, "a table drawn on a page whose click map came").not.toBeNull();
       await page.mouse.click(at!.x, at!.y);
       await expect(page.locator(".pmd-pe-on")).toHaveCount(0);
       await expect(page.getByTestId("pmd-edit-note")).toContainText(
         "can't be edited on the page yet",
       );
-      const inList = await page.evaluate(() => {
+      const inTable = await page.evaluate(() => {
         // biome-ignore lint/suspicious/noExplicitAny: the Tiptap editor on its own element
         const ed = (document.querySelector(".ProseMirror") as any)?.editor;
         const $head = ed.state.selection.$head;
-        for (let d = $head.depth; d > 0; d--)
-          if (/List$/.test($head.node(d).type.name)) return true;
+        for (let d = $head.depth; d > 0; d--) if ($head.node(d).type.name === "table") return true;
         return false;
       });
-      expect(inList).toBe(true);
+      expect(inTable).toBe(true);
     });
 
-    test("samples: a paragraph turned into a list opens the Text view with the caret in it", async ({
+    test("samples: a paragraph turned into a list stays on the page and lays out again", async ({
       page,
     }) => {
       test.setTimeout(90_000);
       const copy = path.join(dir, "report.pmd");
       fs.copyFileSync(path.join(FIXTURES, "pmd/report.pmd"), copy);
-      await openSample(mcp, copy);
+      const documentId = await openSample(mcp, copy);
       await page.goto("/");
       await enterMode(page);
       await settle(page, 30_000);
       await page.locator(DRAWN_P).first().click();
-      await page.keyboard.press("Home");
+      await page.keyboard.press("End");
+      await page.keyboard.type(" zqb");
+      const lists = await page.locator(".pmd-pe-on ul").count();
       await page.keyboard.press("Control+Shift+8");
-      // The next layout would hide the list being typed in: the Text view instead.
-      await expect(page.locator(".pmd-pe-on")).toHaveCount(0, { timeout: 30_000 });
-      await expect(page.getByTestId("pmd-edit-note")).toContainText(
-        "can't be edited on the page yet",
-      );
-      const inList = await page.evaluate(() => {
-        // biome-ignore lint/suspicious/noExplicitAny: the Tiptap editor on its own element
-        const ed = (document.querySelector(".ProseMirror") as any)?.editor;
-        const $head = ed.state.selection.$head;
-        for (let d = $head.depth; d > 0; d--)
-          if (/List$/.test($head.node(d).type.name)) return true;
-        return false;
-      });
-      expect(inList).toBe(true);
+      await expect(page.locator(".pmd-pe-on ul")).toHaveCount(lists + 1);
+      // A structural edit lays out soon: the list is drawn and its words placed.
+      await settle(page, 30_000);
+      await expect(page.locator(".pmd-pe-on")).toHaveCount(1);
+      expect(await caretIn(page, "bulletList")).toBe(true);
+      const p = await placement(page, documentId);
+      expect(p.issues, p.issues.join("; ")).toEqual([]);
+      expect(p.worstStart, p.worstStartAt).toBeLessThanOrEqual(PMD_EDIT_START_PT);
+    });
+
+    test("samples: lists and quotes are edited on the page, item by item", async ({ page }) => {
+      test.setTimeout(120_000);
+      const file = "pmd-samples/7-everyday-plan.pmd";
+      const copy = path.join(dir, path.basename(file));
+      fs.copyFileSync(path.join(FIXTURES, file), copy);
+      const documentId = await openSample(mcp, copy);
+      await page.goto("/");
+      await enterMode(page);
+      await settle(page, 30_000);
+      const item = (text: string) =>
+        page.locator(".pmd-pe-on li > p").filter({ hasText: text }).first();
+      // A click on item 2 then typing lands in item 2 (fault 3 for lists).
+      const two = item("A way to pay");
+      await two.scrollIntoViewIfNeeded();
+      await two.click();
+      await page.keyboard.press("End");
+      await page.keyboard.type(" zqi");
+      await expect(item("zqi")).toHaveText(/^A way to pay.* zqi$/);
+      await expectInPlace(page, "zqi");
+      // ArrowDown goes to item 3, not out of the list.
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("End");
+      await page.keyboard.type(" zqd");
+      await expect(item("zqd")).toHaveText(/^A list the bakers.* zqd$/);
+      // Enter at an item's end makes an item, in the item's column, and the page catches up.
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("zqn");
+      await expect(page.locator(".pmd-pe-on ol > li").filter({ hasText: "zqn" })).toHaveCount(1);
+      await expectInPlace(page, "zqn");
+      // Tab makes it a level deeper; Shift+Tab brings it back.
+      await page.keyboard.press("Tab");
+      await expect(page.locator(".pmd-pe-on li li").filter({ hasText: "zqn" })).toHaveCount(1);
+      await page.keyboard.press("Shift+Tab");
+      await expect(page.locator(".pmd-pe-on li li").filter({ hasText: "zqn" })).toHaveCount(0);
+      // Typing in a quote, then ArrowDown out of it.
+      const quote = page.locator(".pmd-pe-on blockquote p").first();
+      await quote.scrollIntoViewIfNeeded();
+      await quote.click();
+      await page.keyboard.press("End");
+      await page.keyboard.type(" zqq");
+      expect(await caretIn(page, "blockquote")).toBe(true);
+      await expectInPlace(page, "zqq");
+      await expect(page.locator(".pmd-pe-on")).toHaveCount(1);
+      // Taken back out: the layout after places every word again.
+      for (const m of [" zqq", "zqn", " zqd", " zqi"]) await removeText(page, m);
+      await settle(page, 30_000);
+      await expect(page.locator(".pmd-pe-on")).toHaveCount(1);
+      const p = await placement(page, documentId);
+      expect(p.issues, p.issues.join("; ")).toEqual([]);
+      expect(p.worstStart, p.worstStartAt).toBeLessThanOrEqual(PMD_EDIT_START_PT);
     });
   });
 }

@@ -14,9 +14,11 @@ import type { PmdPagesEngine } from "../../../shared/pmd/edit-on-pages.js";
 import { editScaleChecked } from "../../../shared/pmd/edit-scales.js";
 import type { PmdPages } from "../../utils/pmd-pages.js";
 import { type ApplyResult, applyPageLayout, MAX_EDIT_PAGES, offeredTo } from "./apply-layout.js";
+import { coverMovedMarkers } from "./moved-markers.js";
 import type { PageTrouble } from "./page-images.js";
 import { pmdPageEditKey, pmdPageEditPlugin } from "./plugin.js";
 import { WholePixelAdvances } from "./probes.js";
+import { isStructural } from "./structural.js";
 
 /** Quiet time after an edit before the page is laid out again. */
 export const RELAYOUT_AFTER_MS = 1500;
@@ -97,7 +99,9 @@ export type EditWhy =
   | `pages ${number}`
   | `slow ${number | "unknown"} ms`
   | `scale ${number}`
-  | "no :has";
+  | "no :has"
+  /** Live, no hits, under an external conflict: final, as the mode's own refusal is. */
+  | "conflict";
 
 /**
  * Why the mode may not be offered, or `null` when it may: the first condition
@@ -115,21 +119,32 @@ export function editWhyNot(
    * slower re-layout does not end it (rule 7 judges the file, not one edit).
    */
   judgeTime = true,
+  /** The document's external-conflict flag: no hits under it are the conflict's. */
+  conflict = false,
 ): EditWhy | null {
   if (!pages) return "no-layout";
   if (engine === null) return "no-engine";
   if (!offeredTo(pages, engine)) return "not-offered";
-  // What applyPageLayout refuses first, in its order: no button for a layout
-  // the mode would end on at once. Before the page count and the time, which
-  // describe the saved file, not the editor's text, while these hold.
-  // Unmerged first: the server sends it with live false (PR 3005 review 6).
-  if (pages.unmerged) return "unmerged";
-  if (!pages.live) return "not-live";
-  if (!pages.hits) return "no-hits";
+  const text = notTheText(pages, conflict);
+  if (text) return text;
   if (!pageCountOffered(pages)) return `pages ${pages.pages}`;
   if (judgeTime && !layoutTimeOffered(pages)) return `slow ${pages.layoutMs ?? "unknown"} ms`;
   if (!editScaleChecked(engine, scale)) return `scale ${scale}`;
   if (!readsHas()) return "no :has";
+  return null;
+}
+
+/**
+ * Why the answer is not a layout of the editor's own text, if it isn't: what
+ * applyPageLayout refuses first, in its order, so there is no button for a
+ * layout the mode would end on at once. Before the page count and the time,
+ * which describe the saved file, not the editor's text, while these hold.
+ * Unmerged first: the server sends it with live false (PR 3005 review 6).
+ */
+function notTheText(pages: PmdPages, conflict: boolean): EditWhy | null {
+  if (pages.unmerged) return "unmerged";
+  if (!pages.live) return "not-live";
+  if (!pages.hits) return conflict ? "conflict" : "no-hits";
   return null;
 }
 
@@ -192,20 +207,23 @@ function trackPos(editor: Editor, pos: number): () => number {
 
 /**
  * Starts the mode on `editor`; `onEnd` is called once if it ends by itself.
- * The returned function ends it (and does not call `onEnd`).
+ * It answers false when the caller no longer shows this mode (its view moved
+ * on to another document meanwhile): then nothing more happens here, not even
+ * a collapsed end's caret move. The returned function ends it (and does not
+ * call `onEnd`).
  */
 export function startPageEdit(
   editor: Editor,
   documentId: string,
   ydoc: Y.Doc,
-  onEnd: (why: EditEnd) => void,
+  onEnd: (why: EditEnd) => boolean | void,
   onNote: (text: string) => void = () => {},
 ): () => void {
   let live = true;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let running: Promise<void> | null = null;
   let again = false;
-  /** The layout asked for behind a running one is not to wait for the quiet time. */
+  /** The layout asked for behind a running one is not to wait for the quiet time (a conflict flag, or a structural edit: plan L2b, item 8). */
   let urgent = false;
   let staleRuns = 0;
   /** A layout of this run is on screen: only then is a passing state waited out. */
@@ -250,14 +268,21 @@ export function startPageEdit(
     editor.off("update", onEdit);
     if (!editor.isDestroyed) editor.unregisterPlugin(pmdPageEditKey);
     // Never inside the dispatch that failed: the caller writes UI state.
-    if (why) queueMicrotask(() => onEnd(why));
-    // After the caller has shown the Text view: the caret is then scrolled to.
-    if (why?.kind === "collapsed") {
-      const pos = caret ?? why.pos;
-      requestAnimationFrame(() => {
-        if (!editor.isDestroyed) caretTo(editor, pos);
-      });
-    }
+    if (why) queueMicrotask(() => afterEnd(why, caret));
+  };
+  /**
+   * `onEnd`, then a collapsed end's caret move, a frame later so the Text view
+   * the caller shows is there to scroll. Only if the caller took the end, and
+   * only onto the text the place was read in: no longer tracked, it would be
+   * a place in whatever the editor holds by then (PR 3009 review 4).
+   */
+  const afterEnd = (why: EditEnd, caret: number | undefined) => {
+    if (onEnd(why) === false || why.kind !== "collapsed") return;
+    const pos = caret ?? why.pos;
+    const doc = editor.state.doc;
+    requestAnimationFrame(() => {
+      if (!editor.isDestroyed && editor.state.doc === doc) caretTo(editor, pos);
+    });
   };
   /**
    * An end decided outside the user's typing (a page's drawing refused):
@@ -378,7 +403,7 @@ export function startPageEdit(
         if (again && live) {
           again = false;
           // A quiet-time layout pending (the person is typing) is the next
-          // one, unless a conflict flag asked for one at once.
+          // one, unless a conflict flag or a structural edit asked for one at once.
           if (now || !timer) apply();
         }
       });
@@ -405,11 +430,38 @@ export function startPageEdit(
   // runs) keeps counting however much anyone types, and a remote edit never
   // resets the count.
   function onEdit({ transaction }: { transaction: Transaction }): void {
-    if (lastStale && transaction.getMeta(ySyncPluginKey) === undefined) staleRuns = 0;
+    const own = ownEdit(transaction);
+    if (lastStale && own) staleRuns = 0;
+    // The person's own change to the leaves (a new item, an indent) lays out
+    // soon, not at the typing pause; a remote or Claude's edit keeps the pause.
+    if (own && isStructural(transaction)) {
+      // The items it moved lose their drawn markers until the page catches up (option C).
+      const applied = pmdPageEditKey.getState(editor.state)?.layout?.applied;
+      if (applied) coverMovedMarkers(editor.view, transaction, applied);
+      return soon();
+    }
     onUpdate();
+  }
+  function soon(): void {
+    if (running) {
+      again = true;
+      urgent = true;
+      return;
+    }
+    apply();
   }
   editor.on("update", onEdit);
   meta.observe(onMeta);
   apply();
   return () => end(null);
+}
+
+/**
+ * The person's own edit: not from the sync plugin, or the sync plugin
+ * carrying the local undo manager's undo or redo (y-tiptap marks those
+ * `isUndoRedoOperation`), so undoing an Enter lays out soon too.
+ */
+export function ownEdit(tr: Transaction): boolean {
+  const meta = tr.getMeta(ySyncPluginKey) as { isUndoRedoOperation?: boolean } | undefined;
+  return meta === undefined || meta.isUndoRedoOperation === true;
 }

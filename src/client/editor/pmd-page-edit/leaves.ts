@@ -1,0 +1,211 @@
+/**
+ * The window's leaves (lists-and-quotes plan, L2a): the blocks page editing
+ * pairs, places and collapses one at a time. A leaf is a block whose
+ * ancestors are all containers (`shared/pmd/leaf-walk.ts`, which the pages
+ * worker walks the same way). Every place the mode used to take "a top-level
+ * block" now takes a leaf.
+ *
+ * `WINDOW_CONTAINERS` is the set walked into: lists, items and quotes (L2b).
+ */
+import type { Node as PmNode, ResolvedPos } from "@tiptap/pm/model";
+import {
+  CONTAINERS,
+  type LeafAccess,
+  layoutPathsOf,
+  leavesOf,
+  pathKey,
+  unitDigest,
+} from "../../../shared/pmd/leaf-walk.js";
+
+/** The containers the window walks into: every one the pages worker walks (plan L2b). */
+export const WINDOW_CONTAINERS: ReadonlySet<string> = CONTAINERS;
+
+const ACCESS: LeafAccess<PmNode> = {
+  type: (n) => n.type.name,
+  children: (n) => {
+    const out: PmNode[] = [];
+    n.forEach((c) => {
+      if (!c.isText) out.push(c);
+    });
+    return out;
+  },
+  empty: (n) => n.childCount === 0,
+};
+
+export interface DocLeaf {
+  node: PmNode;
+  /** The leaf's start (the position before it). */
+  pos: number;
+  /** Its containers' kinds, outermost first; empty at the top level. */
+  context: readonly string[];
+  /** The index of the top-level block it is in. */
+  top: number;
+  /** A container past the depth cap, standing as one leaf (`MAX_LEAF_DEPTH`). */
+  capped?: true;
+}
+
+/** A top-level leaf's context. */
+const TOP: readonly string[] = Object.freeze([]);
+
+/** A container's leaves at positions relative to its own start. */
+const nodeMemo = new WeakMap<PmNode, readonly DocLeaf[]>();
+const docMemo = new WeakMap<PmNode, readonly DocLeaf[]>();
+
+function leavesOfNode(node: PmNode, containers: ReadonlySet<string>): readonly DocLeaf[] {
+  const memo = containers === WINDOW_CONTAINERS;
+  let out = memo ? nodeMemo.get(node) : undefined;
+  if (out) return out;
+  out = leavesOf([node], ACCESS, containers).map((l) => ({
+    node: l.node,
+    pos: offsetOf(node, l.path.slice(1)),
+    context: l.context,
+    top: 0,
+    ...(l.capped ? { capped: true as const } : {}),
+  }));
+  if (memo) nodeMemo.set(node, out);
+  return out;
+}
+
+/** The offset from `node`'s start of the element child reached by `path` (element children only, as `ACCESS`). */
+function offsetOf(node: PmNode, path: readonly number[]): number {
+  let pos = 0;
+  let cur = node;
+  for (const k of path) {
+    let seen = -1;
+    let found: { child: PmNode; offset: number } | null = null;
+    cur.forEach((child, offset) => {
+      if (found || child.isText) return;
+      if (++seen === k) found = { child, offset };
+    });
+    if (!found) return pos;
+    const { child, offset } = found as { child: PmNode; offset: number };
+    pos += 1 + offset;
+    cur = child;
+  }
+  return pos;
+}
+
+/**
+ * Every leaf of `doc` in document order, worked out once per document; a
+ * keystroke walks only the top-level nodes it changed (the rest are memoised).
+ * `containers` is for tests: only the window's own set is memoised.
+ */
+export function docLeaves(
+  doc: PmNode,
+  containers: ReadonlySet<string> = WINDOW_CONTAINERS,
+): readonly DocLeaf[] {
+  const memo = containers === WINDOW_CONTAINERS;
+  let out = memo ? docMemo.get(doc) : undefined;
+  if (out) return out;
+  const all: DocLeaf[] = [];
+  doc.forEach((node, at, top) => {
+    // A block that is its own only leaf (every block, while no container is
+    // walked) needs no memo or copy: this runs once per document, a keystroke.
+    if (!containers.has(node.type.name)) {
+      all.push({ node, pos: at, context: TOP, top });
+      return;
+    }
+    for (const l of leavesOfNode(node, containers)) all.push({ ...l, pos: at + l.pos, top });
+  });
+  out = all;
+  if (memo) docMemo.set(doc, out);
+  return out;
+}
+
+/** A leaf's unit digest from its text's digest (the server's, `RunBlock.digest`). */
+export function leafDigest(textDigest: string, leaf: DocLeaf): string {
+  return unitDigest(textDigest, leaf.context);
+}
+
+/**
+ * Each leaf's laid-out path as a key ("3.0.1"), by leaf index, or null where
+ * it has none (`layoutPathsOf`): what a click map's path names it by.
+ */
+export function leafLayoutKeys(
+  doc: PmNode,
+  top: readonly number[] | null,
+  inner: ReadonlyMap<string, readonly string[]>,
+): (string | null)[] {
+  const nodes: PmNode[] = [];
+  doc.forEach((n) => {
+    nodes.push(n);
+  });
+  return layoutPathsOf(nodes, top, inner, ACCESS, WINDOW_CONTAINERS).map((p) =>
+    p ? pathKey(p) : null,
+  );
+}
+
+/**
+ * The depth of the leaf holding `$pos` (1 for a top-level block), or 0 when
+ * `$pos` is in no leaf (between top-level blocks, or between a container's
+ * children).
+ */
+export function leafDepth($pos: ResolvedPos): number {
+  for (let d = 1; d <= $pos.depth; d++) {
+    if (!WINDOW_CONTAINERS.has($pos.node(d).type.name)) return d;
+  }
+  return 0;
+}
+
+/** The leaf holding `$pos`: its start and end, or null (see `leafDepth`). */
+export function leafAt($pos: ResolvedPos): { pos: number; end: number; node: PmNode } | null {
+  const d = leafDepth($pos);
+  return d === 0 ? null : { pos: $pos.before(d), end: $pos.after(d), node: $pos.node(d) };
+}
+
+/**
+ * The index among `docLeaves(doc)` of the leaf holding `$pos`, or of the last
+ * one before it when it is in none (as `$pos.index(0)` answers for a position
+ * between top-level blocks).
+ */
+export function leafIndex(doc: PmNode, $pos: ResolvedPos): number {
+  return Math.max(0, lastLeafFrom(docLeaves(doc), $pos.pos));
+}
+
+/** The index of the last leaf starting at or before `pos`, or -1. */
+export function lastLeafFrom(leaves: readonly DocLeaf[], pos: number): number {
+  let lo = 0;
+  let hi = leaves.length - 1;
+  let found = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (leaves[mid].pos <= pos) {
+      found = mid;
+      lo = mid + 1;
+    } else hi = mid - 1;
+  }
+  return found;
+}
+
+/**
+ * The leaf element holding `el`: going down from the editor's root towards
+ * `el`, the first element that is not a container's. Null outside the root,
+ * or on a container holding no leaf.
+ */
+export function leafElement(el: Element | null, root: Element): Element | null {
+  if (!el || el === root || !root.contains(el)) return null;
+  // From the root down, not from the click up: a list inside a table cell is
+  // the table's, and the table is the leaf.
+  const chain: Element[] = [];
+  for (let at: Element | null = el; at && at !== root; at = at.parentElement) chain.push(at);
+  for (let i = chain.length - 1; i >= 0; i--) if (!isContainerEl(chain[i])) return chain[i];
+  return null;
+}
+
+/** The container tags the window walks into, as their elements' tag names. */
+const CONTAINER_TAGS: Readonly<Record<string, string>> = {
+  bulletList: "UL",
+  orderedList: "OL",
+  listItem: "LI",
+  blockquote: "BLOCKQUOTE",
+};
+
+function isContainerEl(el: Element): boolean {
+  for (const name of WINDOW_CONTAINERS) if (CONTAINER_TAGS[name] === el.tagName) return true;
+  return false;
+}
+
+/** Whether `doc` nests lists or quotes past the depth cap: the mode refuses it (plan L2b, Round 4). */
+export function tooDeep(doc: PmNode): boolean {
+  return docLeaves(doc).some((l) => l.capped);
+}

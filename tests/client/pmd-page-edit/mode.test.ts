@@ -4,6 +4,9 @@
  * middle of a composition.
  */
 import { Editor } from "@tiptap/core";
+import { splitListItem, wrapInList } from "@tiptap/pm/schema-list";
+import { TextSelection, type Transaction } from "@tiptap/pm/state";
+import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensions";
@@ -35,7 +38,7 @@ vi.mock("../../../src/client/editor/pmd-page-edit/plugin", async (actual) => {
   };
 });
 
-const { RELAYOUT_AFTER_MS, startPageEdit } = await import(
+const { RELAYOUT_AFTER_MS, ownEdit, startPageEdit } = await import(
   "../../../src/client/editor/pmd-page-edit/mode"
 );
 
@@ -51,14 +54,17 @@ afterEach(() => {
 });
 
 /** The mode started on an editor whose applied layout is instance `instance`. */
-async function started(instance = 7) {
+async function started(instance = 7, taken = true, content = "<p>one</p>") {
   const element = document.createElement("div");
   document.body.appendChild(element);
-  const e = new Editor({ element, content: "<p>one</p>", extensions: buildSchemaExtensions() });
+  const e = new Editor({ element, content, extensions: buildSchemaExtensions() });
   editors.push(e);
   const ends: unknown[] = [];
   const ydoc = new Y.Doc();
-  startPageEdit(e, "doc", ydoc, (why) => ends.push(why));
+  startPageEdit(e, "doc", ydoc, (why) => {
+    ends.push(why);
+    return taken;
+  });
   await vi.advanceTimersByTimeAsync(0);
   const show = (inst: number) => {
     const images = {
@@ -78,7 +84,7 @@ async function started(instance = 7) {
         families: new Map(),
         underlay: { width: 1, height: 1, gap: 0, images } as never,
         blockPages: null,
-        blockMap: null,
+        leafPaths: null,
       },
     };
     e.view.dispatch(e.state.tr.setMeta(pmdPageEditKey, meta));
@@ -119,6 +125,35 @@ describe("the mode and its page drawings", () => {
     const b = await started();
     await vi.advanceTimersByTimeAsync(50);
     expect(b.ends).toEqual([{ kind: "collapsed", pos: 2 }]);
+  });
+
+  // PR 3009 review 4: the caret move is the caller's to take, and only onto the
+  // text its place was read in.
+  it("moves no caret when the caller no longer shows the mode, or the text changed first", async () => {
+    const a = await started(7, false);
+    a.e.commands.setContent("<p>one</p><p>two</p>");
+    a.e.commands.setTextSelection(2);
+    seen.opts?.onCollapsed?.(7);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(a.ends).toEqual([{ kind: "collapsed", pos: 7 }]);
+    expect(a.e.state.selection.head).toBe(2);
+    const b = await started();
+    b.e.commands.setContent("<p>one</p><p>two</p>");
+    b.e.commands.setTextSelection(2);
+    seen.opts?.onCollapsed?.(7);
+    await vi.advanceTimersByTimeAsync(0); // the end is taken; its frame has not come
+    b.e.commands.setContent("<p>something longer</p>");
+    b.e.commands.setTextSelection(2);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(b.ends).toEqual([{ kind: "collapsed", pos: 7 }]);
+    expect(b.e.state.selection.head).toBe(2);
+    // The same end, taken and with the text as it was: the caret goes there.
+    const c = await started();
+    c.e.commands.setContent("<p>one</p><p>two</p>");
+    c.e.commands.setTextSelection(2);
+    seen.opts?.onCollapsed?.(7);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(c.e.state.selection.head).toBe(7);
   });
 
   // PR 3009 review: the place is kept in step with the edits made while the
@@ -303,6 +338,65 @@ describe("the mode and its page drawings", () => {
     expect(applied.mock.calls.length).toBe(before + 1);
   });
 
+  it("a new list item lays out soon, even behind a running layout; typing and remote edits wait", async () => {
+    const a = await started(7, true, "<ul><li><p>one</p></li></ul><p>tail</p>");
+    // The edits are built, not dispatched: this layout pairs nothing, so the
+    // mode would refuse them. The mode hears them as the editor's update.
+    const state = a.e.state;
+    const item = state.schema.nodes.listItem;
+    const caret = (at: number) =>
+      state.apply(state.tr.setSelection(TextSelection.create(state.doc, at))); // selection-ok: test
+    const built = (cmd: (s: typeof state, d: (tr: Transaction) => void) => boolean, at: number) => {
+      let out: Transaction | null = null;
+      expect(cmd(caret(at), (tr) => (out = tr))).toBe(true);
+      return out as unknown as Transaction;
+    };
+    const hear = async (transaction: Transaction) => {
+      a.e.emit("update", { editor: a.e, transaction, appendedTransactions: [] });
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    const calls = () => applied.mock.calls.length;
+    // Typing in an item waits for the quiet time.
+    let before = calls();
+    await hear(state.tr.insertText("x", 4));
+    expect(calls()).toBe(before);
+    await vi.advanceTimersByTimeAsync(RELAYOUT_AFTER_MS);
+    expect(calls()).toBe(before + 1);
+    // Enter at the item's end: at once.
+    const enter = built(splitListItem(item), 6);
+    before = calls();
+    await hear(enter);
+    expect(calls()).toBe(before + 1);
+    // Behind a running layout: when it ends, not after the quiet time.
+    let open: () => void = () => {};
+    applied.mockImplementationOnce(
+      () =>
+        new Promise((res) => {
+          open = () => res({ kind: "applied" });
+        }),
+    );
+    await hear(state.tr.insertText("y", 4));
+    await vi.advanceTimersByTimeAsync(RELAYOUT_AFTER_MS); // the held layout starts
+    before = calls();
+    await hear(enter);
+    await hear(state.tr.insertText("z", 4)); // and types on: a quiet-time layout pends
+    expect(calls()).toBe(before);
+    open();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls()).toBe(before + 1);
+    // A paragraph made a list (Mod-Shift-8): at once.
+    const tail = state.doc.content.size - 2;
+    before = calls();
+    await hear(built(wrapInList(state.schema.nodes.bulletList), tail));
+    expect(calls()).toBe(before + 1);
+    // The same Enter from elsewhere (y-sync: another window, Claude) waits.
+    before = calls();
+    await hear(enter.setMeta(ySyncPluginKey, {}));
+    expect(calls()).toBe(before);
+    await vi.advanceTimersByTimeAsync(RELAYOUT_AFTER_MS);
+    expect(calls()).toBe(before + 1);
+  });
+
   it("a page that keeps failing to load lays out again, and past the limit ends the mode", async () => {
     const a = await started();
     const before = applied.mock.calls.length;
@@ -328,5 +422,22 @@ describe("the mode and its page drawings", () => {
     a.show(6);
     await a.trouble("stale", 4, 6);
     expect(a.ends).toEqual([{ kind: "refused", reason: "stale" }]);
+  });
+});
+
+describe("ownEdit", () => {
+  it("counts the person's own undo or redo as theirs, and no other sync", () => {
+    const element = document.createElement("div");
+    const e = new Editor({ element, content: "<p>a</p>", extensions: buildSchemaExtensions() });
+    try {
+      const tr = () => e.state.tr.insertText("x", 1);
+      expect(ownEdit(tr())).toBe(true);
+      expect(ownEdit(tr().setMeta(ySyncPluginKey, { isChangeOrigin: true }))).toBe(false);
+      expect(
+        ownEdit(tr().setMeta(ySyncPluginKey, { isChangeOrigin: true, isUndoRedoOperation: true })),
+      ).toBe(true);
+    } finally {
+      e.destroy();
+    }
   });
 });

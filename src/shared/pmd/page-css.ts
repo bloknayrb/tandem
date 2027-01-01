@@ -285,20 +285,45 @@ function selectorList(sel: ChildSelector): string {
 }
 
 /**
- * The selector for the direct children of `scope` (the mode's root) that are
- * `is` (any of it) and not `not` (none of it). A paired or collapsed block
- * carries no class of its own (PR 4.5), so its rules name it by what it holds
- * and what it is not. Every class is checked.
+ * The containers the mode walks into (lists, items, quotes), as the editor
+ * draws them: their children are leaves as the root's are (lists-and-quotes
+ * plan L2b). Not inside a table cell, whose contents the page draws.
+ */
+export const CONTAINER_TAGS = "ul,ol,li,blockquote";
+
+/**
+ * The elements whose children are leaves: the mode's root, and every
+ * container in it but one in a table cell. `:where` weighs nothing, so a rule
+ * on a leaf weighs what it did when only the root's children were leaves.
+ */
+export function leafParents(scope: string): string {
+  if (!CLASS.test(scope)) throw new RangeError("bad class");
+  return `:is(.${scope},.${scope} :where(${CONTAINER_TAGS}):not(:where(td,th) *))`;
+}
+
+/**
+ * The part of `childSelector` after the `>`: a leaf that is `is` (any of it)
+ * and not `not` (none of it), and never a container, which `:has()` would
+ * otherwise match by the leaf inside it (plan Rev 2 C1). Weighs no more for it.
+ */
+export function leafPart(sel: { is?: ChildSelector; not?: ChildSelector }): string {
+  if (!sel.is && !sel.not) throw new RangeError("a child selector names something");
+  const is = sel.is ? `:is(${selectorList(sel.is)})` : "";
+  const not = sel.not ? `:not(${selectorList(sel.not)})` : "";
+  return `${is}${not}:not(:where(${CONTAINER_TAGS}))`;
+}
+
+/**
+ * The selector for the leaves of `scope` (the mode's root; see `leafParents`)
+ * that are `is` and not `not`. A paired or collapsed block carries no class of
+ * its own (PR 4.5), so its rules name it by what it holds and what it is not.
+ * Every class is checked.
  */
 export function childSelector(
   scope: string,
   sel: { is?: ChildSelector; not?: ChildSelector },
 ): string {
-  if (!CLASS.test(scope)) throw new RangeError("bad class");
-  if (!sel.is && !sel.not) throw new RangeError("a child selector names something");
-  const is = sel.is ? `:is(${selectorList(sel.is)})` : "";
-  const not = sel.not ? `:not(${selectorList(sel.not)})` : "";
-  return `.${scope}>${is}${not}`;
+  return `${leafParents(scope)}>${leafPart(sel)}`;
 }
 
 /** One rule for `childSelector`'s blocks, from declarations each allowed for `kind`. */

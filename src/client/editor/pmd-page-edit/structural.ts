@@ -1,0 +1,91 @@
+/**
+ * Which edits change the leaves (lists-and-quotes plan L2b, items 4 and C7,
+ * R2-2, R3-2). Such an edit lays out soon rather than at the typing pause, so
+ * a new item gets its marker and an indented one its place quickly.
+ *
+ * Judged from the steps, never by walking the document: a step counts when a
+ * list, item or quote is among the ancestors at its start or end, in the
+ * document before it or after it, and it is a `ReplaceAroundStep` (wrap, lift,
+ * sink), an `AttrStep` on a container (an ordered list's start, a checkbox),
+ * or a `ReplaceStep` whose ends are not in one textblock or whose slice holds
+ * a block or is open (Enter splitting an item, a join, a paste of paragraphs).
+ * Typing in one leaf is none, and so is anything outside containers: a file
+ * without lists lays out as it did.
+ */
+import type { Node as PmNode, ResolvedPos } from "@tiptap/pm/model";
+import type { Transaction } from "@tiptap/pm/state";
+import { AttrStep, ReplaceAroundStep, ReplaceStep, type Step } from "@tiptap/pm/transform";
+import { WINDOW_CONTAINERS } from "./leaves.js";
+
+function inContainer($pos: ResolvedPos): boolean {
+  for (let d = $pos.depth; d > 0; d--)
+    if (WINDOW_CONTAINERS.has($pos.node(d).type.name)) return true;
+  return false;
+}
+
+/** `pos` resolved in `doc`, or null past its end (a step can shrink the document). */
+function at(doc: PmNode, pos: number): ResolvedPos | null {
+  return pos >= 0 && pos <= doc.content.size ? doc.resolve(pos) : null;
+}
+
+function touchesContainer(
+  before: PmNode,
+  after: PmNode,
+  from: number,
+  to: number,
+  map: (p: number) => number,
+): boolean {
+  for (const $p of [at(before, from), at(before, to), at(after, map(from)), at(after, map(to))])
+    if ($p && inContainer($p)) return true;
+  return false;
+}
+
+function crossesBlocks(step: ReplaceStep, doc: PmNode): boolean {
+  const { slice } = step;
+  if (slice.openStart > 0 || slice.openEnd > 0) return true;
+  let block = false;
+  slice.content.forEach((n) => {
+    if (n.isBlock) block = true;
+  });
+  if (block) return true;
+  const $from = at(doc, step.from);
+  const $to = at(doc, step.to);
+  // A step between blocks (not inside a textblock) removes or moves whole
+  // items, as Shift+Down then Delete, or deleting a node-selected item.
+  if (!$from || !$to || !$from.parent.isTextblock || !$to.parent.isTextblock) return true;
+  return !$from.sameParent($to);
+}
+
+/** The kinds of step that can change the leaves, by what the step is. */
+function maybeStructural(step: Step, doc: PmNode): boolean {
+  if (step instanceof ReplaceAroundStep) return true;
+  if (step instanceof AttrStep) {
+    const node = doc.nodeAt(step.pos);
+    return !!node && WINDOW_CONTAINERS.has(node.type.name);
+  }
+  if (step instanceof ReplaceStep) return crossesBlocks(step, doc);
+  return false;
+}
+
+/** True when the transaction changes which leaves there are or any leaf's containers. */
+export function isStructural(tr: Transaction): boolean {
+  if (!tr.docChanged || WINDOW_CONTAINERS.size === 0) return false;
+  for (let i = 0; i < tr.steps.length; i++) {
+    const step = tr.steps[i];
+    const before = tr.docs[i];
+    const after = i + 1 < tr.docs.length ? tr.docs[i + 1] : tr.doc;
+    if (!maybeStructural(step, before)) continue;
+    const range = stepRange(step);
+    if (!range) continue;
+    const map = step.getMap();
+    if (touchesContainer(before, after, range.from, range.to, (p) => map.map(p))) return true;
+  }
+  return false;
+}
+
+function stepRange(step: Step): { from: number; to: number } | null {
+  if (step instanceof ReplaceStep || step instanceof ReplaceAroundStep)
+    return { from: step.from, to: step.to };
+  if (step instanceof AttrStep) return { from: step.pos, to: step.pos + 1 };
+  return null;
+}

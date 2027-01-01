@@ -23,6 +23,14 @@ describe("nearBlock", () => {
     expect(nearBlock(hits, 100_000, 40_000)).toBeNull();
   });
 
+  it("names no block for a click level with a line but far beside it (a wide margin, another column)", () => {
+    expect(nearBlock(hits, 20_000, 96_000)).toBeNull();
+    expect(nearBlock(hits, 470_000, 136_000)).toBeNull();
+    // Within half an inch of the words it still counts.
+    expect(nearBlock(hits, 40_000, 96_000)).toEqual([3]);
+    expect(nearBlock(hits, 430_000, 136_000)).toEqual([4]);
+  });
+
   it("skips rows that name no block", () => {
     const none: PmdPageHits = { rows: [[100_000, 0, 100_000, -1]], paths: [] };
     expect(nearBlock(none, 50_000, 96_000)).toBeNull();

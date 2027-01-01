@@ -64,6 +64,8 @@ export function columnOf(model: ModelBlock, rights: readonly number[]): FlowColu
  * `centred` a block the editor centres (a figure's caption); `columns` the
  * columns other measured blocks show (`columnOf`), for a one-line block in a
  * layout of several. Only line 0's column counts: a block's box can't span two.
+ * `nested`: a list item's or quote's leaf, whose own text is its column's left
+ * (right of its marker), never the wider column it sits in (plan L2b, item 10).
  */
 export function flowLengths(
   model: ModelBlock,
@@ -72,12 +74,13 @@ export function flowLengths(
   pageWidth: number,
   centred: boolean,
   columns: readonly FlowColumn[] = [],
+  nested = false,
 ): FlowLengths | null {
   const lines = model.lines;
   const first = lines[0]?.words[0];
   if (!first || rights.length !== lines.length || !rights.every(Number.isFinite)) return null;
   const x0 = first.x;
-  const [from, right] = spanOf(model, rights, centred, columns, bodyLeft, pageWidth);
+  const [from, right] = spanOf(model, rights, centred, columns, bodyLeft, pageWidth, nested);
   const left = Math.max(0, from);
   const width = Math.min(right - left + SLACK, pageWidth - left);
   if (!(width > 0)) return null;
@@ -95,7 +98,10 @@ export function flowLengths(
   };
 }
 
-/** Line 0's column, left and right: from its own lines, or for one line, the column it is in. */
+/**
+ * Line 0's column, left and right: from its own lines, or for one line, the
+ * column it is in (from its own start when nested).
+ */
 function spanOf(
   model: ModelBlock,
   rights: readonly number[],
@@ -103,6 +109,7 @@ function spanOf(
   columns: readonly FlowColumn[],
   bodyLeft: number,
   pageWidth: number,
+  nested: boolean,
 ): [number, number] {
   const lines = model.lines;
   const n = segmentOf(model);
@@ -113,9 +120,9 @@ function spanOf(
   }
   const x0 = lines[0].words[0].x;
   const col = oneLineColumn(lines[0].page, x0, rights[0], columns);
-  return col
-    ? [Math.min(col.left, x0), Math.max(col.right, rights[0])]
-    : [Math.min(bodyLeft, x0), Math.max(rights[0], pageWidth - bodyLeft)];
+  const right = col ? Math.max(col.right, rights[0]) : Math.max(rights[0], pageWidth - bodyLeft);
+  if (nested) return [x0, right];
+  return [col ? Math.min(col.left, x0) : Math.min(bodyLeft, x0), right];
 }
 
 /**
@@ -169,4 +176,10 @@ export function centredBlock(el: Node | null | undefined): boolean {
   if (el.classList.contains("pmd-in") && el.classList.contains("pmd-box-figure")) return true;
   const own = el instanceof HTMLElement ? el.style.textAlign : "";
   return own !== "" && own !== "left" && own !== "start" && own !== "justify";
+}
+
+/** A leaf inside a list, item or quote: its element's parent is one (`leaves.ts`). */
+export function nestedBlock(el: Node | null | undefined): boolean {
+  const up = el instanceof Element ? el.parentElement : null;
+  return !!up && /^(UL|OL|LI|BLOCKQUOTE)$/.test(up.tagName);
 }

@@ -148,6 +148,11 @@ export interface LaidOut {
   replacedImages: number;
   /** The editor's top-level block kinds the laid-out body loads as ("?" matches any). */
   kinds: string[];
+  /**
+   * Each list, item and quote's child kinds by its path key (`BodyPaths.inner`,
+   * capped: empty past the cap), so the window maps its leaves as `runsOf` does.
+   */
+  inner: [key: string, kinds: string[]][];
   /** The file carries at least one font, so "no font" means one style is missing. */
   carriesFonts: boolean;
   /** Clicks on these pages can find their block (`PageHits`). */
@@ -611,6 +616,7 @@ function timedLayout(
     hadLayout,
     replacedImages,
     kinds: paths.kinds,
+    inner: paths.inner.map(([k, kinds]) => [k, kinds] as [string, string[]]),
     hits: !!hits,
     ...(hits && ranges ? { ranges } : {}),
     layoutMs,
