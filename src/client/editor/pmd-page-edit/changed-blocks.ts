@@ -15,17 +15,16 @@
 
 import type { Node as PmNode } from "@tiptap/pm/model";
 import type { Mapping, Step } from "@tiptap/pm/transform";
-import { type AppliedLayout, leadOf, type PairedBlock } from "./layout-decorations.js";
+import { type AppliedLayout, columnWalk, type PairedBlock } from "./layout-decorations.js";
 import { docLeaves } from "./leaves.js";
-import { kindOf } from "./page-sheet.js";
 
 /** A top-level block's decoration state and the pages it lies on. */
 export interface BlockKey {
   /**
    * `p<prefix>;` paired, `f<prefix>;` flowing, `c;` collapsed, joined when
-   * several apply (`layoutSpecs` emits each); a free block `r<key>;`, the
-   * key of the drawn block whose column it takes, then `k;` when it is of
-   * that block's kind (`kindOf`), or "" with none before it.
+   * several apply (`layoutSpecs` emits each); then, for a shown leaf that
+   * is not paired, `r<prefix>;` naming the column it would take free
+   * (`columnWalk`) and `k;` when it takes that leaf's face, or "" with none.
    */
   key: string;
   /**
@@ -45,11 +44,7 @@ export function blockKeys(
   applied: AppliedLayout,
 ): Map<number, BlockKey> {
   const keys = new Map<number, string>();
-  const kinds = new Map<number, string>();
-  for (const { pos, node } of docLeaves(doc)) {
-    keys.set(pos, "");
-    kinds.set(pos, kindOf(node));
-  }
+  for (const { pos } of docLeaves(doc)) keys.set(pos, "");
   const add = (pos: number | null, key: string) => {
     if (pos === null) return;
     const was = keys.get(pos);
@@ -64,7 +59,11 @@ export function blockKeys(
   }
   for (const [prefix, pos] of flowing) if (!placed.has(prefix)) add(pos, `f${prefix};`);
   for (const pos of collapsed) add(pos, "c;");
-  keyColumns(keys, kinds, unledStarts(flowing, placed, applied));
+  // A shown leaf's column (`columnWalk`), so it is built again when that changes.
+  columnWalk(doc, applied, paired, flowing, collapsed, (v) => {
+    if (v.paired || v.column === null) return;
+    add(v.leaf.pos, `r${v.column};${v.sameKind ? "k;" : ""}`);
+  });
   const out = new Map<number, BlockKey>();
   const pending: number[] = [];
   let last: number | null = null;
@@ -81,51 +80,6 @@ export function blockKeys(
   }
   for (const at of pending) out.set(at, { key: keys.get(at) ?? "", pages: [0] });
   return out;
-}
-
-/**
- * The starts of flowing blocks none of whose prefixes places them (`leadOf`
- * null): `layoutSpecs` takes no column from them, and may build them free
- * with the one before.
- */
-function unledStarts(
-  flowing: ReadonlyMap<string, number | null>,
-  placed: ReadonlySet<string>,
-  applied: AppliedLayout,
-): Set<number> {
-  const flowsAt = new Map<number, string[]>();
-  for (const [prefix, pos] of flowing)
-    if (!placed.has(prefix) && pos !== null)
-      flowsAt.set(pos, [...(flowsAt.get(pos) ?? []), prefix]);
-  const out = new Set<number>();
-  for (const [pos, prefixes] of flowsAt) if (leadOf(applied, prefixes) === null) out.add(pos);
-  return out;
-}
-
-/**
- * A free block's column comes from the drawn block before it (`layoutSpecs`):
- * its key names that block's, so it is built again when that one changes.
- */
-function keyColumns(
-  keys: Map<number, string>,
-  kinds: ReadonlyMap<number, string>,
-  unled: ReadonlySet<number>,
-): void {
-  let source = "";
-  let kind = "";
-  for (const [pos, key] of keys) {
-    const paired = key.startsWith("p");
-    // Whether it is of that block's kind too: it takes the face only then (`textClass`).
-    const column = source === "" ? "" : `r${source};${kinds.get(pos) === kind ? "k;" : ""}`;
-    if (key === "") keys.set(pos, column);
-    // Keyed by the column before too, since it may be built free with it.
-    else if (!paired && unled.has(pos)) keys.set(pos, key + column);
-    // Paired wins over a stale collapsed start, as in `layoutSpecs`.
-    else if (paired || !key.includes("c;")) {
-      source = key;
-      kind = kinds.get(pos) ?? "";
-    }
-  }
 }
 
 /** A model's lines' pages, in order, once per model (models never change). */

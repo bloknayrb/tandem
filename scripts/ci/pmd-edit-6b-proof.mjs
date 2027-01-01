@@ -70,8 +70,9 @@ const SAMPLE_TESTS = [
   .map((f) => `samples: ${f} opens in the mode, places its words, and keeps typing in its block`)
   .concat(
     "samples: a typed caption stays centred, and a first-column paragraph in its column",
-    "samples: a click on a list opens the Text view with the caret in that list",
-    "samples: a paragraph turned into a list opens the Text view with the caret in it",
+    "samples: a click on a table opens the Text view with the caret in that table",
+    "samples: a paragraph turned into a list stays on the page and lays out again",
+    "samples: lists and quotes are edited on the page, item by item",
     "samples: undo of Enter keeps the joined paragraph in place, and Enter's paragraph in the page's face",
   );
 

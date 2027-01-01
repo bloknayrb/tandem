@@ -264,19 +264,61 @@ export function layoutSpecs(
   only?: ReadonlySet<number>,
 ): DecorationSpec[] {
   const out: DecorationSpec[] = [];
+  columnWalk(doc, applied, paired, flowing, collapsed, (v) => {
+    const { node, pos } = v.leaf;
+    if (!wantedAt(only, pos)) return;
+    if (v.paired) {
+      out.push(...blockSpecs(v.paired.model, v.paired.prefix, v.paired.pos));
+      return;
+    }
+    const flow = v.prefixes.flatMap((prefix) =>
+      flowingSpecs(applied, prefix, pos, node, runs, prefix === v.lead),
+    );
+    out.push(...flow);
+    // Anything else is free, so the caret can go there.
+    if (flow.length === 0) out.push(freeSpec(node, pos, v.column, v.sameKind));
+  });
+  return out;
+}
+
+/** A leaf `columnWalk` visits, with what `layoutSpecs` builds it from. */
+export interface ColumnVisit {
+  leaf: DocLeaf;
+  /** Its pairing; the rest then says nothing. */
+  paired?: PairedBlock;
+  /** The prefixes flowing at it, and the one that places it (`leadOf`). */
+  prefixes: readonly string[];
+  lead: string | null;
+  /** The column it takes if built free (R18), and whether it takes the face. */
+  column: string | null;
+  sameKind: boolean;
+}
+
+/**
+ * Every leaf that is paired or shown (not collapsed), in order, with the
+ * column each would take free: one walk for `layoutSpecs` and `blockKeys`,
+ * so a free leaf's key names the very column its decoration is built with
+ * (PR 3025 review 1, finding 3). The drawn leaf before is kept whether or
+ * not a caller wants a leaf, so a rebuilt one finds the same.
+ */
+export function columnWalk(
+  doc: PmNode,
+  applied: AppliedLayout,
+  paired: readonly PairedBlock[],
+  flowing: ReadonlyMap<string, number | null>,
+  collapsed: readonly (number | null)[],
+  visit: (v: ColumnVisit) => void,
+): void {
   const pairedAt = new Map(paired.map((b) => [b.pos, b]));
   const flowsAt = flowStarts(paired, pairedAt, flowing);
   const hidden = new Set(collapsed);
-  // The drawn block before, whose column a new textblock takes (R18): kept
-  // whether or not `only` wants a block, so a rebuilt one finds the same.
   const columns = new Columns(applied);
   for (const leaf of docLeaves(doc)) {
-    const { node, pos } = leaf;
-    const b = pairedAt.get(pos);
+    const b = pairedAt.get(leaf.pos);
     // Paired wins: a stale flowing or collapsed start on a paired block adds nothing.
     if (b) {
       columns.drawn(leaf, b.prefix, b.model);
-      if (wantedAt(only, pos)) out.push(...blockSpecs(b.model, b.prefix, b.pos));
+      visit({ leaf, paired: b, prefixes: [], lead: null, column: null, sameKind: false });
       continue;
     }
     // A collapsed block carries nothing, even if a flowing start mapped onto it
@@ -284,19 +326,13 @@ export function layoutSpecs(
     // would show twice (rule 4), and `disturbersOf` counts it as hidden too.
     // The base sheet collapses every top-level block that is neither paired
     // (it holds spacers), flowing nor free.
-    if (hidden.has(pos)) continue;
-    const prefixes = flowsAt.get(pos) ?? [];
+    if (hidden.has(leaf.pos)) continue;
+    const prefixes = flowsAt.get(leaf.pos) ?? [];
     const lead = leadOf(applied, prefixes);
     if (lead !== null) columns.drawn(leaf, lead);
-    if (!wantedAt(only, pos)) continue;
-    const flow = prefixes.flatMap((prefix) =>
-      flowingSpecs(applied, prefix, pos, node, runs, prefix === lead),
-    );
-    out.push(...flow);
-    // Anything else is free, so the caret can go there.
-    if (flow.length === 0) out.push(freeSpec(node, pos, columns.for(leaf), columns.sameKind(node)));
+    const column = columns.for(leaf);
+    visit({ leaf, prefixes, lead, column, sameKind: columns.sameKind(leaf.node) });
   }
-  return out;
 }
 
 /**
