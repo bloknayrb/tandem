@@ -144,10 +144,11 @@ test("the chat's message box stays in view in the smallest Console window", asyn
   await selectTextStable(page.locator(".tiptap p").first());
   await page.getByTestId("chat-tab").click();
   await expect(page.getByTestId("chat-panel")).toContainText("with selection");
+  await expect(page.getByTestId("chat-owner-line")).toBeVisible();
 
   // The height a banner over the panel leaves, whether or not this run shows one.
   for (const height of [300, 359, 360, 390, 430]) {
-    for (const draft of ["", "A long message.\n".repeat(12)]) {
+    for (const draft of ["", "Hi", "Two\nlines", "A long message.\n".repeat(12)]) {
       await box.fill(draft);
       await page.getByTestId("chat-panel").evaluate((panel, h) => {
         panel.style.flex = "none";
@@ -177,7 +178,17 @@ test("the chat's message box stays in view in the smallest Console window", asyn
           })
           .map((el) => el.className);
       });
-      expect.soft(out, `${height}px, ${draft ? "long" : "empty"} message`).toEqual([]);
+      const name = `${height}px, message ${JSON.stringify(draft.slice(0, 9))}`;
+      expect.soft(out, name).toEqual([]);
+      // Squeezed or not, it fills its row beside Send, and scrolls only if it must.
+      const at = await box.evaluate((el) => ({
+        gap: (el.nextElementSibling as Element).getBoundingClientRect().height - el.offsetHeight,
+        hidden: el.scrollHeight - el.clientHeight > 1,
+        overflow: getComputedStyle(el).overflowY,
+      }));
+      expect.soft(Math.abs(at.gap), name).toBeLessThan(1);
+      expect.soft(at.overflow, name).toBe(at.hidden ? "auto" : "hidden");
+      expect.soft(at.hidden, name).toBe(draft.length > 20);
     }
   }
 });

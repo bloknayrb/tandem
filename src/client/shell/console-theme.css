@@ -2844,14 +2844,19 @@
 }
 /* When the rows around it leave less room than a long message wants, the message
    box gives way and scrolls, so its foot and Send stay in the panel. The least it
-   keeps is two lines. Its own height and overflow are inline (resizeComposer()). */
+   keeps is one line, or two of a longer message. Its height and whether it scrolls
+   are inline (chat-composer-size.ts). */
 :root[data-theme="console"] .chat-input-area {
+  --least: 36px;
   flex-shrink: 1;
-  min-height: calc(52px + 2 * var(--tandem-space-3));
+  min-height: calc(var(--least) + 2 * var(--tandem-space-3));
+}
+:root[data-theme="console"] .chat-input-area:has([data-multiline="true"]) {
+  /* The 16px is the box's own padding. */
+  --least: calc(2 * var(--tandem-ui-leading) * var(--tandem-text-base) + 16px);
 }
 :root[data-theme="console"] .chat-input-area .chat-textarea {
   max-height: 100%;
-  overflow-y: auto !important;
 }
 /* Two sweeps over the chat, with who answers between them. The row of keys sits
    in the lower one, whose stem is the row's own: it grows when the keys wrap. */

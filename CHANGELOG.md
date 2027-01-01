@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Comments in the margin are readable in Solo.** They were faded twice, to about a fifth of full strength, in every theme. They now fade as much as the same comments in the side panel.
 - **The count on a side panel tab no longer covers the tab's name** when the panel is narrow.
 - **The chat's message box stays in view in a small window in the Console theme.** In the smallest window its foot could be cut off. When there is little room, the frame over the chat steps aside, and a long message scrolls in its box.
+- **The chat's empty message box is one line tall on Linux.** It took two lines' height before anything was written in it.
 - **Holding a finger on a word no longer puts the menu over the popup and the word.** The popup now goes above the word and the menu below it.
 - **A comment you have started writing stays when you scroll.** The popup used to close with your text in it once you had clicked away from the text box.
 - **A private note you are writing stays private when you press Ctrl+Alt+M.** The shortcut used to switch the note to a comment for Claude, with your text in it.
