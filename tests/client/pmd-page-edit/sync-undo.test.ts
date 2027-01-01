@@ -92,7 +92,7 @@ function setup(html: string) {
   return e;
 }
 
-/** Each run's text, in document order, for the flowing block holding `pos`. */
+/** Each run's text, in document order, for `prefix`. */
 function runTexts(e: Editor, prefix: string): string[] {
   const st = pmdPageEditKey.getState(e.state)!;
   return (st.runs.get(prefix) ?? []).map((r) => e.state.doc.textBetween(r.from, r.to));

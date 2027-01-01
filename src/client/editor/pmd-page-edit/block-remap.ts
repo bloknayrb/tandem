@@ -137,7 +137,10 @@ function changeStep(before: PmNode, after: PmNode): StepMap | null {
  * change (the boundary after it is gone), and the new block runs past the
  * change's end (it took in what followed). An insert or an edit inside the
  * block keeps its end outside the change, so it reads as nothing (PR 3025
- * review 1, finding 2).
+ * review 1, finding 2). No split twin (redo of Enter): a diff cannot tell a
+ * split with typed text from an insert before a block that begins alike,
+ * so a split maps to nothing and both halves flow free until the layout
+ * that a y-sync change starts at once (review 2, finding 3).
  */
 function joined(x: { node: PmNode; pos: number }, there: PmNode, step: StepMap): boolean {
   let out = false;

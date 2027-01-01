@@ -86,21 +86,36 @@ export interface BlockLengths {
 }
 
 /**
- * The run holding most of a block's characters, by its words; the first on
- * a tie. A block typed after it shows in that run's face until the next
- * layout: the most common one, so seldom a bold or italic face.
+ * The first run of the face holding most of a block's characters, by its
+ * words; the first such face on a tie. A block typed after it shows in that
+ * face until the next layout: the most common one, so seldom a bold or
+ * italic one. Counted by face (face, size, features), not by run: each wire
+ * run is one line, so a plain face over several lines is several runs
+ * (PR 3025 review 2, finding 1).
  */
 export function mainRun(model: {
+  runs: readonly Pick<ModelRun, "face" | "size" | "features">[];
   lines: readonly { words: readonly { from: number; to: number; run: number }[] }[];
 }): number {
-  const count = new Map<number, number>();
+  const faceOf = (run: number) => {
+    const r = model.runs[run];
+    return r ? `${r.face}|${r.size}|${JSON.stringify(r.features)}` : `?${run}`;
+  };
+  const count = new Map<string, { n: number; first: number }>();
   for (const l of model.lines)
-    for (const w of l.words) count.set(w.run, (count.get(w.run) ?? 0) + w.to - w.from);
+    for (const w of l.words) {
+      const key = faceOf(w.run);
+      const c = count.get(key);
+      if (c) {
+        c.n += w.to - w.from;
+        c.first = Math.min(c.first, w.run);
+      } else count.set(key, { n: w.to - w.from, first: w.run });
+    }
   let best = 0;
   let most = -1;
-  for (const [run, n] of [...count].sort((a, z) => a[0] - z[0]))
+  for (const { n, first } of [...count.values()].sort((a, z) => a.first - z.first))
     if (n > most) {
-      best = run;
+      best = first;
       most = n;
     }
   return best;

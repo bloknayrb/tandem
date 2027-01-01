@@ -99,6 +99,13 @@ describe("blockRemap across one changed range (Windows fault 1)", () => {
     expect([m(starts(a)[1]), m(starts(a)[2])]).toEqual([starts(b)[1], null]);
   });
 
+  it("maps a block split in two by a y-sync (redo of Enter) to nothing", () => {
+    // PR 3025 review 2, finding 3: told apart from an insert only by guessing.
+    const a = doc("<p>top</p><p>alpha beta gamma</p><p>end</p>");
+    const b = doc("<p>top</p><p>alpha beta zqx</p><p>nqv gamma</p><p>end</p>");
+    expect(blockRemap(a, b)(starts(a)[1])).toBeNull();
+  });
+
   it("never keeps a block's start for a new block inserted before it that begins alike", () => {
     // PR 3025 review 1, finding 2: one change inserts "Total fell" and edits "Tax rose".
     const a = doc("<p>top</p><p>Tax rose 4%</p><p>end</p>");

@@ -182,6 +182,17 @@ describe("layoutSpecs", () => {
     ]);
   });
 
+  it("a heading after a paired heading of its level takes its column but not its face", () => {
+    // PR 3025 review 2, finding 2: `-t` lets the browser synthesize, which
+    // would fake the heading's weight over a face already bold.
+    const e = editor("<h2>one two</h2><h2>three four</h2><h2>five</h2>");
+    const applied = apply(e);
+    const nodes = layoutSpecs(e.state.doc, applied, new Map()).filter((s) => s.type === "node");
+    expect(nodes.map((n) => [n.from, n.classes])).toEqual([
+      [topBlocks(e.state.doc)[2].pos, [PE_FREE, columnClass(prefixOf(applied, 1) as string)]],
+    ]);
+  });
+
   it("an edited block flows the browser's way and keeps its runs' fonts only", () => {
     const e = editor("<p>one two</p><p>three four</p>");
     const applied = apply(e);
