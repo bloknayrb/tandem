@@ -132,6 +132,8 @@ export const WikilinkViewExtension = Extension.create<WikilinkViewOptions>({
     return {
       // As in Obsidian. An ordinary link had no keys at all.
       "Alt-Enter": ({ editor }) => {
+        // The caret may have moved by a key the editor has yet to hear of.
+        readSelectionNow(editor.view);
         const { selection, doc } = editor.state;
         const link = isMarkdown(this.options.getFormat()) ? wikilinkAt(doc, selection) : undefined;
         if (link) {
