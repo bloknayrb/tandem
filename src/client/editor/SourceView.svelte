@@ -261,6 +261,7 @@ async function showApplied(source: MarkdownSource): Promise<void> {
   currentMarkdown = source.markdown;
   review = undefined;
   kept = false;
+  errorMessage = null;
   if (!textarea || !caret || before === source.markdown) return;
   await tick();
   const [from, to] = caret.map((at) => moveCaret(before, source.markdown, at));
@@ -294,6 +295,7 @@ async function handleDiscard(): Promise<void> {
   onDraftChange(sourceDocumentId, null);
   review = undefined;
   kept = false;
+  errorMessage = null;
   base = null;
   loading = true;
   await load(sourceDocumentId);
@@ -316,6 +318,7 @@ function handleInput(e: Event): void {
   // `bind:value` may run after this handler.
   currentMarkdown = target.value;
   // A merge under review is kept even when the box happens to match the document.
+  if (!dirty && !review) kept = false;
   onDraftChange(sourceDocumentId, dirty || review ? currentDraft() : null);
 }
 

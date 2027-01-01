@@ -33,6 +33,8 @@ export interface SourceReview {
   prefer: "mine" | "theirs";
   /** The whole text either way, each as the box last had it. */
   merged: { mine: string; theirs: string };
+  /** The text both sides started from. */
+  from: string;
 }
 
 export type Applied =
@@ -151,7 +153,8 @@ async function send(
 
     const { mine, theirs, clashes, reshapes } = mergeSource(base.markdown, text, source.markdown);
     if (clashes.length > 0 || reshapes) {
-      const review: SourceReview = { clashes, prefer: "mine", merged: { mine, theirs } };
+      const merged = { mine, theirs };
+      const review: SourceReview = { clashes, prefer: "mine", merged, from: base.markdown };
       return { kind: "review", draft: { text: mine, base: source, review } };
     }
     text = mine;
@@ -174,5 +177,8 @@ export function switchSide(draft: SourceDraft, review: SourceReview): SourceDraf
   const text = draft.text === before ? after : mergeSource(before, draft.text, after).theirs;
   const merged =
     prefer === "mine" ? { mine: text, theirs: draft.text } : { mine: draft.text, theirs: text };
-  return { ...draft, text, review: { ...review, prefer, merged } };
+  // As they read now; typing can have made the two alike, and then there is none to show.
+  const now = mergeSource(review.from, merged.mine, merged.theirs).clashes;
+  const clashes = now.length > 0 ? now : review.clashes;
+  return { ...draft, text, review: { ...review, clashes, prefer, merged } };
 }

@@ -532,6 +532,12 @@ describe("SourceView exact-document commands", () => {
       const button = await findByTestId("source-view-switch-side-btn");
       await fireEvent.click(button);
       expect(textarea.value).toBe(CLASH);
+      // The list shows the two as they read now, and only the place they differ in.
+      const shown = (await findByTestId("source-view-review")).querySelectorAll("pre");
+      expect([...shown].map((side) => side.textContent)).toEqual([
+        "One, mine and more.",
+        "One, theirs.",
+      ]);
       await fireEvent.click(button);
       expect(textarea.value).toBe(typed);
     });
@@ -635,6 +641,29 @@ describe("SourceView exact-document commands", () => {
       await commands.current!.exit();
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(onExit).toHaveBeenCalledWith("draft-doc");
+    });
+
+    it("takes an old refusal and the offer to discard away with the kept edits", async () => {
+      const refused = jsonResponse({ error: "EXTERNAL_CONFLICT", message: "on disk" }, 409);
+      const { commands, box, findByTestId, queryByTestId } = mount(
+        { ...draftOf(MINE), kept: true },
+        refused,
+        jsonResponse(source("# From the file\n")),
+      );
+      await expect(commands.current!.save("save")).resolves.toBe(false);
+      await findByTestId("source-view-error");
+
+      await fireEvent.click(await findByTestId("source-view-discard-btn"));
+      await waitFor(async () => expect((await box()).value).toBe("# From the file\n"));
+      expect(queryByTestId("source-view-error")).toBeNull();
+    });
+
+    it("stops offering to discard kept edits once they are typed away", async () => {
+      const draft = { ...draftOf(MINE), kept: true };
+      const { box, queryByTestId } = mount(draft);
+      expect(queryByTestId("source-view-kept")).not.toBeNull();
+      await fireEvent.input(await box(), { target: { value: draft.base.markdown } });
+      expect(queryByTestId("source-view-kept")).toBeNull();
     });
 
     it("goes on offering to discard kept edits while they are typed in, until applied", async () => {

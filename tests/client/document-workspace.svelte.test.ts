@@ -464,7 +464,8 @@ describe("createDocumentWorkspace — source view reactivity", () => {
 
   it("warns about a merge under review only while its text is not the document's", () => {
     const h = harness();
-    const review = { clashes: [], prefer: "mine" as const, merged: { mine: "", theirs: "" } };
+    const merged = { mine: "", theirs: "" };
+    const review = { clashes: [], prefer: "mine" as const, merged, from: "" };
     h.ws.updateSourceDraft("a", { ...draftOf("# Was\n"), review });
     flushSync();
     expect(h.ws.sourceDrafts.has("a")).toBe(true);
@@ -473,6 +474,13 @@ describe("createDocumentWorkspace — source view reactivity", () => {
     h.ws.updateSourceDraft("a", { ...draftOf("# Mine\n"), review });
     flushSync();
     expect(h.ws.sourceDirtyTabs.has("a")).toBe(true);
+    h.dispose();
+  });
+
+  it("says when the document's own changes were merged into a source view's edits", () => {
+    const h = harness();
+    h.ws.sayMerged("a");
+    expect(h.calls.notifications.at(-1)?.message).toContain("It has your edits and those changes");
     h.dispose();
   });
 
