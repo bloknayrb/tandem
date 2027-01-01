@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { openFromDisk } from "../../src/server/documents/open.js";
 import { restoreDocumentFromBackup } from "../../src/server/documents/reload-family.js";
-import { listDocBackups } from "../../src/server/file-io/doc-backup.js";
+import { listDocBackups, snapshotUnsavedEdits } from "../../src/server/file-io/doc-backup.js";
 import { loadMarkdown, pmdBackupText, saveMarkdown } from "../../src/server/file-io/markdown.js";
 import { mdastToYDoc, yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js";
 import { backupAsPmd } from "../../src/server/file-io/pmd/backup.js";
@@ -293,6 +293,17 @@ describe("restoring it into the open document", () => {
         "%PMD:form\nwho: Ann\n%PMD:end\n",
       ),
     );
+  });
+
+  it("one kept by an earlier version can start with a typed file header", async () => {
+    const { file, id, doc } = await opened("One.");
+    await snapshotUnsavedEdits(file, "%PMD-0.1\n\n::: note\n\nTwo.\n\n:::\n", {
+      appDataDir: resolveAppDataDir(),
+    });
+    const [kept] = await versions(file);
+    await restoreDocumentFromBackup(id, kept.name);
+    expect(held(doc)).toContain('"text","value":"%PMD-0.1"');
+    expect(held(doc)).toContain('"html","value":"::: note"');
   });
 
   // A .pmd can't hold it as quotes either, and read as Markdown every box would be text.

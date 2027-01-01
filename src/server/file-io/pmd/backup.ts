@@ -107,7 +107,8 @@ function editsForPmd(text: string): Edit[] {
       todo.push({ node: child, inCell: inCell || node.type === "tableCell" });
     }
   }
-  // No line of a body may start with the marker. The reader takes the backslash off.
+  // No line of a body may start with the marker. The reader takes the backslash off
+  // text again; in a raw block it stays, as the line can't be there without it.
   starts.forEach((from, line) => {
     if (!inCode.has(line) && text.startsWith(MARKER_PREFIX, from)) {
       edits.push({ from, to: from, text: "\\" });

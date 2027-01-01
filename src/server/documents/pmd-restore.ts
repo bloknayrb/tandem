@@ -63,7 +63,8 @@ export async function replacePmdBody(
   const text = decodePmd(content);
   const doc = getOrCreateDocument(id);
   // A whole `.pmd` (a disk snapshot) or Markdown (an unsaved-edits backup), read as one too.
-  const whole = looksLikePmd(text);
+  // A file has sections; a copy from before this can start with a typed `%PMD-0.1`.
+  const whole = looksLikePmd(text) && text.includes("\n%PMD:");
   const source = whole ? text : await backupAsPmdInWorker(text);
   const prepared = await assertSourceFits(doc, "pmd", source, fileName);
   const answers = whole ? answersIn(text) : undefined;
