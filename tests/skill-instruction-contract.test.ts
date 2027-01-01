@@ -49,10 +49,6 @@ function hardRules(skill: string): string {
   return namedSection(skill, "Hard Rules");
 }
 
-function annotationGuideSection(skill: string): string {
-  return namedSection(skill, "Annotation Guide");
-}
-
 /**
  * Extracts one numbered Hard Rule item's own text, up to (not including) the next
  * numbered item. Scoping to the literal `N. ` / `N+1. ` markers — rather than matching
@@ -223,7 +219,11 @@ function expectPerSessionAutoArmContract(skill: string): void {
   // 53 is the plugin's own wake (#2015), INSIDE the wake section: the plugin starts a turn with
   // one fixed sentence instead of a monitor event. The skill says that turn is not the user, and
   // that it proves the plugin wakes this session, so no watch is armed beside it.
-  expect(skill).toMatch(/^version:\s*53$/m);
+  // 54 is the shorter skill: 8,200 words down to about 5,100, with what has to survive a compaction
+  // moved to the front (pinned in "keeps its first 5,000 tokens…" below). It rewrites the wake
+  // section: each rule is said once, no case was dropped, and every wake assertion below was
+  // re-read against the new text.
+  expect(skill).toMatch(/^version:\s*54$/m);
   expect(wake).toMatch(/hand-started session/i);
   // The anchor is source-agnostic but still a SINGLE moment. `first` is the whole bound —
   // without it, four tools returning `wakeUrl` read as four standing invitations to arm.
@@ -256,7 +256,6 @@ function expectPerSessionAutoArmContract(skill: string): void {
   expect(wake).toMatch(/Arm it at most once per session on your own/i);
   expect(wake).toMatch(/re-arm only as "Re-arming" below allows/i);
   expect(wake).toMatch(/never keep more than one watch live at a time/i);
-  expect(wake).toMatch(/\*\*Re-arming\.\*\* The bound is one live watch at a time/i);
   expect(wake).toMatch(/Exactly two things let you arm again after your first arm/i);
   expect(wake).toMatch(/Use exactly that `description`/i);
   expect(wake).toMatch(/Every event from this watch carries it as a label/i);
@@ -268,10 +267,9 @@ function expectPerSessionAutoArmContract(skill: string): void {
   expect(wake).toMatch(
     /When an expiry names your `Tandem wake` watch, arm it again with the same call/i,
   );
-  expect(wake).toMatch(/The new watch replaces the one that expired, so you still have one/i);
   // Without this override, every compacted session would lose wake at its next 30-minute expiry.
   expect(wake).toMatch(
-    /An expiry notice overrides "if you cannot see the start, do not arm", because only a session that armed a watch receives one/i,
+    /This overrides "if you cannot see the start, do not arm", because only a session that armed a watch receives one/i,
   );
   // Event 2 must not depend on the model knowing whether a watch is live: after a compaction it
   // cannot know. A resulting double is removed by the doubled-wake stand-down.
@@ -280,29 +278,27 @@ function expectPerSessionAutoArmContract(skill: string): void {
     /You cannot always tell whether an older watch is still live, so do not try to/i,
   );
   expect(wake).toMatch(
-    /Arm, and if every wake then arrives twice, the stand-down below removes the extra one/i,
+    /do not try to: arm, and if every wake then arrives twice, stand down as below/i,
   );
-  expect(wake).toMatch(/This is how a watch comes back after a Tandem restart/i);
+  expect(wake).toMatch(
+    /This is how a watch comes back after a Tandem restart, a compaction or a failed attempt/i,
+  );
   // "Keep the newer" could strand a double: after compaction the older watch's task id is gone,
   // and each surviving watch re-arms itself at every expiry. Stopping either one heals it.
   expect(wake).toMatch(
     /If both are your own `Tandem wake` watches, stop one of them: the older if you can identify it, otherwise either one/i,
   );
-  expect(wake).toMatch(
-    /Never re-arm, on your own initiative, a watch you stood down; only the user asking you to watch brings one back/i,
-  );
+  expect(wake).toMatch(/Only the user asking you to watch brings back a watch you stood down/i);
   // The operative halves of the stand-down and launcher rules, not just their headings.
-  expect(wake).toMatch(/If every wake arrives twice, you are the second consumer — stand down/i);
+  expect(wake).toMatch(/If every wake arrives twice, you are the second consumer/i);
   expect(wake).toMatch(/rather than leaving both running/i);
-  expect(wake).toMatch(/If one is in view, do not re-arm/i);
-  expect(wake).toMatch(/Tandem wakes you directly retracts your watch/i);
-  expect(wake).toMatch(/your watch is the duplicate — stop it with `TaskStop`/i);
+  expect(wake).toMatch(/It retracts your watch: stop it with `TaskStop` and say so/i);
   // The launcher retraction is the one case a request must not undo.
   expect(wake).toMatch(/A watch retracted this way is never re-armed, not even when asked/i);
-  expect(wake).toMatch(/"stop trying" never outlasts a fresh request/i);
+  expect(wake).toMatch(/say so once and stop trying,\*\* until the user asks you to watch/i);
   // Guessing the port after a restart is the silent failure the section warns about.
   expect(wake).toMatch(
-    /re-read `wakeUrl` with one read-mode `tandem_status` if it is not in view, or if Tandem restarted since you last read it\. Guessing it is the silent failure described above/i,
+    /re-read `wakeUrl` with one read-mode `tandem_status` if it is not in view, or if Tandem restarted since you read it/i,
   );
   // Measured: a server-side close arrives as `[WebSocket closed: …]`, with no re-arm prompt.
   // Re-arming on it would reconnect into a dead or restarted server on every close.
@@ -320,11 +316,15 @@ function expectPerSessionAutoArmContract(skill: string): void {
   expect(wake).toContain(`**A message that begins "${opening}" is a wake`);
   expect(wake).toMatch(/if it returns nothing new, end your turn without a message/i);
   expect(wake).toMatch(/proves the plugin wakes this session, so do not arm a watch from then on/i);
-  expect(wake).toMatch(/A turn saying Tandem launched you or wakes you directly wins/i);
-  expect(wake).toMatch(/If the re-arm itself fails, say so once and stop trying/i);
+  expect(wake).toMatch(
+    /A turn saying Tandem launched you or wakes you directly wins,\*\* even over an expiry notice/i,
+  );
+  // One failure rule for both arms, so a failed re-arm is not retried either.
+  expect(wake).toMatch(/That goes for a first arm and a re-arm alike/i);
+  expect(wake).toMatch(/Never guess the URL/i);
   // The launcher test, stated where arming is decided rather than three paragraphs below it.
   // Mirrors SUPERVISOR_NO_ARM_CLAUSE, which rides both the bootstrap and every wake turn.
-  expect(wake).toMatch(/How to tell which you are/i);
+  expect(wake).toMatch(/\*\*Who arms one\.\*\*/i);
   // The fallback is the clause that makes the producer LIST non-load-bearing: a session
   // working on an already-open document reaches none of the three producers, and this is
   // what tells it to go get an address rather than finish unarmed. Every other clause in
@@ -353,10 +353,7 @@ function expectPerSessionAutoArmContract(skill: string): void {
   expect(wake).toMatch(/Always call `tandem_checkInbox`/i);
   expect(wake).toMatch(/Keep polling every 2-3 tool calls regardless/i);
   expect(wake).toMatch(/If every wake arrives twice/i);
-  expect(wake).toMatch(/(?:^|[.!?]\s+)Stop your watch with `TaskStop` and keep polling/i);
-  expect(wake).toMatch(
-    /If the Monitor tool is absent or the attempt fails, say so once and stop trying/i,
-  );
+  expect(wake).toMatch(/(?:^|[.!?](?:\*\*)?\s+)Stop your watch with `TaskStop` and keep polling/i);
   // #2388: the user's Bash permission rules, measured on Claude Code 2.1.358. Without the
   // declined-prompt halves, a session under an "ask" rule prompts again at every expiry.
   expect(wake).toMatch(
@@ -364,14 +361,14 @@ function expectPerSessionAutoArmContract(skill: string): void {
   );
   expect(wake).toMatch(/a rule that asks about every Bash command prompts the user each time/i);
   expect(wake).toMatch(/its own wake needs neither the Monitor tool nor Git Bash/i);
-  expect(wake).toMatch(/offer them as possibilities, never as the reason/i);
+  expect(wake).toMatch(/offer these as possibilities, never as the reason/i);
   expect(wake).toMatch(
     /A prompt the user declines and a refused call both count as a failed attempt/i,
   );
-  expect(wake).toMatch(/If the user declined the prompt, skip the causes and the setup advice/i);
   expect(wake).toMatch(
-    /A re-arm prompt the user declines is a failed re-arm: do not put the same prompt in front of them again unless they ask you to watch/i,
+    /If the user declined the prompt, say only that the watch is not running and that they can ask for it later[\s\S]*?Otherwise you often cannot tell the cause/i,
   );
+  expect(wake).toMatch(/do not put the same prompt in front of them again unless they ask\./i);
   expect(wake).toMatch(/channel shim/i);
 }
 
@@ -432,7 +429,7 @@ describe("shipped Tandem skill instruction contract", () => {
   it("rejects the version-9 process-global subscriber precondition", () => {
     const shipped = readShippedSkill();
     const mutant = shipped.replace(
-      "Do not use Tandem's process-global subscriber count to decide whether this session is covered.",
+      "Do not use Tandem's process-global subscriber count to decide whether this session is covered: it counts other sessions.",
       "Only arm if Tandem's tool output has told you nothing is subscribed.",
     );
 
@@ -460,8 +457,8 @@ describe("shipped Tandem skill instruction contract", () => {
     ],
     [
       "the failed-attempt stop rule",
-      "If the Monitor tool is absent or the attempt fails, say so once and stop trying.",
-      "If the Monitor tool is absent or the attempt fails, retry it on every turn.",
+      "say so once and stop trying,** until the user asks you to watch.",
+      "retry it on every turn.**",
     ],
     [
       "the declined-prompt rule",
@@ -480,8 +477,8 @@ describe("shipped Tandem skill instruction contract", () => {
     ],
     [
       "the compaction override for an expiry re-arm",
-      'An expiry notice overrides "if you cannot see the start, do not arm"',
-      'An expiry notice never overrides "if you cannot see the start, do not arm"',
+      'This overrides "if you cannot see the start, do not arm"',
+      'This never overrides "if you cannot see the start, do not arm"',
     ],
     [
       "the launcher-retraction no-re-arm rule",
@@ -490,8 +487,8 @@ describe("shipped Tandem skill instruction contract", () => {
     ],
     [
       "the launcher-clause precedence over an expiry notice",
-      "A turn saying Tandem launched you or wakes you directly wins.",
-      "An expiry notice wins over a turn saying Tandem launched you.",
+      "A turn saying Tandem launched you or wakes you directly wins,** even over an expiry notice.",
+      "An expiry notice wins over a turn saying Tandem launched you.**",
     ],
     [
       "the removed persistent option",
@@ -557,7 +554,7 @@ describe("shipped Tandem skill instruction contract", () => {
   it("closes the four SKILL.md content gaps (#1820)", () => {
     const skill = readShippedSkill();
     const rules = hardRules(skill);
-    const annotationGuide = annotationGuideSection(skill);
+    const etiquette = namedSection(skill, "Collaboration Etiquette");
     const workflow = reviewWorkflow(skill);
 
     // Rule 4: format-conditional newline handling, not the stale unconditional claim.
@@ -593,9 +590,9 @@ describe("shipped Tandem skill instruction contract", () => {
     // Rule 2 addendum: textSnapshotTruncated.
     expect(rules).toContain("textSnapshotTruncated");
 
-    // Annotation Guide: tandem_annotationReply named as the idempotency-checked reply tool.
-    expect(annotationGuide).toMatch(
-      /tandem_annotationReply[\s\S]{0,250}idempotent|idempotent[\s\S]{0,250}tandem_annotationReply/i,
+    // Collaboration Etiquette: tandem_annotationReply named as an idempotency-checked reply tool.
+    expect(etiquette).toMatch(
+      /tandem_annotationReply[\s\S]{0,80}Neither they nor `tandem_comment` is idempotent/i,
     );
 
     // Error Recovery: both new codes present.
@@ -653,7 +650,7 @@ describe("shipped Tandem skill instruction contract", () => {
       "skills/tandem/SKILL.md changed. Bump its frontmatter `version:` AND update BOTH " +
         "literals here in the same commit — the installed copy only refreshes when the " +
         "bundled version is newer, so a body edit at an unchanged version never ships.",
-    ).toEqual({ version: "53", bodyHash: "4dcb0eb0e9f2" });
+    ).toEqual({ version: "54", bodyHash: "dbb3d7e79723" });
   });
 
   // #2782: Claude Code reconnects by itself after a Tandem restart (measured 2026-12-24, 2.1.310
@@ -670,6 +667,10 @@ describe("shipped Tandem skill instruction contract", () => {
     expect(text).toMatch(/never resend it blind/);
     // The absent-tools hard rule is worded for a missing toolset, so this branch carries its own.
     expect(text).toMatch(/Do not edit the file another way, or offer to/);
+    // A refusal is an answer: "Tandem isn't answering" would be false.
+    expect(text).toMatch(
+      /If any of these calls returns a license refusal, follow that entry instead\. If the status call fails too,/,
+    );
     const retry = text.indexOf("try `tandem_status` once more");
     expect(retry).toBeGreaterThan(-1);
     expect(text.indexOf("ask them to run `/mcp`")).toBeGreaterThan(retry);
@@ -737,7 +738,7 @@ describe("shipped Tandem skill instruction contract", () => {
     it("keys the missing-Node.js cause in the lead-in, before the not-running step", () => {
       const leadIn = absent.indexOf("First, read the failure");
       const step2 = absent.indexOf("**2. Tandem is not running");
-      const nodeBranch = absent.indexOf("If that failure names `npx`");
+      const nodeBranch = absent.indexOf("**It names `npx`**");
       expect(nodeBranch).toBeGreaterThan(leadIn);
       expect(nodeBranch).toBeLessThan(step2);
       // Prose wraps, so compare on collapsed whitespace.
@@ -784,13 +785,13 @@ describe("shipped Tandem skill instruction contract", () => {
       expect(bullet).toBeDefined();
       const trigger = /^- \*\*([^\n]*?)\*\*/.exec(bullet ?? "")?.[1] ?? "";
       expect(trigger).toMatch(
-        /begins with one of the two sentences quoted under "Licence refusal"/,
+        /begins with one of the two sentences quoted under "License refusal"/,
       );
       expect(trigger).toContain(code);
       expect(bullet).toMatch(/bare message, with no code/);
       // The label the trigger points to must still exist, and the absent-tools lead-in must
       // key on the openings too (the branch bullets alone would satisfy a containment check).
-      expect(absent).toContain("**Licence refusal (");
+      expect(absent).toContain("**License refusal (");
       expect(absent).toMatch(
         /First, read the failure[\s\S]*?or its message begins with one of the two/,
       );
@@ -867,7 +868,8 @@ describe("shipped Tandem skill instruction contract", () => {
 
   // #2360 PR C, the switch (Bryan's decision 6: "comments should get answered with replies to
   // the comment directly, not in the chat"). Lands right before the ownership flip, so it
-  // describes the lit server; its NOT_OWNED fallback keeps it right against a dark one.
+  // describes the lit server. Every release since 0.33.0 is lit, so 54 dropped the wording for a
+  // server that takes no thread replies.
   it("tells Claude to answer a user's comment in its own thread (#2360)", () => {
     const skill = readShippedSkill();
     const userComments = skill.split(/\n\n/).filter((p) => p.startsWith("**User comments.**"));
@@ -876,29 +878,13 @@ describe("shipped Tandem skill instruction contract", () => {
     expect(p).toMatch(/Answer a user's comment in its own thread with `tandem_annotationReply`/);
     // "I'm on it" in the thread, and that it answers nothing.
     expect(p).toMatch(/`inProgress: true`[\s\S]{0,80}it answers nothing/);
-    // The skill ships while the server may be dark, whose schema strips an undeclared
-    // `inProgress` (an "I'm on it" would land as a final reply) and which tracks no answers.
-    // So both are keyed on a signal Claude can see: the schema listing `inProgress`. The
-    // condition must come BEFORE the instruction it governs.
-    const keyed = p.indexOf(
-      "**Only if `tandem_annotationReply`'s input schema lists `inProgress`**",
-    );
-    expect(keyed).toBeGreaterThan(-1);
-    expect(keyed).toBeLessThan(p.indexOf("`inProgress: true`"));
-    expect(keyed).toBeLessThan(p.indexOf("stop arriving in `tandem_checkInbox`"));
-    expect(p).toMatch(
-      /if it does not, send no separate "I'm on it" \(it would read as your answer\), and the answer tracking below does not apply/,
-    );
     // Answered threads stop arriving; an edit or a new reply re-opens one.
     expect(p).toMatch(/stop arriving in `tandem_checkInbox`/);
     expect(p).toMatch(/editing the comment, or replying in the thread again, re-opens it/);
-    // The refusals that stay, and the fallback for a server that keeps NOT_OWNED.
-    expect(p).toMatch(/ANNOTATION_RESOLVED/);
-    expect(p).toMatch(/INVALID_ARGUMENT/);
-    // Keyed to a user-authored comment, so a legacy imported comment's NOT_OWNED does not
-    // read as "this Tandem takes no thread replies".
-    expect(p).toMatch(
-      /If it refuses a comment the user wrote \(`author: "user"`\) with `NOT_OWNED`/,
+    // The refusals that stay, and where the answer goes then.
+    // `INVALID_ARGUMENT` also answers a bad call on a thread that does take a reply.
+    expect(p).toContain(
+      "Where the thread takes no reply (`ANNOTATION_RESOLVED`, `NOT_OWNED`, or `INVALID_ARGUMENT` because the card is private), leave a fresh `tandem_comment` or answer in chat; for any other `INVALID_ARGUMENT`, fix the call as its message says and retry.",
     );
     // A new reply re-opens with only that reply; a chat question about a Solo-held comment
     // is still answered in chat.
@@ -914,6 +900,72 @@ describe("shipped Tandem skill instruction contract", () => {
     // The old rule is gone.
     expect(skill).not.toMatch(/answering inside their thread is not your seat/);
     expect(skill).not.toMatch(/is for continuing \*your own\* threads/);
+  });
+
+  // Claude Code keeps only a skill's first 5,000 tokens after it compacts a session. Version 53
+  // measured 2.9 characters a token: 50,792 characters, and about 17,600 tokens more in a session's
+  // first request with the skill than without it (behaviour tests, 2026-12-30). So 14,000 characters
+  // is about 4,850 tokens, some 3% of room. When a line here falls below the cut, take something
+  // else out above it rather than raise the number.
+  // Each text is the instruction itself, not the condition before it, so reversing a rule fails too.
+  const SURVIVES_COMPACTION: ReadonlyArray<readonly [string, string]> = [
+    ["how to get the rest back", "invoke this skill again to get the rest"],
+    [
+      "never changing an open file on disk",
+      "This holds when a Tandem tool refuses, when the document is read-only, when Tandem is closed or its AI features are off, and when the change is trivial. Say what stopped you and let the user decide; edit the file itself only if they then ask for exactly that.",
+    ],
+    [
+      "the sub-agent rule",
+      "7. **A sub-agent must never call `tandem_checkInbox` or arm a watch.**",
+    ],
+    [
+      "a comment on a read-only document",
+      "Leave a plain comment instead, not a suggestion (accepting one never reaches the file), and in Solo only if the user asked for it.",
+    ],
+    ["Solo before annotating", "**Knowing `mode` is a precondition for annotating.**"],
+    ["polling with the cursor", "**Always pass back the `cursor` your previous poll returned**"],
+    ["answering once", "Neither they nor `tandem_comment` is idempotent"],
+    ["an edited comment", "an edited comment or a new reply needs a new answer"],
+    ["a write that may have landed", "may have landed anyway.** Re-read the document"],
+    [
+      "AI features off",
+      "Until a call works again, do not poll: make at most one read-mode `tandem_status` per user turn.",
+    ],
+    ["a wake is not the news", "Always call `tandem_checkInbox` and answer from that"],
+    ["not arming when the start is gone", "do not arm.** Absence proves nothing there"],
+    [
+      "re-arming on an expiry",
+      "arm it again with the same call (unless the user has declined the prompt for it since)",
+    ],
+    [
+      "what is no reason to re-arm",
+      "Nothing else is a reason to arm again:\n- a wake\n- a socket close",
+    ],
+    ["a license close", "It is not a reason to arm again, and polling is suspended"],
+    ["standing down", "Stop your watch with `TaskStop` and keep polling, rather than leaving both"],
+    ["the launcher's retraction", "never re-armed, not even when asked"],
+    [
+      "a declined prompt",
+      "do not put the same prompt in front of them again unless they ask. Otherwise",
+    ],
+  ];
+
+  it("keeps its first 5,000 tokens for what must survive a compaction", () => {
+    const kept = readShippedSkill().replace(/\r\n/g, "\n").slice(0, 14_000);
+    for (const [rule, text] of SURVIVES_COMPACTION) {
+      expect(kept, `${rule} would be lost when Claude Code compacts the session`).toContain(text);
+    }
+  });
+
+  // Without the skill, Claude changed the file on disk in all three clear failures of the
+  // behaviour tests (2026-12-30). The rule itself is pinned above; this is the one place that
+  // could contradict it, since a session with no tools has read "stop".
+  it("lets only the user's own request undo the no-disk-edit rule", () => {
+    const skill = readShippedSkill();
+    expect(hardRuleItem(skill, 6)).toMatch(/no `Edit`, no `Write`, no shell command/);
+    expect(namedSection(skill, "When the tandem_* Tools Are Absent")).toMatch(
+      /by any other means\*\* unless the user, told that Tandem isn't there, then asks for exactly that; do not offer to/,
+    );
   });
 
   it("tells Claude not to insert mid-paragraph line breaks (#1737)", () => {

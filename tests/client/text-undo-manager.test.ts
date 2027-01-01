@@ -146,8 +146,8 @@ const ACTIONS: Action[] = [
 const BAG = ACTIONS.flatMap((action) => Array<Action>(action[1]).fill(action));
 
 /** One random edit. The cursor is placed first, as its own change, like a click. */
-function randomEdit(editor: Editor, r: Random): { name: string; cursor: number } {
-  const [name, , place, run] = BAG[r.below(BAG.length)];
+function randomEdit(editor: Editor, r: Random, bag = BAG): { name: string; cursor: number } {
+  const [name, , place, run] = bag[r.below(bag.length)];
   if (place === "range") selectSome(editor, r);
   else editor.commands.setTextSelection(randomPlace(editor, r, place === "start"));
   const from = cursor(editor);
@@ -159,7 +159,8 @@ const idsFor = (seed: number) => (seed % 2 ? { server: 1, editor: 2 } : { server
 
 /**
  * A random session of edits, undos, and redos, then undo to the start. Returns
- * the first undo or redo that did not give back what was there, if any.
+ * the first undo or redo that did not give back what was there, if any. Each of
+ * the `laps` redoes everything after that, and undoes it again.
  */
 function walk(
   r: Random,
@@ -168,6 +169,7 @@ function walk(
     edit: () => { name: string; changed: boolean };
     go: (type: "undo" | "redo") => void;
   },
+  laps = 0,
 ): string | null {
   const past: string[] = [];
   const future: string[] = [];
@@ -196,6 +198,10 @@ function walk(
     }
   }
   while (!fault && past.length > 0) fault = go("undo");
+  for (let lap = 0; lap < laps; lap++) {
+    while (!fault && future.length > 0) fault = go("redo");
+    while (!fault && past.length > 0) fault = go("undo");
+  }
   return fault;
 }
 
@@ -765,6 +771,157 @@ describe("undo gives back what was there", () => {
       }
       const [mine, theirs] = [ydoc, server].map((d) => d.getXmlFragment("default").toString());
       if (mine !== theirs) faults.push(`seed ${seed}: the two copies differ`);
+      closeAll();
+    }
+    expect(faults).toEqual([]);
+  });
+});
+
+describe("a new document, undone to nothing", () => {
+  const key = (editor: Editor, name: string) => editor.commands.keyboardShortcut(name);
+  const type = (editor: Editor, text: string) =>
+    editor.view.dispatch(editor.state.tr.insertText(text));
+  /** What a click does: a change to the editor alone. */
+  const click = (editor: Editor) => editor.view.dispatch(editor.state.tr);
+  const steps = (um: Y.UndoManager, ...runs: (() => void)[]) => {
+    for (const run of runs) {
+      um.stopCapturing();
+      run();
+    }
+  };
+  const inYjs = (ydoc: Y.Doc) => ydoc.getXmlFragment("default").toString();
+
+  /** Undo everything, click, and redo everything, three times over. */
+  function afterThreeRounds(stock: boolean) {
+    const { editor, um, ydoc } = open("", undefined, stock);
+    steps(
+      um,
+      () => type(editor, "One"),
+      () => key(editor, "Enter"),
+      () => type(editor, "Two"),
+    );
+    for (let round = 0; round < 3; round++) {
+      undoAll(editor, um);
+      expect(blocks(editor)).toEqual([""]);
+      click(editor);
+      while (um.redoStack.length > 0) editor.commands.redo();
+    }
+    return { shown: blocks(editor), stored: inYjs(ydoc) };
+  }
+
+  it("y-tiptap still leaves its own paragraph: when this fails, look at keepEmptyDocumentEmpty again", () => {
+    expect(afterThreeRounds(true).shown).toEqual(["", "One", "Two"]);
+  });
+
+  it("comes back without an empty line in front", () => {
+    const { shown, stored } = afterThreeRounds(false);
+    expect(shown).toEqual(["One", "Two"]);
+    expect(stored).toBe("<paragraph>One</paragraph><paragraph>Two</paragraph>");
+  });
+
+  it("also when a second window shows the same document", () => {
+    const [mine, theirs] = [open(""), open("", { server: 1, editor: 3 })];
+    const sync = () => syncDocs(mine.ydoc, theirs.ydoc);
+    type(mine.editor, "One");
+    sync();
+    undoAll(mine.editor, mine.um);
+    sync();
+    click(theirs.editor);
+    click(mine.editor);
+    sync();
+    mine.editor.commands.redo();
+    sync();
+    for (const { editor } of [mine, theirs]) expect(blocks(editor)).toEqual(["One"]);
+  });
+
+  it("an empty line the user made stays, each time", () => {
+    const { editor, um } = open("");
+    steps(
+      um,
+      () => type(editor, "A"),
+      () => editor.view.dispatch(editor.state.tr.delete(1, 2)),
+      () => key(editor, "Enter"),
+      () => type(editor, "B"),
+    );
+    for (let i = 0; i < 4; i++) editor.commands.undo();
+    click(editor);
+    for (let i = 0; i < 4; i++) editor.commands.redo();
+    expect(blocks(editor)).toEqual(["", "B"]);
+  });
+
+  it("so does the one the editor shows, once the user pressed Enter in it", () => {
+    const { editor, um } = open("");
+    type(editor, "One");
+    undoAll(editor, um);
+    click(editor);
+    steps(
+      um,
+      () => key(editor, "Enter"),
+      () => key(editor, "Enter"),
+    );
+    editor.commands.undo();
+    expect(blocks(editor)).toEqual(["", ""]);
+    editor.commands.redo();
+    expect(blocks(editor)).toEqual(["", "", ""]);
+  });
+
+  it("and one the user typed in comes back with its words", () => {
+    const { editor, um } = open("");
+    type(editor, "One");
+    undoAll(editor, um);
+    click(editor);
+    type(editor, "Two");
+    editor.commands.undo();
+    click(editor);
+    editor.commands.redo();
+    expect(blocks(editor)).toEqual(["Two"]);
+  });
+
+  it("and none appears with a later undo", () => {
+    const { editor, um, ydoc, server } = open("");
+    type(editor, "hello");
+    undoAll(editor, um);
+    click(editor);
+    editor.commands.redo();
+    syncDocs(ydoc, server);
+    const [text] = textsIn(server.getXmlFragment("default"));
+    text.insert(text.length, " CLAUDE");
+    syncDocs(ydoc, server);
+    editor.commands.undo();
+    expect(blocks(editor)).toEqual([" CLAUDE"]);
+  });
+
+  it("random sessions that start empty, with clicks between undo and redo", () => {
+    // Not bold: on a line break alone in its block, Yjs doesn't store it, and
+    // y-tiptap then shows a paragraph for the heading that an undo leaves empty.
+    const bag = BAG.filter(([name]) => name !== "bold");
+    const faults: string[] = [];
+    for (let seed = 1; seed <= RUNS * 4; seed++) {
+      const r = random(seed * 32452843);
+      const { editor, um } = open("", idsFor(seed));
+      const maybeClick = () => r.next() < 0.5 && click(editor);
+      const fault = walk(
+        r,
+        {
+          now: () => snapshot(editor),
+          edit: () => {
+            um.stopCapturing();
+            const before = um.undoStack.length;
+            const all = r.next() < 0.15;
+            if (all) editor.chain().selectAll().deleteSelection().run();
+            const name = all ? "clear" : randomEdit(editor, r, bag).name;
+            const changed = um.undoStack.length > before;
+            maybeClick();
+            return { name, changed };
+          },
+          go: (type) => {
+            editor.commands[type]();
+            maybeClick();
+          },
+        },
+        2,
+      );
+      if (fault) faults.push(`seed ${seed}: ${fault}`);
       closeAll();
     }
     expect(faults).toEqual([]);

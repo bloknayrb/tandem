@@ -29,7 +29,7 @@ pub(crate) fn show_update_available_dialog(app: &tauri::AppHandle, version: &str
 }
 
 /// Inform the user they're on the latest version (manual check feedback).
-pub(crate) fn show_up_to_date_dialog(app: &tauri::AppHandle) {
+fn show_up_to_date_dialog(app: &tauri::AppHandle) {
     use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
     let mut builder = app
@@ -228,7 +228,7 @@ fn window_ended_copy(version: &str) -> (&'static str, String) {
 /// the check found nothing -- instead of "You're running the latest version",
 /// which is the same silent-starvation lie #1786 exists to detect, reached by a
 /// different route (a lapsed entitlement arrives as a 204, i.e. `Ok(None)`).
-pub(crate) fn show_update_window_ended_dialog(app: &tauri::AppHandle) {
+fn show_update_window_ended_dialog(app: &tauri::AppHandle) {
     use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
     let (title, message) = window_ended_copy(env!("CARGO_PKG_VERSION"));
@@ -239,6 +239,20 @@ pub(crate) fn show_update_window_ended_dialog(app: &tauri::AppHandle) {
         .kind(MessageDialogKind::Warning);
     builder = attach_main_window_or_warn(app, builder, "show_update_window_ended_dialog");
     builder.show(|_| {});
+}
+
+/// The answer to a check the user asked for that found nothing newer.
+///
+/// A lapsed entitlement arrives here too: the Worker answers 204 and the updater
+/// reports "nothing newer". Telling that user "You're running the latest
+/// version" is the same silent-starvation lie #1786 detects Worker-side, reached
+/// by a different route -- so the LOCAL view names itself instead (#1819).
+pub(crate) fn show_nothing_newer_dialog(app: &tauri::AppHandle, local_window_ended: bool) {
+    if local_window_ended {
+        show_update_window_ended_dialog(app);
+    } else {
+        show_up_to_date_dialog(app);
+    }
 }
 
 /// Tell the user an update needs a newer macOS than this Mac runs (#2687).

@@ -9,9 +9,11 @@ import {
 const SIZES = {
   light: { popup: { width: 492, height: 83 }, menu: { width: 219, height: 334 } },
   lightTouch: { popup: { width: 572, height: 116 }, menu: { width: 219, height: 471 } },
-  console: { popup: { width: 460, height: 82 }, menu: { width: 235, height: 434 } },
-  consoleTouch: { popup: { width: 541, height: 106 }, menu: { width: 235, height: 522 } },
+  console: { popup: { width: 541, height: 104 }, menu: { width: 235, height: 434 } },
+  consoleTouch: { popup: { width: 605, height: 132 }, menu: { width: 235, height: 522 } },
   caret: { popup: { width: 492, height: 38 }, menu: { width: 219, height: 334 } },
+  consoleCaret: { popup: { width: 541, height: 70 }, menu: { width: 235, height: 434 } },
+  consoleCaretTouch: { popup: { width: 605, height: 88 }, menu: { width: 235, height: 522 } },
 };
 const WINDOWS = [
   [800, 600],

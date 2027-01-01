@@ -5,6 +5,7 @@ import type { HighlightColor, TandemNotification } from "../../../shared/types";
 import { generateNotificationId } from "../../../shared/utils";
 import type { OpenTab } from "../../types";
 import { API_BASE } from "../../utils/fileUpload";
+import { waitForSync } from "../../utils/wait-for-sync";
 import type { Decline, RemoveHighlights } from "./highlight-toggle";
 
 /**
@@ -15,16 +16,6 @@ import type { Decline, RemoveHighlights } from "./highlight-toggle";
  * deletes.
  */
 
-/** The slice of a Hocuspocus provider that reports its unacknowledged updates. */
-interface SyncState {
-  unsyncedChanges: number;
-  on(event: "unsyncedChanges", fn: (data: { number: number }) => void): unknown;
-  off(event: "unsyncedChanges", fn: (data: { number: number }) => void): unknown;
-}
-
-/** How long a removal waits for this window's updates before asking anyway. */
-const SYNC_WAIT_MS = 5000;
-
 /**
  * How long an `absent` answer waits for the record to leave this window before
  * asking again: a delete made elsewhere (Claude, another window) can reach the
@@ -34,28 +25,6 @@ const ABSENT_SETTLE_MS = 1000;
 
 /** How long one removal request may take before its outcome counts as unknown (and the user is told). */
 const REQUEST_TIMEOUT_MS = 10_000;
-
-/**
- * Resolves `true` once the server has acknowledged every update this window has
- * sent, `false` after `timeoutMs`. A removal request travels over HTTP and the record it
- * names over the WebSocket, and nothing orders the two, so a toggle-off sent
- * before its highlight's add has landed would find nothing to remove.
- */
-function waitForSync(provider: SyncState, timeoutMs = SYNC_WAIT_MS): Promise<boolean> {
-  if (provider.unsyncedChanges === 0) return Promise.resolve(true);
-  return new Promise((resolve) => {
-    const done = (synced: boolean) => {
-      clearTimeout(timer);
-      provider.off("unsyncedChanges", onChange);
-      resolve(synced);
-    };
-    const onChange = ({ number }: { number: number }) => {
-      if (number === 0) done(true);
-    };
-    const timer = setTimeout(() => done(false), timeoutMs);
-    provider.on("unsyncedChanges", onChange);
-  });
-}
 
 /** Resolves `true` once `id` is not in this window's map, `false` after `timeoutMs`. */
 function waitForKeyGone(ydoc: Y.Doc, id: string, timeoutMs: number): Promise<boolean> {

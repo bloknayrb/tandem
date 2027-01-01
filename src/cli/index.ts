@@ -112,10 +112,15 @@ try {
   } else if (args[0] === "setup") {
     const { runSetup, parseTargetArgs, parseChannelShimArgs, parseOpencodeWakeArgs, TARGET_LIST } =
       await import("./setup.js");
-    // `--target=<client>`, repeatable. Warn on
-    // unrecognized values so a typo doesn't silently become a confusing "No
-    // matching installations" downstream.
-    const { targets, unknown } = parseTargetArgs(args);
+    const { targets, unknown, unexpected } = parseTargetArgs(args.slice(1));
+    if (unexpected.length > 0) {
+      console.error(
+        `[tandem] \`tandem setup\` doesn't know ${unexpected.map((a) => `"${a}"`).join(", ")}. Nothing was changed. See \`tandem --help\`.`,
+      );
+      process.exit(1);
+    }
+    // Warn on unrecognized values so a typo doesn't silently become a confusing
+    // "No matching installations" downstream.
     for (const t of unknown) {
       console.error(
         `[tandem] Ignoring unrecognized --target value "${t}" (expected ${TARGET_LIST}).`,

@@ -4,11 +4,3 @@
 :root[data-theme="console"] .ctx-menu.is-touch button:not(.console-bare) {
   min-height: 40px;
 }
-:root[data-theme="console"] .selection-popup.is-touch .pill-row .tandem-toolbar-ctl {
-  min-width: 34px;
-  min-height: 40px;
-}
-:root[data-theme="console"] .selection-popup.is-touch .popup-swatch {
-  width: 36px;
-  height: 40px;
-}

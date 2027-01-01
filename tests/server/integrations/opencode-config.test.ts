@@ -652,7 +652,7 @@ describe("opencode integration (Phase 2)", () => {
 
   describe("CLI setup & doctor helpers", () => {
     it("accepts --target=opencode in parseTargetArgs", () => {
-      expect(parseTargetArgs(["--target=opencode", "--target=bogus"])).toEqual({
+      expect(parseTargetArgs(["--target=opencode", "--target=bogus"])).toMatchObject({
         targets: ["opencode"],
         unknown: ["bogus"],
       });
