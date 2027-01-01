@@ -70,6 +70,8 @@ describe("a save leaves the file as it is", () => {
       "a web address with a bar in a cell",
       cell(S`[https://b.example/?q=a\|b](https://b.example/?q=a\|b)`),
     ],
+    ["a name in capitals", "[[WWW. & notes]] and [[WWW.example.com & b]]\n"],
+    ["a formula beside its own stand-in", '![$x$](p.png "\u28ff0\u28ff \u28ff1\u28ff") b\n'],
     ["tildes with nothing to strike", "~5 to ~6, ~4500–~5000, ~/x and a ~\n"],
     ["a backslash before an at sign", `${S`a\\@b`}\n`],
   ])("%s", (_, source) => {
@@ -126,6 +128,30 @@ it("a link the editor made in a name is written as the name", () => {
   // The save does not touch the open document.
   expect(content(doc)).toBe(before);
   expect(saveMarkdown(open(saved))).toBe(saved);
+});
+
+it.each([
+  ["_x", S`[a@b.ex_c](mailto:a@b.ex_c)_x`],
+  [".d", "[a@b.ex_c](mailto:a@b.ex_c).d"],
+  [". D", "a@b.ex_c. D"],
+  ["", "a@b.ex_c"],
+])("an odd address the editor linked, before %j, takes nothing more in", (after, expected) => {
+  const doc = new Y.Doc();
+  const paragraph = new Y.XmlElement("paragraph");
+  const text = new Y.XmlText();
+  doc.getXmlFragment("default").insert(0, [paragraph]);
+  paragraph.insert(0, [text]);
+  text.insert(0, "w ", {});
+  text.insert(2, "a@b.ex_c", { link: { href: "mailto:a@b.ex_c" } });
+  text.insert(text.length, after, { link: null });
+  const saved = saveMarkdown(doc);
+  expect(saved).toBe(`w ${expected}\n`);
+  expect(saveMarkdown(open(saved))).toBe(saved);
+});
+
+it("a label before a link written in full stays text", () => {
+  const source = `${S`\[x][a_@b.ex_c](mailto:a_@b.ex_c)`}\n\n[a_@b.ex_c]: /u\n`;
+  expect(save(source)).toBe(source);
 });
 
 it("an older version's reading still has what it wrote", () => {

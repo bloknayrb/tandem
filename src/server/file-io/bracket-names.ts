@@ -1,4 +1,4 @@
-import type { Link, Nodes, RootContent, Text } from "mdast";
+import type { Link, Nodes, Parents, RootContent, Text } from "mdast";
 import { visit } from "unist-util-visit";
 
 /**
@@ -21,7 +21,7 @@ function bareAddress(node: Nodes): string | undefined {
   const { value } = child;
   const made =
     node.url === `mailto:${value}` ||
-    (node.url === `http://${value}` && /^www\./i.test(value)) ||
+    (node.url === `http://${value}` && /^www(?:\.|$)/i.test(value)) ||
     (node.url === value && /^(?:mailto|xmpp):/i.test(value));
   // One that took a backslash in is not what the file says: the next save would add another.
   return made && !/\\(?!\|)/.test(value) ? value : undefined;
@@ -100,12 +100,13 @@ export function freeNames(escaped: string, restore: (label: string) => string): 
     /\[\[((?:\\[^\n[\]]|[^\\[\]\n])+)\]\]|\\[\s\S]/g,
     (match, label: string | undefined) => {
       if (label === undefined || !isName(restore(label).replaceAll("\\", ""))) return match;
-      const freed = label.replace(/\\([\s\S])/g, (pair, c: string) => (c === "@" ? c : pair));
-      // `www.` and `mailto:` take all that follows them as it stands, backslashes too
-      // (but for a cell's `\|`, which the table has read by then).
-      const rest = freed.replace(/\\([.:])/g, "$1");
-      // The library leaves a `www.` bare before a backslash, where the reader links it all the same.
-      return `[[${/\\[^|]|&/.test(rest) ? freed.replace(/www\./gi, "www\\.") : rest}]]`;
+      const freed = label.replace(/\\([\s\S])/g, (pair, c: string) => (/[@.:]/.test(c) ? c : pair));
+      // But `www.` and `mailto:` take the word that follows as it stands, backslashes
+      // too (a cell's `\|` aside, which the table has read by then), so there one stays.
+      const kept = freed.replace(/\S+/g, (word) =>
+        /\\[^|]|&/.test(word) ? word.replace(/www(?=\.)|(?:mailto|xmpp)(?=:)/gi, "$&\\") : word,
+      );
+      return `[[${kept}]]`;
     },
   );
 }
@@ -119,16 +120,20 @@ const GFM_EMAIL = /^(?!_|.*(?:\W_|_\W))[-.\w+]+@[-\w]+(?:\.[-\w]+)+(?<![-\d_])$/
 /**
  * How to write the link of an address that `<...>` cannot hold: written so, it came
  * back as text in angle brackets, and got another pair on every save. `"bare"` as it
- * was typed, where it will be found again, else `"full"`. `undefined` for any other link.
+ * was typed, where it will be found again and no more with it, else `"full"`.
+ * `undefined` for any other link.
  */
-export function looseAddress(
-  node: Link,
-  around?: { before: string; after: string },
-): "bare" | "full" | undefined {
+export function looseAddress(node: Link, parent?: Parents): "bare" | "full" | undefined {
   const value = bareAddress(node);
   if (value === undefined || node.url !== `mailto:${value}` || IN_ANGLES.test(value)) {
     return undefined;
   }
-  const alone = !around || !(/[-.\w+/]$/.test(around.before) || /^[-\w@]/.test(around.after));
+  // Judged by the text beside it, not by how that is escaped, which the reader looks past.
+  const siblings: readonly Nodes[] = parent?.children ?? [];
+  const at = siblings.indexOf(node);
+  const alone =
+    !/[-.\w+/@]$/.test(textOf(siblings[at - 1])) && !/^\.?[-\w@]/.test(textOf(siblings[at + 1]));
   return GFM_EMAIL.test(value) && alone ? "bare" : "full";
 }
+
+const textOf = (node: Nodes | undefined): string => (node?.type === "text" ? node.value : "");

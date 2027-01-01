@@ -26,6 +26,7 @@ import {
   followsReference,
   freeDoubleBrackets,
   freeNoise,
+  freeTildes,
   NO_NOISE_CONTEXT,
   narrowUnsafe,
   noiseContext,
@@ -282,14 +283,11 @@ const mdStringifier = unified()
       ),
       link: Object.assign(
         (node: Link, parent: Parents | undefined, state: State, info: Info) => {
-          const loose = isNow() ? looseAddress(node, info) : undefined;
-          if (loose === "bare") return (node.children[0] as Text).value;
-          // Nothing can be escaped in `<...>`, so a bare bar there would end the cell.
-          const splitsCell =
-            isNow() && state.stack.includes("tableCell") && /(?<!\\)\|/.test(node.url);
+          const form = linkForm(node, parent, state);
+          if (form === "bare") return (node.children[0] as Text).value;
           const { resourceLink } = state.options;
           try {
-            if (loose || splitsCell) state.options.resourceLink = true;
+            if (form) state.options.resourceLink = true;
             return defaultHandlers.link(node, parent, state, info);
           } finally {
             state.options.resourceLink = resourceLink;
@@ -297,9 +295,9 @@ const mdStringifier = unified()
         },
         {
           peek: (node: Link, parent: Parents | undefined, state: State) => {
-            const loose = isNow() ? looseAddress(node) : undefined;
-            if (loose === "bare") return (node.children[0] as Text).value.charAt(0);
-            return loose ? "[" : defaultHandlers.link.peek(node, parent, state);
+            const form = linkForm(node, parent, state);
+            if (form === "bare") return (node.children[0] as Text).value.charAt(0);
+            return form ? "[" : defaultHandlers.link.peek(node, parent, state);
           },
         },
       ),
@@ -422,18 +420,7 @@ const mdStringifier = unified()
         //    `info.before` / `info.after` extend it across the node boundary,
         //    where an adjacent `delete` node's own `~~` lives — same reason
         //    rule 1 consults `info.after` for a following `[`.
-        const tildeAdjacent = (text: string, atStart: boolean) =>
-          atStart ? /^\\?~/.test(text) : /~$/.test(text);
-        const beforeText = typeof info.before === "string" ? info.before : "";
-        const afterText = typeof info.after === "string" ? info.after : "";
-        const strikes = isNow() && activeNoise.facts.get(node)?.strikes === true;
-        s = s.replace(/\\~/g, (match, offset: number) => {
-          if (strikes) return match;
-          const after = offset + match.length === s.length ? afterText : s.slice(offset + 2);
-          const before = offset === 0 ? beforeText : s.slice(0, offset);
-          if (tildeAdjacent(after, true) || tildeAdjacent(before, false)) return match;
-          return "~";
-        });
+        s = freeTildes(s, info, isNow() && activeNoise.facts.get(node)?.strikes === true);
 
         // 5. `\@` only where the following text is NOT host-shaped. remark-gfm
         //    escapes `@` whenever a word-ish local-part char precedes it
@@ -481,6 +468,18 @@ const mdStringifier = unified()
   })
   .freeze();
 
+/** A link that `<...>` cannot hold, as `looseAddress` says to write it. */
+function linkForm(
+  node: Link,
+  parent: Parents | undefined,
+  state: State,
+): "bare" | "full" | undefined {
+  if (!isNow()) return undefined;
+  // Nothing can be escaped in `<...>`, so a bare bar there would end a table's cell.
+  if (state.stack.includes("tableCell") && /(?<!\\)\|/.test(node.url)) return "full";
+  return looseAddress(node, parent);
+}
+
 /**
  * A picture's alt text with its formulas verbatim, as in any other text: the reader
  * takes them so, and every backslash in one doubled on every save.
@@ -494,7 +493,8 @@ function withAltMath<N extends Image | ImageReference>(
     if (!isNow() || !node.alt) return write(node, parent, state, info);
     const inCell = state.stack.includes("tableCell");
     const place = { inCell, startsBlock: false, startsLine: false, endsLine: false };
-    const math = shield(node.alt, place, undefined);
+    const beside = "url" in node ? `${node.url}${node.title}` : `${node.label}`;
+    const math = shield(node.alt, place, undefined, beside);
     return math.restore(write({ ...node, alt: math.text }, parent, state, info));
   };
   return Object.assign(handle, { peek: write.peek });
@@ -503,7 +503,7 @@ function withAltMath<N extends Image | ImageReference>(
 /**
  * Serialize an mdast Root tree to markdown using the project's configured
  * serializer. Exposed for tests and any future code path that has an mdast
- * tree but no Y.Doc. Reuses the frozen `mdStringifier`; the per-tree ref-def
+ * tree but no Y.Doc. It changes the tree (`plainNames`), not what the tree says. Reuses the frozen `mdStringifier`; the per-tree ref-def
  * set is published to `activeRefDefs` before stringify (definition labels and
  * the labels of text nodes both go through `normalizeLabel`). `whole: false` says the
  * tree is a piece of a file, whose definitions it cannot see.

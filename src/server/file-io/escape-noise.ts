@@ -171,6 +171,17 @@ function flanks(inner: string | undefined, outer: string | undefined): boolean {
 
 const isPunctuation = (char: string): boolean => char === "\0" || /[\p{P}\p{S}]/u.test(char);
 
+/** `s` without the backslash before a `~` that no other touches, unless two single ones pair up. */
+export function freeTildes(s: string, info: Info, strikes: boolean): string {
+  if (strikes) return s;
+  return s.replace(/\\~/g, (match, at: number) => {
+    const end = at + match.length;
+    const after = end === s.length ? info.after : s.slice(end);
+    const before = at === 0 ? info.before : s.slice(0, at);
+    return /^\\?~/.test(after) || before.endsWith("~") ? match : "~";
+  });
+}
+
 /** Does this text, still escaped, begin with what would be a live task box if it were not? */
 export function opensTaskBox(escaped: string, facts: TextFacts | undefined): boolean {
   return facts?.startsItem === true && /^\\\[(?:[xX]|\s+)\]/.test(escaped);
