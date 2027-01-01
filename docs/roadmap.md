@@ -11,15 +11,13 @@ When an issue closes, remove it in the same PR or say what replaced it. A new it
 a release only by moving another one out, when Bryan adds it, or goes under Later. Check an issue's state on GitHub
 rather than trusting a status recorded here.
 
-_Last reconciled against the tracker: 2026-12-31 (v1.6.0 is out)._
+_Last reconciled against the tracker: 2027-01-01 (v1.6.0 is out)._
 
 ## Next release, whichever comes first
 
 **In if ready, otherwise the one after:**
 
 - **Tandem's own Claude inherits every API key in the environment** (#2479).
-- **A save that breaks Obsidian links:** it puts a backslash before some `[[links]]`, and before a
-  `==highlight==` that starts a line, and either one then stops working in Obsidian.
 - **OpenCode** (#2764) stays open until the version Tandem runs has been tried again on a real desktop.
 
 ## Notes from Obsidian, and links between them
