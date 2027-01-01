@@ -8,8 +8,10 @@ import {
   CSS_FORBIDDEN,
   type CssKind,
   collapsedCss,
+  columnCss,
   cssRule,
   type Declarations,
+  flowCss,
   frameCss,
   gapCss,
   marginCss,
@@ -43,6 +45,10 @@ const built: Record<CssKind, Declarations[]> = {
   mark: [markCss()],
   collapsed: [collapsedCss()],
   frame: [frameCss(816, 2160)],
+  flow: [
+    flowCss({ left: 96, width: 625, indent: 24, lineHeight: 20, lift: 2.5 }),
+    columnCss({ left: 96, width: 625 }),
+  ],
 };
 
 describe("page CSS (ADR-063 rule 9)", () => {
@@ -60,7 +66,7 @@ describe("page CSS (ADR-063 rule 9)", () => {
   it("only the block spacer, mark and collapsed block have height, and only zero-width boxes have width", () => {
     for (const [kind, list] of Object.entries(CSS_ALLOWED)) {
       if (list.includes("height")) expect(["break", "mark", "collapsed"]).toContain(kind);
-      if (list.includes("width")) expect(["zero", "mark", "frame"]).toContain(kind);
+      if (list.includes("width")) expect(["zero", "mark", "frame", "flow"]).toContain(kind);
     }
     expect(zeroCss()).toContainEqual(["width", "0"]);
     expect(markCss()).toContainEqual(["width", "0"]);

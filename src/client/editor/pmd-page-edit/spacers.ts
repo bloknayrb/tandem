@@ -59,10 +59,11 @@ export class Spacers {
    * Every height forgotten (a new scale: each is set again before it is
    * read; a new layout at the same scale keeps them, and `keepOnly` trims
    * dead blocks'); the elements are kept, since ProseMirror made this
-   * state's widgets before the pass that sets them.
+   * state's widgets before the pass that sets them. `keep` names the ones
+   * nothing sets again (a flowing block's line 0).
    */
-  clear(): void {
-    this.heights.clear();
+  clear(keep: ReadonlySet<string> = new Set()): void {
+    for (const id of [...this.heights.keys()]) if (!keep.has(id)) this.heights.delete(id);
   }
 
   /**

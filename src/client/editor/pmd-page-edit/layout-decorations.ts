@@ -15,8 +15,16 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { headingIdTail } from "../../../shared/pmd/block-digest.js";
 import { blockModel, type ModelBlock } from "../../../shared/pmd/page-model.js";
 import { type PmNodeLike, pairRuns, type RunBlock, textOfNode } from "../../utils/pmd-runs.js";
+import { paragraphSoftOffsets } from "../extensions/soft-offsets.js";
 import { type BlockIds, ordinalOf, prefixOf } from "./block-ids.js";
-import { blockSpecs, type DecorationSpec, PE_FLOW, PE_FREE } from "./decoration-specs.js";
+import {
+  blockSpecs,
+  breakSpec,
+  type DecorationSpec,
+  PE_FLOW,
+  PE_FREE,
+} from "./decoration-specs.js";
+import { columnClass, flowClass } from "./page-sheet.js";
 import type { Spacers } from "./spacers.js";
 
 export { PE_FLOW };
@@ -31,10 +39,17 @@ export interface AppliedLayout {
   ids?: BlockIds;
 }
 
-/** The model for each answer block, built once from its own text when the layout is applied. */
+/**
+ * The model for each answer block, built once from its own text when the
+ * layout is applied. `strutReach` gives, by a top-level block's start, the
+ * CSS px its own strut needs between the line before and its first baseline
+ * (the column-order rule below; anything not a finite positive number counts
+ * as none).
+ */
 export function modelsFor(
   doc: PmNode,
   blocks: readonly RunBlock[],
+  strutReach: (pos: number) => number = () => Number.NaN,
 ): Map<number, ModelBlock | null> {
   const top = topBlocks(doc);
   const pairs = pairRuns(
@@ -42,15 +57,45 @@ export function modelsFor(
     blocks,
   );
   const out = new Map<number, ModelBlock | null>();
-  for (const [index, rb] of pairs) {
-    const text = textOfNode(top[index].node as unknown as PmNodeLike);
+  let before: ModelBlock | null = null;
+  for (const [index, rb] of [...pairs].sort(([a], [b]) => a - b)) {
+    const { node, pos } = top[index];
+    const text = textOfNode(node as unknown as PmNodeLike);
     const breaks = text?.parts.flatMap((p) => (p.leaf === "hardBreak" ? [p.from] : []));
-    out.set(
-      rb.ordinal,
-      text ? blockModel(text.text, rb.runs, { drawn: headingIdTail(text), breaks }) : null,
-    );
+    const softs = paragraphSoftOffsets(node);
+    const model = text
+      ? blockModel(text.text, rb.runs, { drawn: headingIdTail(text), breaks, softs })
+      : null;
+    const placed: ModelBlock | null =
+      model && (!before || reachable(before, model, () => strutReach(pos))) ? model : null;
+    out.set(rb.ordinal, placed);
+    if (placed) before = placed;
   }
   return out;
+}
+
+/**
+ * Whether a block's first line can be placed after the block placed before it
+ * in the editor's order (fault 6 of the 01-01 findings: a second column starts
+ * above the first one's end). Blocks stack in flow and a spacer never goes
+ * below zero, so a line at or above, or too little below, the line before
+ * cannot be reached: such a block is left to the page's drawing rather than
+ * ending the mode. "Too little" is less than the block's own strut needs
+ * (`reach`, measured from its face by `strutReach` in apply-layout.ts: about
+ * 0.6 of the editor's font size for common faces, so 10 pt type on 12 pt
+ * leading stays placed). The lines' own sizes are not asked: body text 20 pt
+ * under a 24 pt heading is reachable (PR 3010 review 4). A block that passes
+ * and still cannot be reached ends the mode, as before.
+ */
+export function reachable(before: ModelBlock, next: ModelBlock, reach: () => number): boolean {
+  const last = before.lines[before.lines.length - 1];
+  const first = next.lines[0];
+  if (first.page !== last.page) return first.page > last.page;
+  const gap = first.baseline - last.baseline;
+  if (gap <= 0) return false;
+  // Read only when the lines alone allow it: it is a style read per block.
+  const own = reach();
+  return !(Number.isFinite(own) && own > 0 && gap < own);
 }
 
 export function topBlocks(doc: PmNode): { node: PmNode; pos: number }[] {
@@ -118,6 +163,19 @@ export function pairedModels(
     const model = applied.models.get(ordinal);
     return model ? [{ ordinal, model }] : [];
   });
+}
+
+/**
+ * Whether `unsupportedStarts` names the top-level block at `start`, judged by
+ * its model alone: for the dispatcher's layout, which has no prefixes yet
+ * (`pairedModels`), so none are worked out for one block's question.
+ */
+export function collapsesAt(doc: PmNode, applied: AppliedLayout, start: number): boolean {
+  const node = doc.nodeAt(start);
+  if (!node || (node.isTextblock && node.content.size === 0)) return false;
+  for (const [ordinal, pos] of pairedStarts(doc, applied))
+    if (pos === start) return !applied.models.get(ordinal);
+  return true;
 }
 
 function pairedAnew(doc: PmNode, applied: AppliedLayout): PairedBlock[] {
@@ -214,12 +272,15 @@ export function layoutSpecs(
     flowsAt.set(pos, [...(flowsAt.get(pos) ?? []), prefix]);
   }
   const hidden = new Set(collapsed);
+  // The drawn block before, whose column a new textblock takes (R18): kept
+  // whether or not `only` wants a block, so a rebuilt one finds the same.
+  let column: string | null = null;
   doc.forEach((node, pos) => {
-    if (!wantedAt(only, pos)) return;
     const b = pairedAt.get(pos);
     // Paired wins: a stale flowing or collapsed start on a paired block adds nothing.
     if (b) {
-      out.push(...blockSpecs(b.model, b.prefix, b.pos));
+      column = b.prefix;
+      if (wantedAt(only, pos)) out.push(...blockSpecs(b.model, b.prefix, b.pos));
       return;
     }
     // A collapsed block carries nothing, even if a flowing start mapped onto it
@@ -228,22 +289,47 @@ export function layoutSpecs(
     // The base sheet collapses every top-level block that is neither paired
     // (it holds spacers), flowing nor free.
     if (hidden.has(pos)) return;
-    const flow = (flowsAt.get(pos) ?? []).flatMap((prefix) =>
-      flowingSpecs(applied, prefix, pos, node, runs),
+    const prefixes = flowsAt.get(pos) ?? [];
+    const lead = leadOf(applied, prefixes);
+    if (lead !== null) column = lead;
+    if (!wantedAt(only, pos)) return;
+    const flow = prefixes.flatMap((prefix) =>
+      flowingSpecs(applied, prefix, pos, node, runs, prefix === lead),
     );
     out.push(...flow);
     // Anything else is free, so the caret can go there.
-    if (flow.length === 0) out.push(freeSpec(node, pos));
+    if (flow.length === 0) out.push(freeSpec(node, pos, column));
   });
   return out;
+}
+
+/**
+ * Of the prefixes flowing at one block (a paragraph joined into the one
+ * before), the one that places it (R17): its model's first line first, the
+ * lower ordinal on a tie. Only it gives the block its spacer and flow class.
+ */
+export function leadOf(applied: AppliedLayout, prefixes: readonly string[]): string | null {
+  if (prefixes.length <= 1) return prefixes[0] ?? null;
+  let best: { prefix: string; page: number; baseline: number; ordinal: number } | null = null;
+  for (const prefix of prefixes) {
+    const ordinal = ordinalOf(applied, prefix);
+    const line = ordinal === null ? undefined : applied.models.get(ordinal)?.lines[0];
+    if (ordinal === null || !line) continue;
+    const c = { prefix, page: line.page, baseline: line.baseline, ordinal };
+    if (!best || (c.page - best.page || c.baseline - best.baseline || c.ordinal - best.ordinal) < 0)
+      best = c;
+  }
+  return best?.prefix ?? null;
 }
 
 function wantedAt(only: ReadonlySet<number> | undefined, pos: number): boolean {
   return !only || only.has(pos);
 }
 
-function freeSpec(node: PmNode, pos: number): DecorationSpec {
-  return { type: "node", from: pos, to: pos + node.nodeSize, classes: [PE_FREE], kind: "block" };
+/** A free block; a textblock also takes the column of the drawn block before it (R18). */
+function freeSpec(node: PmNode, pos: number, column: string | null): DecorationSpec {
+  const classes = column !== null && node.isTextblock ? [PE_FREE, columnClass(column)] : [PE_FREE];
+  return { type: "node", from: pos, to: pos + node.nodeSize, classes, kind: "block" };
 }
 
 /** A once-paired block's specs while it flows (none if its node or model is gone). */
@@ -253,12 +339,13 @@ function flowingSpecs(
   pos: number,
   node: PmNode | undefined,
   runs: ReadonlyMap<string, readonly RunSpec[]>,
+  lead: boolean,
 ): DecorationSpec[] {
   const ordinal = ordinalOf(applied, prefix);
   const model = ordinal === null ? undefined : applied.models.get(ordinal);
   if (!node || !model) return [];
   const kept = runs.get(prefix) ?? modelRuns(model, prefix, pos);
-  return flowSpecs(kept, pos, node.nodeSize);
+  return flowSpecs(kept, pos, node.nodeSize, lead ? prefix : null);
 }
 
 export type RunSpec = Extract<DecorationSpec, { type: "inline" }>;
@@ -296,12 +383,22 @@ export function mapRuns(
 /**
  * A once-paired block in browser flow: its node marked, and each run's font
  * kept over its span, mapped through every edit since it stopped pairing.
+ * The lead prefix (`leadOf`) also gives it its flow class and line 0's
+ * spacer, kept at its last height: the block stays where its first line was,
+ * in its column (faults 1 and 2).
  */
-function flowSpecs(runs: readonly RunSpec[], pos: number, nodeSize: number): DecorationSpec[] {
+function flowSpecs(
+  runs: readonly RunSpec[],
+  pos: number,
+  nodeSize: number,
+  lead: string | null,
+): DecorationSpec[] {
   const end = pos + nodeSize - 1;
+  const classes = lead === null ? [PE_FLOW] : [PE_FLOW, flowClass(lead)];
   const out: DecorationSpec[] = [
-    { type: "node", from: pos, to: pos + nodeSize, classes: [PE_FLOW], kind: "block" },
+    { type: "node", from: pos, to: pos + nodeSize, classes, kind: "block" },
   ];
+  if (lead !== null) out.push(breakSpec(`${lead}-s0`, pos + 1));
   for (const s of runs) {
     const from = Math.max(s.from, pos + 1);
     const to = Math.min(s.to, end);

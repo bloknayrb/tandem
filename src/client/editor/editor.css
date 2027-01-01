@@ -774,17 +774,25 @@ body.tandem-reduce-motion .tandem-annotation-ping::before {
  * Paged layout — applied when the editor root carries `.tandem-paged`
  * (set conditionally for .pmd files via `isPaged` $derived in Editor.svelte).
  *
- * Layout model: the editor root becomes a gray canvas with vertical/horizontal
- * padding; the inner `.tandem-editor` (Tiptap's content DOM) renders as a
- * centered white sheet at 8.5×11in (816×1056px @ 96dpi). No DOM injection —
- * purely a CSS class on existing Tiptap nodes.
+ * Layout model: the editor root keeps vertical/horizontal padding and no
+ * background of its own, so the sheet sits straight on the editor's ground
+ * (`--tandem-bg`, the `.editor-scroll` behind it); the inner `.tandem-editor`
+ * (Tiptap's content DOM) renders as a centered sheet at 8.5×11in
+ * (816×1056px @ 96dpi). No DOM injection — purely a CSS class on existing
+ * Tiptap nodes. A page break band paints the scroller's ground across the
+ * sheet (`--tandem-editor-ground`, which App.svelte sets: `--tandem-bg`, or
+ * the accent tint while a file is dragged over it; `--tandem-bg` when unset),
+ * so it reads as the gap between two sheets. The variable is resolved once,
+ * on `.editor-scroll`: a scope inside it that redefines `--tandem-bg` would
+ * not reach the bands, so keep `--tandem-bg` overrides at theme level.
+ * Leaving a revealed break fades it to the ground over the same 0.15s, so
+ * the band doesn't snap back; entering one (the caret on it) changes at once.
  *
  * The gutter ::before anchors to its own paragraph/heading (made `position:
  * relative` above); since a block's left edge aligns with the sheet's content
  * box, the gutter's `left: -14px` still lands inside the sheet's left padding.
  * ------------------------------------------------------------------------- */
 .tandem-paged {
-  background: var(--tandem-page-bg);
   padding: var(--tandem-space-6) var(--tandem-space-4);
   min-height: 100%;
   box-sizing: border-box;
@@ -1052,10 +1060,13 @@ html[data-finger] .tandem-editor .tandem-heading-chevron::after {
   color: var(--tandem-fg-subtle);
 }
 .tandem-paged .tandem-editor .pmd-page-break:not(.pmd-reveal) {
-  border-top: 0;
   margin: var(--tandem-space-7) calc(-1 * var(--tandem-space-6));
   padding: var(--tandem-space-2) 0;
-  background: var(--tandem-page-bg);
+  /* The ground around the sheet shows through (the scroller's, accent-tinted
+     while a file is dragged over it), and each sheet's edge is drawn, since the
+     ground and the paper are near the same shade in several themes. */
+  background: var(--tandem-editor-ground, var(--tandem-bg));
+  border-block: 1px solid var(--tandem-border-strong);
   box-shadow:
     inset 0 8px 8px -8px rgba(0, 0, 0, 0.18),
     inset 0 -8px 8px -8px rgba(0, 0, 0, 0.18);
@@ -1173,13 +1184,42 @@ body.tandem-reduce-motion .tandem-editor .pmd-id-tag {
   user-select: none;
 }
 .tandem-paged .tandem-editor .pmd-sheet-gap {
-  border-top: 0;
   height: var(--tandem-space-6);
   margin: var(--tandem-space-7) calc(-1 * var(--tandem-space-6));
-  background: var(--tandem-page-bg);
+  /* The ground around the sheet shows through (the scroller's, accent-tinted
+     while a file is dragged over it), and each sheet's edge is drawn, since the
+     ground and the paper are near the same shade in several themes. */
+  background: var(--tandem-editor-ground, var(--tandem-bg));
+  border-block: 1px solid var(--tandem-border-strong);
   box-shadow:
     inset 0 8px 8px -8px rgba(0, 0, 0, 0.18),
     inset 0 -8px 8px -8px rgba(0, 0, 0, 0.18);
+}
+/* The bands follow the ground's fade (App.svelte's .editor-scroll transition).
+ * Not while editing on the page, where a band has no fill (mode-css.ts): it
+ * would linger over the page drawing as the mode turns on. */
+.tandem-paged
+  .tandem-editor:where(:not(.pmd-pe-on))
+  :is(.pmd-page-break:not(.pmd-reveal), .pmd-sheet-gap) {
+  transition: background 0.15s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tandem-paged
+    .tandem-editor:where(:not(.pmd-pe-on))
+    :is(.pmd-page-break:not(.pmd-reveal), .pmd-sheet-gap) {
+    transition: none;
+  }
+}
+body.tandem-reduce-motion
+  .tandem-paged
+  .tandem-editor:where(:not(.pmd-pe-on))
+  :is(.pmd-page-break:not(.pmd-reveal), .pmd-sheet-gap) {
+  transition: none;
+}
+/* Page drawings show under the editor (page-editing mode, underlay.ts): images
+   arriving above the view must never scroll it. */
+[data-pmd-no-anchor] {
+  overflow-anchor: none;
 }
 .tandem-editor:where(:not(.pmd-pe-on)) .pmd-field-field:not(:empty) {
   color: var(--tandem-fg);

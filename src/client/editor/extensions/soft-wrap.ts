@@ -10,7 +10,7 @@ import {
 import { Mapping, StepMap } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { isRaw } from "./markdown-html.js";
-import { softBreakOffsets } from "./pmd-view.js";
+import { softBreakOffsets } from "./soft-offsets.js";
 
 /**
  * Draw a Markdown file's soft line ends as spaces, as every Markdown viewer

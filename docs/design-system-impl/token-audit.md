@@ -97,7 +97,7 @@ Per the umbrella plan's Phase 0c, these tokens are load-bearing for shipped beha
 | `--tandem-highlight-yellow/green/blue/pink` | `rgba(..., 0.30)` | same | **SAME ✓** |
 | `--tandem-editor-font-family` | `var(--tandem-font-sans)` | `var(--tandem-font-serif)` | **PROD WINS** — per 2026-05-20 commit ("changed default serif→sans"); bundle's serif default is a regression. The bundle's separate serif `--tandem-h1-font` / `--tandem-h2-font` roles (see ADOPT below) are no longer used by editor headings, which still read the other h1/h2 roles (size, weight, leading, tracking); only the `.tandem-h1` / `.tandem-h2` utility classes in `index.html` read the `-font` roles, and nothing applies those yet; since 2026-11-20 document headings follow this token too, so the whole document uses the font the user picked. |
 | `--tandem-editor-font-size` | `17px` | `17px` | **SAME ✓** |
-| `--tandem-page-bg` | `#e8e8e8` | (missing) | **PROD WINS** — paged-docx feature surface |
+| `--tandem-page-bg` | `#e8e8e8` | (missing) | **RETIRED 2027-01-01** — the gray backing behind a `.pmd` sheet was removed (PR 2999); the sheet sits on `--tandem-bg` |
 | `--tandem-page-paper` | `#ffffff` | (missing) | **PROD WINS** |
 | `--tandem-page-shadow` | `0 2px 8px rgba(0,0,0,0.15)` | (missing) | **PROD WINS** |
 | `--tandem-r-circle` | `50%` | (missing) | **PROD WINS** — bundle gap; consumers exist |

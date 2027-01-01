@@ -87,6 +87,7 @@ function relayout(e: Editor): void {
       families: new Map(blocks.map((b) => [b.ordinal, [`pmd-${"a".repeat(59)}`]])),
       underlay: null,
       blockPages: null,
+      blockMap: null,
     },
   };
   e.view.dispatch(e.state.tr.setMeta(pmdPageEditKey, meta));
@@ -108,6 +109,7 @@ function setup() {
       families: new Map(ANSWERED.map((i) => [i, [`pmd-${"a".repeat(59)}`]])),
       underlay: null,
       blockPages: null,
+      blockMap: null,
     },
   };
   e.view.dispatch(e.state.tr.setMeta(pmdPageEditKey, meta));
