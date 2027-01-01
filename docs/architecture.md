@@ -1080,6 +1080,8 @@ Auto-check → tandem://update-available banner → "Restart to install"
       with a native "Update In Progress" dialog, never a bare return: the
       banner's 30s watchdog re-arms the CTA, and useUpdaterBanner's catch only
       console.warns, so a silent Err has no user-visible surface either
+    → update.headers.clear() — the plugin repeats the check's headers on the
+      download, and the licence id is for the update Worker, not for GitHub
     → update.download() — WITH THE SIDECAR STILL RUNNING (#1808). The download is
       the long, failure-prone step (offline, a proxy, a 403, a signature
       mismatch), and nothing on its failure arm respawns a sidecar. The guard is

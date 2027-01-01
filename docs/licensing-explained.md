@@ -596,7 +596,9 @@ activate correctly today**.
 > ([#1785](https://github.com/bloknayrb/tandem/issues/1785)).
 
 For a licensed install, the desktop updater sends only an opaque UUID (`X-Tandem-License-Id`) — never
-the key or the email. The Worker looks it up and either proxies the
+the key or the email, and only with the check: the download comes from GitHub and
+carries no id. (Tandem 1.0 to 1.6.1 also sent the id to GitHub with the download, because the
+updater plugin repeats the check's headers there.) The Worker looks it up and either proxies the
 signed public manifest or returns `204`.
 
 Every rejection returns **byte-identical** bytes, so the endpoint is not an
