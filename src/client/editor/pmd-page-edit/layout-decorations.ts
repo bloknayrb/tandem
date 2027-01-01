@@ -13,12 +13,7 @@
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { headingIdTail } from "../../../shared/pmd/block-digest.js";
-import {
-  blockModel,
-  type ModelBlock,
-  type ModelLine,
-  PX_PER_PT,
-} from "../../../shared/pmd/page-model.js";
+import { blockModel, type ModelBlock } from "../../../shared/pmd/page-model.js";
 import { type PmNodeLike, pairRuns, type RunBlock, textOfNode } from "../../utils/pmd-runs.js";
 import { paragraphSoftOffsets } from "../extensions/soft-offsets.js";
 import { type BlockIds, ordinalOf, prefixOf } from "./block-ids.js";
@@ -76,21 +71,21 @@ export function modelsFor(
  * Whether a block's first line can be placed after the block placed before it
  * in the editor's order (fault 6 of the 01-01 findings: a second column starts
  * above the first one's end). Blocks stack in flow and a spacer never goes
- * below zero, so a line above, or too little below, the line before cannot be
- * reached: such a block is left to the page's drawing rather than ending the
- * mode. "Too little" is less than the largest of the two lines' sizes, or less
- * than the block's own strut needs (`reach`, measured from its face by
- * `strutReach` in apply-layout.ts: about 0.6 of the editor's font size for
- * common faces, so 10 pt type on 12 pt leading stays placed). A block that
- * passes and still cannot be reached ends the mode, as before.
+ * below zero, so a line at or above, or too little below, the line before
+ * cannot be reached: such a block is left to the page's drawing rather than
+ * ending the mode. "Too little" is less than the block's own strut needs
+ * (`reach`, measured from its face by `strutReach` in apply-layout.ts: about
+ * 0.6 of the editor's font size for common faces, so 10 pt type on 12 pt
+ * leading stays placed). The lines' own sizes are not asked: body text 20 pt
+ * under a 24 pt heading is reachable (PR 3010 review 4). A block that passes
+ * and still cannot be reached ends the mode, as before.
  */
 export function reachable(before: ModelBlock, next: ModelBlock, reach: () => number): boolean {
   const last = before.lines[before.lines.length - 1];
   const first = next.lines[0];
   if (first.page !== last.page) return first.page > last.page;
-  const size = (m: ModelBlock, l: ModelLine) => (m.runs[l.words[0].run]?.size ?? 0) * PX_PER_PT;
   const gap = first.baseline - last.baseline;
-  if (gap < Math.max(size(before, last), size(next, first))) return false;
+  if (gap <= 0) return false;
   // Read only when the lines alone allow it: it is a style read per block.
   const own = reach();
   return !(Number.isFinite(own) && own > 0 && gap < own);
