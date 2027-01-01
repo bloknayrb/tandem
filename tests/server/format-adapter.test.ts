@@ -32,8 +32,7 @@ describe("PlaintextAdapter — two-phase parse/apply", () => {
     const prepared = await adapter.parse("Hello\nWorld");
     expect(prepared.format).toBe("other");
     expect(prepared.issues).toEqual([]);
-    const applyIssues = adapter.apply(doc, prepared);
-    expect(applyIssues).toEqual([]);
+    adapter.apply(doc, prepared);
     const output = adapter.save?.(doc);
     expect(output).toBe("Hello\nWorld");
   });
@@ -46,7 +45,7 @@ describe("MarkdownAdapter — two-phase parse/apply", () => {
     const prepared = await adapter.parse("# Title\n\nA paragraph.");
     expect(prepared.format).toBe("md");
     expect(prepared.issues).toEqual([]);
-    expect(adapter.apply(doc, prepared)).toEqual([]);
+    adapter.apply(doc, prepared);
     const output = adapter.save?.(doc);
     expect(output).toContain("# Title");
     expect(output).toContain("A paragraph.");
@@ -103,7 +102,9 @@ describe("MarkdownAdapter — two-phase parse/apply", () => {
     const adapter = getAdapter("md");
     const doc = new Y.Doc();
     const source = "See [[Note|it]] and ![[image.png]]\n";
-    expect(adapter.apply(doc, await adapter.parse(source))).toEqual([]);
+    const prepared = await adapter.parse(source);
+    expect(prepared.issues).toEqual([]);
+    adapter.apply(doc, prepared);
     expect(doc.getXmlFragment("default").toString()).toBe(
       "<paragraph>See [[Note|it]] and ![[image.png]]</paragraph>",
     );

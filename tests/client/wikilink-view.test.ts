@@ -14,6 +14,7 @@ import {
 } from "../../src/client/editor/extensions/wikilink-view";
 import { RAW_MARKDOWN_MARK } from "../../src/shared/constants";
 import { scanWikilinks } from "../../src/shared/wikilink";
+import { expectWithinMs } from "../helpers/timing";
 
 /** `[[links]]` drawn over their text. Real clicks and layout are `tests/e2e/wikilinks.spec.ts`'s. */
 
@@ -85,7 +86,7 @@ describe("scanWikilinks", () => {
     scanWikilinks("[[".repeat(200_000));
     scanWikilinks("see [[note ".repeat(50_000));
     scanWikilinks("[[a|b".repeat(50_000));
-    expect(performance.now() - started).toBeLessThan(500);
+    expectWithinMs(performance.now() - started, 500, "a scan that reads each bracket once");
   });
 });
 
@@ -105,6 +106,10 @@ describe("which text is a link", () => {
     expect(found(["[[x]]", RAW_MARKDOWN_MARK])).toEqual([]);
     expect(found(["[[x]]", "link"])).toEqual([]);
     expect(found("$a [[x]] b$ and [[y]]")).toEqual(["y"]);
+  });
+
+  it("takes no formula from dollar signs inside code", () => {
+    expect(found(["$x", "code"], " [[Note]] ", ["y$", "code"])).toEqual(["Note"]);
   });
 
   it("does not run over a line break", () => {
@@ -163,6 +168,42 @@ describe("what is drawn", () => {
   it("draws nothing outside a Markdown document", () => {
     for (const format of ["txt", "pmd", "html"])
       expect(open([para("[[Note]]"), end], { format }).texts(".wikilink"), format).toEqual([]);
+  });
+});
+
+describe("keeping up with the text", () => {
+  /** What is drawn now, and what a fresh editor draws for the same document. */
+  const agrees = (o: ReturnType<typeof open>) => {
+    const fresh = open(o.editor.getJSON().content as JSONContent[]);
+    const all = (x: typeof o) => x.texts(".wikilink, .wikilink-hide");
+    expect(all(o)).toEqual(all(fresh));
+    return o.texts(".wikilink");
+  };
+
+  it("draws what an edit makes, changes, splits, and removes", () => {
+    const o = open([para("[[One]][[Two]] x"), para("[[Three]]"), end]);
+    const { editor } = o;
+    const edit = (from: number, to: number, text: string) =>
+      editor.view.dispatch(editor.state.tr.insertText(text, from, to));
+    edit(16, 16, "y [[New]]");
+    expect(agrees(o)).toEqual(["One", "Two", "New", "Three"]);
+    edit(3, 6, "1");
+    expect(agrees(o)).toEqual(["1", "Two", "New", "Three"]);
+    editor.view.dispatch(editor.state.tr.split(9));
+    expect(agrees(o)).toEqual(["1", "New", "Three"]);
+    edit(1, 3, "");
+    expect(agrees(o)).toEqual(["New", "Three"]);
+    const { doc, tr } = editor.state;
+    editor.view.dispatch(tr.replaceWith(0, doc.content.size, doc.content));
+    expect(agrees(o)).toEqual(["New", "Three"]);
+  });
+
+  it("shows one link's source and leaves the one right beside it drawn", () => {
+    const { texts, caret } = open([para("[[One]][[Two]]"), end]);
+    caret(4);
+    expect(texts(".wikilink-source")).toEqual(["[[One]]"]);
+    expect(texts(".wikilink-hide")).toEqual(["[[", "]]"]);
+    expect(texts(".wikilink")).toEqual(["[[One]]", "Two"]);
   });
 });
 

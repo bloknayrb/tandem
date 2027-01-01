@@ -23,7 +23,9 @@ import {
   type NoteMatch,
   noteName,
 } from "../../shared/wikilink.js";
+import { settlesWithin } from "../settles-within.js";
 import { pathBelow } from "./path-below.js";
+import { deviceOf, isSameFile } from "./same-file.js";
 import { screenedRealPathAsync } from "./screened-real-path.js";
 
 /** The folder Obsidian keeps its settings in, at the top of a folder of notes. */
@@ -63,19 +65,10 @@ export async function findByName(request: FindRequest): Promise<FoundNotes | Fin
   const search = new Search(wanted, limits, signal);
   running.add(dir);
   const done = search.run(dir, request.home ?? homedir()).finally(() => running.delete(dir));
-  let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<FoundNotes>((resolve) => {
-    timer = setTimeout(() => {
-      stop.abort();
-      search.cut = true;
-      resolve(search.answer());
-    }, limits.timeMs);
-  });
-  try {
-    return await Promise.race([done, late]);
-  } finally {
-    clearTimeout(timer);
-  }
+  if (await settlesWithin(done, limits.timeMs)) return done;
+  stop.abort();
+  search.cut = true;
+  return search.answer();
 }
 
 /** A target taken apart, ready to compare. */
@@ -121,11 +114,6 @@ function readTarget(target: string): Wanted | null {
 
 const opensHere = (name: string) => SUPPORTED_EXTENSIONS.has(path.extname(name).toLowerCase());
 
-/** The device by its low half: Windows can answer two calls with a short and a long serial. */
-const deviceOf = (s: BigIntStats) => BigInt.asUintN(32, s.dev);
-const sameFile = (a: BigIntStats, b: BigIntStats) =>
-  a.ino !== 0n && a.ino === b.ino && deviceOf(a) === deviceOf(b);
-
 const statOf = (p: string): Promise<BigIntStats | null> =>
   lstat(p, { bigint: true }).catch(() => null);
 
@@ -142,14 +130,15 @@ async function folderFor(dir: string, home: string): Promise<Folder | null> {
   const homeAndAbove: BigIntStats[] = [];
   for (let at = realHome; ; at = path.dirname(at)) {
     const s = await statOf(at);
-    if (s) homeAndAbove.push(s);
+    if (!s) return null;
+    homeAndAbove.push(s);
     if (path.dirname(at) === at) break;
   }
   const own = await statOf(dir);
   if (!own) return null;
   // By the folders themselves and not only their names, which can be written in other capitals.
   const holdsHome = (p: string, s: BigIntStats) =>
-    pathBelow(p, realHome) !== null || homeAndAbove.some((h) => sameFile(h, s));
+    pathBelow(p, realHome) !== null || (s.ino !== 0n && homeAndAbove.some((h) => isSameFile(h, s)));
   if (holdsHome(dir, own)) return { root: dir, topOnly: true };
   let ownIsMount = false;
   for (let at = dir, here = own; ; ) {
@@ -179,6 +168,8 @@ class Search {
   #folder: Folder = { root: "", topOnly: false };
   /** The document's own folder, from the one searched, folded. */
   #here: string[] = [];
+  /** The one folder the target can mean, folded, when it says where to count from. */
+  #only: string[] | null = null;
   #found: Found[] = [];
 
   constructor(
@@ -193,7 +184,12 @@ class Search {
     if (!real || !folder) return "no-folder";
     this.#folder = folder;
     this.#here = namesOf(path.relative(folder.root, real));
-    if (this.wanted.start === "." && this.wanted.up > this.#here.length) return "outside";
+    const { names, start, up } = this.wanted;
+    if (start === "." && up > this.#here.length) return "outside";
+    if (start) {
+      const base = start === "/" ? [] : this.#here.slice(0, this.#here.length - up);
+      this.#only = [...base, ...names.slice(0, -1)];
+    }
     await this.#list();
     return this.answer();
   }
@@ -230,7 +226,8 @@ class Search {
           const at = path.join(dir, entry.name);
           const kind = await kindOf(entry, at);
           if (kind === "file") this.#look(at);
-          else if (kind === "folder" && !topOnly && entry.name !== "node_modules") below.push(at);
+          if (kind !== "folder" || topOnly || entry.name === "node_modules") continue;
+          if (!this.#only || fold(entry.name) === this.#only[depth]) below.push(at);
         }
       }
       if (below.length > 0 && depth + 1 >= this.limits.depth) {
@@ -259,24 +256,18 @@ class Search {
 
   /** Whether a file in these folders is where the target says. */
   #fits(folders: string[]): boolean {
-    const { names, start, up } = this.wanted;
-    const wanted = names.slice(0, -1);
-    if (start === "") return endsWith(folders, wanted);
-    const from = start === "/" ? [] : this.#here.slice(0, this.#here.length - up);
-    return equal(folders, [...from, ...wanted]);
+    if (this.#only) return equal(folders, this.#only);
+    return endsWith(folders, this.wanted.names.slice(0, -1));
   }
 
   answer(): FoundNotes {
     const { root, topOnly } = this.#folder;
     // A file Tandem can't show counts only when there is no note to open.
-    const opening = this.#found.filter((f) => f.opens);
-    let found = opening.length > 0 ? opening : [...this.#found];
+    let found = prefer([...this.#found], (f) => f.opens);
     // Obsidian writes the whole path when the name alone could mean another note.
-    const exact = found.filter((f) => equal(f.names.slice(0, -1), this.wanted.names.slice(0, -1)));
-    if (exact.length > 0) found = exact;
+    found = prefer(found, (f) => equal(f.names.slice(0, -1), this.wanted.names.slice(0, -1)));
     // `Plan.md` is that file before it is Plan.md.md.
-    const named = found.filter((f) => f.names.at(-1) === this.wanted.names.at(-1));
-    if (named.length > 0) found = named;
+    found = prefer(found, (f) => f.names.at(-1) === this.wanted.names.at(-1));
     const near = (f: Found) => (startsWith(f.names, this.#here) ? 0 : 1);
     found.sort(
       (a, b) =>
@@ -306,8 +297,13 @@ async function kindOf(entry: Dirent, at: string): Promise<"file" | "folder" | nu
   return s.isFile() ? "file" : s.isDirectory() ? "folder" : null;
 }
 
+/** The ones that pass, or all of them when none does. */
+function prefer(list: Found[], passes: (f: Found) => boolean): Found[] {
+  const some = list.filter(passes);
+  return some.length > 0 ? some : list;
+}
+
 const namesOf = (relative: string) => relative.split(path.sep).filter(Boolean).map(fold);
 const equal = (a: string[], b: string[]) => a.length === b.length && a.every((n, i) => n === b[i]);
 const startsWith = (a: string[], b: string[]) => equal(a.slice(0, b.length), b);
-const endsWith = (a: string[], b: string[]) =>
-  b.length === 0 || (a.length >= b.length && equal(a.slice(-b.length), b));
+const endsWith = (a: string[], b: string[]) => b.length === 0 || equal(a.slice(-b.length), b);

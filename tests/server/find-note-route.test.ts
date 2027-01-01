@@ -8,16 +8,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { _setInstallRootForTests } from "../../src/server/documents/editable-tier.js";
 import { addDoc } from "../../src/server/documents/registry-testing.js";
 import { makeFindNoteHandler } from "../../src/server/mcp/routes/find-note.js";
-import { createOwnWindowPolicy } from "../../src/server/models/own-window.js";
 import { clearOpenDocs } from "../helpers/doc-service.js";
+import { npmServerPolicy } from "../helpers/own-window-policy.js";
 
 const OWN = "http://127.0.0.1:3479";
-const handler = makeFindNoteHandler(
-  createOwnWindowPolicy({
-    getBound: () => ({ address: "127.0.0.1", port: 3479 }),
-    desktop: false,
-  }),
-);
+const handler = makeFindNoteHandler(npmServerPolicy({ address: "127.0.0.1", port: 3479 }));
 
 interface From {
   origin?: string | undefined;

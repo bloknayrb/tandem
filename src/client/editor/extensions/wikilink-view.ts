@@ -5,9 +5,10 @@ import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import type { WikilinkSpan } from "../../../shared/wikilink";
 import { readSelectionNow } from "../read-selection-now";
 import { annotationPluginKey } from "./annotation";
+import { updateChangedBlocks } from "./changed-blocks";
 import { findReplaceKey } from "./find-replace";
 import { pmdViewKey } from "./pmd-view";
-import { isMarkdown, showsWikilinks, wikilinks } from "./wikilink-items";
+import { isMarkdown, wikilinkAt, wikilinks } from "./wikilink-items";
 
 /**
  * Draws a Markdown document's `[[links]]` as links.
@@ -26,61 +27,14 @@ export interface WikilinkViewOptions {
   openHref: (href: string) => void;
 }
 
-const wikilinkViewKey = new PluginKey("wikilinkView");
+const wikilinkViewKey = new PluginKey<DecorationSet | null>("wikilinkView");
 
-/** What a build reads, compared to tell whether the last one still stands. */
-function inputsOf(state: EditorState, editable: boolean) {
-  const reveal = pmdViewKey.getState(state)?.reveal ?? state.selection;
-  // A document that can't be edited has no use for the source.
-  const inside = editable
-    ? wikilinks(state.doc).find((l) => reveal.from >= l.from && reveal.to <= l.to)
-    : undefined;
-  const fr = findReplaceKey.getState(state);
-  const ann = annotationPluginKey.getState(state);
-  return {
-    doc: state.doc,
-    inside,
-    match: fr?.matches[fr.activeIndex],
-    comments: ann instanceof DecorationSet ? ann : undefined,
-  };
-}
-type Inputs = ReturnType<typeof inputsOf>;
-
-/** Whether the match in hand, or the comment that is open, would be out of sight in `l`. */
-function holdsSpot(l: WikilinkSpan, { match, comments }: Inputs): boolean {
-  const unseen = (from: number, to: number) =>
-    from < l.to && to > l.from && (to <= l.shownFrom || from >= l.shownTo);
-  if (match && match.from < l.to && match.to > l.from) {
-    if (match.from < l.shownFrom || match.to > l.shownTo) return true;
-  }
-  return !!comments?.find(l.from, l.to).some((d) => {
-    // Not in its types: `attrs` is what `Decoration.inline` was given.
-    const { attrs } = (d as unknown as { type: { attrs?: Record<string, string> } }).type;
-    return !!attrs?.class?.includes("tandem-annotation-active") && unseen(d.from, d.to);
-  });
-}
-
-function build(inputs: Inputs): DecorationSet {
-  const out: Decoration[] = [];
-  for (const l of wikilinks(inputs.doc)) {
-    const source = l === inputs.inside || holdsSpot(l, inputs);
-    if (source) {
-      out.push(
-        Decoration.inline(l.from, l.to, {
-          class: "wikilink wikilink-source",
-          title: l.target,
-          "data-wikilink": l.target,
-        }),
-      );
-      continue;
-    }
-    for (const [from, to] of [
-      [l.from, l.shownFrom],
-      [l.shownTo, l.to],
-    ]) {
-      out.push(Decoration.inline(from, to, { class: "wikilink-hide", "aria-hidden": "true" }));
-    }
-    out.push(
+/** Every link from `from` to `to`, drawn. */
+function collect(doc: PmNode, from: number, to: number): Decoration[] {
+  return wikilinks(doc)
+    .filter((l) => l.from >= from && l.to <= to)
+    .flatMap((l) => [
+      Decoration.inline(l.from, l.shownFrom, HIDDEN),
       Decoration.inline(l.shownFrom, l.shownTo, {
         class: "wikilink",
         role: "link",
@@ -88,12 +42,48 @@ function build(inputs: Inputs): DecorationSet {
         "data-wikilink": l.target,
         "data-testid": "wikilink",
       }),
-    );
+      Decoration.inline(l.shownTo, l.to, HIDDEN),
+    ]);
+}
+const HIDDEN = { class: "wikilink-hide", "aria-hidden": "true" };
+
+/** The links that show their source instead: the one the caret is in, and any that would hide what the user was sent to. */
+function shownAsSource(state: EditorState, editable: boolean): WikilinkSpan[] {
+  const spots: { from: number; to: number }[] = [];
+  const fr = findReplaceKey.getState(state);
+  const match = fr?.matches[fr.activeIndex];
+  if (match) spots.push(match);
+  const comments = annotationPluginKey.getState(state);
+  if (comments instanceof DecorationSet) {
+    spots.push(...comments.find(undefined, undefined, (spec) => spec.active));
   }
-  return out.length > 0 ? DecorationSet.create(inputs.doc, out) : DecorationSet.empty;
+  const hides = (l: WikilinkSpan, { from, to }: { from: number; to: number }) =>
+    from < l.to && to > l.from && (to <= l.shownFrom || from >= l.shownTo);
+  const reveal = pmdViewKey.getState(state)?.reveal ?? state.selection;
+  // A document that can't be edited has no use for the source.
+  const inside = editable ? wikilinkAt(state.doc, reveal) : undefined;
+  if (spots.length === 0) return inside ? [inside] : [];
+  return wikilinks(state.doc).filter((l) => l === inside || spots.some((s) => hides(l, s)));
 }
 
-/** A press on a link, kept until its click: by then the press has moved the caret, and drawn the link anew. */
+/** `drawn` with these links as their source. */
+function withSource(doc: PmNode, drawn: DecorationSet, links: WikilinkSpan[]): DecorationSet {
+  let set = drawn;
+  for (const l of links) {
+    // `find` also gives the edges of a link right beside it.
+    const own = set.find(l.from, l.to).filter((d) => d.from >= l.from && d.to <= l.to);
+    set = set.remove(own).add(doc, [
+      Decoration.inline(l.from, l.to, {
+        class: "wikilink wikilink-source",
+        title: l.target,
+        "data-wikilink": l.target,
+      }),
+    ]);
+  }
+  return set;
+}
+
+/** A press on a link, kept until its click: by then the press has moved the caret. */
 interface Press {
   target: string;
   /** It showed as a link, not as its source. */
@@ -143,9 +133,7 @@ export const WikilinkViewExtension = Extension.create<WikilinkViewOptions>({
       // As in Obsidian. An ordinary link had no keys at all.
       "Alt-Enter": ({ editor }) => {
         const { selection, doc } = editor.state;
-        const link = isMarkdown(this.options.getFormat())
-          ? wikilinks(doc).find((l) => selection.from >= l.from && selection.to <= l.to)
-          : undefined;
+        const link = isMarkdown(this.options.getFormat()) ? wikilinkAt(doc, selection) : undefined;
         if (link) {
           this.options.onFollow(link.target);
           return true;
@@ -160,19 +148,32 @@ export const WikilinkViewExtension = Extension.create<WikilinkViewOptions>({
 
   addProseMirrorPlugins() {
     const { editor, options } = this;
-    let last: { inputs: Inputs; set: DecorationSet } | null = null;
+    const active = () => isMarkdown(options.getFormat());
+    const build = (doc: PmNode) => DecorationSet.create(doc, collect(doc, 0, doc.content.size));
+    let last: { drawn: DecorationSet; links: WikilinkSpan[]; set: DecorationSet } | null = null;
     return [
-      new Plugin({
+      // The links as drawn; which of them show their source is settled at each paint.
+      new Plugin<DecorationSet | null>({
         key: wikilinkViewKey,
+        drawsSource: (state: EditorState) => active() && wikilinks(state.doc).length > 0,
+        state: {
+          init: (_config, state) => (active() ? build(state.doc) : null),
+          apply: (tr, old) => {
+            if (!active()) return null;
+            if (!old) return build(tr.doc);
+            return tr.docChanged ? updateChangedBlocks(tr, old, collect) : old;
+          },
+        },
         props: {
           decorations(state) {
-            if (!showsWikilinks(options.getFormat(), state)) return null;
-            const inputs = inputsOf(state, editor.isEditable);
-            const old = last?.inputs;
-            if (last && old && Object.entries(inputs).every(([k, v]) => old[k as "doc"] === v)) {
-              return last.set;
-            }
-            last = { inputs, set: build(inputs) };
+            const drawn = wikilinkViewKey.getState(state);
+            if (!drawn || !active()) return null;
+            const links = shownAsSource(state, editor.isEditable);
+            const same =
+              last?.drawn === drawn &&
+              last.links.length === links.length &&
+              links.every((l, i) => l === last?.links[i]);
+            if (!last || !same) last = { drawn, links, set: withSource(state.doc, drawn, links) };
             return last.set;
           },
           handleDOMEvents: {

@@ -1,8 +1,7 @@
 import type { Node as PmNode } from "@tiptap/pm/model";
-import type { EditorState } from "@tiptap/pm/state";
 import { RAW_MARKDOWN_MARK } from "../../../shared/constants";
-import { scanMath } from "../../../shared/math/scan";
 import { scanWikilinks, type WikilinkSpan } from "../../../shared/wikilink";
+import { inlineItems } from "./math-items";
 
 /** Where a Markdown document's `[[links]]` are (`wikilink-view.ts` draws them). */
 
@@ -27,7 +26,7 @@ function blockLinks(block: PmNode): readonly WikilinkSpan[] {
   });
   let links = text.includes("[[") ? scanWikilinks(text) : NONE;
   if (links.length > 0) {
-    const formulas = text.includes("$") ? scanMath(text) : [];
+    const formulas = inlineItems(block);
     links = links.filter(
       (l) =>
         runs.every((r) => r.plain || r.to <= l.from || r.from >= l.to) &&
@@ -68,7 +67,6 @@ export function wikilinks(doc: PmNode): readonly WikilinkSpan[] {
   return links;
 }
 
-/** Are links drawn here? `pmd-view.ts` holds its reveal during a press only where something is. */
-export function showsWikilinks(format: string | undefined, state: EditorState): boolean {
-  return isMarkdown(format) && wikilinks(state.doc).length > 0;
-}
+/** The link that holds all of `range`, its brackets included. */
+export const wikilinkAt = (doc: PmNode, range: { from: number; to: number }) =>
+  wikilinks(doc).find((l) => range.from >= l.from && range.to <= l.to);

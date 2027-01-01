@@ -263,6 +263,7 @@ export const MathViewExtension = Extension.create<MathViewOptions>({
     return [
       new Plugin({
         key: mathViewKey,
+        drawsSource: (state: EditorState) => active() && mathItems(state.doc).length > 0,
         view: (v) => {
           load(v);
           return {

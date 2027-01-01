@@ -20,12 +20,10 @@ import type { ImageLookup } from "../../utils/pmd-assets";
 import { annotationPluginKey } from "./annotation";
 import { findReplaceKey } from "./find-replace";
 import { headingCollapseKey } from "./heading-collapse";
-import { showsMath } from "./math-items";
 import { type Breaks, findBreaks, markerOf, tableOuters } from "./pmd-breaks";
 import { decorateTable, type FormatBudget, laterBuild, MAX_FORMAT_WORK } from "./pmd-table";
 import { imageDecoration, token, widget } from "./pmd-widgets";
 import { pressHold } from "./press-hold";
-import { showsWikilinks } from "./wikilink-items";
 
 /**
  * Draw a `.pmd` body's PMD constructs over their source (the pmd-render plan).
@@ -624,6 +622,11 @@ function heldReveal(tr: Transaction, prev: Reveal, size: number): Reveal {
   return to < from ? { from, to: from } : { from, to };
 }
 
+/** In a plugin's spec: whether it draws over source here, so the reveal has to hold during a press. */
+export interface DrawsSource {
+  drawsSource?: (state: EditorState) => boolean;
+}
+
 export const PmdViewExtension = Extension.create<PmdViewOptions>({
   name: "pmdView",
 
@@ -633,10 +636,9 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
 
   addProseMirrorPlugins() {
     const isPmd = () => this.options.getFormat() === "pmd";
-    const holds = ({ state }: EditorView) => {
-      const format = this.options.getFormat();
-      return isPmd() || showsMath(format, state) || showsWikilinks(format, state);
-    };
+    // Any plugin that draws over source by this reveal says so in its spec.
+    const holds = ({ state }: EditorView) =>
+      isPmd() || state.plugins.some((p) => (p.spec as DrawsSource).drawsSource?.(state));
     let last: {
       doc: PmNode;
       data: PmdViewData;

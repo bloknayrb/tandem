@@ -540,6 +540,7 @@ const followNote = (target: string) => onFollowNote?.(provider.configuration.nam
 // dropped. The allowlist (`isSafeExternalHref`) is the single trust gate — both
 // callers funnel through here so neither can drift. No-ops on empty/fragment.
 async function openHref(href: string) {
+  if (href.startsWith("#")) goToPmdBlock(href);
   if (!href || href.startsWith("#")) return;
 
   if (isSafeExternalHref(href)) {
@@ -609,9 +610,14 @@ function handleEditorAuxClick(e: MouseEvent) {
 // hidden source text, so the browser's own fragment scroll finds nothing; the
 // view layer marks the block with `data-pmd-id` instead.
 function followPmdFragment(e: MouseEvent): boolean {
-  if (format !== "pmd" || !editorRoot || !(e.target instanceof Element)) return false;
-  const href = e.target.closest("a[href]")?.getAttribute("href");
-  if (!href?.startsWith("#") || href.length < 2) return false;
+  const href = e.target instanceof Element && e.target.closest("a[href]")?.getAttribute("href");
+  if (!href || !goToPmdBlock(href)) return false;
+  e.preventDefault();
+  return true;
+}
+
+function goToPmdBlock(href: string): boolean {
+  if (format !== "pmd" || !editorRoot || !href.startsWith("#") || href.length < 2) return false;
   let frag: string;
   try {
     frag = decodeURIComponent(href.slice(1));
@@ -620,7 +626,6 @@ function followPmdFragment(e: MouseEvent): boolean {
   }
   const target = editorRoot.querySelector(`[data-pmd-id="${CSS.escape(frag)}"]`);
   if (!target) return false;
-  e.preventDefault();
   // Tandem's own Reduce motion setting, or the OS one (as SidePanel does).
   const reduce =
     settingsState.settings.reduceMotion ||

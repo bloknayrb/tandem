@@ -245,6 +245,20 @@ describe("what a name means", () => {
 });
 
 describe("limits", () => {
+  it("looks in one folder only for a link that says which", async () => {
+    await put("v/Me.md", "v/N.md", "v/a/N.md", "v/b/c/N.md", "v/b/x/y/N.md");
+    const limits = { depth: 2 };
+    for (const [target, note] of [
+      ["./N", "N.md"],
+      ["./A/N", "a/N.md"],
+    ]) {
+      const r = await found("v/Me.md", target, {
+        limits: target === "./N" ? { depth: 1 } : limits,
+      });
+      expect(r).toMatchObject({ cut: false, matches: [{ shown: note }] });
+    }
+  });
+
   it("says so when it stops early, or has more than it lists", async () => {
     await put("v/Me.md", "v/a/N.md", "v/b/c/N.md", "v/b/c/d/N.md");
     expect(await found("v/Me.md", "N", { limits: { entries: 4 } })).toMatchObject({ cut: true });
