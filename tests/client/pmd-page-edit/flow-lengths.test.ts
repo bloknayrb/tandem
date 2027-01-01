@@ -168,4 +168,36 @@ describe("a measured block's flow rules", () => {
       `.${PE_ON} .${columnClass("pmd-pe-x3")}{--pmd-pe-left:96px;width:625px}`,
     );
   });
+
+  it("give a typed block after it the face of its main run and its pitch (Windows fault 2)", async () => {
+    const { pageSheetText, textClass, PE_ON } = await import(
+      "../../../src/client/editor/pmd-page-edit/page-sheet"
+    );
+    const run = (size: number) => ({ face: 0, size, colour: "000000", features: [], lang: null });
+    const text = pageSheetText([
+      {
+        prefix: "pmd-pe-x4",
+        runs: [run(18), run(12)],
+        families: [`pmd-${"a".repeat(59)}`, `pmd-${"b".repeat(59)}`],
+        main: 1,
+        gaps: new Map(),
+        margins: new Map(),
+        flow: { left: 96, width: 625, indent: 0, lineHeight: 20, lift: 0 },
+      },
+    ]);
+    const cls = `.${PE_ON} .${textClass("pmd-pe-x4")}`;
+    expect(text).toContain(`${cls}{font-family:"pmd-${"b".repeat(59)}";font-size:16px;`);
+    expect(text).toContain(`${cls}{line-height:20px !important}`);
+  });
+
+  it("take a block's main run as the one with most characters", async () => {
+    const { mainRun } = await import("../../../src/client/editor/pmd-page-edit/page-sheet");
+    const w = (from: number, to: number, run: number) => ({ from, to, run });
+    // A short bold lead-in, then the plain rest: the plain run, not the first.
+    expect(
+      mainRun({ lines: [{ words: [w(0, 4, 0), w(5, 12, 1)] }, { words: [w(13, 20, 1)] }] }),
+    ).toBe(1);
+    expect(mainRun({ lines: [{ words: [w(0, 3, 0), w(4, 7, 1)] }] })).toBe(0);
+    expect(mainRun({ lines: [] })).toBe(0);
+  });
 });

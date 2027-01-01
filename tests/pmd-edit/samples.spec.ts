@@ -72,6 +72,13 @@ function typedPlace(marker: string) {
     const rs = textRects(kids[i]);
     if (rs.length > 0) prevBottom = Math.max(...rs.map((x) => x.bottom));
   }
+  // How far its text boxes stand past its line boxes: at the page's pitch
+  // (`-t`, a paragraph made by Enter) a face's box can be taller than the
+  // line, as on the page itself, so its text meets the line above by that.
+  const lineHeight = Number.parseFloat(getComputedStyle(kids[at]).lineHeight);
+  const overhang = Number.isFinite(lineHeight)
+    ? Math.max(0, Math.max(...own.map((x) => x.height)) - lineHeight)
+    : 0;
   const paired = kids.filter(
     (k) =>
       k.querySelector(":scope > .pmd-pe-brk") &&
@@ -84,6 +91,7 @@ function typedPlace(marker: string) {
     right: Math.max(...own.map((x) => x.right)) - box.left,
     top: Math.min(...own.map((x) => x.top)),
     prevBottom,
+    overhang,
     bodyLeft,
     width: box.width,
     classes: kids[at].className,
@@ -97,7 +105,8 @@ async function expectInPlace(page: import("@playwright/test").Page, marker: stri
   const where = JSON.stringify(p);
   expect(p!.left, where).toBeGreaterThanOrEqual(p!.bodyLeft - 2);
   expect(p!.right, where).toBeLessThanOrEqual(p!.width - p!.bodyLeft + 2);
-  expect(p!.top, where).toBeGreaterThanOrEqual(p!.prevBottom - 2);
+  // No nearer than the page's own lines come to each other.
+  expect(p!.top, where).toBeGreaterThanOrEqual(p!.prevBottom - Math.max(2, p!.overhang + 0.5));
   return p!;
 }
 
@@ -175,6 +184,54 @@ if (LEG === "msedge") {
         await settle(page, 30_000);
         await placed();
       });
+
+    test("samples: undo of Enter keeps the joined paragraph in place, and Enter's paragraph in the page's face", async ({
+      page,
+    }) => {
+      // Windows faults 1 and 2 (2027-01-01): the undo, a y-sync replace, left
+      // the joined paragraph free (it went up onto the table above it), and
+      // the new paragraph showed in Tandem's own font.
+      test.setTimeout(90_000);
+      const copy = path.join(dir, "report.pmd");
+      fs.copyFileSync(path.join(FIXTURES, "pmd/report.pmd"), copy);
+      await openSample(mcp, copy);
+      await page.goto("/");
+      await enterMode(page);
+      await settle(page, 30_000);
+      const holding = (marker: string) =>
+        page.evaluate((marker) => {
+          const el = [...(document.querySelector(".pmd-pe-on")?.children ?? [])].find((e) =>
+            (e.textContent ?? "").includes(marker),
+          );
+          if (!el) return null;
+          return {
+            top: el.getBoundingClientRect().top,
+            classes: el.className,
+            face: getComputedStyle(el).fontFamily,
+          };
+        }, marker);
+      await page.locator(DRAWN_P).first().click();
+      await page.keyboard.press("End");
+      await page.keyboard.type(" zqx");
+      await page.keyboard.press("End");
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("nqv");
+      const made = await holding("nqv");
+      expect(made?.classes).toContain("pmd-pe-free");
+      expect(made?.face, JSON.stringify(made)).toMatch(/^"?pmd-/);
+      await settle(page, 30_000);
+      const laid = await holding("zqx");
+      expect(laid).not.toBeNull();
+      // One undo step takes out " zqx", Enter and "nqv" together.
+      await page.keyboard.press("Control+z");
+      await expect.poll(async () => (await holding("nqv")) === null).toBe(true);
+      const undone = await holding("Revenue grew");
+      expect(undone?.classes, JSON.stringify(undone)).toContain("pmd-pe-flow");
+      expect(
+        Math.abs((undone?.top ?? 0) - (laid?.top ?? 0)),
+        JSON.stringify({ laid, undone }),
+      ).toBeLessThanOrEqual(8);
+    });
 
     test("samples: a typed caption stays centred, and a first-column paragraph in its column", async ({
       page,

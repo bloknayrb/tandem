@@ -72,6 +72,7 @@ const SAMPLE_TESTS = [
     "samples: a typed caption stays centred, and a first-column paragraph in its column",
     "samples: a click on a list opens the Text view with the caret in that list",
     "samples: a paragraph turned into a list opens the Text view with the caret in it",
+    "samples: undo of Enter keeps the joined paragraph in place, and Enter's paragraph in the page's face",
   );
 
 /** What each leg must run, by test title. */

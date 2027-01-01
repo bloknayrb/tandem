@@ -7,10 +7,27 @@ import { StepMap } from "@tiptap/pm/transform";
  * or Claude edit, an undo) replaces the whole document in one step, so its
  * mapping marks every position deleted; matching blocks keeps the blocks it
  * did not change. Blocks are matched as an unchanged run at each end, then in
- * order by equal content in between; changed blocks left over pair in
- * order when each side has as many. Any other block maps to null.
+ * order by equal content in between; a changed block whose first character
+ * comes before the one changed range then keeps its place; changed blocks left
+ * over pair in order when each side has as many. Any other block maps to null.
  */
 export function blockRemap(before: PmNode, after: PmNode): (pos: number) => number | null {
+  return remapBlocks(before, after).map;
+}
+
+/** `blockRemap`, with the change's own map and the old starts it placed (`byDiff`). */
+export interface BlockRemap {
+  map: (pos: number) => number | null;
+  /**
+   * The document's one changed range as a step, when the two differ: what
+   * a block placed by it (`byDiff`) maps its run positions through.
+   */
+  step: StepMap | null;
+  /** The old starts placed by where their content lies against `step`, not by equal content. */
+  byDiff: ReadonlySet<number>;
+}
+
+export function remapBlocks(before: PmNode, after: PmNode): BlockRemap {
   const a = starts(before);
   const b = starts(after);
   const to = new Map<number, number>();
@@ -39,13 +56,86 @@ export function blockRemap(before: PmNode, after: PmNode): (pos: number) => numb
       }
     }
   }
+  // A changed block whose first character comes before the document's one
+  // changed range is the same block (Windows fault 1, 2027-01-01): undo of
+  // Enter (with the text typed just before it, one undo step) turns two
+  // changed blocks into one, and the first keeps its start. When a change
+  // deletes a block and edits the next, and the two begin alike, the next
+  // takes the first's place: where its text now starts in the browser's
+  // flow, until the next layout (plan rev 4). No "after" twin: a block after
+  // the range whose content is unchanged is unchanged, since `findDiffEnd`
+  // stops at a node whose markup differs, so the matches above placed it.
+  const step = changeStep(before, after);
+  const taken = new Set(to.values());
+  const byDiff = step
+    ? placeByDiff(
+        a.slice(head, a.length - tail),
+        b,
+        b.slice(head, b.length - tail),
+        step,
+        to,
+        taken,
+      )
+    : new Set<number>();
   // As many changed blocks on each side: each changed in place (an edit of
   // a paragraph), so each is the one at its place, as a step map would say.
   const gone = a.slice(head, a.length - tail).filter((x) => !to.has(x.pos));
-  const taken = new Set(to.values());
   const added = b.slice(head, b.length - tail).filter((x) => !taken.has(x.pos));
   if (gone.length === added.length) gone.forEach((x, i) => to.set(x.pos, added[i].pos));
-  return (pos) => to.get(pos) ?? null;
+  return { map: (pos) => to.get(pos) ?? null, step, byDiff };
+}
+
+/**
+ * The changed blocks of `gone` kept in place by `startsBefore`, added to
+ * `to` and `taken`; their starts. Only when the changed blocks differ in
+ * number: with as many on each side the in-place pairing is right, and
+ * keeps each block's runs moving by its start (plan rev 4, review round 3).
+ */
+function placeByDiff(
+  gone: readonly { pos: number }[],
+  all: readonly { pos: number }[],
+  added: readonly { pos: number }[],
+  step: StepMap,
+  to: Map<number, number>,
+  taken: Set<number>,
+): Set<number> {
+  const byDiff = new Set<number>();
+  const unmatchedA = gone.filter((x) => !to.has(x.pos)).length;
+  const unmatchedB = added.filter((x) => !taken.has(x.pos)).length;
+  if (unmatchedA === unmatchedB) return byDiff;
+  const at = new Set(all.map((x) => x.pos));
+  for (const x of gone) {
+    if (to.has(x.pos) || taken.has(x.pos) || !at.has(x.pos) || !startsBefore(x.pos, step)) continue;
+    to.set(x.pos, x.pos);
+    taken.add(x.pos);
+    byDiff.add(x.pos);
+  }
+  return byDiff;
+}
+
+/** The range where `before` and `after` differ, as one step; null when they are equal. */
+function changeStep(before: PmNode, after: PmNode): StepMap | null {
+  const start = before.content.findDiffStart(after.content);
+  if (start === null) return null;
+  const end = before.content.findDiffEnd(after.content);
+  if (!end) return null;
+  let { a: endA, b: endB } = end;
+  // Repeated text at the edges can put the end before the start: as ProseMirror's own reading of a DOM change.
+  const overlap = start - Math.min(endA, endB);
+  if (overlap > 0) {
+    endA += overlap;
+    endB += overlap;
+  }
+  return new StepMap([start, endA - start, endB - start]);
+}
+
+/** Whether the first character of the block at `pos` comes before `step`'s change. */
+function startsBefore(pos: number, step: StepMap): boolean {
+  let out = false;
+  step.forEach((start) => {
+    out = pos + 1 < start;
+  });
+  return out;
 }
 
 function starts(doc: PmNode): { node: PmNode; pos: number }[] {

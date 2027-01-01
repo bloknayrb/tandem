@@ -24,7 +24,7 @@ import {
   PE_FLOW,
   PE_FREE,
 } from "./decoration-specs.js";
-import { columnClass, flowClass } from "./page-sheet.js";
+import { columnClass, flowClass, kindOf, textClass } from "./page-sheet.js";
 import type { Spacers } from "./spacers.js";
 
 export { PE_FLOW };
@@ -275,11 +275,13 @@ export function layoutSpecs(
   // The drawn block before, whose column a new textblock takes (R18): kept
   // whether or not `only` wants a block, so a rebuilt one finds the same.
   let column: string | null = null;
+  let columnKind: string | null = null;
   doc.forEach((node, pos) => {
     const b = pairedAt.get(pos);
     // Paired wins: a stale flowing or collapsed start on a paired block adds nothing.
     if (b) {
       column = b.prefix;
+      columnKind = kindOf(node);
       if (wantedAt(only, pos)) out.push(...blockSpecs(b.model, b.prefix, b.pos));
       return;
     }
@@ -291,14 +293,17 @@ export function layoutSpecs(
     if (hidden.has(pos)) return;
     const prefixes = flowsAt.get(pos) ?? [];
     const lead = leadOf(applied, prefixes);
-    if (lead !== null) column = lead;
+    if (lead !== null) {
+      column = lead;
+      columnKind = kindOf(node);
+    }
     if (!wantedAt(only, pos)) return;
     const flow = prefixes.flatMap((prefix) =>
       flowingSpecs(applied, prefix, pos, node, runs, prefix === lead),
     );
     out.push(...flow);
     // Anything else is free, so the caret can go there.
-    if (flow.length === 0) out.push(freeSpec(node, pos, column));
+    if (flow.length === 0) out.push(freeSpec(node, pos, column, columnKind === kindOf(node)));
   });
   return out;
 }
@@ -326,9 +331,23 @@ function wantedAt(only: ReadonlySet<number> | undefined, pos: number): boolean {
   return !only || only.has(pos);
 }
 
-/** A free block; a textblock also takes the column of the drawn block before it (R18). */
-function freeSpec(node: PmNode, pos: number, column: string | null): DecorationSpec {
-  const classes = column !== null && node.isTextblock ? [PE_FREE, columnClass(column)] : [PE_FREE];
+/**
+ * A free block; a textblock also takes the column of the drawn block before
+ * it (R18), and one with text of the same kind (a paragraph after a
+ * paragraph, not after a heading) that block's face and pitch (`textClass`).
+ */
+function freeSpec(
+  node: PmNode,
+  pos: number,
+  column: string | null,
+  sameKind: boolean,
+): DecorationSpec {
+  const classes =
+    column === null || !node.isTextblock
+      ? [PE_FREE]
+      : node.content.size > 0 && sameKind
+        ? [PE_FREE, columnClass(column), textClass(column)]
+        : [PE_FREE, columnClass(column)];
   return { type: "node", from: pos, to: pos + node.nodeSize, classes, kind: "block" };
 }
 

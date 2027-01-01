@@ -23,6 +23,7 @@ import {
   markCss,
   runColourCss,
   runCss,
+  textPitchCss,
   zeroCss,
 } from "../../../shared/pmd/page-css.js";
 import type { ModelRun } from "../../../shared/pmd/page-model.js";
@@ -79,6 +80,29 @@ export interface BlockLengths {
   margins: ReadonlyMap<string, number>;
   /** Where it goes once it flows (`-f`), and a new block after it (`-c`). */
   flow?: FlowLengths;
+  /** Its main run (`mainRun`): the face a typed block after it takes (`-t`). 0 when unset. */
+  main?: number;
+}
+
+/**
+ * The run holding most of a block's characters, by its words; the first on
+ * a tie. A block typed after it shows in that run's face until the next
+ * layout: the most common one, so seldom a bold or italic face.
+ */
+export function mainRun(model: {
+  lines: readonly { words: readonly { from: number; to: number; run: number }[] }[];
+}): number {
+  const count = new Map<number, number>();
+  for (const l of model.lines)
+    for (const w of l.words) count.set(w.run, (count.get(w.run) ?? 0) + w.to - w.from);
+  let best = 0;
+  let most = -1;
+  for (const [run, n] of [...count].sort((a, z) => a[0] - z[0]))
+    if (n > most) {
+      best = run;
+      most = n;
+    }
+  return best;
 }
 
 /** A flowing block's class (`flowCss`): on the block that gives it its spacer. */
@@ -89,6 +113,25 @@ export function flowClass(prefix: string): string {
 /** The column class a free textblock takes from the drawn block before it (`columnCss`). */
 export function columnClass(prefix: string): string {
   return `${prefix}-c`;
+}
+
+/**
+ * The face and line pitch a free textblock with text takes from the drawn
+ * block before it (Windows fault 2, 2027-01-01): a paragraph made by Enter
+ * shows in the page's face, not the editor's, until the next layout. Never
+ * on an empty one, whose height at apply must stay the editor's.
+ */
+export function textClass(prefix: string): string {
+  return `${prefix}-t`;
+}
+
+/**
+ * A block's kind for `textClass`: its node type, and a heading's level. A
+ * free block takes the face only from a drawn block of its own kind, and
+ * `blockKeys` keys it by that, so it is built again when the kind changes.
+ */
+export function kindOf(node: { type: { name: string }; attrs: Record<string, unknown> }): string {
+  return `${node.type.name}:${node.attrs.level ?? ""}`;
 }
 
 /** The class on the editor's root in the mode (`plugin.ts` sets it), scoping every rule. */
@@ -107,6 +150,13 @@ export function pageSheetText(blocks: readonly BlockLengths[]): string {
     if (b.flow) {
       out.push(cssRule("flow", flowClass(b.prefix), flowCss(b.flow), PE_ON));
       out.push(cssRule("flow", columnClass(b.prefix), columnCss(b.flow), PE_ON));
+      const main = b.main ?? 0;
+      if (main < b.runs.length) {
+        out.push(
+          cssRule("run", textClass(b.prefix), runCss(b.runs[main], b.families[main]), PE_ON),
+        );
+        out.push(cssRule("flow", textClass(b.prefix), textPitchCss(b.flow), PE_ON));
+      }
     }
   }
   return out.join("\n");

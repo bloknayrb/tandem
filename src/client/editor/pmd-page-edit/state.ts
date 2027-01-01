@@ -10,7 +10,7 @@ import { Mapping } from "@tiptap/pm/transform";
 import { type Decoration, DecorationSet } from "@tiptap/pm/view";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { assignIds, type BlockIds, idsOf, ordinalOf } from "./block-ids.js";
-import { blockRemap, syncStepMap } from "./block-remap.js";
+import { type BlockRemap, remapBlocks, syncStepMap } from "./block-remap.js";
 import { blockKeys, ChangeLog, changedStarts, touchedRanges } from "./changed-blocks.js";
 import { type DecorationSpec, PE_BREAK } from "./decoration-specs.js";
 import {
@@ -210,7 +210,8 @@ function nextRuns(
   layout: PageEditApply,
   flowing: ReadonlyMap<string, number | null>,
   placed: ReadonlySet<string>,
-  synced: boolean,
+  /** A y-sync change's block matching (`remapBlocks`); null for a plain one. */
+  synced: BlockRemap | null,
 ): Map<string, RunSpec[]> {
   const out = new Map<string, RunSpec[]>();
   for (const [prefix, pos] of flowing) {
@@ -224,15 +225,27 @@ function nextRuns(
       if (!model || !node) continue;
       prev = modelRuns(model, prefix, was);
     }
-    // A y-sync replace maps every position deleted: the block moved whole.
-    out.set(
-      prefix,
-      synced
-        ? mapRuns(prev, (p) => p + pos - was)
-        : mapRuns(prev, (p, assoc) => tr.mapping.map(p, assoc)),
-    );
+    out.set(prefix, mapRuns(prev, runMover(tr, synced, was, pos)));
   }
   return out;
+}
+
+/**
+ * How a flowing block's run positions move through `tr`. A y-sync replace
+ * maps every position deleted: a block matched by content moved whole, and
+ * one placed by the change's own range (undo of Enter joins two) maps
+ * through that range, so the runs after the join come back by what was
+ * taken out (Windows fault 1, plan rev 3 R2).
+ */
+function runMover(
+  tr: Transaction,
+  synced: BlockRemap | null,
+  was: number,
+  pos: number,
+): (p: number, assoc: number) => number {
+  if (!synced) return (p, assoc) => tr.mapping.map(p, assoc);
+  const step = synced.byDiff.has(was) ? synced.step : null;
+  return step ? (p, assoc) => step.map(p, assoc) : (p) => p + pos - was;
 }
 
 export function applyTr(
@@ -258,7 +271,7 @@ export function applyTr(
   const middle =
     fast && !synced && !mapped && !meta && !old.mapped ? samePairing(tr, old.layout.applied) : null;
   if (middle) return carried(tr, old, old.layout, middle, spacers);
-  const { move, moveBlock } = movers(tr, synced);
+  const { move, moveBlock, remap } = movers(tr, synced);
   const paired = pairedBlocks(tr.doc, old.layout.applied);
   // A block that pairs is where it pairs now (Enter at its start moves it
   // past the new empty block, which a mapped start would stay on).
@@ -267,7 +280,7 @@ export function applyTr(
     [...old.flowing].map(([p, pos]) => [p, again.get(p) ?? moveBlock(pos) ?? null]),
   );
   const collapsed = old.collapsed.map(move);
-  const runs = nextRuns(tr, old, old.layout, flowing, placedOf(paired), synced);
+  const runs = nextRuns(tr, old, old.layout, flowing, placedOf(paired), remap);
   // A y-sync replace maps every decoration deleted: it is mapped as the
   // change of the blocks between the unchanged ones at each end instead.
   const through = synced ? new Mapping([syncStepMap(tr.before, tr.doc)]) : tr.mapping;
@@ -384,7 +397,7 @@ function carried(
   const collapsed = old.collapsed.map((pos) => across(m, pos, move));
   const placed = placedOf(before);
   if (paired !== before) placedMemo.set(paired, placed);
-  const runs = nextRuns(tr, old, layout, flowing, placed, false);
+  const runs = nextRuns(tr, old, layout, flowing, placed, null);
   const starts = middleStarts(m, tr.doc);
   if (flowed) {
     // Asked only of the few blocks after the middle, up to the next drawn one.
@@ -728,13 +741,14 @@ function isSpacer(d: Decoration): boolean {
 
 /** How a block start (and any other kept start) moves through `tr`. */
 function movers(tr: Transaction, synced: boolean) {
-  const remap = synced ? blockRemap(tr.before, tr.doc) : null;
+  const remap = synced ? remapBlocks(tr.before, tr.doc) : null;
   if (remap) {
-    const move = (pos: number | null) => (pos === null ? null : remap(pos));
-    return { move, moveBlock: move };
+    const move = (pos: number | null) => (pos === null ? null : remap.map(pos));
+    return { move, moveBlock: move, remap };
   }
   return {
     move: (pos: number | null) => mapPos(tr, pos),
     moveBlock: (pos: number | null) => mapBlock(tr, pos),
+    remap: null,
   };
 }

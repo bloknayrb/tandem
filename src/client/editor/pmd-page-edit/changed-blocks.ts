@@ -16,13 +16,15 @@
 import type { Node as PmNode } from "@tiptap/pm/model";
 import type { Mapping, Step } from "@tiptap/pm/transform";
 import type { PairedBlock } from "./layout-decorations.js";
+import { kindOf } from "./page-sheet.js";
 
 /** A top-level block's decoration state and the pages it lies on. */
 export interface BlockKey {
   /**
    * `p<prefix>;` paired, `f<prefix>;` flowing, `c;` collapsed, joined when
    * several apply (`layoutSpecs` emits each); a free block `r<key>;`, the
-   * key of the drawn block whose column it takes, or "" with none before it.
+   * key of the drawn block whose column it takes, then `k;` when it is of
+   * that block's kind (`kindOf`), or "" with none before it.
    */
   key: string;
   /**
@@ -41,7 +43,11 @@ export function blockKeys(
   collapsed: readonly (number | null)[],
 ): Map<number, BlockKey> {
   const keys = new Map<number, string>();
-  doc.forEach((_node, pos) => keys.set(pos, ""));
+  const kinds = new Map<number, string>();
+  doc.forEach((node, pos) => {
+    keys.set(pos, "");
+    kinds.set(pos, kindOf(node));
+  });
   const add = (pos: number | null, key: string) => {
     if (pos === null) return;
     const was = keys.get(pos);
@@ -56,7 +62,7 @@ export function blockKeys(
   }
   for (const [prefix, pos] of flowing) if (!placed.has(prefix)) add(pos, `f${prefix};`);
   for (const pos of collapsed) add(pos, "c;");
-  keyColumns(keys);
+  keyColumns(keys, kinds);
   const out = new Map<number, BlockKey>();
   const pending: number[] = [];
   let last: number | null = null;
@@ -79,12 +85,18 @@ export function blockKeys(
  * A free block's column comes from the drawn block before it (`layoutSpecs`):
  * its key names that block's, so it is built again when that one changes.
  */
-function keyColumns(keys: Map<number, string>): void {
+function keyColumns(keys: Map<number, string>, kinds: ReadonlyMap<number, string>): void {
   let source = "";
+  let kind = "";
   for (const [pos, key] of keys) {
-    if (key === "") keys.set(pos, source === "" ? "" : `r${source};`);
+    // Whether it is of that block's kind too: it takes the face only then (`textClass`).
+    if (key === "")
+      keys.set(pos, source === "" ? "" : `r${source};${kinds.get(pos) === kind ? "k;" : ""}`);
     // Paired wins over a stale collapsed start, as in `layoutSpecs`.
-    else if (key.startsWith("p") || !key.includes("c;")) source = key;
+    else if (key.startsWith("p") || !key.includes("c;")) {
+      source = key;
+      kind = kinds.get(pos) ?? "";
+    }
   }
 }
 

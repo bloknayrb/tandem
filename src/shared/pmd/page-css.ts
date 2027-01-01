@@ -211,6 +211,13 @@ export function columnCss(f: Pick<FlowBox, "left" | "width">): Declarations {
   ];
 }
 
+/** The line pitch alone, for a typed block after a flowing or paired one (`-t`). */
+export function textPitchCss(f: Pick<FlowBox, "lineHeight">): Declarations {
+  if (!(f.lineHeight > 0)) throw new RangeError("bad pitch");
+  // Important, as in flowCss: a box fence's `line-height: 1` outranks this rule.
+  return [["line-height", `${px(f.lineHeight)} !important`]];
+}
+
 export function flowCss(f: FlowBox): Declarations {
   if (!(f.lineHeight > 0) || f.lift < 0) throw new RangeError("bad flow");
   return [

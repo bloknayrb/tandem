@@ -31,7 +31,7 @@ import {
   type FlowColumn,
   flowLengths,
 } from "./flow-lengths.js";
-import { type BlockLengths, pageSheetText } from "./page-sheet.js";
+import { type BlockLengths, mainRun, pageSheetText } from "./page-sheet.js";
 import { probeScale, probeWholePixel, WholePixelAdvances } from "./probes.js";
 import {
   type Disturber,
@@ -546,6 +546,7 @@ function initialLengths(b: PassBlock): Lengths {
     prefix: b.prefix,
     runs: b.model.runs,
     families: b.families,
+    main: mainRun(b.model),
     gaps,
     margins,
     breaks,

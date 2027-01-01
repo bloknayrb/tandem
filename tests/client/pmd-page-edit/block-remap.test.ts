@@ -54,3 +54,55 @@ describe("blockRemap", () => {
     expect(m.mapResult(p1 + 1).deleted).toBe(true); // inside the changed block
   });
 });
+
+describe("blockRemap across one changed range (Windows fault 1)", () => {
+  it("keeps the first block's start when undo of Enter joins two changed blocks", () => {
+    const a = doc("<p>top</p><p>Revenue grew zqx</p><p>nqv query is here</p><p>end</p>");
+    const b = doc("<p>top</p><p>Revenue grew zqx query is here</p><p>end</p>");
+    const pa = starts(a);
+    const pb = starts(b);
+    const m = blockRemap(a, b);
+    // Before: two gone against one added, so neither had a place.
+    expect(pa.map(m)).toEqual([pb[0], pb[1], null, pb[2]]);
+  });
+
+  it("keeps a changed block whose content all comes before the change", () => {
+    const a = doc("<p>a</p><p>xx</p><p>yy</p><p>bb</p><p>c</p>");
+    const b = doc("<p>a</p><p>xxyy</p><p>bbq</p><p>c</p>");
+    const m = blockRemap(a, b);
+    expect(m(starts(a)[1])).toBe(starts(b)[1]);
+  });
+
+  it("keeps it too when the undo also takes out the text typed before the Enter", () => {
+    // One undo step: " zqx", Enter and "nqv" were typed together.
+    const a = doc("<p>top</p><p>Revenue grew zqx</p><p>nqv query is here</p><p>end</p>");
+    const b = doc("<p>top</p><p>Revenue grew query is here</p><p>end</p>");
+    expect(starts(a).map(blockRemap(a, b))).toEqual([
+      starts(b)[0],
+      starts(b)[1],
+      null,
+      starts(b)[2],
+    ]);
+  });
+
+  it("gives a deleted block's place to the next when the change also edits it and both begin alike", () => {
+    // Not told apart from a join (plan rev 4): the survivor shows where its
+    // text now starts, and only until the next layout.
+    const a = doc("<p>top</p><p>The cat</p><p>The dog ran</p><p>end</p>");
+    const b = doc("<p>top</p><p>The dog ran!</p><p>end</p>");
+    const m = blockRemap(a, b);
+    expect([m(starts(a)[1]), m(starts(a)[2])]).toEqual([starts(b)[1], null]);
+  });
+
+  it("maps a block whose first character is inside the change to nothing", () => {
+    const a = doc("<p>top</p><p>xa</p><p>yb</p><p>end</p>");
+    const b = doc("<p>top</p><p>zab</p><p>end</p>");
+    expect(blockRemap(a, b)(starts(a)[1])).toBeNull();
+  });
+
+  it("falls through to today's matching when the documents are equal", () => {
+    const a = doc("<p>a</p><p>b</p>");
+    const b = doc("<p>a</p><p>b</p>");
+    expect(starts(a).map(blockRemap(a, b))).toEqual(starts(b));
+  });
+});
