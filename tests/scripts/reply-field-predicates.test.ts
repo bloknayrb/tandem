@@ -222,13 +222,6 @@ const ALLOWLIST: AllowRow[] = [
     count: 1,
     reason: "The integration wizard's list of superseded keychain refs, not a chat row's marker.",
   },
-  {
-    file: "src/client/panels/AnnotationCardHeader.svelte",
-    snippet: "annotation.heldInSolo",
-    count: 1,
-    reason:
-      "Badge on an ANNOTATION, which sanitizeAnnotation has normalised to a real boolean; it draws a badge and gates nothing.",
-  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -685,6 +678,7 @@ describe("reply-field predicates fail closed (#2594)", () => {
 
   it("scans a non-trivial corpus (guards against a broken file walk)", () => {
     expect(SCANNED.length).toBeGreaterThan(300);
-    expect(hits.some((h) => h.file.endsWith(".svelte"))).toBe(true);
+    // Every Svelte read goes through a predicate now, so the files are counted, not the hits.
+    expect(SCANNED.filter(([file]) => hasExtension(file, [".svelte"])).length).toBeGreaterThan(50);
   });
 });

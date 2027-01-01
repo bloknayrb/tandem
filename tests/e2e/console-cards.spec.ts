@@ -292,3 +292,68 @@ test("a short note, a held comment and an imported one keep their labels in the 
     }
   }
 });
+
+for (const colors of ["classic", "slate"]) {
+  test(`tabs on a card's side leave its words alone (${colors})`, async ({ page }) => {
+    const { active, short } = await crowdedPair();
+    for (const text of ["First.", "Second."]) {
+      await mcp.callTool("tandem_annotationReply", { annotationId: active, text });
+    }
+    await mcp.callTool("tandem_editAnnotation", {
+      id: active,
+      content: "Words that were changed.",
+    });
+    await boot(page, WIDTH.compact, colors);
+    await card(page, active).click();
+    await expect(card(page, short)).toHaveAttribute("data-density", "compact");
+
+    const open = card(page, active);
+    await expect(open.locator(".console-card-tab")).toHaveText(["Edited"]);
+    await expect(open.locator(".art-toggle")).toContainText("2 replies");
+    await expect(card(page, short).locator(".console-card-tab")).toHaveText(["1 reply"]);
+
+    for (const width of [400, 320, 300, 240, 221]) {
+      for (const id of [active, short]) {
+        const hits = await card(page, id).evaluate((el, w) => {
+          el.style.cssText += `;width:${w}px;box-sizing:border-box;transition:none`;
+          const box = (n: Element) => n.getBoundingClientRect();
+          const shown = (sel: string) =>
+            [...el.querySelectorAll(sel)].filter((n) => box(n).width > 1);
+          const tabs = shown(".console-card-tab, .art-toggle");
+          const words = shown(".aca-body, .aca-row, .aca-standalone");
+          const inner = box(el);
+          const cut = (a: DOMRect, b: DOMRect) =>
+            a.left < b.right - 0.5 &&
+            b.left < a.right - 0.5 &&
+            a.top < b.bottom - 0.5 &&
+            b.top < a.bottom - 0.5;
+          const all = [...tabs, ...words];
+          return {
+            tabs: tabs.length,
+            words: words.length > 1,
+            bad: all.flatMap((a, i) =>
+              all
+                .slice(i + 1)
+                .filter((b) => cut(box(a), box(b)))
+                .map((b) => `${a.className} / ${b.className}`),
+            ),
+            out: all.filter((n) => box(n).bottom > inner.bottom + 0.5).length,
+          };
+        }, width);
+        expect(hits, `${id === active ? "open" : "short"} at ${width}`).toEqual({
+          tabs: id === active ? 2 : 1,
+          words: true,
+          bad: [],
+          out: 0,
+        });
+      }
+    }
+
+    // Too narrow for tabs: the header's own mark is back.
+    await open.evaluate((el) => {
+      el.style.width = "180px";
+    });
+    await expect(open.locator(".console-card-tabs")).toBeHidden();
+    await expect(open.locator(".ach-edited")).toBeVisible();
+  });
+}

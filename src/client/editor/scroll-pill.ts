@@ -71,7 +71,7 @@ function clamp(value: number, min: number, max: number): number {
  * Shared by {@link thumbMetrics} and {@link scrollTopForThumbTop} so the render
  * path and the drag path can never disagree about where the document ends.
  */
-function contentExtent(geo: {
+export function contentExtent(geo: {
   scrollHeight: number;
   clientHeight: number;
   trailingSpacerPx?: number;

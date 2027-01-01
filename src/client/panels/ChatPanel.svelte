@@ -20,6 +20,7 @@ import { AI_OFF_TITLE } from "../utils/license-ui";
 import AcpChatControls from "./AcpChatControls.svelte";
 import ChatDateDivider from "./ChatDateDivider.svelte";
 import ChatMessageOwnerLine from "./ChatMessageOwnerLine.svelte";
+import ConsoleChatHead from "./ConsoleChatHead.svelte";
 import { CLAUDE_CODE_OFFER_TEXT, showClaudeCodeOffer } from "./chat-claude-code-offer";
 import { localChatDateLabel } from "./chat-export";
 import { GREETING_LATE_TEXT, GREETING_RELAUNCH, type GreetingAction } from "./chat-greeting";
@@ -482,17 +483,16 @@ async function exportChat() {
   data-testid="chat-panel"
   style="width: 100%; display: flex; flex-direction: column; background: var(--tandem-surface-muted); flex: 1; min-height: 0;"
 >
-  <!-- Header. #1382: no "Chat" title — the rail tab above already says so. With
-       the word gone the row has nothing left to show on an empty chat, so it is
-       gated rather than rendering as a bordered, padded empty strip.
+  <!-- Header. #1382: no "Chat" title here, because the rail tab above says so. That
+       leaves a bordered, padded empty strip on an empty chat, so the row is gated.
 
        `font-weight: 600` stays even though the text it was written for is gone.
        Export/Clear are `.chat-header-action`, which is `font: inherit`
-       overriding only `font-size`; the unread pill sets no weight of its own.
-       All three inherit 600 from here, so dropping it demotes all three to 400.
-       `--tandem-text-md` really was inert — nothing in the row consumes it. -->
+       overriding only `font-size`; the unread pill sets no weight of its own. -->
+  <ConsoleChatHead line={ownerLine} />
   {#if messages.length > 0 || tandemClaudeControl}
     <div
+      class="chat-head-row"
       style="padding: var(--tandem-space-3) var(--tandem-space-4); border-bottom: 1px solid var(--tandem-border); font-weight: 600; display: flex; align-items: center; justify-content: flex-end; gap: var(--tandem-space-2);"
     >
       {#if tandemClaudeControl}
