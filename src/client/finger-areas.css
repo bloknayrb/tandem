@@ -21,7 +21,7 @@ html[data-finger]
     .mode-toggle button,
     .tab-pill,
     .tab-close,
-    .tab-add-pill,
+    .tab-add-key,
     .rail-tab,
     .chat-header-action,
     .chat-send-btn,
@@ -98,6 +98,10 @@ html[data-finger] .aca-btn::before {
 /* A tab's × stays inside its own end of the tab: a tap on the name mustn't close it. */
 html[data-finger] .tab-close::before {
   inset: -8px -4px -8px 0;
+}
+
+html[data-finger] .tab-add-menu::before {
+  inset: -8px -8px -8px 0;
 }
 
 /* Under the buttons themselves: these rows can wrap, with the next one 4px below. Under

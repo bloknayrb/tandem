@@ -192,7 +192,7 @@ so that no row reads as drifting from a number it never owned by itself.
 | A26 | Annotate button → note popover, two-stage single-shell morph (widen → unfurl) | selection popover (`editor/toolbar/`) | P1 width+radius+translate `340ms`; P2 height `480ms` sequenced (shared token, see note); reverses on close | **ADD** — use CSS transitions on `width`/`border-radius`/`height` (Phase 2 = delayed `max-height`), **not** a JS rAF loop |
 | A27 | Annotation fly-to-margin — on submit, card launches from popover footprint into its margin slot | A8 submit → `MarginColumn.svelte` left/right | fly `480ms` (FLIP translate+scale, opacity ramps); underline `220ms` | **ADD** for the motion — two-margin layout already ships; the side split is the fixed C3 lock in `panels/marginSides.ts`: **LEFT = private notes** (`type === "note"`), **RIGHT = outbound comments + imported Word comments** (`author === "import" || type === "comment"`). Imports render **RIGHT from arrival** (by `author`), not left-until-promoted; highlights are inline (neither side) |
 | A28 | Selection-popup entrance — origin-anchored unroll + unfurl + cascade | A8 popup (`popup-format-row` + `popup-annotate-row`) | dwell = the `dwellTime` setting (1 s default); lead-row unroll `360ms`; cascade `200ms` staggered; trail row `320ms +170ms`; selection deepen `240ms` | **ADD** — **supersedes A7**; unroll = animate `width` + `overflow:hidden`, **never `clip-path`** (clips box-shadow) |
-| A29 | New-tab menu morph — `+` tab button *is* the menu, single-shell two-stage | `tabs/NewTabMenu.svelte` + `tabs/DocumentTabs.svelte` | P1 width+radius `340ms`; P2 height `480ms +P1dur` (shared token, see note); rows cascade `200ms` 60ms stagger | **SHIPPED** (`f833ef0`) — replaced the old 160ms `popIn` scale. **Homonym:** A29 is *surface* A7's morph, distinct from *motion-scene* A7 |
+| A29 | New-tab menu morph — the `+` and its arrow *are* the menu, single-shell two-stage | `tabs/NewTabMenu.svelte` + `tabs/DocumentTabs.svelte` + `tabs/NewTabButton.svelte` | P1 width+radius `340ms`; P2 height `480ms +P1dur` (shared token, see note); rows cascade `200ms` 60ms stagger | **SHIPPED** (`f833ef0`) — replaced the old 160ms `popIn` scale. **Homonym:** A29 is *surface* A7's morph, distinct from *motion-scene* A7 |
 | A30 | Tab reorder drag — pill lifts + scales on recognition, siblings part to open the slot, release settles into place | `DocumentTabs.svelte` (wrappers) + `TabItem.svelte` (lifted pill), tokens in `tabs/tabDragMotion.css` | lift `160ms`; sibling shift `200ms`; settle `200ms`; shadow crossfade `160ms`; chrome `150ms` | **SHIPPED** — the one scene that landed without an inventory row. Reduce-motion is handled by **zeroing the tokens**, not by per-selector guards: the wrappers' durations are JS-computed per drag frame, so there is no fixed selector/value pair a guard could target (see the token-zeroing note below) |
 | — (s3) | Tab close — active tab fades + collapses, adjacent tabs reflow | `DocumentTabs.svelte` close | CSS lives only in the bundle's Svelte scene | **ADD** — extract the CSS from the scene before porting |
 
@@ -301,7 +301,7 @@ center) instead.
 
 | Surface | Trigger → panel |
 |---|---|
-| **A29** New-tab menu | `+` tab button → new-tab menu (shipped `f833ef0`, `tabs/NewTabMenu.svelte`) |
+| **A29** New-tab menu | the arrow of the `+` tab button → new-tab menu (shipped `f833ef0`, `tabs/NewTabMenu.svelte`) |
 | **A4-pill** Status pill | status pill → connection/detail panel (pill grows upward, stays as the bottom edge/handle) |
 | **Brand menu** | Tandem icon → brand-menu popover (there is **no gear button**; Settings is an item *inside* the brand menu — the Settings *modal* stays a centered A11 modal) |
 | **B4** Find & Replace | find icon → find field (P1) → unfurl Replace row + toggles + scope pills (P2) |
@@ -369,10 +369,9 @@ wasn't previously written down):**
   bullet above, not this one.
   **Trap:** token-zeroing only reaches the declarations that actually use the
   token. A `transition` shorthand mixing a token-driven property with
-  literal-duration ones (e.g. `opacity var(--morph-cascade)…, color 0.15s,
-  background 0.15s`) is only PARTLY covered — the literal properties still need
-  their own re-declared guard. `DocumentTabs.svelte`'s `.tab-add-pill` rules
-  have exactly this shape; #1530 gave both their literal half's own guard.
+  literal-duration ones (e.g. `opacity var(--morph-cascade)…, border-color 0.15s`) is only PARTLY covered — the literal properties still need
+  their own re-declared guard. `NewTabButton.svelte`'s `.tab-add-pill`
+  has exactly this shape; #1530 gave its literal half a guard of its own.
 
 ### This policy is enforced by tests, and the enforcement is what to read next
 

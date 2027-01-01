@@ -348,7 +348,9 @@ $effect(() => {
   /* Two columns */
   .ntl-cols {
     display: grid;
-    grid-template-columns: 1fr 184px;
+    /* As wide as the longest action and its keys, so that no name is cut. A font too wide
+       for both leaves the recent files enough to tell them apart. */
+    grid-template-columns: minmax(160px, 1fr) minmax(184px, max-content);
     min-height: 0;
   }
   .ntl-col {

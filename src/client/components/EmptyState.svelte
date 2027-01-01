@@ -159,7 +159,7 @@ $effect(() => {
       </svg>
     </div>
     <p class="empty-heading">Nothing open yet</p>
-    <p class="empty-sub">Click + in the tab bar, or drop a Markdown file here.</p>
+    <p class="empty-sub">Click + in the tab bar for a scratchpad, or drop a Markdown file here.</p>
     <div class="empty-actions">
       <button class="empty-cta" data-testid="empty-state-open-file" onclick={onOpenFile}>Open file…</button>
     </div>

@@ -26,6 +26,11 @@ export function setLiveEditor(documentId: string, view: EditorView): () => void 
   };
 }
 
+/** For a control that goes to a document already on screen: no new editor takes the focus. */
+export function focusLiveEditor(documentId: string): void {
+  if (live?.documentId === documentId && !live.view.isDestroyed) live.view.focus();
+}
+
 export function liveEditorIsComposing(): boolean {
   return live !== null && !live.view.isDestroyed && live.view.composing;
 }

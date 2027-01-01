@@ -269,7 +269,8 @@ test("a press just outside a small button reaches it, by finger only", async ({ 
         '[data-testid="chat-tab"]',
         '[data-testid="annotation-sort-toggle"]',
         ".aca-btn",
-        ".tab-add-pill",
+        ".tab-add-new",
+        ".tab-add-menu",
         ".tandem-list-checkbox",
       ];
       return wanted.filter((selector) => {
@@ -280,7 +281,7 @@ test("a press just outside a small button reaches it, by finger only", async ({ 
       });
     }, finger);
   expect(await tops(false)).toEqual([]);
-  expect(await tops(true)).toHaveLength(7);
+  expect(await tops(true)).toHaveLength(8);
 });
 
 test("beside a Console card's keys a press reaches them, by finger only", async ({ page }) => {

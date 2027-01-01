@@ -154,3 +154,101 @@ test("Reopen last closed is hidden until a real-file tab is closed", async ({ pa
     timeout: 5_000,
   });
 });
+
+for (const theme of ["light", "console"]) {
+  test(`no action's name is cut off (${theme})`, async ({ page }) => {
+    await seedRecents(page);
+    await page.addInitScript((name) => {
+      localStorage.setItem("tandem:settings", JSON.stringify({ theme: name }));
+    }, theme);
+    await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample.md") });
+    await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample2.md") });
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    const tab = page.locator("[data-testid^='tab-name-']", { hasText: "sample2.md" });
+    await expect(tab).toBeVisible();
+    await page.keyboard.press("Control+w");
+    await expect(tab).toHaveCount(0);
+
+    await page.locator(OPEN_BTN).click();
+    // The longest of the three, there only once a file was closed.
+    await expect(page.locator("[data-testid='new-tab-reopen-closed']")).toBeVisible();
+    const cut = await page
+      .locator(`${MENU} .ntl-lbl`)
+      .evaluateAll((names) =>
+        names.filter((n) => n.scrollWidth > n.clientWidth).map((n) => n.textContent),
+      );
+    expect(cut).toEqual([]);
+    // The recent files keep room for a name of their own.
+    const recents = await page.locator(`${MENU} .ntl-left`).evaluate((el) => el.clientWidth);
+    expect(recents).toBeGreaterThan(180);
+  });
+}
+
+const PADS = "[data-testid^='tab-name-']:has-text('Scratchpad.md')";
+
+test("+ makes one scratchpad to type in, and another once that one is used", async ({ page }) => {
+  await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample.md") });
+  await page.goto("/");
+  await expect(page.locator("[data-testid^='tab-name-']", { hasText: "sample.md" })).toBeVisible();
+  const plus = page.getByTestId("new-tab-scratchpad-btn");
+  const blank = page.getByText("This scratchpad is still blank").first();
+
+  await plus.dblclick();
+  await expect(page.locator(PADS)).toHaveCount(1);
+  await expect(page.locator(".tiptap")).toBeFocused();
+  await expect(page.locator(MENU)).toHaveCount(0);
+
+  // Still empty: the same one, which says so and has the focus.
+  await expect(blank).toBeHidden();
+  await plus.click();
+  await expect(blank).toBeVisible();
+  await expect(page.locator(".tiptap")).toBeFocused();
+  await page.keyboard.type("Milk");
+  await expect(page.locator(".tiptap")).toHaveText("Milk");
+  await expect(page.locator(PADS)).toHaveCount(1);
+
+  await plus.click();
+  await expect(page.locator(PADS)).toHaveCount(2);
+  await expect(page.locator(".tiptap")).toHaveText("");
+
+  // From another tab, back to the empty one.
+  await page.locator("[data-testid^='tab-name-']", { hasText: "sample.md" }).click();
+  await expect(page.locator(".tiptap")).not.toHaveText("");
+  await plus.click();
+  await expect(page.locator(".tiptap")).toHaveText("");
+  await expect(page.locator(PADS)).toHaveCount(2);
+});
+
+test("+ leaves an empty scratchpad alone that an AI opened", async ({ page }) => {
+  await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample.md") });
+  await page.goto("/");
+  await expect(page.locator("[data-testid^='tab-name-']", { hasText: "sample.md" })).toBeVisible();
+  await mcp.callTool("tandem_scratchpad", {});
+  await expect(page.locator(PADS)).toHaveCount(1);
+  await page.getByTestId("new-tab-scratchpad-btn").click();
+  await expect(page.locator(PADS)).toHaveCount(2);
+});
+
+test("Shift with + opens the menu, by mouse and by keyboard", async ({ page }) => {
+  await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample.md") });
+  await page.goto("/");
+  await expect(page.locator("[data-testid^='tab-name-']", { hasText: "sample.md" })).toBeVisible();
+  const plus = page.getByTestId("new-tab-scratchpad-btn");
+
+  await plus.click({ modifiers: ["Shift"] });
+  await expect(page.locator(SEARCH)).toBeFocused();
+  // Out of sight behind the menu, neither button can be reached with the keyboard.
+  for (let i = 0; i < 2; i++) {
+    await page.keyboard.press("Shift+Tab");
+    await expect(plus).not.toBeFocused();
+    await expect(page.locator(OPEN_BTN)).not.toBeFocused();
+  }
+  await page.locator(SEARCH).press("Escape");
+  await expect(page.locator(MENU)).toHaveCount(0);
+
+  await plus.focus();
+  await page.keyboard.press("Shift+Enter");
+  await expect(page.locator(SEARCH)).toBeFocused();
+  await expect(page.locator(PADS)).toHaveCount(0);
+});
