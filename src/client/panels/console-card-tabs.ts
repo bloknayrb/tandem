@@ -1,3 +1,4 @@
+import { isHeldInSoloMarker } from "../../shared/sanitize";
 import type { Annotation } from "../../shared/types";
 
 export interface CardTab {
@@ -26,7 +27,7 @@ export function cardTabs(facts: CardTabFacts): CardTab[] {
   const tabs: CardTab[] = [];
   const mark = (text: string, title: string) => tabs.push({ kind: "mark", text, title });
   if (unsent) mark("Not saved", UNSENT_TITLE);
-  if (annotation.heldInSolo) mark("Held", HELD_TITLE);
+  if (isHeldInSoloMarker(annotation.heldInSolo)) mark("Held", HELD_TITLE);
   if (waitingTitle !== null) mark("Waiting", waitingTitle);
   if (annotation.editedAt) {
     const title = `Edited ${new Date(annotation.editedAt).toLocaleString()}`;
