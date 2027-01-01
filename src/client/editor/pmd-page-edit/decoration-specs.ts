@@ -80,6 +80,19 @@ export function blockSpecs(block: ModelBlock, prefix: string, nodePos: number): 
   return out;
 }
 
+/** A line's spacer widget (`<prefix>-s<line>`) at document position `at`. */
+export function breakSpec(id: string, at: number): DecorationSpec {
+  return {
+    type: "widget",
+    at,
+    side: -2,
+    key: id,
+    element: "div",
+    classes: [PE_BREAK, id],
+    kind: "break",
+  };
+}
+
 function specOf(p: Piece, prefix: string, base: number): DecorationSpec {
   const one = (at: number, classes: string[], kind: CssKind, to = at + 1): DecorationSpec => ({
     type: "inline",
@@ -110,15 +123,7 @@ function specOf(p: Piece, prefix: string, base: number): DecorationSpec {
       // The whole first character (a surrogate pair, a letter and its accents).
       return one(p.at, [p.id], "margin", p.to);
     case "break":
-      return {
-        type: "widget",
-        at: base + p.at,
-        side: -2,
-        key: p.id,
-        element: "div",
-        classes: [PE_BREAK, p.id],
-        kind: "break",
-      };
+      return breakSpec(p.id, base + p.at);
     case "mark":
       return {
         type: "widget",

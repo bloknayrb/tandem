@@ -20,8 +20,9 @@ import type { PairedBlock } from "./layout-decorations.js";
 /** A top-level block's decoration state and the pages it lies on. */
 export interface BlockKey {
   /**
-   * `p<prefix>;` paired, `f<prefix>;` flowing, `c;` collapsed, "" none,
-   * joined when several apply (`layoutSpecs` emits each).
+   * `p<prefix>;` paired, `f<prefix>;` flowing, `c;` collapsed, joined when
+   * several apply (`layoutSpecs` emits each); a free block `r<key>;`, the
+   * key of the drawn block whose column it takes, or "" with none before it.
    */
   key: string;
   /**
@@ -55,6 +56,7 @@ export function blockKeys(
   }
   for (const [prefix, pos] of flowing) if (!placed.has(prefix)) add(pos, `f${prefix};`);
   for (const pos of collapsed) add(pos, "c;");
+  keyColumns(keys);
   const out = new Map<number, BlockKey>();
   const pending: number[] = [];
   let last: number | null = null;
@@ -71,6 +73,19 @@ export function blockKeys(
   }
   for (const at of pending) out.set(at, { key: keys.get(at) ?? "", pages: [0] });
   return out;
+}
+
+/**
+ * A free block's column comes from the drawn block before it (`layoutSpecs`):
+ * its key names that block's, so it is built again when that one changes.
+ */
+function keyColumns(keys: Map<number, string>): void {
+  let source = "";
+  for (const [pos, key] of keys) {
+    if (key === "") keys.set(pos, source === "" ? "" : `r${source};`);
+    // Paired wins over a stale collapsed start, as in `layoutSpecs`.
+    else if (key.startsWith("p") || !key.includes("c;")) source = key;
+  }
 }
 
 /** A model's lines' pages, in order, once per model (models never change). */

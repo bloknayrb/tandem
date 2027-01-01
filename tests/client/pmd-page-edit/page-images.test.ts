@@ -14,7 +14,7 @@ import {
   type PageTrouble,
   pageWindow,
 } from "../../../src/client/editor/pmd-page-edit/page-images";
-import type { BlockTree, PmdPages } from "../../../src/client/utils/pmd-pages";
+import { type BlockTree, type PmdPages, readHits } from "../../../src/client/utils/pmd-pages";
 import type { PageAnswer } from "../../../src/client/utils/pmd-runs";
 
 type Answer = PageAnswer<{ svg: string; hits: unknown; removed: number[] | null }>;
@@ -43,7 +43,7 @@ function rig(count: number, lists?: number[][]) {
     stripped: (_d, _k, n, _w, signal) => wait(n, signal),
     whole: async (_d, _k, n, make, signal) => {
       const a = await wait(n, signal);
-      return typeof a === "object" ? { ok: { url: make(a.ok.svg) } } : a;
+      return typeof a === "object" ? { ok: { url: make(a.ok.svg), hits: readHits(a.ok.hits) } } : a;
     },
     decode: async (url) => {
       if (decodeGate) await decodeGate;
@@ -387,5 +387,28 @@ describe("blockPages", () => {
     ).toBeNull();
     expect(blockPages(doc(3), pages({ hits: false }))).toBeNull();
     expect(blockPages(doc(2), pages({}))).toBeNull();
+  });
+});
+
+describe("PageImages' click maps", () => {
+  it("keeps each page's hits from a stripped answer, after its drawing is released", async () => {
+    const deps: PageImagesDeps = {
+      stripped: async () => ({
+        ok: { svg: "<svg x/>", hits: { rows: [[1000, 0, 500, 0]], paths: [[2]] }, removed: [1] },
+      }),
+      whole: async () => "refused",
+      decode: async () => document.createElement("img"),
+      makeUrl: () => "blob:x",
+      revoke: () => {},
+    };
+    const images = new PageImages("d", "k", [[1]], deps);
+    expect(images.hits(0)).toBeNull();
+    images.setWindow({ want: [0], keepFrom: 0, keepTo: 0 });
+    await images.settled([0]);
+    expect(images.hits(0)?.paths).toEqual([[2]]);
+    images.setWindow({ want: [], keepFrom: 5, keepTo: 5 });
+    expect(images.drawn(0)).toBe(false);
+    expect(images.hits(0)?.paths).toEqual([[2]]);
+    images.destroy();
   });
 });

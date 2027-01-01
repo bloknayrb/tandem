@@ -249,7 +249,7 @@ export async function fetchPmdPage(
     const { svg, hits } = (await res.json()) as { svg?: unknown; hits?: unknown };
     if (typeof svg !== "string" || !svg.startsWith("<svg ")) return null;
     const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
-    return { url, hits: hits === undefined ? null : readHits(hits) };
+    return { url, hits: readHits(hits) };
   } catch {
     return null;
   }

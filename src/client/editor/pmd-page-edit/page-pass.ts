@@ -24,6 +24,13 @@ import type { ModelBlock } from "../../../shared/pmd/page-model.js";
 import { readBack } from "../../../shared/pmd/page-readback.js";
 import { PE_MARK } from "./decoration-specs.js";
 import type { BlockDesc, DescState } from "./descs.js";
+import {
+  bodyLeftOf,
+  centredBlock,
+  columnOf,
+  type FlowColumn,
+  flowLengths,
+} from "./flow-lengths.js";
 import { type BlockLengths, pageSheetText } from "./page-sheet.js";
 import { probeScale, probeWholePixel, WholePixelAdvances } from "./probes.js";
 import {
@@ -52,6 +59,8 @@ export interface PassGeometry {
   pageGap: number;
   /** The CSS zoom the lengths snap at (1 under a device pixel ratio). */
   snapZoom: number;
+  /** The page's width, CSS px: without it no block gets flow lengths (`flow-lengths.ts`). */
+  pageWidth?: number;
 }
 
 /** A block's lengths while a pass writes them, kept by the plugin between passes. */
@@ -67,6 +76,12 @@ export interface Lengths extends BlockLengths {
   dom?: DescState;
   /** Its lines' pages and record baselines when last read (`wantsOf`). */
   wants?: string;
+  /**
+   * The column its first segment was measured in (`columnOf`), kept with
+   * its other lengths so a later pass that measures only a neighbour still
+   * knows this block's column.
+   */
+  column?: FlowColumn | null;
 }
 
 /**
@@ -195,9 +210,11 @@ export function runPass(
     ...(scope.rewrite ?? []),
   ]);
   let dirty = changed.size > 0;
-  const pageSheets = () => {
+  /** With `kept`, the kept lengths only: the fresh ones' rules live in the scratch sheet meanwhile. */
+  const pageSheets = (kept = false) => {
     const byPage = new Map<number, BlockLengths[]>([...changed].map((p) => [p, []]));
-    for (const l of all.values()) byPage.get(l.page)?.push(l);
+    const skip = new Set(kept ? blocks.filter((_, i) => fresh[i]).map((b) => b.prefix) : []);
+    for (const l of all.values()) if (!skip.has(l.prefix)) byPage.get(l.page)?.push(l);
     return new Map([...byPage].map(([p, ls]) => [p, pageSheetText(ls)]));
   };
   const flush = () => {
@@ -205,6 +222,11 @@ export function runPass(
     if (scope.scratch) scope.scratch(pageSheetText(lengths.filter((_, i) => fresh[i])));
     else if (changed.size > 0) write(pageSheets());
   };
+  // Pages whose sheets were emptied (a new scale) or hold dropped lengths get
+  // their kept blocks' rules back before any read: a flowing block's fonts,
+  // box and column would otherwise arrive only with the last write, after the
+  // lines below it were judged (PR 3010 review 5).
+  if (scope.rewrite?.size) write(pageSheets(true));
   const scale = scaleOf(scope);
   if (fresh.some(Boolean) && wholePixelWindow(blocks, scale)) throw new WholePixelAdvances();
   const content = view.dom.getBoundingClientRect();
@@ -270,10 +292,11 @@ export function runPass(
     }),
   );
   if (changed.size > 0) flush();
-  const read = verticalPages(refs, scope, changed, (sel) => {
+  const settle = (sel: readonly LineRef[]) => {
     for (let i = 0; i < 2; i++) setV(verticalPass(vLines(sel), geo.snapZoom), sel);
     return vLines(sel);
-  });
+  };
+  const read = verticalPages(refs, scope, changed, settle);
 
   // 3: the gaps.
   const flat = blocks.flatMap((b, bi) =>
@@ -334,6 +357,20 @@ export function runPass(
     return Math.max(w, Number.isNaN(miss) ? Number.POSITIVE_INFINITY : miss);
   }, 0);
   const stale = staleKept(read, blocks, fresh, scope.judgeKept, startMiss);
+  // Where each block measured here goes if it flows: read now, written with
+  // its page's rules below, so the keystroke that unpairs it writes no sheet.
+  // A free block after a measured one takes its column (\`-c\`) at once, in
+  // the scratch sheet, and the lines read are placed again: it may wrap
+  // differently at that width, which moves the paired lines below it (PR
+  // 3010 review 6). The right edges need the gaps, so this can't come first.
+  if (geo.pageWidth !== undefined) {
+    const right = (bi: number, li: number, k: number) =>
+      wordRect(bi, li, k).right - content.left / scale;
+    if (placeFlows(view, blocks, lengths, fresh, geo.pageWidth, right)) {
+      flush();
+      settle(read);
+    }
+  }
   const baseline = (() => {
     const lines = vLines(read);
     const at = lines.map((l, i) => ({ ...l, pos: blocks[read[i].block].pos }));
@@ -344,11 +381,7 @@ export function runPass(
   blocks.forEach((b, i) => {
     lengths[i].wants = wantsOf(b.model);
   });
-  const sheets = changed.size > 0 ? pageSheets() : new Map<number, string>();
-  if (scope.scratch && changed.size > 0) {
-    write(sheets);
-    scope.scratch("");
-  }
+  const sheets = writeFinal(changed.size > 0, pageSheets, write, scope);
   return {
     sheets,
     lengths: all,
@@ -356,6 +389,55 @@ export function runPass(
     worstBaseline: baseline,
     stale,
   };
+}
+
+/** The page sheets built and written (when any page changed), the scratch sheet emptied. */
+function writeFinal(
+  any: boolean,
+  pageSheets: () => Map<number, string>,
+  write: (sheets: Map<number, string>) => void,
+  scope: PassScope,
+): Map<number, string> {
+  if (!any) return new Map();
+  const sheets = pageSheets();
+  write(sheets);
+  scope.scratch?.("");
+  return sheets;
+}
+
+/**
+ * Each freshly measured block's column and flow box, from the right edges of
+ * its lines (`right`, page px); true when any was measured. Every paired
+ * block's column counts, kept ones' included: after a re-layout only the
+ * changed blocks are measured, and a one-line block needs its neighbours'
+ * columns to know which one it is in. A block no longer paired is left out:
+ * its column may be gone (PR 3010 review 4).
+ */
+function placeFlows(
+  view: EditorView,
+  blocks: readonly PassBlock[],
+  lengths: Lengths[],
+  fresh: readonly boolean[],
+  pageWidth: number,
+  right: (bi: number, li: number, k: number) => number,
+): boolean {
+  const bodyLeft = bodyLeftOf(blocks.map((b) => b.model));
+  const rights = blocks.map((b, bi) =>
+    fresh[bi] ? b.model.lines.map((l, li) => right(bi, li, l.words.length - 1)) : null,
+  );
+  blocks.forEach((b, bi) => {
+    const own = rights[bi];
+    if (own) lengths[bi].column = columnOf(b.model, own);
+  });
+  const columns = lengths.flatMap((l) => (l.column ? [l.column] : []));
+  blocks.forEach((b, bi) => {
+    const own = rights[bi];
+    if (!own) return;
+    const centred = centredBlock(b.desc?.el ?? view.nodeDOM(b.pos));
+    const flow = flowLengths(b.model, own, bodyLeft, pageWidth, centred, columns);
+    if (flow) lengths[bi].flow = flow;
+  });
+  return rights.some(Boolean);
 }
 
 /** Each block's lengths to start from: its kept ones, or fresh ones for its DOM as it stands. */
