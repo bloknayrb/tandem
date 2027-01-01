@@ -181,7 +181,7 @@ test("the chat's message box stays in view in the smallest Console window", asyn
       const name = `${height}px, message ${JSON.stringify(draft.slice(0, 9))}`;
       expect.soft(out, name).toEqual([]);
       // Squeezed or not, it fills its row beside Send, and scrolls only if it must.
-      const at = await box.evaluate((el) => ({
+      const at = await box.evaluate((el: HTMLElement) => ({
         gap: (el.nextElementSibling as Element).getBoundingClientRect().height - el.offsetHeight,
         hidden: el.scrollHeight - el.clientHeight > 1,
         overflow: getComputedStyle(el).overflowY,
