@@ -101,18 +101,23 @@ describe("the window's leaves", () => {
   it("gives a click on a task item's checkbox to the item's own leaf (PR 3027 review 9, finding 4)", () => {
     const root = document.createElement("div");
     root.innerHTML =
-      '<ul><li data-checked="false"><label contenteditable="false"><input type="checkbox"></label>' +
+      '<ul><li data-checked="false"><label class="tandem-list-checkbox ProseMirror-widget" contenteditable="false"><input type="checkbox"></label>' +
       "<div><p>task</p></div></li></ul><p>after</p>";
     const label = root.querySelector("label") as Element;
     const leaf = leafElement(label.querySelector("input"), root);
     expect(leaf).toBe(root.querySelector("li > div"));
     expect(leafElement(label, root)).toBe(leaf);
+    // A non-editable node view in a quote is its own leaf (review 10, finding 4).
+    root.innerHTML =
+      '<blockquote><p>said</p><figure contenteditable="false"><img></figure></blockquote>';
+    const figure = root.querySelector("figure") as Element;
+    expect(leafElement(figure.querySelector("img"), root)).toBe(figure);
   });
 
   it("finds the next leaf in document order, into and out of items (PR 3027 review 1, finding 5)", () => {
     const root = document.createElement("div");
     root.innerHTML =
-      '<p id="a">a</p><ul><li><p id="b">b</p></li><li><label contenteditable="false">x</label><p id="c">c</p>' +
+      '<p id="a">a</p><ul><li><p id="b">b</p></li><li><label class="ProseMirror-widget" contenteditable="false">x</label><p id="c">c</p>' +
       '<ul><li><p id="d">d</p></li></ul></li></ul><span class="ProseMirror-widget" contenteditable="false"></span><p id="e">e</p>';
     const el = (id: string) => root.querySelector(`#${id}`) as Element;
     expect(nextLeafElement(el("a"), root)).toBe(el("b"));

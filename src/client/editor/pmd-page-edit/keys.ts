@@ -18,6 +18,7 @@
  */
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { type EditorState, Selection, TextSelection, type Transaction } from "@tiptap/pm/state";
+import { MAX_LEAF_DEPTH } from "../../../shared/pmd/leaf-walk.js";
 import { charEnd, type ModelBlock } from "../../../shared/pmd/page-model.js";
 import { type AppliedLayout, pairedBlocks } from "./layout-decorations.js";
 import { docLeaves, lastLeafFrom, leafAt, leafDepth, WINDOW_CONTAINERS } from "./leaves.js";
@@ -98,7 +99,8 @@ export function joinsHidden(
   if (!neighbour) return false;
   // A list or quote next door: the leaf the join reaches is inside it, its
   // last (Backspace) or first (Delete), going down (PR 3027 review 2, finding 5).
-  const at = edgeLeafStart(neighbour, back ? boundary - neighbour.nodeSize : boundary, back);
+  const start = back ? boundary - neighbour.nodeSize : boundary;
+  const at = edgeLeafStart(neighbour, start, state.doc.resolve(start).depth + 1, back);
   return collapsed.includes(at);
 }
 
@@ -119,11 +121,16 @@ function outerEdge(doc: PmNode, pos: number, back: boolean): number {
   return pos;
 }
 
-/** Where `node` (at `at`) reaches its last or first leaf, through containers. */
-function edgeLeafStart(node: PmNode, at: number, last: boolean): number {
+/**
+ * Where `node` (at `at`, of `depth`) reaches its last or first leaf, through
+ * containers, stopping at the depth cap as `leafDepth` does (PR 3027 review 10,
+ * finding 7).
+ */
+function edgeLeafStart(node: PmNode, at: number, depth: number, last: boolean): number {
   let cur = node;
   let pos = at;
-  while (WINDOW_CONTAINERS.has(cur.type.name) && cur.childCount > 0) {
+  for (let d = depth; WINDOW_CONTAINERS.has(cur.type.name) && cur.childCount > 0; d++) {
+    if (d >= MAX_LEAF_DEPTH) break;
     const child = (last ? cur.lastChild : cur.firstChild) as PmNode;
     pos += last ? cur.nodeSize - 1 - child.nodeSize : 1;
     cur = child;

@@ -148,11 +148,14 @@ export function bodyPaths(body: string): BodyPaths {
           describe(path, b.children.map(innerKind), b.children.map(levelOf));
         visit(b.children, path);
       } else if (b.kind === "list") {
-        describe(
-          path,
-          b.items.map(() => "listItem"),
-          b.items.map(() => 0),
-        );
+        // At the cap the list is one leaf: nothing below it is walked (PR 3027
+        // review 10, finding 6).
+        if (path.length < MAX_DEPTH)
+          describe(
+            path,
+            b.items.map(() => "listItem"),
+            b.items.map(() => 0),
+          );
         b.items.forEach((it, j) => {
           const item = [...path, j];
           entries.push({ start: it.lines[0]?.abs ?? 0, path: item });

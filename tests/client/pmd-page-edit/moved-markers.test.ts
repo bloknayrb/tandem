@@ -123,6 +123,12 @@ describe("the markers a new item moves", () => {
     expect(movedMarkers(enterAfter(d, "two"), layout(d, [0, 0, 1]))).toEqual([]);
     // On the edit's page they are covered, as before.
     expect(movedMarkers(enterAfter(d, "two"), layout(d, [0, 0, 0]))).toHaveLength(1);
+    // An edit in a leaf that is not paired ("two" typed in since) can be on
+    // any page: no bound (review 10, finding 2).
+    const typed = parse(
+      "<ul><li><p>one</p></li><li><p>twoX</p></li></ul><ol><li><p>other</p></li></ol>",
+    );
+    expect(movedMarkers(enterAfter(typed, "twoX"), layout(d, [0, 0, 2]))).toHaveLength(1);
   });
 
   it("include a flowing item's, which is paired no longer (PR 3027 review 9, finding 3)", () => {

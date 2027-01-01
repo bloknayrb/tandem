@@ -207,11 +207,12 @@ export function leafElement(el: Element | null, root: Element): Element | null {
   for (let i = chain.length - 1; i >= 0; i--) {
     const at = chain[i];
     if (isContainerEl(at)) continue;
-    // A widget the editor does not edit (a task item's checkbox) is no leaf:
-    // the item's own leaf holds the click, as `firstLeafIn` passes it over
-    // (PR 3027 review 9, finding 4).
+    // A decoration widget (a task item's checkbox) is no leaf: the item's own
+    // leaf holds the click, as `firstLeafIn` passes it over (PR 3027 review 9,
+    // finding 4). Only a widget: a non-editable node view is a leaf of its own
+    // (review 10, finding 4).
     const parent = chain[i + 1];
-    if (parent && at.getAttribute("contenteditable") === "false") return firstLeafIn(parent) ?? at;
+    if (parent && isWidget(at)) return firstLeafIn(parent) ?? at;
     return at;
   }
   return null;
@@ -221,7 +222,7 @@ export function leafElement(el: Element | null, root: Element): Element | null {
  * The leaf element after `leaf` in document order: its next sibling, or, at
  * the end of an item or quote, the first leaf of the next one, going up
  * through containers and down into them (PR 3027 review 1, finding 5). A
- * widget the editor does not edit (a task item's checkbox) is passed over.
+ * decoration widget (a task item's checkbox) is passed over.
  */
 export function nextLeafElement(leaf: Element, root: Element): Element | null {
   for (let at: Element | null = leaf; at && at !== root; at = at.parentElement) {
@@ -235,13 +236,18 @@ export function nextLeafElement(leaf: Element, root: Element): Element | null {
 }
 
 function firstLeafIn(el: Element): Element | null {
-  if (el.getAttribute("contenteditable") === "false") return null;
+  if (isWidget(el)) return null;
   if (!isContainerEl(el)) return el;
   for (let c = el.firstElementChild; c; c = c.nextElementSibling) {
     const first = firstLeafIn(c);
     if (first) return first;
   }
   return null;
+}
+
+/** A decoration's widget: ProseMirror marks each one with this class. */
+function isWidget(el: Element): boolean {
+  return el.classList.contains("ProseMirror-widget");
 }
 
 function isContainerEl(el: Element): boolean {

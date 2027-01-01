@@ -16,6 +16,7 @@ import {
   tailedBlocks,
   verticalTarget,
 } from "../../../src/client/editor/pmd-page-edit/keys";
+import { docLeaves } from "../../../src/client/editor/pmd-page-edit/leaves";
 import type { ModelBlock } from "../../../src/shared/pmd/page-model";
 
 const schema = new Schema({
@@ -91,6 +92,20 @@ describe("page-editing keys", () => {
       EditorState.create({ doc: listed, selection: TextSelection.create(listed, pos) });
     expect(joinsHidden(inListed(7), [10], false)).toBe(true);
     expect(joinsHidden(inListed(7), [], false)).toBe(false);
+  });
+
+  it("reaches a capped container, not a leaf below it, for a join into a list nested past the cap (PR 3027 review 10, finding 7)", () => {
+    const full = getSchema(buildSchemaExtensions());
+    const para = (t: string) => full.node("paragraph", null, [full.text(t)]);
+    let deep = full.node("bulletList", null, [full.node("listItem", null, [para("deep")])]);
+    for (let k = 1; k < 16; k++)
+      deep = full.node("bulletList", null, [full.node("listItem", null, [deep])]);
+    const doc = full.node("doc", null, [deep, para("after")]);
+    const capped = docLeaves(doc).find((l) => l.capped);
+    expect(capped).toBeDefined();
+    const after = doc.content.size - "after".length - 1;
+    const state = EditorState.create({ doc, selection: TextSelection.create(doc, after) });
+    expect(joinsHidden(state, [capped?.pos ?? -1], true)).toBe(true);
   });
 
   it("lets Backspace through inside a nested block or in an empty one", () => {

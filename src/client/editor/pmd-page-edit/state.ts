@@ -401,7 +401,7 @@ function carried(
   const runs = nextRuns(tr, old, layout, flowing, placed, null);
   const starts = middleStarts(m, tr.doc);
   if (flowed) {
-    // Asked only of the few blocks after the middle, up to the next drawn one.
+    // The free blocks after the middle whose column it may give (`columnTail`).
     const drawn = (pos: number) =>
       pairedAt(paired, pos) || (flowingAt.has(pos) && !collapsed.includes(pos));
     for (const pos of columnTail(m, tr.doc, drawn)) starts.add(pos);

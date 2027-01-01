@@ -149,25 +149,28 @@ export function middleStarts(m: Middle, doc: PmNode): Set<number> {
 }
 
 /**
- * The free textblocks after the middle, up to the next paired or flowing
- * top-level leaf (`drawn`, new starts): each takes its column from a drawn
- * leaf before it (`layoutSpecs`), which may now be another when a flowing
- * leaf in the middle was joined or split. The caller asks only when the
+ * The free textblocks after the middle whose column may come from it
+ * (`Columns.for`): each takes its column from a drawn leaf before it
+ * (`layoutSpecs`), which may now be another when a flowing leaf in the middle
+ * was joined or split. A top-level one takes the last drawn top-level leaf's,
+ * so the walk runs to the next drawn top-level leaf (PR 3027 review 6,
+ * finding 1); a nested one takes the last drawn leaf's, or one in its own
+ * list, so past the first drawn leaf only those in the middle's top-level
+ * block still can (review 10, finding 5). The caller asks only when the
  * middle held a flowing leaf, before or after.
  */
 export function columnTail(m: Middle, doc: PmNode, drawn: (pos: number) => boolean): number[] {
   const leaves = docLeaves(doc);
+  const top = leaves[m.newEnd - 1]?.top ?? -1;
   const out: number[] = [];
-  // Up to the next drawn top-level leaf: a top-level free leaf past a drawn
-  // list item still takes the column of the last drawn top-level leaf, which
-  // may be in the middle (`Columns.for`; PR 3027 review 6, finding 1).
+  let pastDrawn = false;
   for (let i = m.newEnd; i < leaves.length; i++) {
     const l = leaves[i];
+    const nested = l.context.length > 0;
     if (drawn(l.pos)) {
-      if (l.context.length === 0) break;
-      continue;
-    }
-    if (l.node.isTextblock) out.push(l.pos);
+      if (!nested) break;
+      pastDrawn = true;
+    } else if (l.node.isTextblock && (!nested || !pastDrawn || l.top === top)) out.push(l.pos);
   }
   return out;
 }

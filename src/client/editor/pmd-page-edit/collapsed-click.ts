@@ -64,7 +64,9 @@ export function clickOnCollapsed(
  * top-level block's, the key of a leaf whose inner path is unknown
  * (`leafLayoutKeys`; PR 3027 review 8, finding 1), but only for a path no
  * leaf is known by: a click on an item the layout names is that item's
- * (PR 3027 review 9, finding 1).
+ * (PR 3027 review 9, finding 1). Several leaves can share that key; the
+ * first is taken, the block's start, as every click was before inner paths:
+ * the layout names no finer place to open at (review 10, finding 1).
  */
 function collapsedIndex(st: PageEditState, path: readonly number[]): number {
   const key = pathKey(path);

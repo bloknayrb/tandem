@@ -61,8 +61,9 @@ export function movedMarkers(
  * The paired leaves after the change, as they stand now and as they stood
  * (an item the edit itself moved, as by Tab, is no longer paired, and its
  * marker moved too), each with its first page; and the last page the edit
- * can be on: where the paired leaf before it ends, or the next page when the
- * edit lies in another leaf after that one.
+ * can be on when it lies in a paired leaf: where that leaf ends. An edit in
+ * any other leaf can be on any page (a collapsed table before it may span
+ * several), so it sets no bound (PR 3027 review 10, finding 2).
  */
 function pairedMoved(
   tr: Transaction,
@@ -76,7 +77,7 @@ function pairedMoved(
     const lines = b.model.lines;
     const end = lines[lines.length - 1]?.page;
     if (b.pos >= fromBefore) moved.set(b.ordinal, lines[0]?.page ?? Infinity);
-    else if (end !== undefined) editPage = fromBefore <= b.pos + b.nodeSize ? end : end + 1;
+    else if (end !== undefined && fromBefore <= b.pos + b.nodeSize) editPage = end;
   }
   for (const b of pairedBlocks(tr.doc, applied))
     if (b.pos >= from) moved.set(b.ordinal, b.model.lines[0]?.page ?? Infinity);
@@ -121,15 +122,16 @@ function markersOf(block: RunBlock | undefined): PageCover[] {
   return out;
 }
 
-/** Papers over the markers `tr` moved, on `view`'s drawings (none when no layer is shown). */
+/** Papers over the markers `tr` moved, on `view`'s drawings (none when no layer is shown); whether it did. */
 export function coverMovedMarkers(
   view: EditorView,
   tr: Transaction,
   applied: AppliedLayout,
   flowing?: ReadonlyMap<string, number | null>,
-): void {
+): boolean {
   const layer = layerOf(view);
-  if (!layer) return;
+  if (!layer) return false;
   const covers = movedMarkers(tr, applied, flowing);
   if (covers.length > 0) layer.cover(covers);
+  return covers.length > 0;
 }

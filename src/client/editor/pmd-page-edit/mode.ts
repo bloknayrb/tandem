@@ -244,6 +244,8 @@ export function startPageEdit(
 ): () => void {
   let live = true;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  /** The layout due once markers are covered, which typing does not put off (PR 3027 review 10, finding 3). */
+  let coverDue: ReturnType<typeof setTimeout> | null = null;
   let running: Promise<void> | null = null;
   let again = false;
   /** The layout asked for behind a running one is not to wait for the quiet time (a conflict flag, or a structural edit: plan L2b, item 8). */
@@ -287,6 +289,7 @@ export function startPageEdit(
     const caret = read?.();
     waiting?.();
     if (timer) clearTimeout(timer);
+    if (coverDue) clearTimeout(coverDue);
     meta.unobserve(onMeta);
     editor.off("update", onEdit);
     if (!editor.isDestroyed) editor.unregisterPlugin(pmdPageEditKey);
@@ -402,6 +405,8 @@ export function startPageEdit(
     // Starting now, no quiet-time layout is pending.
     if (timer) clearTimeout(timer);
     timer = null;
+    if (coverDue) clearTimeout(coverDue);
+    coverDue = null;
     running = applyPageLayout(editor, documentId, ydoc, () => live)
       .then((res) => {
         // A race (another face sync, an edit or a new layout during the fetch,
@@ -467,7 +472,15 @@ export function startPageEdit(
     if (structural) {
       const st = pmdPageEditKey.getState(editor.state);
       const applied = st?.layout?.applied;
-      if (applied) coverMovedMarkers(editor.view, transaction, applied, st.flowing);
+      const covered = !!applied && coverMovedMarkers(editor.view, transaction, applied, st.flowing);
+      // Covered markers wait for the next layout, which typing elsewhere
+      // would put off for as long as it goes on: it comes at the quiet time
+      // after the cover at the latest.
+      if (covered && !own && !coverDue)
+        coverDue = setTimeout(() => {
+          coverDue = null;
+          soon();
+        }, RELAYOUT_AFTER_MS);
     }
     if (own && structural) return soon();
     onUpdate();

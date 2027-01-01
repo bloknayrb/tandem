@@ -12,7 +12,7 @@ import type { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensions";
-import { samePairing } from "../../../src/client/editor/pmd-page-edit/fast-path";
+import { columnTail, samePairing } from "../../../src/client/editor/pmd-page-edit/fast-path";
 import {
   type AppliedLayout,
   disturbersOf,
@@ -20,7 +20,11 @@ import {
   pairedBlocks,
   topBlocks,
 } from "../../../src/client/editor/pmd-page-edit/layout-decorations";
-import { type DocLeaf, leafDigest } from "../../../src/client/editor/pmd-page-edit/leaves";
+import {
+  type DocLeaf,
+  docLeaves,
+  leafDigest,
+} from "../../../src/client/editor/pmd-page-edit/leaves";
 import {
   type PageEditMeta,
   pmdPageEditKey,
@@ -452,5 +456,24 @@ describe("the fast path", () => {
     const st = pmdPageEditKey.getState(e.state)!;
     const at = topBlocks(e.state.doc)[6].pos + 3;
     expect(samePairing(e.state.tr.insertText("x", at), st.layout!.applied)).toBeNull();
+  });
+});
+
+describe("the free blocks after the middle whose column it may give (PR 3027 review 10, finding 5)", () => {
+  it("are nested ones before the first drawn leaf, and top-level ones up to the next drawn top-level leaf", () => {
+    const element = document.createElement("div");
+    const e = new Editor({
+      element,
+      content:
+        "<p>mid</p><ul><li><p>n1</p></li><li><p>d1</p></li><li><p>n2</p></li></ul>" +
+        "<ul><li><p>n3</p></li></ul><p>t1</p><p>d2</p><p>t2</p>",
+      extensions: buildSchemaExtensions(),
+    });
+    const leaves = docLeaves(e.state.doc);
+    const pos = (t: string) => leaves.find((l) => l.node.textContent === t)?.pos as number;
+    const drawn = new Set([pos("d1"), pos("d2")]);
+    const m = { head: 0, oldEnd: 1, newEnd: 1, from: 0, oldTo: 0, delta: 0 };
+    expect(columnTail(m, e.state.doc, (p) => drawn.has(p))).toEqual([pos("n1"), pos("t1")]);
+    e.destroy();
   });
 });
