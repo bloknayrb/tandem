@@ -80,6 +80,17 @@ describe("page-editing keys", () => {
       EditorState.create({ doc: quoted, selection: TextSelection.create(quoted, pos) });
     expect(joinsHidden(inQuoted(13), [6], true)).toBe(true);
     expect(joinsHidden(inQuoted(13), [1], true)).toBe(false);
+    // Delete at the end of a list's last item, a collapsed block after the
+    // list: the join reaches it (PR 3027 review 4, finding 1).
+    const listed = full.node("doc", null, [
+      full.node("bulletList", null, [full.node("listItem", null, [para("item")])]),
+      para("secret"),
+    ]);
+    // list 0; item 1; "item" 2..8; item ends 9; list ends 10; "secret" at 10.
+    const inListed = (pos: number) =>
+      EditorState.create({ doc: listed, selection: TextSelection.create(listed, pos) });
+    expect(joinsHidden(inListed(7), [10], false)).toBe(true);
+    expect(joinsHidden(inListed(7), [], false)).toBe(false);
   });
 
   it("lets Backspace through inside a nested block or in an empty one", () => {

@@ -1,7 +1,7 @@
 import type { EditorView } from "@tiptap/pm/view";
 import { pathKey } from "../../../shared/pmd/leaf-walk.js";
 import { PX_PER_PT } from "../../../shared/pmd/page-model.js";
-import { blockAt, type PmdPageHits } from "../../utils/pmd-pages.js";
+import { blockAt, PAST_LAST_WORD, type PmdPageHits } from "../../utils/pmd-pages.js";
 import { PE_BREAK, PE_FLOW, PE_FREE } from "./decoration-specs.js";
 import { leafElement } from "./leaves.js";
 import { probeScale } from "./probes.js";
@@ -98,7 +98,9 @@ export function nearBlock(hits: PmdPageHits, x: number, y: number): number[] | n
       path >= 0 &&
       Math.abs(y - (baseline - ROW_MIDDLE)) <= NEAR_ROW &&
       x >= firstX - NEAR_SIDE &&
-      x <= lastX + NEAR_SIDE,
+      // `lastX` is the last word's start: on its right, as far as `blockAt`
+      // reaches past it (PR 3027 review 4, finding 2).
+      x <= lastX + Math.max(NEAR_SIDE, PAST_LAST_WORD),
   );
   return near ? blockAt(hits, x, y) : null;
 }

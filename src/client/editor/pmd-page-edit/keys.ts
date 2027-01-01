@@ -91,7 +91,7 @@ export function joinsHidden(
     const last = $head.node(d).childCount - 1;
     if ($head.index(d) !== (back ? 0 : last)) return false;
   }
-  const boundary = back ? $head.before(leaf) : $head.after(leaf);
+  const boundary = outerEdge(state.doc, back ? $head.before(leaf) : $head.after(leaf), back);
   const neighbour = back
     ? state.doc.resolve(boundary).nodeBefore
     : state.doc.resolve(boundary).nodeAfter;
@@ -100,6 +100,23 @@ export function joinsHidden(
   // last (Backspace) or first (Delete), going down (PR 3027 review 2, finding 5).
   const at = edgeLeafStart(neighbour, back ? boundary - neighbour.nodeSize : boundary, back);
   return collapsed.includes(at);
+}
+
+/**
+ * `pos` moved out of every list, item or quote it is the first (`back`) or
+ * last edge of: the join there reaches past them (PR 3027 review 4, finding 1).
+ */
+function outerEdge(doc: PmNode, pos: number, back: boolean): number {
+  let $p = doc.resolve(pos);
+  while (
+    $p.depth > 0 &&
+    !(back ? $p.nodeBefore : $p.nodeAfter) &&
+    WINDOW_CONTAINERS.has($p.parent.type.name)
+  ) {
+    pos = back ? $p.before() : $p.after();
+    $p = doc.resolve(pos);
+  }
+  return pos;
 }
 
 /** Where `node` (at `at`) reaches its last or first leaf, through containers. */

@@ -29,6 +29,9 @@ describe("nearBlock", () => {
     // Within half an inch of the words it still counts.
     expect(nearBlock(hits, 40_000, 96_000)).toEqual([3]);
     expect(nearBlock(hits, 430_000, 136_000)).toEqual([4]);
+    // The row's right end is its last word's start: a click over that word,
+    // as far as blockAt reaches past it, is near (PR 3027 review 4, finding 2).
+    expect(nearBlock(hits, 455_000, 136_000)).toEqual([4]);
   });
 
   it("skips rows that name no block", () => {

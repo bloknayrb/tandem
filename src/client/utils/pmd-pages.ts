@@ -311,7 +311,7 @@ export function pagesNotices(p: PmdPages): string[] {
 /** Rough height of a line's text above its baseline, in 1/1000 pt (a 12 pt face). */
 const ABOVE_BASELINE = 9_000;
 /** How far right of a run's last word's left edge still counts as on the run. */
-const PAST_LAST_WORD = 60_000;
+export const PAST_LAST_WORD = 60_000;
 
 /**
  * The path of the block under a click at `(x, y)` (1/1000 pt from the page's
