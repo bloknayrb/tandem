@@ -436,6 +436,17 @@ describe("createAiReadiness", () => {
     expect(h.get().launcherHeldKnown).toBe(false);
   });
 
+  it("knows nothing of the local-model hold where there is no launcher to hold", async () => {
+    globalThis.fetch = routedFetch({
+      launcher: () => mkResponse({ available: false }),
+      health: () => mkResponse({ status: "ok", hasSession: false }),
+    });
+    const h = mount();
+    await settle();
+    expect(h.get().launcherHeldForLocalModel).toBe(false);
+    expect(h.get().launcherHeldKnown).toBe(false);
+  });
+
   it("a success between two dead reads resets the count", async () => {
     let mode: "ok" | "dead" = "ok";
     const isDead = () => mode === "dead";

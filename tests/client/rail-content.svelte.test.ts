@@ -393,6 +393,19 @@ describe("createRailContentModel — captured anchor", () => {
     editor.destroy();
   });
 
+  it("quotes nothing for a selection of spaces alone", () => {
+    const editor = new Editor({
+      extensions: buildSchemaExtensions(),
+      content: "<p>hello world</p>",
+    });
+    const h = mount({ getEditor: () => editor });
+    editor.commands.setTextSelection({ from: 6, to: 7 });
+
+    h.model.captureSelectionForChat();
+    expect(h.model.capturedAnchor).toBeNull();
+    editor.destroy();
+  });
+
   it("truncates a selection longer than CHAT_QUOTE_CAP, ellipsis included in the cap", () => {
     // The cap is what keeps a whole-document selection out of every chat
     // message and out of the tandem_checkInbox payload. Length is asserted as
@@ -806,6 +819,25 @@ describe("createRailContentModel: what belongs to one document", () => {
 
     h.model.setCapturedAnchor(null);
     expect(h.model.chatContext()).toEqual({ documentId: "doc-2", anchor: null });
+  });
+
+  it("names the document of the quote on show, and none without a quote", () => {
+    const h = mount();
+    const seen: (string | null)[] = [];
+    const stop = $effect.root(() => {
+      $effect(() => {
+        seen.push(h.model.quoteDocumentId);
+      });
+    });
+    flushSync();
+    h.model.setCapturedAnchor(anchor);
+    h.setActiveTabId("doc-2");
+    expect(h.model.quoteDocumentId).toBe("doc-1");
+
+    h.model.setCapturedAnchor(null);
+    flushSync();
+    expect(seen).toEqual([null, "doc-1", null]);
+    stop();
   });
 
   it("a notification for a resolved comment here lets go of the selected one", () => {

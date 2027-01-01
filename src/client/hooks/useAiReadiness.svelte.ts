@@ -409,7 +409,7 @@ export interface AiReadiness {
    * B-16).
    */
   readonly launcherHeldForLocalModel: boolean;
-  /** That gate itself: whether the last poll answered, so a `false` above means it. */
+  /** Whether a `false` above means it: the last poll answered, and there is a launcher. */
   readonly launcherHeldKnown: boolean;
   /**
    * A chat message sent now would start Tandem's Claude
@@ -1202,7 +1202,7 @@ export function createAiReadiness(deps: {
       return launcherHeldForLocalModel;
     },
     get launcherHeldKnown() {
-      return status !== null && launcherFresh && !serverUnreachable;
+      return status?.available === true && launcherFresh && !serverUnreachable;
     },
     get launcherStartsOnMessage() {
       return launcherStartsOnMessage;
