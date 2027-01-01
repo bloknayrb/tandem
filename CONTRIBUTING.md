@@ -1,6 +1,6 @@
 # Contributing to Tandem
 
-Tandem is a small project (two maintainers). There is no CLA and no committee — the bar is that a
+Tandem is a small project with one maintainer. There is no CLA and no committee — the bar is that a
 change is correct, tested, and does not silently break an invariant.
 
 Start with [README.md](README.md) for what Tandem is. Read [AGENTS.md](AGENTS.md) before writing
@@ -476,7 +476,7 @@ rather than by CI, and the enumerated route lists in
 [src/server/CLAUDE.md](src/server/CLAUDE.md#routes-and-gates) *are* that review. Do
 not condense them.
 
-Report a suspected vulnerability privately to the maintainers rather than opening a public issue.
+Report a suspected vulnerability privately to the maintainer rather than opening a public issue.
 
 ## Related
 
