@@ -29,6 +29,7 @@ import PmdPagesProblem from "./PmdPagesProblem.svelte";
 import { cssZoom, type EditEnd, editWhyNot, startPageEdit } from "./pmd-page-edit/mode.js";
 import {
   editWhyNote,
+  NO_HITS_NOTE,
   NOT_AVAILABLE_NOTE,
   NOT_LIVE_NOTE,
   TOO_LONG_NOTE,
@@ -159,7 +160,7 @@ function endNote(why: EditEnd): string {
   if (why.kind === "display")
     return "Editing on the page isn't available on this display: it draws letters at whole-pixel widths, so words can't be placed exactly.";
   if (why.kind === "refused" && why.reason === "not-live") return NOT_LIVE_NOTE;
-  // The mode maps a layout with no hits to "not-offered" (apply-layout.ts).
+  if (why.kind === "refused" && why.reason === "no-hits") return NO_HITS_NOTE;
   if (why.kind === "refused" && why.reason === "not-offered") return NOT_AVAILABLE_NOTE;
   if (why.kind === "refused" && why.reason === "too-long") return TOO_LONG_NOTE;
   if (why.kind === "refused" && why.reason === "too-many-words")

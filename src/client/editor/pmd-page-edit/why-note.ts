@@ -10,6 +10,9 @@ import type { EditWhy } from "./mode.js";
 export const TOO_LONG_NOTE = `Editing on the page is available for documents of up to ${MAX_EDIT_PAGES} pages.`;
 export const SLOW_NOTE = "This file takes too long to lay out for editing on the page.";
 export const NOT_AVAILABLE_NOTE = "Editing on the page isn't available for this document now.";
+/** No hits: also after a conflict, an unmerged answer or an unreadable record, not only the person's edits. */
+export const NO_HITS_NOTE =
+  "This document's text can't be matched to its pages right now, so it's back in the Text view.";
 export const NOT_LIVE_NOTE =
   "Your edits can't be laid out on the page yet (unsaved changes from elsewhere, or a conflict), so it's back in the Text view.";
 
@@ -37,9 +40,8 @@ export function editWhyNote(why: EditWhy): string {
     case "not-live":
     case "unmerged":
       return NOT_LIVE_NOTE;
-    // Also after the user's own edits reshape blocks: not only a conflict.
     case "no-hits":
-      return "Your edits can't be matched to the page yet, so it's back in the Text view.";
+      return NO_HITS_NOTE;
     case "pages":
       return why === "pages 0" ? "This document has no pages to edit on." : TOO_LONG_NOTE;
     case "slow":
@@ -49,8 +51,10 @@ export function editWhyNote(why: EditWhy): string {
     case "no :has":
       return "This window can't run editing on the page.";
     default: {
+      // A reason the typecheck didn't see (a cast): a note all the same.
       const never: never = head;
-      return never;
+      void never;
+      return NOT_AVAILABLE_NOTE;
     }
   }
 }

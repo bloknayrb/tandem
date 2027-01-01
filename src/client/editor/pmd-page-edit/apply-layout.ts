@@ -61,6 +61,7 @@ export type ApplyResult =
       kind: "refused";
       reason:
         | "not-offered"
+        | "no-hits"
         | "not-live"
         | "behind"
         | "no-pages"
@@ -104,7 +105,7 @@ async function livePages(
   // Rule 1: only a layout of the editor's own text, merged and with no conflict.
   if (!pages.live || pages.unmerged) return "not-live";
   // No hit data: nothing to pair words against, for this layout.
-  if (!pages.hits) return "not-offered";
+  if (!pages.hits) return "no-hits";
   return pages;
 }
 

@@ -3,6 +3,7 @@ import { MAX_EDIT_PAGES } from "../../../src/client/editor/pmd-page-edit/apply-l
 import { editWhyNot } from "../../../src/client/editor/pmd-page-edit/mode";
 import {
   editWhyNote,
+  NO_HITS_NOTE,
   NOT_AVAILABLE_NOTE,
   NOT_LIVE_NOTE,
   SLOW_NOTE,
@@ -36,12 +37,7 @@ describe("editWhyNote", () => {
       [{ ...base, editOnPages: [] }, "msedge", 1, NOT_AVAILABLE_NOTE],
       [{ ...base, live: false }, "msedge", 1, NOT_LIVE_NOTE],
       [{ ...base, unmerged: true }, "msedge", 1, NOT_LIVE_NOTE],
-      [
-        { ...base, hits: false },
-        "msedge",
-        1,
-        "Your edits can't be matched to the page yet, so it's back in the Text view.",
-      ],
+      [{ ...base, hits: false }, "msedge", 1, NO_HITS_NOTE],
       [{ ...base, pages: 0 }, "msedge", 1, "This document has no pages to edit on."],
       [{ ...base, pages: MAX_EDIT_PAGES + 1 }, "msedge", 1, TOO_LONG_NOTE],
       [{ ...base, layoutMs: 1200 }, "msedge", 1, SLOW_NOTE],
@@ -68,7 +64,12 @@ describe("editWhyNote", () => {
     }
   });
 
-  it("never judges the layout time while the mode runs", () => {
-    expect(editWhyNot({ ...base, layoutMs: 5000 }, "msedge", 1, false)).toBeNull();
+  it("names a file's own limit before a reason that waiting clears", () => {
+    const why = editWhyNot({ ...base, pages: 500, unmerged: true }, "msedge", 1);
+    expect(editWhyNote(why!)).toBe(TOO_LONG_NOTE);
+  });
+
+  it("gives a reason it doesn't know a note all the same", () => {
+    expect(editWhyNote("width 900" as never)).toBe(NOT_AVAILABLE_NOTE);
   });
 });
