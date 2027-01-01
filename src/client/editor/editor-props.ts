@@ -8,6 +8,7 @@ import { TextSelection } from "@tiptap/pm/state";
 import type { EditorProps, EditorView } from "@tiptap/pm/view";
 import { formatHasMath } from "../../shared/math/scan";
 import { isPlaintextFormat } from "../../shared/plaintext-format";
+import { lastPressWasTouch } from "../input-mode";
 import { isRaw } from "./extensions/markdown-html";
 import { copiedText } from "./utils/copy-text";
 import { markdownToSlice } from "./utils/markdown-paste";
@@ -157,6 +158,16 @@ export function makeEditorProps(
       // Emitted explicitly in both directions (not omitted when on) so the
       // attribute is symmetric and testable.
       spellcheck: String(spellcheckOnValue),
+    },
+    handleDOMEvents: {
+      // By finger, Chromium starts a drag only from a long press on selected text, and
+      // then the right-click menu never comes. A press can't do both: the menu wins. The
+      // same goes for a picture.
+      dragstart: (_view, e) => {
+        if (!lastPressWasTouch()) return false;
+        e.preventDefault();
+        return true;
+      },
     },
     // Collapse whitespace in pasted HTML the way the browser would have. The
     // paragraph node declares `whitespace: "pre"` (#1448), and that setting

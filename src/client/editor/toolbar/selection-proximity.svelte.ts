@@ -135,8 +135,8 @@ export function createSelectionProximityFade(opts: {
     };
     const recompute = () => {
       frame = 0;
-      if (keyboardHeld() || menuOpen()) return hold();
-      if (!tracking || !pointer || opts.pinned()) return;
+      if (keyboardHeld() || menuOpen() || opts.pinned()) return hold();
+      if (!tracking || !pointer) return;
       const distance = rectDistance(pointer.x, pointer.y, el.getBoundingClientRect());
       set(proximityFade(distance, SELECTION_POPUP_FADE_NEAR_PX, SELECTION_POPUP_FADE_FAR_PX));
     };
