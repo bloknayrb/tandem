@@ -592,6 +592,13 @@ function noAi(summary: OwnershipSummary | null): ComposerLine {
 
 const FIRST_TO_CHECK_IN: ComposerLine = { kind: "to", text: "→ the first session to check in" };
 
+/** Who a composer line names, without the arrow or its state; null when it names nobody. */
+export function answererName(line: ComposerLine | null): string | null {
+  if (line?.kind !== "to" || line.text === FIRST_TO_CHECK_IN.text) return null;
+  const name = line.text.replace(/^→ (?:Your )?/, "").replace(/ \([^()]*\)$/, "");
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
 /**
  * The composer's "who answers" line (ownership design §10.2): from the active
  * document's owner fields when a tab is active and its entry carries them,
