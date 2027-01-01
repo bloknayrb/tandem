@@ -162,7 +162,7 @@ describe("a measured block's flow rules", () => {
       },
     ]);
     expect(text).toContain(
-      `.${PE_ON} .${flowClass("pmd-pe-x3")}{--pmd-pe-left:96px;width:625px;text-indent:24px;--pmd-pe-line:20px;--pmd-pe-top:-2px}`,
+      `.${PE_ON} .${flowClass("pmd-pe-x3")}{--pmd-pe-left:96px;width:625px;text-indent:24px;line-height:20px !important;--pmd-pe-top:-2px}`,
     );
     expect(text).toContain(
       `.${PE_ON} .${columnClass("pmd-pe-x3")}{--pmd-pe-left:96px;width:625px}`,

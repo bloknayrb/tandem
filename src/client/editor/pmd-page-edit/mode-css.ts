@@ -3,12 +3,7 @@
  * scoped to `PE_ON`. A test holds them to a short named list of properties.
  */
 
-import {
-  childSelector,
-  PE_LEFT_VAR,
-  PE_LINE_VAR,
-  PE_TOP_VAR,
-} from "../../../shared/pmd/page-css.js";
+import { childSelector, PE_LEFT_VAR, PE_TOP_VAR } from "../../../shared/pmd/page-css.js";
 import { PMD_PAGE_INK } from "../../utils/colors.js";
 import { PE_FLOW, PE_FREE } from "./decoration-specs.js";
 import { DRAWN as DRAWN_SEL, PAIRED as PAIRED_SEL, PE_ON } from "./page-sheet.js";
@@ -70,10 +65,9 @@ export const MODE_CSS = `
   padding: 0 !important;
 }
 .${PE_ON} > :is(.${PE_FLOW}, .${PE_FREE}) { margin-left: var(${PE_LEFT_VAR}, 0px) !important; }
-/* Its first line's lift and its line pitch too (\`-f\`): with no such class
-   the top margin is 0, as a free block's is, and the editor's pitch stands. */
+/* Its first line's lift too (\`-f\`): with no such rule the top margin is 0,
+   as a free block's is. Its pitch is forced in the rule itself (flowCss). */
 .${PE_ON} > .${PE_FLOW} { margin-top: var(${PE_TOP_VAR}, 0px) !important; }
-.${PE_ON} > .${PE_FLOW}:is([class$="-f"], [class*="-f "]) { line-height: var(${PE_LINE_VAR}) !important; }
 /* A paired block's first line is placed by its spacer, which cannot go below
    zero: the editor's own top margin (a heading's 1.8em) would push it down. */
 .${PE_ON} > ${PAIRED} { margin-top: 0 !important; }

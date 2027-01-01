@@ -531,8 +531,6 @@ describe("pmdPageEditPlugin", () => {
       // Paired blocks: their first line is placed by its spacer (PR 4.5);
       // flowing ones: their lift, from the page sheet's variable (PR 3010).
       "margin-top",
-      // A measured flowing block's pitch, from the page sheet's variable.
-      "line-height",
       // The editor's empty-paragraph placeholder, a pseudo-element: none.
       "content",
       "max-width",

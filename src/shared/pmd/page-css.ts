@@ -51,12 +51,13 @@ export type CssKind =
  */
 export const PE_LEFT_VAR = "--pmd-pe-left";
 /**
- * A flowing block's first-line lift and line pitch, forced the same way, so
- * an editor rule on the block (a heading's top margin, a box fence's
- * `line-height: 1`) never moves its typed lines off their place.
+ * A flowing block's first-line lift, forced the same way (0 with no rule), so
+ * an editor rule on the block (a heading's top margin) never moves its typed
+ * lines off their place. Its line pitch is forced in its own rule instead
+ * (`flowCss`): with no rule the editor's own pitch must stand, which no
+ * fallback of a variable can say.
  */
 export const PE_TOP_VAR = "--pmd-pe-top";
-export const PE_LINE_VAR = "--pmd-pe-line";
 
 export const CSS_ALLOWED: Readonly<Record<CssKind, readonly string[]>> = {
   run: [
@@ -78,7 +79,7 @@ export const CSS_ALLOWED: Readonly<Record<CssKind, readonly string[]>> = {
   mark: ["display", "width", "height"],
   collapsed: ["height", "overflow", "contain"],
   frame: ["width", "min-height"],
-  flow: [PE_LEFT_VAR, PE_TOP_VAR, PE_LINE_VAR, "width", "text-indent"],
+  flow: [PE_LEFT_VAR, PE_TOP_VAR, "width", "text-indent", "line-height"],
 };
 
 /** Never allowed on any kind: each moves a box without moving its line. */
@@ -215,7 +216,8 @@ export function flowCss(f: FlowBox): Declarations {
   return [
     ...columnCss(f),
     ["text-indent", px(f.indent)],
-    [PE_LINE_VAR, px(f.lineHeight)],
+    // Important: a box fence's `line-height: 1` (0,3,0) outranks this rule.
+    ["line-height", `${px(f.lineHeight)} !important`],
     [PE_TOP_VAR, px(-f.lift)],
   ];
 }
