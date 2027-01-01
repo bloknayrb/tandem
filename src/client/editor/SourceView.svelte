@@ -1,35 +1,56 @@
 <script lang="ts">
-import { untrack } from "svelte";
+import { tick, untrack } from "svelte";
 import type * as Y from "yjs";
-import { API_DOCUMENT_RAW, API_DOCUMENT_RELOAD } from "../../shared/api-paths.js";
 import { Y_MAP_ANNOTATIONS } from "../../shared/constants.js";
+import type { MarkdownSource } from "../../shared/markdown-source.js";
 import LiveRegion from "../components/LiveRegion.svelte";
-import { API_BASE } from "../utils/fileUpload.js";
+import { moveCaret } from "../utils/merge-source.js";
+import { type SyncState, waitForSync } from "../utils/wait-for-sync.js";
+import {
+  appliedMeanwhile,
+  applySource,
+  isApplying,
+  loadSource,
+  type SourceDraft,
+  SourceError,
+  type SourceReview,
+  switchSide,
+} from "./source-draft.js";
 
 interface Props {
   documentId: string;
   ydoc: Y.Doc;
+  /** The document's connection: its own unsent edits must land before a request about them. */
+  provider: SyncState;
   /**
    * In-progress source text carried over from a previous mount of this same
-   * document (e.g. the user switched tabs away and back). When present it
-   * overrides the freshly-fetched disk content so edits aren't lost (#1021
-   * review). `undefined` → start from the disk content.
+   * document (e.g. the user switched tabs away and back), with the text it was
+   * made from. When present the document is not read again: edits made to it
+   * since are merged in when the draft is applied. `undefined` → start from the
+   * document.
    */
-  initialDraft?: string;
+  initialDraft?: SourceDraft;
   /**
-   * Report the current draft + dirty state up to App so it can (a) preserve the
-   * text across a tab switch that unmounts this component, and (b) warn on tab
-   * close / app quit. Event-driven (textarea input + commit) — deliberately NOT
-   * a reactive `$effect` reading this prop, which would re-fire on every parent
-   * re-render and loop.
+   * Report the current draft up to App so it can (a) preserve the text across a
+   * tab switch that unmounts this component, and (b) warn on tab close / app
+   * quit. `null` when there is nothing unapplied; with `applied`, only if the
+   * draft is still that text, since an answer can arrive after this view was
+   * closed and another one typed in. Event-driven (textarea input + commit) —
+   * deliberately NOT a reactive `$effect` reading this prop, which would re-fire
+   * on every parent re-render and loop.
    */
-  onDraftChange: (documentId: string, text: string, dirty: boolean) => void;
+  onDraftChange: (documentId: string, draft: SourceDraft | null, applied?: string) => void;
   /** Save the committed Y.Doc using the active target's persistence policy. */
   onSave: (documentId: string, intent: "save" | "save-as", ydoc: Y.Doc) => Promise<boolean>;
   /** Publish commit-aware commands to the App-level shortcut dispatcher. */
   onCommandsChange: (documentId: string, commands: SourceViewCommands | null) => void;
-  /** Return to the WYSIWYG editor. */
-  onExit: (documentId: string) => void;
+  /**
+   * Return to the WYSIWYG editor. `"keep-draft"`: the text could not be applied
+   * until a question the editor shows is answered.
+   */
+  onExit: (documentId: string, draft?: "keep-draft") => void;
+  /** Changes made to the document meanwhile were merged in without asking. */
+  onMerged: (documentId: string) => void;
   /**
    * #1738: `settings.sourceViewLineWrap`. When true the textarea wraps long
    * lines (`pre-wrap`) instead of scrolling horizontally (`pre`).
@@ -46,11 +67,13 @@ interface SourceViewCommands {
 const {
   documentId,
   ydoc,
+  provider,
   initialDraft,
   onDraftChange,
   onSave,
   onCommandsChange,
   onExit,
+  onMerged,
   lineWrap = false,
 }: Props = $props();
 
@@ -64,16 +87,22 @@ const sourceDocumentId = untrack(() => documentId);
 const draftAtMount = untrack(() => initialDraft);
 
 /** The source the edits started from. `null`: not known yet, or it could not be loaded. */
-let originalMarkdown = $state<string | null>(null);
-// Holds a carried draft from the start: it can be applied without the source it
-// began from, so a load that is slow or fails never strands or discards it.
-let currentMarkdown = $state(draftAtMount ?? "");
-let loading = $state(true);
-/** The source never arrived and there is no draft: the box is not the document. */
+let base = $state.raw<MarkdownSource | null>(draftAtMount?.base ?? null);
+let currentMarkdown = $state(draftAtMount?.text ?? "");
+/** A merge in the box that the user has not applied yet. */
+let review = $state.raw<SourceReview | undefined>(draftAtMount?.review);
+/** The edits waited out a question about the file, so the document may be another one by now. */
+let kept = $state(draftAtMount?.kept ?? false);
+let loading = $state(draftAtMount === undefined);
+/** The source never arrived: the box is not the document. */
 let nothingToEdit = $state(false);
+/** This view was closed; an answer still on its way must not act on the tab's next one. */
+let gone = false;
+let textarea = $state<HTMLTextAreaElement | null>(null);
+let reviewPanel = $state<HTMLElement | null>(null);
 let saving = $state(false);
 let lockedMarkdown: string | null = null;
-let committing: Promise<boolean> | null = null;
+let committing: Promise<CommitOutcome> | null = null;
 let errorMessage = $state<string | null>(null);
 
 // Commands are published as soon as the component mounts, while the raw source
@@ -90,9 +119,7 @@ const initialization = new Promise<boolean>((resolve) => {
 });
 let saveCommandInFlight = false;
 
-const dirty = $derived(
-  originalMarkdown === null ? draftAtMount !== undefined : currentMarkdown !== originalMarkdown,
-);
+const dirty = $derived(base !== null && currentMarkdown !== base.markdown);
 
 // Mirror the annotation-map size into reactive $state via a Y.Map observer.
 // A plain `$derived(ydoc.getMap(...).size)` would NOT update — Yjs mutations
@@ -124,94 +151,156 @@ const annotationWarning = $derived(
       : `This document's ${annotationCount} annotations stay with their text. Any whose text you change or delete are detached.`,
 );
 
-// Fetch the literal markdown source on mount / when the target doc changes.
+// Read the document's source on mount, unless a carried draft brings its own.
+// Untracked, `load` included: it reads `provider`, which changes with the tab object
+// (a rename, a Save As), and the cleanup below is for the view being closed.
 $effect(() => {
-  const id = sourceDocumentId;
-  let cancelled = false;
-  let loaded = false;
-  loading = true;
-  errorMessage = null;
-  (async () => {
-    try {
-      const res = await askServer(`${API_DOCUMENT_RAW}?documentId=${encodeURIComponent(id)}`);
-      if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { message?: string };
-        throw new Error(body.message ?? res.statusText);
-      }
-      const json = (await res.json()) as { markdown?: string };
-      if (cancelled) return;
-      loaded = true;
-      // The carried draft was applied meanwhile: this answer is out of date.
-      if (originalMarkdown !== null) return;
-      originalMarkdown = json.markdown ?? "";
-      // Restore an in-progress draft (tab-switch round-trip) over the disk
-      // content; otherwise start from disk. Uses the mount-captured value so
-      // this effect never re-runs when App rewrites the live draft.
-      currentMarkdown = draftAtMount ?? originalMarkdown;
-    } catch (err) {
-      // The carried draft was applied meanwhile, so the view needs no source.
-      if (cancelled || originalMarkdown !== null) return;
-      errorMessage = (err instanceof Error && err.message) || "Failed to load markdown source.";
-      nothingToEdit = draftAtMount === undefined;
-    } finally {
-      if (!cancelled) loading = false;
-      settleInitialization(!cancelled && loaded);
+  untrack(() => {
+    if (base === null) void load(sourceDocumentId);
+    else {
+      if (isApplying(sourceDocumentId)) committing = awaitEarlierApply();
+      settleInitialization(true);
     }
-  })();
+  });
   return () => {
-    cancelled = true;
+    gone = true;
     settleInitialization(false);
   };
 });
 
-/** `fetch`, saying in words that nothing answered: its own error text is "Failed to fetch". */
-async function askServer(path: string, init?: RequestInit): Promise<Response> {
+/** Short: an answer without the last of the typing is merged, a blank view is just a wait. */
+const LOAD_SYNC_WAIT_MS = 1000;
+
+async function load(id: string): Promise<void> {
   try {
-    return await fetch(`${API_BASE}${path}`, init);
-  } catch {
-    throw new Error("Tandem's server isn't answering.");
+    // Text typed right before this view opened may still be on its way. After
+    // the wait, show what there is: a later arrival is merged like any change.
+    await waitForSync(provider, LOAD_SYNC_WAIT_MS);
+    const source = await loadSource(id);
+    if (gone) return;
+    base = source;
+    currentMarkdown = source.markdown;
+  } catch (err) {
+    if (gone) return;
+    errorMessage = (err instanceof Error && err.message) || "Failed to load markdown source.";
+    nothingToEdit = true;
+  } finally {
+    loading = false;
+    settleInitialization(!gone && base !== null);
   }
 }
 
 /**
- * Persist the edited markdown back into the Y.Doc (replaces content, clears
- * annotations). Returns true on success. On failure, surfaces an inline error
- * and keeps the user in source view with their edits intact.
+ * This document was left and opened again while its text was being applied, so
+ * this view has the same draft. Hold it until the answer, as the view that sent
+ * it would, or the next apply would meet the user's own text as someone else's.
+ * Whatever is left unapplied is then this view's to apply.
  */
-function commit(): Promise<boolean> {
-  committing = sendMarkdown();
-  return committing;
-}
-
-async function sendMarkdown(): Promise<boolean> {
-  const targetDocumentId = sourceDocumentId;
-  const submittedMarkdown = currentMarkdown;
-  lockedMarkdown = submittedMarkdown;
+async function awaitEarlierApply(): Promise<CommitOutcome> {
+  lockedMarkdown = currentMarkdown;
   saving = true;
-  errorMessage = null;
   try {
-    const res = await askServer(API_DOCUMENT_RELOAD, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ documentId: targetDocumentId, markdown: submittedMarkdown }),
-    });
-    if (!res.ok) {
-      const body = (await res.json().catch(() => ({}))) as { message?: string };
-      throw new Error(body.message ?? res.statusText);
-    }
-    originalMarkdown = submittedMarkdown;
-    // The source request may have failed while this one was under way.
-    errorMessage = null;
-    // Preserve any keystroke that landed while the request was in flight.
-    onDraftChange(targetDocumentId, currentMarkdown, currentMarkdown !== submittedMarkdown);
-    return true;
-  } catch (err) {
-    errorMessage = (err instanceof Error && err.message) || "Failed to apply markdown changes.";
-    return false;
+    const source = await appliedMeanwhile(sourceDocumentId);
+    if (source && !gone) await showApplied(source);
+    return "applied";
   } finally {
     saving = false;
     lockedMarkdown = null;
   }
+}
+
+/**
+ * Persist the edited markdown back into the document (replaces its content).
+ * `"failed"`: an inline error says why. `"review"`: the document changed
+ * meanwhile, and the box now holds a merge for the user to look at. Either way
+ * nothing was applied and the user's edits are still here. `"blocked"`: a
+ * question about the file on disk comes first.
+ */
+function commit(): Promise<CommitOutcome> {
+  committing = sendMarkdown();
+  return committing;
+}
+
+async function sendMarkdown(): Promise<CommitOutcome> {
+  const draft = currentDraft();
+  if (!draft) return "applied";
+  lockedMarkdown = draft.text;
+  saving = true;
+  errorMessage = null;
+  try {
+    const result = await applySource(sourceDocumentId, draft, provider, () => gone);
+    if (result.kind === "applied") {
+      onDraftChange(sourceDocumentId, null, draft.text);
+      if (result.merged) onMerged(sourceDocumentId);
+      if (!gone) await showApplied(result.source);
+      return "applied";
+    }
+    if (result.kind === "review" && !gone) await showDraft(result.draft);
+    return "review";
+  } catch (err) {
+    errorMessage = (err instanceof Error && err.message) || "Failed to apply markdown changes.";
+    return err instanceof SourceError && err.code === "EXTERNAL_CONFLICT" ? "blocked" : "failed";
+  } finally {
+    saving = false;
+    lockedMarkdown = null;
+  }
+}
+
+type CommitOutcome = "applied" | "review" | "blocked" | "failed";
+
+function currentDraft(): SourceDraft | null {
+  return base && { text: currentMarkdown, base, review, kept: kept || undefined };
+}
+
+/** The document's text as it is after an apply, with the caret beside the same words. */
+async function showApplied(source: MarkdownSource): Promise<void> {
+  const before = currentMarkdown;
+  const caret = textarea && [textarea.selectionStart, textarea.selectionEnd];
+  const scrolled = textarea?.scrollTop ?? 0;
+  base = source;
+  currentMarkdown = source.markdown;
+  review = undefined;
+  kept = false;
+  errorMessage = null;
+  if (!textarea || !caret || before === source.markdown) return;
+  await tick();
+  const [from, to] = caret.map((at) => moveCaret(before, source.markdown, at));
+  textarea.setSelectionRange(from, to);
+  textarea.scrollTop = scrolled;
+}
+
+/** Put a merge in the box, unapplied, and say so where the user's attention goes. */
+async function showDraft(draft: SourceDraft): Promise<void> {
+  base = draft.base;
+  currentMarkdown = draft.text;
+  review = draft.review;
+  kept = false;
+  onDraftChange(sourceDocumentId, draft);
+  await tick();
+  reviewPanel?.focus();
+}
+
+function handleSwitchSide(): void {
+  const draft = currentDraft();
+  if (draft && review) {
+    const next = switchSide(draft, review);
+    currentMarkdown = next.text;
+    review = next.review;
+    onDraftChange(sourceDocumentId, next);
+  }
+}
+
+/** Let go of edits kept from before a question about the file, and show the document. */
+async function handleDiscard(): Promise<void> {
+  onDraftChange(sourceDocumentId, null);
+  review = undefined;
+  kept = false;
+  errorMessage = null;
+  base = null;
+  loading = true;
+  await load(sourceDocumentId);
+  await tick();
+  textarea?.focus();
 }
 
 /** Report a textarea edit up to App for cross-switch preservation + close/quit warning. */
@@ -226,26 +315,44 @@ function handleInput(e: Event): void {
     target.value = locked;
     return;
   }
-  const value = target.value;
-  onDraftChange(sourceDocumentId, value, value !== originalMarkdown);
+  // `bind:value` may run after this handler.
+  currentMarkdown = target.value;
+  // A merge under review is kept even when the box happens to match the document.
+  if (!dirty && !review) kept = false;
+  onDraftChange(sourceDocumentId, dirty || review ? currentDraft() : null);
+}
+
+/**
+ * Apply what the box holds, if the document doesn't hold it already. An apply
+ * under way goes first, and if it ends in a question, that is the answer: what
+ * it put in the box is for the user to see before it is sent.
+ */
+async function settleText(): Promise<CommitOutcome> {
+  const running = saving ? await committing : null;
+  if (running && running !== "applied") return running;
+  if (dirty) return commit();
+  if (review) {
+    review = undefined;
+    onDraftChange(sourceDocumentId, null);
+  }
+  return "applied";
 }
 
 async function handleExit(): Promise<void> {
-  // A save may be applying the text already.
-  if (saving) await committing;
-  if (dirty) {
-    const ok = await commit();
-    if (!ok) return; // stay in source view so edits aren't lost
-  }
-  onExit(sourceDocumentId);
+  const outcome = await settleText();
+  if (gone) return;
+  if (outcome === "applied") onExit(sourceDocumentId);
+  // The question about the file is asked above the editor, not here.
+  else if (outcome === "blocked") onExit(sourceDocumentId, "keep-draft");
+  // Otherwise stay in source view so edits aren't lost.
 }
 
 async function saveWithIntent(intent: "save" | "save-as"): Promise<boolean> {
-  if (saveCommandInFlight || saving) return false;
+  if (saveCommandInFlight) return false;
   saveCommandInFlight = true;
   try {
-    if ((draftAtMount === undefined && !(await initialization)) || saving) return false;
-    if (dirty && !(await commit())) return false;
+    if (!(await initialization)) return false;
+    if ((await settleText()) !== "applied") return false;
     try {
       return await onSave(sourceDocumentId, intent, ydoc);
     } catch (err) {
@@ -274,6 +381,10 @@ $effect(() => {
   return () => untrack(() => publishCommands(sourceDocumentId, null));
 });
 
+const places = $derived(
+  review?.clashes.length === 1 ? "one place" : `${review?.clashes.length ?? 0} places`,
+);
+
 async function copyToClipboard(): Promise<void> {
   try {
     await navigator.clipboard.writeText(currentMarkdown);
@@ -282,6 +393,10 @@ async function copyToClipboard(): Promise<void> {
   }
 }
 </script>
+
+{#snippet side(text: string)}
+  {#if text.trim() === ""}<em>Deleted</em>{:else}<pre>{text}</pre>{/if}
+{/snippet}
 
 <div
   class="source-view"
@@ -336,6 +451,74 @@ async function copyToClipboard(): Promise<void> {
     </div>
   {/if}
 
+  {#if kept}
+    <section
+      class="source-view-review"
+      data-testid="source-view-kept"
+      aria-label="Edits not applied yet"
+    >
+      <p>
+        These are your edits from before the file changed. They aren't applied yet. Save or go back
+        to the formatted editor to apply them to the document as it is now.
+      </p>
+      <button
+        type="button"
+        class="source-view-btn"
+        data-testid="source-view-discard-btn"
+        disabled={saving}
+        onclick={handleDiscard}
+      >
+        Discard these edits
+      </button>
+    </section>
+  {/if}
+
+  {#if review}
+    <!-- Focused when it appears, which is what reads it out. -->
+    <section
+      class="source-view-review"
+      data-testid="source-view-review"
+      aria-label="This document changed"
+      tabindex="-1"
+      bind:this={reviewPanel}
+    >
+      <p>
+        This document changed while you had its source open. Those changes and yours are both in
+        the box below, but nothing has been applied yet.
+        {#if review.clashes.length > 0}
+          In {places} you both changed the same lines, and the box has
+          <strong>{review.prefer === "mine" ? "your text" : "the document's text"}</strong> there.
+        {:else}
+          One of them added or removed something that affects how other lines read, such as a
+          code fence or the address of a link.
+        {/if}
+        Check the text, then save or go back to the formatted editor to apply it.
+      </p>
+      {#if review.clashes.length > 0}
+        <ul>
+          {#each review.clashes as clash, i (i)}
+            <li>
+              <span>Yours</span>
+              {@render side(clash.mine)}
+              <span>The document's</span>
+              {@render side(clash.theirs)}
+            </li>
+          {/each}
+        </ul>
+        <button
+          type="button"
+          class="source-view-btn"
+          data-testid="source-view-switch-side-btn"
+          disabled={saving}
+          onclick={handleSwitchSide}
+        >
+          Use {review.prefer === "mine" ? "the document's" : "my"} text
+          {review.clashes.length === 1 ? "there" : "in those places"}
+        </button>
+      {/if}
+    </section>
+  {/if}
+
   {#if loading}
     <div class="source-view-loading">Loading source…</div>
   {:else}
@@ -345,6 +528,7 @@ async function copyToClipboard(): Promise<void> {
       class:wrap={lineWrap}
       data-testid="source-view-textarea"
       bind:value={currentMarkdown}
+      bind:this={textarea}
       oninput={handleInput}
       readonly={saving || nothingToEdit}
       aria-busy={saving}
@@ -411,6 +595,49 @@ async function copyToClipboard(): Promise<void> {
     background: var(--tandem-warning-bg);
     color: var(--tandem-warning-fg-strong);
     border-radius: var(--tandem-r-2);
+  }
+
+  .source-view-review {
+    /* The box below it is where the work is: never crowd it out. */
+    max-height: 40%;
+    overflow: auto;
+    flex-shrink: 0;
+    font-size: var(--tandem-text-sm);
+    padding: var(--tandem-space-2) var(--tandem-space-3);
+    border: 1px solid var(--tandem-warning-border);
+    background: var(--tandem-warning-bg);
+    color: var(--tandem-warning-fg-strong);
+    border-radius: var(--tandem-r-2);
+  }
+
+  .source-view-review:focus-visible {
+    outline: 2px solid var(--tandem-accent);
+    outline-offset: 2px;
+  }
+
+  .source-view-review p,
+  .source-view-review pre {
+    margin: 0;
+  }
+
+  .source-view-review ul {
+    margin: var(--tandem-space-2) 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .source-view-review li {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: var(--tandem-space-1) var(--tandem-space-3);
+    padding: var(--tandem-space-2) 0;
+    border-top: 1px solid var(--tandem-warning-border);
+  }
+
+  .source-view-review pre {
+    font-family: var(--tandem-font-mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 
   .source-view-error {

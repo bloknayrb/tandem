@@ -48,6 +48,7 @@ import {
   Y_MAP_EXTERNAL_CONFLICT,
   Y_MAP_SAVED_AT_VERSION,
 } from "../../shared/constants.js";
+import type { MarkdownSource } from "../../shared/markdown-source.js";
 import { withInternal } from "../../shared/origins.js";
 import { generateNotificationId } from "../../shared/utils.js";
 import {
@@ -65,7 +66,7 @@ import { saveSession } from "../session/manager.js";
 import { getDocument, getOrCreateDocument } from "../yjs/provider.js";
 import { persistEnvelopeNow, wireAnnotationStore } from "./annotation-wiring.js";
 import { ensureAutoSave } from "./autosave.js";
-import { readPendingConflict } from "./conflict.js";
+import { flagExternalConflict, readPendingConflict } from "./conflict.js";
 import { isDirty } from "./dirty.js";
 import {
   captureAtSwap,
@@ -77,6 +78,7 @@ import {
   reportKeptBackupOnFailure,
   unsavedEditsOf,
 } from "./keep-unsaved.js";
+import { assertSourceUnchanged, readMarkdownSource } from "./markdown-source.js";
 import { clearAndReload } from "./populate.js";
 import { broadcastOpenDocs, getOpenDocs } from "./registry.js";
 import { remapEnvelopeWins } from "./reload-remap.js";
@@ -103,13 +105,27 @@ import {
  * whose envelope copy wins is remapped the same way — same contract as
  * `tandem_open force:true`. A scratchpad has no envelope and needs nothing more.
  *
+ * `revision` is the text the edits started from (`readMarkdownSource`). It is
+ * checked before the parse, so a stale commit costs nothing, and again right
+ * before the swap, with no await between: an edit Claude makes while a long text
+ * is parsed is not replaced either. What it cannot see is another window's
+ * typing still on its way here, as with every reload.
+ *
+ * Answers the document's text as it is after the swap, which is the submitted
+ * text as Tandem writes it.
+ *
  * Throws coded errors the routes map to HTTP status:
  *  - NO_DOCUMENT        — not currently open
+ *  - DOCUMENT_CHANGED   — the document no longer reads as `revision`; nothing changed
  *  - UNSUPPORTED_FORMAT — only .md documents have an editable markdown source
  *  - READ_ONLY          — a read-only .md (e.g. CHANGELOG) must not be replaced
  *  - RELOAD_IN_PROGRESS — a concurrent reload (file-watcher or source edit) holds the guard
  */
-export async function reloadDocumentFromMarkdown(id: string, markdown: string): Promise<void> {
+export async function reloadDocumentFromMarkdown(
+  id: string,
+  markdown: string,
+  revision?: string,
+): Promise<MarkdownSource> {
   const existing = getOpenDocs().get(id);
   if (!existing) {
     throw Object.assign(new Error("Document is not open."), { code: "NO_DOCUMENT" });
@@ -168,6 +184,10 @@ export async function reloadDocumentFromMarkdown(id: string, markdown: string): 
     });
   }
   try {
+    const stillAsRead = () => {
+      if (revision !== undefined) assertSourceUnchanged(doc, revision);
+    };
+    stillAsRead();
     // markCleanAfter:false keeps the doc dirty — the repopulation bumps the dirty version past
     // savedVersion, so any concurrent autosave's markCleanIfUnchanged(snapshot) sees a newer
     // version and won't clear-to-clean against stale content (#851 mechanism).
@@ -176,7 +196,10 @@ export async function reloadDocumentFromMarkdown(id: string, markdown: string): 
     const remap = await clearAndReload(id, doc, filePath, "md", existing, committed, {
       markCleanAfter: false,
       conflictGuard: { raw: rawConflictBeforeCommit },
+      beforeSwap: stillAsRead,
+      keepFileFacts: true,
     });
+    const source = readMarkdownSource(doc);
     // File-source docs re-wire the durable annotation store and persist the new
     // markdown to disk immediately. Scratchpads have no durable store and no
     // disk file — skip both; their annotations were remapped in place above.
@@ -190,9 +213,9 @@ export async function reloadDocumentFromMarkdown(id: string, markdown: string): 
       // Persist the new content to disk now. The only transient skip reachable here is the per-doc
       // autosave lock (`savingDocs`) being held by a concurrent 60s autosave at this instant —
       // every other skip reason is excluded (source is "file", not read-only, .md is save-eligible,
-      // the doc is open, the just-set savedAt baseline rules out the external-modification guard,
-      // and the guard at the top of this function plus clearAndReload's flag delete rule out the
-      // #1238 conflict gate). So retry briefly to close the window where this route would report
+      // the doc is open, and the guard at the top of this function plus clearAndReload's flag
+      // delete rule out the #1238 conflict gate), bar a file changed on disk, handled below. So
+      // retry briefly to close the window where this route would report
       // success while disk still holds the pre-edit bytes (#1021 review SHOULD-FIX). If still
       // skipped after the retries, the doc is left dirty (markCleanAfter:false) and the next
       // autosave persists it — which is sound precisely BECAUSE no conflict can be pending here;
@@ -213,10 +236,20 @@ export async function reloadDocumentFromMarkdown(id: string, markdown: string): 
           id,
           saved.reason,
         );
+      } else if (saved?.status === "skipped" && saved.skipCode === "FILE_MODIFIED") {
+        // Another program wrote the file and the watcher has not said so (still in its debounce,
+        // or not working on this disk). The save saw it, because the commit kept the file's
+        // baseline (`keepFileFacts`); ask, as for one the watcher did deliver.
+        flagExternalConflict(id, doc, filePath, {
+          kind: "external-edit",
+          diskChanged: true,
+          detectedAt: Date.now(),
+        });
       }
     }
     broadcastOpenDocs();
     ensureAutoSave();
+    return source;
   } finally {
     releaseReloadGuard(id);
   }

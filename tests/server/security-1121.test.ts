@@ -62,16 +62,25 @@ vi.mock(import("../../src/server/documents/reload-family.js"), () => ({
 }));
 vi.mock(import("../../src/server/documents/registry.js"), () => ({ getActiveDocId, hasDoc }));
 
+import {
+  DocumentChangedError,
+  readMarkdownSource,
+} from "../../src/server/documents/markdown-source.js";
+import { loadMarkdown } from "../../src/server/file-io/markdown.js";
 import { handleListBackups, handleRestoreBackup } from "../../src/server/mcp/routes/backups.js";
 import { handleGetDocumentRaw } from "../../src/server/mcp/routes/document-raw.js";
 import { handleReloadFromMarkdown } from "../../src/server/mcp/routes/document-reload.js";
 import { handleResolveExternalConflict } from "../../src/server/mcp/routes/external-conflict.js";
+import { getDocument, getOrCreateDocument } from "../../src/server/yjs/provider.js";
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-function mockRes(): Response & { _status: number; _json: unknown } {
+function mockRes(): Response & {
+  _status: number;
+  _json: unknown;
+} {
   const res = {
     _status: 200,
     _json: undefined as unknown,
@@ -84,7 +93,7 @@ function mockRes(): Response & { _status: number; _json: unknown } {
       return this;
     },
   };
-  return res as unknown as Response & { _status: number; _json: unknown };
+  return res as unknown as ReturnType<typeof mockRes>;
 }
 
 const loopbackReq = (extra: Partial<Request> = {}): Request =>
@@ -217,6 +226,51 @@ describe("POST /api/backups/restore — origin gate (#1121 F6)", () => {
 // ---------------------------------------------------------------------------
 
 describe("POST /api/document/reload — origin gate (#1121 F6)", () => {
+  const revision = "a".repeat(64);
+
+  it.each([undefined, "", "A".repeat(64), "a".repeat(63), 7])(
+    "rejects a commit that does not name the version it started from: %s",
+    async (bad) => {
+      hasDoc.mockReturnValue(true);
+      const res = mockRes();
+      await handleReloadFromMarkdown(
+        loopbackReq({ body: { documentId: "source-doc", markdown: "# hi", revision: bad } }),
+        res,
+      );
+      expect(res._status).toBe(400);
+      expect(reloadDocumentFromMarkdown).not.toHaveBeenCalled();
+    },
+  );
+
+  it("answers a changed document with the text it holds now", async () => {
+    hasDoc.mockReturnValue(true);
+    const doc = getOrCreateDocument("changed-doc");
+    await loadMarkdown(doc, "# now\n");
+    const now = readMarkdownSource(doc);
+    reloadDocumentFromMarkdown.mockRejectedValueOnce(new DocumentChangedError());
+    const res = mockRes();
+    await handleReloadFromMarkdown(
+      loopbackReq({ body: { documentId: "changed-doc", markdown: "# hi", revision } }),
+      res,
+    );
+    expect(res._status).toBe(409);
+    expect(now.markdown).toBe("# now\n");
+    expect(res._json).toMatchObject({ error: "DOCUMENT_CHANGED", ...now });
+  });
+
+  it("does not open a document again that was closed meanwhile", async () => {
+    hasDoc.mockReturnValue(true);
+    reloadDocumentFromMarkdown.mockRejectedValueOnce(new DocumentChangedError());
+    const res = mockRes();
+    await handleReloadFromMarkdown(
+      loopbackReq({ body: { documentId: "closed-doc", markdown: "# hi", revision } }),
+      res,
+    );
+    expect(res._status).toBe(409);
+    expect(res._json).not.toHaveProperty("markdown");
+    expect(getDocument("closed-doc")).toBeUndefined();
+  });
+
   it("rejects a non-allowlisted Origin before reloading", async () => {
     const res = mockRes();
     await handleReloadFromMarkdown(badOriginReq({ body: { markdown: "# hi" } }), res);
@@ -242,12 +296,16 @@ describe("POST /api/document/reload — origin gate (#1121 F6)", () => {
     const res = mockRes();
 
     await handleReloadFromMarkdown(
-      loopbackReq({ body: { documentId: "source-doc", markdown: "# exact target" } }),
+      loopbackReq({ body: { documentId: "source-doc", markdown: "# exact target", revision } }),
       res,
     );
 
     expect(res._status).toBe(200);
-    expect(reloadDocumentFromMarkdown).toHaveBeenCalledWith("source-doc", "# exact target");
+    expect(reloadDocumentFromMarkdown).toHaveBeenCalledWith(
+      "source-doc",
+      "# exact target",
+      revision,
+    );
     expect(reloadDocumentFromMarkdown).not.toHaveBeenCalledWith(
       "other-window-active-doc",
       expect.anything(),
@@ -259,7 +317,7 @@ describe("POST /api/document/reload — origin gate (#1121 F6)", () => {
     async (documentId) => {
       const res = mockRes();
       await handleReloadFromMarkdown(
-        loopbackReq({ body: { documentId, markdown: "# unchanged" } }),
+        loopbackReq({ body: { documentId, markdown: "# unchanged", revision } }),
         res,
       );
       expect(res._status).toBe(400);
@@ -271,7 +329,7 @@ describe("POST /api/document/reload — origin gate (#1121 F6)", () => {
     hasDoc.mockReturnValue(false);
     const res = mockRes();
     await handleReloadFromMarkdown(
-      loopbackReq({ body: { documentId: "closed-doc", markdown: "# stale" } }),
+      loopbackReq({ body: { documentId: "closed-doc", markdown: "# stale", revision } }),
       res,
     );
     expect(res._status).toBe(404);

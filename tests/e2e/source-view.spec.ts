@@ -256,3 +256,56 @@ test("the line-wrap setting switches the source textarea from pre to pre-wrap (#
     )
     .toBe(true);
 });
+
+test("an edit Claude makes while the source is open is kept, beside the user's", async ({
+  page,
+}) => {
+  fs.writeFileSync(filePath, "# Source Title\r\n\r\nFirst body.\r\n\r\nLast body.\r\n", "utf-8");
+  await mcp.callTool("tandem_open", { filePath, force: true });
+  await page.goto("/");
+  await page.waitForSelector(".tandem-editor", { timeout: 10_000 });
+  await page.getByTestId("formatbar-source-toggle").click();
+  const textarea = page.getByTestId("source-view-textarea");
+  await expect(textarea).toHaveValue("# Source Title\n\nFirst body.\n\nLast body.\n");
+  await textarea.fill("# Source Title\n\nFirst body, mine.\n\nLast body.\n");
+
+  await mcp.callTool("tandem_appendContent", { content: "Claude's paragraph." });
+  await page.getByTestId("source-view-exit-btn").click();
+
+  const editor = page.locator(".tandem-editor");
+  await expect(editor).toContainText("First body, mine.");
+  await expect(editor).toContainText("Claude's paragraph.");
+  await expect(page.getByText("It has your edits and those changes now.").first()).toBeVisible();
+  // Both, in the file, with the line endings it had.
+  await expect
+    .poll(() => fs.readFileSync(filePath, "utf-8"))
+    .toBe(
+      "# Source Title\r\n\r\nFirst body, mine.\r\n\r\nLast body.\r\n\r\nClaude's paragraph.\r\n",
+    );
+});
+
+test("a line changed on both sides is shown before anything is applied", async ({ page }) => {
+  await page.goto("/");
+  await page.waitForSelector(".tandem-editor", { timeout: 10_000 });
+  await page.getByTestId("formatbar-source-toggle").click();
+  const textarea = page.getByTestId("source-view-textarea");
+  await expect(textarea).toHaveValue(/original paragraph/);
+  await textarea.fill("# Source Title\n\nMy paragraph body.\n");
+
+  // The document's flat text, which `tandem_edit` counts in.
+  const from = "# Source Title\nThe original paragraph body.".indexOf("original");
+  await mcp.callTool("tandem_edit", { from, to: from + "original".length, newText: "Claude" });
+
+  await page.getByTestId("source-view-exit-btn").click();
+  const review = page.getByTestId("source-view-review");
+  await expect(review).toBeFocused();
+  await expect(review).toContainText("The Claude paragraph body.");
+  await expect(textarea).toHaveValue(/My paragraph body\./);
+  expect(fs.readFileSync(filePath, "utf-8")).not.toContain("My paragraph");
+
+  await page.getByTestId("source-view-switch-side-btn").click();
+  await expect(textarea).toHaveValue(/The Claude paragraph body\./);
+  await page.getByTestId("source-view-switch-side-btn").click();
+  await page.getByTestId("source-view-exit-btn").click();
+  await expect(page.locator(".tandem-editor")).toContainText("My paragraph body.");
+});

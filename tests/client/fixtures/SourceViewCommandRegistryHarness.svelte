@@ -29,8 +29,10 @@ function updateCommands(id: string, commands: SourceCommands | null): void {
 <SourceView
   {documentId}
   {ydoc}
+  provider={{ unsyncedChanges: 0, on: () => {}, off: () => {} }}
   onDraftChange={() => {}}
   onSave={async () => true}
   onCommandsChange={updateCommands}
   onExit={() => {}}
+  onMerged={() => {}}
 />
