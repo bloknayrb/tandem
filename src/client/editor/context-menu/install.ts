@@ -172,7 +172,7 @@ export function installContextMenu(editor: Editor, deps: ContextMenuHostDeps): (
         if (!editor.isDestroyed) editor.view.focus();
       },
     });
-    if (!themedMenu.current) menuPopup.unhold?.();
+    if (!themedMenu.expected) menuPopup.unhold?.();
   };
 
   dom.addEventListener("contextmenu", onContextMenu);

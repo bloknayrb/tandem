@@ -176,6 +176,20 @@ describe("openThemedMenu", () => {
     expect(themedMenu.current).toBeNull();
   });
 
+  it("says while a menu is on its way, also when one right-click overtakes another", async () => {
+    let answer = (_: MenuEntry[]) => {};
+    const first = rightClick({ load: () => new Promise((r) => (answer = r)) });
+    let answerSecond = (_: MenuEntry[]) => {};
+    const second = rightClick({ load: () => new Promise((r) => (answerSecond = r)) });
+    answer(entries);
+    await first;
+    expect(themedMenu.current).toBeNull();
+    expect(themedMenu.expected).toBe(true);
+    answerSecond([]);
+    await second;
+    expect(themedMenu.expected).toBe(false);
+  });
+
   it("reports a refusal, so the caller can show the native menu", async () => {
     expect(await rightClick({ load: () => Promise.reject(new Error("no command")) })).toBe(false);
     expect(themedMenu.current).toBeNull();

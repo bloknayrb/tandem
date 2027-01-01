@@ -53,12 +53,19 @@ export interface OpenMenu extends Omit<ThemedMenuRequest, "event" | "load" | "li
 }
 
 let current = $state.raw<OpenMenu | null>(null);
-/** The newest right-click, until its menu closes. An answer for an older one is dropped. */
+/**
+ * The newest right-click, until its menu closes or turns out to have nothing to offer.
+ * An answer for an older one is dropped.
+ */
 let latest: { target: Node } | null = null;
 
 export const themedMenu = {
   get current(): OpenMenu | null {
     return current;
+  },
+  /** A menu is open, or a right-click is still fetching one. */
+  get expected(): boolean {
+    return latest !== null;
   },
 };
 
@@ -87,9 +94,12 @@ export async function openThemedMenu(request: ThemedMenuRequest): Promise<boolea
   } catch {
     return mine !== latest;
   }
-  // A later right-click, a tab switch or a teardown got in first, or there is
-  // nothing to offer.
-  if (mine !== latest || entries.length === 0) return true;
+  // A later right-click, a tab switch or a teardown got in first.
+  if (mine !== latest) return true;
+  if (entries.length === 0) {
+    latest = null;
+    return true;
+  }
   current = {
     entries,
     x: event.clientX,

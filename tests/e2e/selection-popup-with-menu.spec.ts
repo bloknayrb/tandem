@@ -428,6 +428,33 @@ test("a comment left half-written goes with its words as the text scrolls", asyn
   await expectByTheWord(page);
 });
 
+test("a half-written comment outlasts a resize and an Escape meant for something else", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await boot(page);
+  await selectWord(page);
+  await page.getByTestId("popup-annotate-btn").click();
+  const draft = page.getByTestId("popup-annotation-input");
+  await draft.fill("half a thought");
+  await nextFrames(page);
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await scrollText(page, 60);
+  await expectByTheWord(page);
+  await page.setViewportSize({ width: 1240, height: 560 });
+  await nextFrames(page);
+  await expectByTheWord(page);
+
+  await scrollText(page, 2000);
+  await expect(popup(page)).toBeHidden();
+  await page.keyboard.press("Escape");
+  await scrollText(page, -5000);
+  await expect(draft).toHaveValue("half a thought");
+  await expectByTheWord(page);
+  await page.keyboard.press("Escape");
+  await expect(popup(page)).toHaveCount(0);
+});
+
 test("a popup hidden with its words comes back for a right-click on others", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 600 });
   await boot(page);

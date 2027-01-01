@@ -852,7 +852,7 @@ $effect(() => {
     // the formatting bar's own dismissals: a keyboard user with the colour
     // picker open got the POPUP dismissed on the first Escape and had to press
     // it twice (#1302 review).
-    if (escapeIsClaimed(e.target)) return;
+    if (escapeIsClaimed(e.target) || pair.away) return; // away, it may hold a comment
     // Yield to a modal dialog: the popup survives Ctrl+, / Ctrl+/ underneath
     // Settings or Help, and swallowing Escape here closed the hidden popup
     // instead of the dialog on screen (see escape-owner.ts).

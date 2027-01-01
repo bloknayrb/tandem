@@ -158,9 +158,10 @@ export function createPopupMenuPair(opts: {
       opts.hold();
       if (!isTauriRuntime()) besideSystemMenu(clientX, clientY);
     };
-    // A key can be in use in it, as when a link is being typed.
+    // A key can be in use in it, as when a link is being typed. And a comment begun in it
+    // may have gone along with its words, away from its usual place.
     const onResize = () => {
-      if (opts.popupHasFocus()) followSoon();
+      if (opts.popupHasFocus() || opts.composing()) followSoon();
       else release();
     };
     const releaseSoon = createCoalescingTick(release);
@@ -175,14 +176,20 @@ export function createPopupMenuPair(opts: {
       const own = opts.popupHasFocus() || (ed.isFocused && !transaction.getMeta(ySyncPluginKey));
       if (!own) followSoon();
     });
+    // The document can turn read-only while the format row shows with nothing selected.
+    const onUpdate = () => {
+      if (!ed.isEditable && ed.state.selection.empty) releaseSoon();
+    };
     menuPopup.besideSystemMenu = besideSystemMenu;
     menuPopup.unhold = opts.unhold;
+    ed.on("update", onUpdate);
     dom.addEventListener("contextmenu", onContextMenu);
     window.addEventListener("resize", onResize);
     return () => {
       clearTimeout(wait);
       menuPopup.besideSystemMenu = null;
       menuPopup.unhold = null;
+      ed.off("update", onUpdate);
       dom.removeEventListener("contextmenu", onContextMenu);
       window.removeEventListener("resize", onResize);
       stopListening();
@@ -231,7 +238,7 @@ export function createPopupMenuPair(opts: {
       return away;
     },
     release,
-    follow,
+    follow: followSoon,
     /** The composer opens in it. Give up the place if that is too tight for one. */
     makeRoom() {
       const at = menuPopup.place;
