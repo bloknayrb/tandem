@@ -342,6 +342,20 @@ function placedOf(paired: readonly PairedBlock[]): ReadonlySet<string> {
   return out;
 }
 
+/** Whether a block of `paired` (in document order) starts at `pos`. */
+function pairedAt(paired: readonly PairedBlock[], pos: number): boolean {
+  let lo = 0;
+  let hi = paired.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const at = paired[mid].pos;
+    if (at === pos) return true;
+    if (at < pos) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  return false;
+}
+
 /** The state after `tr` on the fast path (`fast-path.ts`): the pairing carried across `m`. */
 function carried(
   tr: Transaction,
@@ -354,20 +368,28 @@ function carried(
   const before = pairedBlocks(tr.before, layout.applied);
   const paired = pairedAcross(m, before);
   seedPaired(tr.doc, layout.applied, paired);
-  const flowing = new Map([...old.flowing].map(([p, pos]) => [p, across(m, pos, moveBlock)]));
+  const newTo = m.oldTo + m.delta;
+  // One walk carries the flowing starts and notes whether one is in the middle.
+  let flowed = false;
+  const flowingAt = new Set<number>();
+  const flowing = new Map<string, number | null>();
+  for (const [p, pos] of old.flowing) {
+    const next = across(m, pos, moveBlock);
+    flowing.set(p, next);
+    if (pos !== null && pos >= m.from && pos < m.oldTo) flowed = true;
+    if (next === null) continue;
+    if (next >= m.from && next < newTo) flowed = true;
+    flowingAt.add(next);
+  }
   const collapsed = old.collapsed.map((pos) => across(m, pos, move));
   const placed = placedOf(before);
   if (paired !== before) placedMemo.set(paired, placed);
   const runs = nextRuns(tr, old, layout, flowing, placed, false);
   const starts = middleStarts(m, tr.doc);
-  const newTo = m.oldTo + m.delta;
-  const flowed =
-    [...old.flowing.values()].some((p) => p !== null && p >= m.from && p < m.oldTo) ||
-    [...flowing.values()].some((p) => p !== null && p >= m.from && p < newTo);
   if (flowed) {
-    const hidden = new Set(collapsed);
-    const drawn = new Set(paired.map((b) => b.pos));
-    for (const p of flowing.values()) if (p !== null && !hidden.has(p)) drawn.add(p);
+    // Asked only of the few blocks after the middle, up to the next drawn one.
+    const drawn = (pos: number) =>
+      pairedAt(paired, pos) || (flowingAt.has(pos) && !collapsed.includes(pos));
     for (const pos of columnTail(m, tr.doc, drawn)) starts.add(pos);
   }
   const set = old.decos.map(tr.mapping, tr.doc);

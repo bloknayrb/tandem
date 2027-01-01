@@ -44,6 +44,13 @@ export type CssKind =
    */
   | "flow";
 
+/**
+ * A flowing or free block's column left: the mode's CSS forces `margin-left`
+ * to it with `!important` (0 when unset), so no editor rule on the block (a
+ * page break's negative margin) moves it off the page.
+ */
+export const PE_LEFT_VAR = "--pmd-pe-left";
+
 export const CSS_ALLOWED: Readonly<Record<CssKind, readonly string[]>> = {
   run: [
     "font-family",
@@ -64,7 +71,7 @@ export const CSS_ALLOWED: Readonly<Record<CssKind, readonly string[]>> = {
   mark: ["display", "width", "height"],
   collapsed: ["height", "overflow", "contain"],
   frame: ["width", "min-height"],
-  flow: ["margin-inline-start", "width", "text-indent", "line-height", "margin-top"],
+  flow: [PE_LEFT_VAR, "width", "text-indent", "line-height", "margin-top"],
 };
 
 /** Never allowed on any kind: each moves a box without moving its line. */
@@ -191,7 +198,7 @@ export interface FlowBox {
 export function columnCss(f: Pick<FlowBox, "left" | "width">): Declarations {
   if (!(f.width > 0)) throw new RangeError("bad column");
   return [
-    ["margin-inline-start", px(f.left)],
+    [PE_LEFT_VAR, px(f.left)],
     ["width", px(f.width)],
   ];
 }

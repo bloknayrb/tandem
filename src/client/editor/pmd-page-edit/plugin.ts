@@ -185,11 +185,7 @@ export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> 
         mousedown: (view, event) =>
           ours(
             "click",
-            () =>
-              // Ending the mode unregisters this plugin: never inside its own handler.
-              clickOnCollapsed(view, event, (pos) =>
-                queueMicrotask(() => opts.onCollapsed?.(pos)),
-              ) || clickOnLine(view, event),
+            () => clickOnCollapsed(view, event, opts.onCollapsed) || clickOnLine(view, event),
           ),
         // ProseMirror reads the composed text after compositionend (a
         // microtask, then its own 20 ms end); the rebuild comes after both.
@@ -695,7 +691,7 @@ class PageEditView {
       relaid && caughtUp && this.measuredAt === scale && st.relaid?.from === this.measuredLayout;
     const base = diffed ? (st.relaid?.pages ?? null) : null;
     if (this.measuredAt !== scale) {
-      this.forget();
+      this.forget(st.flowing);
       this.spacers.keepOnly(new Set(idsOf(applied).keys.keys()));
     } else if (relaid) this.relaid(applied, base !== null);
     this.measuredAt = scale;
@@ -742,15 +738,17 @@ class PageEditView {
     this.rewrite.add(l.page);
   }
 
-  /** Every kept length dropped (a new scale): each page's sheet emptied until written. */
-  private forget(): void {
+  /** Kept lengths dropped (a new scale) but a flowing block's, in page px, which nothing measures again. */
+  private forget(flowing: ReadonlyMap<string, unknown>): void {
     this.passed = null;
     this.rewrite.clear();
     forgetProbes();
     this.firstLines.clear();
-    this.known.clear();
+    for (const [prefix, l] of [...this.known])
+      if (flowing.has(prefix)) this.rewrite.add(l.page);
+      else this.known.delete(prefix);
     this.unchecked.clear();
-    this.spacers.clear();
+    this.spacers.clear(new Set([...flowing.keys()].map((p) => `${p}-s0`)));
     this.sheets.clearPages();
   }
 

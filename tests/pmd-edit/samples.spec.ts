@@ -208,6 +208,21 @@ if (LEG === "msedge") {
       );
       const column = await typeAtEnd("The spring was wet", " zqs");
       expect(column.right, JSON.stringify(column)).toBeLessThanOrEqual(column.width / 2 + 2);
+      // A new zoom before the next layout keeps both in place (PR 3010 review):
+      // the pass measures only paired blocks again.
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Emulation.setDeviceMetricsOverride", {
+        width: Math.round(1400 / 1.25),
+        height: Math.round(1000 / 1.25),
+        deviceScaleFactor: 1.25,
+        mobile: false,
+      });
+      await expect.poll(() => page.evaluate(() => window.devicePixelRatio)).toBeCloseTo(1.25, 6);
+      await page.waitForTimeout(300);
+      await expect(page.locator(".pmd-pe-on")).toHaveCount(1);
+      const zoomed = await expectInPlace(page, "zqs");
+      expect(zoomed.right, JSON.stringify(zoomed)).toBeLessThanOrEqual(zoomed.width / 2 + 2);
+      await expectInPlace(page, "zqc");
     });
 
     test("samples: a click on a list opens the Text view with the caret in that list", async ({

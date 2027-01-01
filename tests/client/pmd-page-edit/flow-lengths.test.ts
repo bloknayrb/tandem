@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   bodyLeftOf,
   centredBlock,
+  columnOf,
   flowLengths,
   pitchOf,
 } from "../../../src/client/editor/pmd-page-edit/flow-lengths";
@@ -50,6 +51,42 @@ describe("flowLengths", () => {
   it("keeps a first-column paragraph in its column (the newsletter)", () => {
     const f = flowLengths(model([60, 60], [100, 116]), [380, 376], 60, 816, false)!;
     expect(f.left + f.width).toBe(381);
+  });
+
+  // PR 3010 review 2, finding 1: a centred line 0 wider than the next.
+  it("holds a centred caption's widest first line in its column", () => {
+    const f = flowLengths(model([100, 180], [100, 116]), [500, 420], 96, 816, true)!;
+    expect(f.left).toBe(100);
+    expect(f.left + f.width).toBe(501);
+  });
+
+  // PR 3010 review 2, finding 2: several columns.
+  it("keeps a one-line block in the column it is in, and a block's box in line 0's column", () => {
+    const cols = [
+      columnOf(model([60, 60], [100, 116]), [380, 376])!,
+      columnOf(model([436, 436], [100, 116]), [756, 750])!,
+    ];
+    expect(cols).toEqual([
+      { page: 0, left: 60, right: 380 },
+      { page: 0, left: 436, right: 756 },
+    ]);
+    const second = flowLengths(model([436], [200]), [600], 60, 816, false, cols)!;
+    expect([second.left, second.left + second.width]).toEqual([436, 757]);
+    const first = flowLengths(model([60], [200]), [200], 60, 816, false, cols)!;
+    expect([first.left, first.left + first.width]).toEqual([60, 381]);
+    // No column holds it: the body's, as on a single-column page.
+    const lone = flowLengths(model([60], [200]), [200], 60, 816, false)!;
+    expect(lone.left + lone.width).toBe(816 - 60 + 1);
+    // On into the next column: only line 0's lines count.
+    const across = flowLengths(
+      model([80, 60, 436], [100, 116, 100]),
+      [380, 376, 700],
+      60,
+      816,
+      false,
+    )!;
+    expect([across.left, across.left + across.width, across.indent]).toEqual([60, 381, 20]);
+    expect(columnOf(model([60], [100]), [300])).toBeNull();
   });
 
   it("gives a centred block no indent, and never runs past the page", () => {
@@ -125,10 +162,10 @@ describe("a measured block's flow rules", () => {
       },
     ]);
     expect(text).toContain(
-      `.${PE_ON} .${flowClass("pmd-pe-x3")}{margin-inline-start:96px;width:625px;text-indent:24px;line-height:20px;margin-top:-2px}`,
+      `.${PE_ON} .${flowClass("pmd-pe-x3")}{--pmd-pe-left:96px;width:625px;text-indent:24px;line-height:20px;margin-top:-2px}`,
     );
     expect(text).toContain(
-      `.${PE_ON} .${columnClass("pmd-pe-x3")}{margin-inline-start:96px;width:625px}`,
+      `.${PE_ON} .${columnClass("pmd-pe-x3")}{--pmd-pe-left:96px;width:625px}`,
     );
   });
 });

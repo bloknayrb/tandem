@@ -19,11 +19,51 @@ const SLACK = 1;
 /** A one-line block's line pitch, in its size: the editor's own is not known while it is paired. */
 const ONE_LINE_PITCH = 1.2;
 
+/** A column a measured block shows on its page, in CSS px from the page's left. */
+export interface FlowColumn {
+  page: number;
+  left: number;
+  right: number;
+}
+
+/** How far a line may stand outside a column and still be in it. */
+const IN_COLUMN = 2;
+
+/**
+ * How many of the block's lines are in line 0's column: up to the first
+ * that goes back up the page, or onto another (the next column or page).
+ */
+function segmentOf(model: ModelBlock): number {
+  const lines = model.lines;
+  let n = 1;
+  while (
+    n < lines.length &&
+    lines[n].page === lines[n - 1].page &&
+    lines[n].baseline > lines[n - 1].baseline
+  )
+    n++;
+  return n;
+}
+
+/** Line 0's column as a block of two lines or more in it shows it; null for one. */
+export function columnOf(model: ModelBlock, rights: readonly number[]): FlowColumn | null {
+  const n = segmentOf(model);
+  if (n < 2 || rights.length !== model.lines.length) return null;
+  const lines = model.lines.slice(0, n);
+  return {
+    page: lines[0].page,
+    left: Math.min(...lines.slice(1).map((l) => l.words[0].x)),
+    right: Math.max(...rights.slice(0, n)),
+  };
+}
+
 /**
  * A block's flow lengths. `rights` is each line's last word's right end as
  * read; `bodyLeft` the smallest line start of the layout's paired lines (the
  * body's left margin, taken as the right one too for a one-line block);
- * `centred` a block the editor centres (a figure's caption).
+ * `centred` a block the editor centres (a figure's caption); `columns` the
+ * columns other measured blocks show (`columnOf`), for a one-line block in a
+ * layout of several. Only line 0's column counts: a block's box can't span two.
  */
 export function flowLengths(
   model: ModelBlock,
@@ -31,16 +71,14 @@ export function flowLengths(
   bodyLeft: number,
   pageWidth: number,
   centred: boolean,
+  columns: readonly FlowColumn[] = [],
 ): FlowLengths | null {
   const lines = model.lines;
   const first = lines[0]?.words[0];
   if (!first || rights.length !== lines.length || !rights.every(Number.isFinite)) return null;
   const x0 = first.x;
-  const starts = lines.slice(1).map((l) => l.words[0].x);
-  let left = starts.length > 0 ? Math.min(...starts) : Math.min(bodyLeft, x0);
-  let right = Math.max(...rights);
-  if (starts.length === 0) right = Math.max(right, pageWidth - bodyLeft);
-  left = Math.max(0, left);
+  const [from, right] = spanOf(model, rights, centred, columns, bodyLeft, pageWidth);
+  const left = Math.max(0, from);
   const width = Math.min(right - left + SLACK, pageWidth - left);
   if (!(width > 0)) return null;
   const size = (model.runs[first.run]?.size ?? 0) * PX_PER_PT;
@@ -55,6 +93,48 @@ export function flowLengths(
     // half the extra height lower in a taller one, whatever the face.
     lift: Math.max(0, (lineHeight - 0.5 * size) / 2),
   };
+}
+
+/** Line 0's column, left and right: from its own lines, or for one line, the column it is in. */
+function spanOf(
+  model: ModelBlock,
+  rights: readonly number[],
+  centred: boolean,
+  columns: readonly FlowColumn[],
+  bodyLeft: number,
+  pageWidth: number,
+): [number, number] {
+  const lines = model.lines;
+  const n = segmentOf(model);
+  if (n >= 2) {
+    // A centred line 0 may be the widest: the column holds it too.
+    const starts = lines.slice(centred ? 0 : 1, n).map((l) => l.words[0].x);
+    return [Math.min(...starts), Math.max(...rights.slice(0, n))];
+  }
+  const x0 = lines[0].words[0].x;
+  const col = oneLineColumn(lines[0].page, x0, rights[0], columns);
+  return col
+    ? [Math.min(col.left, x0), Math.max(col.right, rights[0])]
+    : [Math.min(bodyLeft, x0), Math.max(rights[0], pageWidth - bodyLeft)];
+}
+
+/**
+ * The narrowest column on `page` that holds a one-line block's line; null
+ * when none does, and the body's column is taken (a single-column page, or a
+ * column no block of two lines shows: a stated residual).
+ */
+function oneLineColumn(
+  page: number,
+  x0: number,
+  right: number,
+  columns: readonly FlowColumn[],
+): FlowColumn | null {
+  let best: FlowColumn | null = null;
+  for (const c of columns) {
+    if (c.page !== page || x0 < c.left - IN_COLUMN || right > c.right + IN_COLUMN) continue;
+    if (!best || c.right - c.left < best.right - best.left) best = c;
+  }
+  return best;
 }
 
 /** The median distance between consecutive baselines on one page; null under two lines. */

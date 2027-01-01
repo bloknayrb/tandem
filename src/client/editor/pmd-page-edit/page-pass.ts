@@ -24,7 +24,7 @@ import type { ModelBlock } from "../../../shared/pmd/page-model.js";
 import { readBack } from "../../../shared/pmd/page-readback.js";
 import { PE_MARK } from "./decoration-specs.js";
 import type { BlockDesc, DescState } from "./descs.js";
-import { bodyLeftOf, centredBlock, flowLengths } from "./flow-lengths.js";
+import { bodyLeftOf, centredBlock, columnOf, flowLengths } from "./flow-lengths.js";
 import { type BlockLengths, pageSheetText } from "./page-sheet.js";
 import { probeScale, probeWholePixel, WholePixelAdvances } from "./probes.js";
 import {
@@ -342,13 +342,22 @@ export function runPass(
   const pageWidth = geo.pageWidth;
   if (pageWidth !== undefined) {
     const bodyLeft = bodyLeftOf(blocks.map((b) => b.model));
+    const rights = blocks.map((b, bi) =>
+      fresh[bi]
+        ? b.model.lines.map(
+            (l, li) => wordRect(bi, li, l.words.length - 1).right - content.left / scale,
+          )
+        : null,
+    );
+    const columns = blocks.flatMap((b, bi) => {
+      const c = rights[bi] && columnOf(b.model, rights[bi]);
+      return c ? [c] : [];
+    });
     blocks.forEach((b, bi) => {
-      if (!fresh[bi]) return;
-      const rights = b.model.lines.map(
-        (l, li) => wordRect(bi, li, l.words.length - 1).right - content.left / scale,
-      );
+      const own = rights[bi];
+      if (!own) return;
       const centred = centredBlock(b.desc?.el ?? view.nodeDOM(b.pos));
-      const flow = flowLengths(b.model, rights, bodyLeft, pageWidth, centred);
+      const flow = flowLengths(b.model, own, bodyLeft, pageWidth, centred, columns);
       if (flow) lengths[bi].flow = flow;
     });
   }

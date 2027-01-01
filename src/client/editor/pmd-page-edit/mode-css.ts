@@ -3,7 +3,7 @@
  * scoped to `PE_ON`. A test holds them to a short named list of properties.
  */
 
-import { childSelector } from "../../../shared/pmd/page-css.js";
+import { childSelector, PE_LEFT_VAR } from "../../../shared/pmd/page-css.js";
 import { PMD_PAGE_INK } from "../../utils/colors.js";
 import { PE_FLOW, PE_FREE } from "./decoration-specs.js";
 import { DRAWN as DRAWN_SEL, PAIRED as PAIRED_SEL, PE_ON } from "./page-sheet.js";
@@ -58,13 +58,13 @@ export const MODE_CSS = `
 }
 .${PE_ON} > ${PAIRED} { margin-left: 0 !important; }
 /* A flowing block's column and a free block's come from the page sheets
-   (\`-f\`, \`-c\`, flow-lengths.ts), so their left margin is not forced; with
-   no such class they start at the page's left, as before. */
+   (\`-f\`, \`-c\`, flow-lengths.ts) as ${PE_LEFT_VAR}, forced so no editor
+   rule moves them; with no such class they start at the page's left, as before. */
 .${PE_ON} > .${PE_FREE} {
   margin-top: 0 !important; margin-right: 0 !important; margin-bottom: 0 !important;
   padding: 0 !important;
 }
-.${PE_ON} > :where(.${PE_FLOW}, .${PE_FREE}) { margin-left: 0; }
+.${PE_ON} > :is(.${PE_FLOW}, .${PE_FREE}) { margin-left: var(${PE_LEFT_VAR}, 0px) !important; }
 /* A paired block's first line is placed by its spacer, which cannot go below
    zero: the editor's own top margin (a heading's 1.8em) would push it down. */
 .${PE_ON} > ${PAIRED} { margin-top: 0 !important; }

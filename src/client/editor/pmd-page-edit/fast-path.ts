@@ -138,10 +138,10 @@ export function middleStarts(m: Middle, doc: PmNode): Set<number> {
  * block in the middle was joined or split. The caller asks only when the
  * middle held a flowing block, before or after.
  */
-export function columnTail(m: Middle, doc: PmNode, drawn: ReadonlySet<number>): number[] {
+export function columnTail(m: Middle, doc: PmNode, drawn: (pos: number) => boolean): number[] {
   const out: number[] = [];
   let pos = m.oldTo + m.delta;
-  for (let i = m.newEnd; i < doc.childCount && !drawn.has(pos); i++) {
+  for (let i = m.newEnd; i < doc.childCount && !drawn(pos); i++) {
     const node = doc.child(i);
     if (node.isTextblock) out.push(pos);
     pos += node.nodeSize;
