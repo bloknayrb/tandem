@@ -15,9 +15,21 @@ import { saveMarkdown } from "../file-io/markdown.js";
  * edit undone, changes the document without changing what the view shows.
  */
 export function readMarkdownSource(doc: Y.Doc): MarkdownSource {
+  const known = unchangedSince.get(doc);
+  if (known) return known;
   const markdown = toLf(stripBom(saveMarkdown(doc)));
-  return { markdown, revision: createHash("sha256").update(markdown, "utf-8").digest("hex") };
+  const revision = createHash("sha256").update(markdown, "utf-8").digest("hex");
+  const source = { markdown, revision };
+  unchangedSince.set(doc, source);
+  doc.once("update", () => unchangedSince.delete(doc));
+  return source;
 }
+
+/**
+ * What each document last read as, until anything in it changes. One commit
+ * asks three times, and writing out a 1 MB document takes about a second.
+ */
+const unchangedSince = new WeakMap<Y.Doc, MarkdownSource>();
 
 /**
  * The document no longer holds the text the caller's edits started from. Thrown

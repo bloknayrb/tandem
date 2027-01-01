@@ -341,6 +341,19 @@ describe("reloadDocumentFromMarkdown — a document that changed meanwhile", () 
     expect(isReloadInProgress(id), "the refusal must let go of the document").toBe(false);
   });
 
+  it("reads a document again only after something in it changed", async () => {
+    const { doc } = await openMdFile(BODY);
+    const first = readMarkdownSource(doc);
+    expect(readMarkdownSource(doc)).toBe(first);
+    for (const said of ["One. ", "Two. "]) {
+      editInTandem(doc, said);
+      expect(readMarkdownSource(doc).markdown).toContain(said);
+    }
+    const paragraph = doc.getXmlFragment("default").get(1) as Y.XmlElement;
+    withMcp(doc, () => (paragraph.get(0) as Y.XmlText).delete(0, 10));
+    expect(readMarkdownSource(doc)).toEqual(first);
+  });
+
   it("refuses when the edit lands while the text is being parsed", async () => {
     const { id, doc, filePath } = await openMdFile(BODY);
     const { revision } = readMarkdownSource(doc);
