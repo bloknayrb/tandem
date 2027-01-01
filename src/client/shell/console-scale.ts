@@ -6,8 +6,8 @@
 import { createSubscriber } from "svelte/reactivity";
 
 const ATTR = "data-console-scale";
-/** With its ticks, section numbers, and the arm of the cursor's marker. */
-export const FULL_SCALE_PX = 84;
+/** For its ticks, section numbers, and the marker's arm. The CSS adds the same to the padding. */
+export const FULL_SCALE_PX = 60;
 /** Below this the text would pay for the numbers, so only the lane shows, in the padding. */
 export const FULL_SCALE_MIN_COLUMN = 1000;
 
@@ -40,27 +40,7 @@ export function numbered(ticks: readonly { at: number; level: number }[], gap: n
   return has;
 }
 
-/** Runs once things have been quiet for `wait`, in a frame of its own. */
-export function whenQuiet(run: () => void, wait: number) {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let frame = 0;
-  const cancel = () => {
-    clearTimeout(timer);
-    cancelAnimationFrame(frame);
-  };
-  return {
-    poke() {
-      cancel();
-      timer = setTimeout(() => {
-        frame = requestAnimationFrame(run);
-      }, wait);
-    },
-    cancel,
-  };
-}
-
 let form: "full" | "slim" | null = null;
-let reserve = 0;
 let notify = () => {};
 // As in key-column.ts: the perf suite loads editor-stage as plain TypeScript.
 const track = createSubscriber((update) => {
@@ -75,8 +55,7 @@ export function consoleScaleForm(): typeof form {
 
 /** Width the scale takes from the text and its cards, beyond the padding that is there anyway. */
 export function consoleScaleReserve(): number {
-  track();
-  return reserve;
+  return consoleScaleForm() === "full" ? FULL_SCALE_PX : 0;
 }
 
 /** Mount on the scale: publishes its form on <html>, for the CSS and the margin's budget. */
@@ -90,9 +69,6 @@ export function consoleScale(node: HTMLElement) {
     form = next;
     if (next) root.setAttribute(ATTR, next);
     else root.removeAttribute(ATTR);
-    const padding =
-      Number.parseFloat(getComputedStyle(root).getPropertyValue("--tandem-space-5")) || 0;
-    reserve = next === "full" ? FULL_SCALE_PX - padding - 2 : 0;
     notify();
   }
   function update(): void {

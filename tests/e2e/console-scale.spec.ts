@@ -204,3 +204,34 @@ test("no scale without its colors, in another theme, or in the source view", asy
   await expect(scale).toHaveCount(0);
   await expect(html).not.toHaveAttribute("data-console-scale");
 });
+
+test("the cursor's mark keeps up with typing that never pauses", async ({ page }) => {
+  await open();
+  await boot(page);
+  const marker = page.locator(".console-scale .marker");
+  await page.locator(".tiptap p").nth(2).click();
+  await expect(marker).toHaveAttribute("style", /translate/);
+  await marker.evaluate((el) => {
+    const seen = new Set<string>();
+    new MutationObserver(() => {
+      seen.add((el as HTMLElement).style.translate);
+      (window as unknown as { moves: number }).moves = seen.size;
+    }).observe(el, { attributeFilter: ["style"] });
+  });
+  // Faster than the pause that the sections and comments wait for, all in the page.
+  const moves = await page.locator(".tiptap").evaluate(async (el) => {
+    for (let i = 0; i < 12; i++) {
+      el.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          keyCode: 13,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      await new Promise((done) => setTimeout(done, 50));
+    }
+    return (window as unknown as { moves?: number }).moves ?? 0;
+  });
+  expect(moves).toBeGreaterThan(4);
+});

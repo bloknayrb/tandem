@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { alongLane, apart, numbered, whenQuiet } from "../../src/client/shell/console-scale";
+import { describe, expect, it } from "vitest";
+import { alongLane, apart, numbered } from "../../src/client/shell/console-scale";
 
 describe("places on the Console scale", () => {
   it("puts the document's top, middle, and end on the lane's", () => {
@@ -24,26 +24,5 @@ describe("places on the Console scale", () => {
       { at: 60, level: 3 },
     ];
     expect(numbered(ticks, 16)).toEqual([true, false, true, true]);
-  });
-});
-
-describe("measuring", () => {
-  afterEach(() => vi.useRealTimers());
-
-  it("waits for typing to pause, then runs once", () => {
-    vi.useFakeTimers();
-    const run = vi.fn();
-    const quiet = whenQuiet(run, 150);
-    for (let key = 0; key < 50; key++) {
-      quiet.poke();
-      vi.advanceTimersByTime(60);
-    }
-    expect(run).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(300);
-    expect(run).toHaveBeenCalledTimes(1);
-    quiet.poke();
-    quiet.cancel();
-    vi.advanceTimersByTime(300);
-    expect(run).toHaveBeenCalledTimes(1);
   });
 });

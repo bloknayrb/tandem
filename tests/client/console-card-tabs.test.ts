@@ -33,7 +33,7 @@ describe("the tabs on a Console card", () => {
     expect(texts({ replyCount: 2, threadShown: false })).toEqual(["2 replies"]);
   });
 
-  it("is read aloud only for the count, which a short card says nowhere else", () => {
+  it("marks the count as replies, the one kind that is read aloud", () => {
     const tabs = cardTabs({
       annotation: { heldInSolo: true },
       waitingTitle: null,
@@ -41,6 +41,6 @@ describe("the tabs on a Console card", () => {
       replyCount: 3,
       threadShown: false,
     });
-    expect(tabs.map((tab) => tab.echo)).toEqual([true, false]);
+    expect(tabs.map((tab) => tab.kind)).toEqual(["mark", "replies"]);
   });
 });

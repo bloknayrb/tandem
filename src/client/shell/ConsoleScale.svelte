@@ -5,10 +5,12 @@ import type { Annotation } from "../../shared/types";
 import { type DrawnBox, drawnBox } from "../editor/drawn-box";
 import { contentExtent } from "../editor/scroll-pill";
 import { SPACER_SELECTOR } from "../editor/scroll-pill-controller";
+import { createScheduler } from "../hooks/useMarginPositions.svelte";
 import { openPeekComments, peekMark } from "../panels/peek-preview";
 import { annotationToPmRange, pmAnchorLookup } from "../positions";
+import { debounce } from "../utils/debounce";
 import type { HeadingEntry } from "../utils/headings";
-import { alongLane, apart, consoleScale, numbered, whenQuiet } from "./console-scale";
+import { alongLane, apart, consoleScale, consoleScaleForm, numbered } from "./console-scale";
 
 let {
   editor,
@@ -36,37 +38,41 @@ let marker: HTMLElement;
 let ticks = $state.raw<{ at: number; level: number; index: number; label: boolean }[]>([]);
 let marks = $state.raw<{ at: number; kind: string; tint: string | undefined }[]>([]);
 
-/** Where a box is on the lane. */
-function onLane(box: DrawnBox, view: HTMLElement): number {
-  const spacer = view.querySelector<HTMLElement>(SPACER_SELECTOR)?.offsetHeight ?? 0;
+/** Turns a height in the window into a place on the lane. */
+function laneOf(view: HTMLElement): (y: number) => number {
+  // A child, so that looking for it doesn't walk the whole document.
+  const spacer = view.querySelector<HTMLElement>(`:scope > ${SPACER_SELECTOR}`);
   const { contentHeight } = contentExtent({
     scrollHeight: view.scrollHeight,
     clientHeight: view.clientHeight,
-    trailingSpacerPx: spacer,
+    trailingSpacerPx: spacer?.offsetHeight ?? 0,
   });
-  const y = box.top - view.getBoundingClientRect().top + view.scrollTop;
-  return alongLane(y, contentHeight, lane.clientHeight);
+  const top = view.getBoundingClientRect().top - view.scrollTop;
+  const height = lane.clientHeight;
+  return (y) => alongLane(y - top, contentHeight, height);
 }
 
 function placeMarker(view: HTMLElement): void {
   if (editor.isDestroyed) return;
   const box = drawnBox(editor.view, editor.state.selection.head);
-  const middle = { ...box, top: (box.top + box.bottom) / 2 };
-  marker.style.translate = `0 ${onLane(middle, view)}px`;
+  marker.style.translate = `0 ${laneOf(view)((box.top + box.bottom) / 2)}px`;
 }
 
 function measure(view: HTMLElement): void {
   if (editor.isDestroyed) return;
   const { doc } = editor.state;
   const seen = new Map<Element, DrawnBox>();
+  const at = laneOf(view);
 
-  const listed = headings.map((heading, i) => ({ ...heading, index: i }));
+  // The slim form shows no ticks.
+  const shown = consoleScaleForm() === "full" ? headings : [];
+  const listed = shown.map((heading, i) => ({ ...heading, index: i }));
   const top = listed.length > MAX_HEADINGS ? listed.filter((h) => h.level <= 2) : listed;
   const places = top.slice(0, MAX_HEADINGS).flatMap(({ pos, level, index }) => {
     const el = pos < doc.content.size ? editor.view.nodeDOM(pos) : null;
     // A heading in a folded section has no box.
     if (!(el instanceof HTMLElement) || el.getClientRects().length === 0) return [];
-    return { at: onLane(el.getBoundingClientRect(), view), level, index };
+    return { at: at(el.getBoundingClientRect().top), level, index };
   });
   const labels = numbered(places, 16);
   ticks = places.map((place, i) => ({ ...place, label: labels[i] }));
@@ -79,41 +85,45 @@ function measure(view: HTMLElement): void {
         const range = annotationToPmRange(annotation, doc, ydoc, lookup);
         if (!range) return [];
         const box = drawnBox(editor.view, range.from, range.to, seen);
-        return { at: onLane(box, view), ...peekMark(annotation) };
+        return { at: at(box.top), ...peekMark(annotation) };
       }),
     4,
   );
   placeMarker(view);
 }
 
+let again: (() => void) | undefined;
+
 $effect(() => {
   const view = scroller;
   const ed = editor;
-  void [annotations, headings, ydoc];
-  if (!view || ed.isDestroyed) return;
-  const all = whenQuiet(() => measure(view), 150);
-  let frame = 0;
-  const cursor = () => {
-    cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => placeMarker(view));
-  };
+  if (!view || ed.isDestroyed || !consoleScaleForm()) return;
+  const all = debounce(() => measure(view), 150);
+  const cursor = createScheduler(() => placeMarker(view));
   const edited = () => {
-    cursor();
-    all.poke();
+    cursor.schedule();
+    all();
   };
   // The text's own height, and the lane's: nothing here runs on a scroll.
-  const sizes = new ResizeObserver(all.poke);
+  const sizes = new ResizeObserver(() => all());
   for (const el of [view, lane, ed.view.dom]) sizes.observe(el);
-  ed.on("selectionUpdate", cursor);
+  ed.on("selectionUpdate", cursor.schedule);
   ed.on("update", edited);
-  all.poke();
+  again = all;
+  all();
   return () => {
+    again = undefined;
     all.cancel();
-    cancelAnimationFrame(frame);
+    cursor.cancel();
     sizes.disconnect();
-    ed.off("selectionUpdate", cursor);
+    ed.off("selectionUpdate", cursor.schedule);
     ed.off("update", edited);
   };
+});
+// Apart from the listeners: `headings` is a new list on every key.
+$effect(() => {
+  void [annotations, headings, ydoc];
+  again?.();
 });
 </script>
 

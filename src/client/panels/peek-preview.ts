@@ -63,19 +63,13 @@ export function openPeekComments(annotations: readonly Annotation[]): Annotation
 function peekKind(a: Annotation): string {
   if (a.type === "highlight") return "hl";
   if (a.type === "comment" && a.suggestedText != null) return "suggest";
-  // The DISPLAY author (#1714): a promoted import keeps the import dot, so the
-  // sliver agrees with the card it is previewing rather than contradicting it.
-  // The sliver previews the rail it is hiding, so its dot must agree with the
+  // The DISPLAY author: the sliver previews the rail it is hiding, so its dot must agree with the
   // card behind it — a promoted import keeps the import dot (#1714).
-  const author = getDisplayAuthor(a);
-  if (author === "claude") return "claude";
-  if (author === "import") return "import";
-  return "user";
+  return getDisplayAuthor(a);
 }
 
 /** The mark for one annotation: its kind, and the color of a named agent's own. */
 export function peekMark(a: Annotation): { kind: string; tint: string | undefined } {
   const kind = peekKind(a);
-  const tint = kind === "claude" ? agentTintColor(a.agentIdentity) : undefined;
-  return { kind, tint: tint || undefined };
+  return { kind, tint: kind === "claude" ? agentTintColor(a.agentIdentity) : undefined };
 }

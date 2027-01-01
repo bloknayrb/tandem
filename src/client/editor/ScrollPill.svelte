@@ -69,6 +69,8 @@ interface Props {
 }
 
 let { scrollEl, enabled, reduceMotion, hasScale = false, ...rest }: Props = $props();
+// Out here so that a change of the scale's size leaves the listeners alone.
+const always = $derived(hasScale && consoleScaleForm() !== null);
 
 // Plain `let`, NOT `$state`: these are read inside the effect that also creates
 // the listeners. As `$state` that read would re-trigger the effect on bind,
@@ -82,7 +84,7 @@ $effect(() => {
   const scroller = scrollEl;
   const isEnabled = enabled;
   const motionReduced = reduceMotion;
-  const always = hasScale && consoleScaleForm() !== null;
+  const stays = always;
   const track = trackEl;
   const thumb = thumbEl;
   if (!scroller || !track || !thumb || !isEnabled) {
@@ -91,7 +93,7 @@ $effect(() => {
     if (thumb) thumb.style.display = "none";
     return;
   }
-  return attachScrollPill(scroller, track, thumb, { reduceMotion: motionReduced, always });
+  return attachScrollPill(scroller, track, thumb, { reduceMotion: motionReduced, always: stays });
 });
 </script>
 

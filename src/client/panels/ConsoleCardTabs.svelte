@@ -1,7 +1,8 @@
 <script lang="ts">
 import type { CardTab } from "./console-card-tabs";
 
-/** The Console theme's tabs on a card's side; no other theme shows them. */
+/** The Console theme's tabs on a card's side; no other theme shows them.
+    The card already reads out all but the count. */
 let { tabs }: { tabs: CardTab[] } = $props();
 </script>
 
@@ -11,7 +12,7 @@ let { tabs }: { tabs: CardTab[] } = $props();
       class="console-card-tab"
       data-kind={tab.kind}
       title={tab.title}
-      aria-hidden={tab.echo ? "true" : undefined}>{tab.text}</span
+      aria-hidden={tab.kind === "replies" ? undefined : "true"}>{tab.text}</span
     >
   {/each}
 </span>

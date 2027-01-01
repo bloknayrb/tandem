@@ -4,8 +4,6 @@ export interface CardTab {
   kind: "mark" | "replies" | "edited";
   text: string;
   title?: string;
-  /** The card already says it to a screen reader. */
-  echo: boolean;
 }
 
 export interface CardTabFacts {
@@ -26,18 +24,17 @@ export const UNSENT_TITLE =
 export function cardTabs(facts: CardTabFacts): CardTab[] {
   const { annotation, waitingTitle, unsent, replyCount, threadShown } = facts;
   const tabs: CardTab[] = [];
-  const mark = (text: string, title: string) =>
-    tabs.push({ kind: "mark", text, title, echo: true });
+  const mark = (text: string, title: string) => tabs.push({ kind: "mark", text, title });
   if (unsent) mark("Not saved", UNSENT_TITLE);
   if (annotation.heldInSolo) mark("Held", HELD_TITLE);
   if (waitingTitle !== null) mark("Waiting", waitingTitle);
   if (annotation.editedAt) {
     const title = `Edited ${new Date(annotation.editedAt).toLocaleString()}`;
-    tabs.push({ kind: "edited", text: "Edited", title, echo: true });
+    tabs.push({ kind: "edited", text: "Edited", title });
   }
   if (replyCount > 0 && !threadShown) {
     const text = replyCount === 1 ? "1 reply" : `${replyCount} replies`;
-    tabs.push({ kind: "replies", text, echo: false });
+    tabs.push({ kind: "replies", text });
   }
   return tabs;
 }
