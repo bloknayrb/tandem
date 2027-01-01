@@ -12,6 +12,7 @@ import TableCell from "@tiptap/extension-table-cell";
 import TableHeader from "@tiptap/extension-table-header";
 import TableRow from "@tiptap/extension-table-row";
 import Underline from "@tiptap/extension-underline";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { Plugin, Transaction } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
@@ -361,6 +362,10 @@ export const StrikeX = Strike.extend({
   },
 });
 
+/** Nothing but empty paragraphs: `isBlankFragment` (scratchpad-recovery.ts), asked of the editor's copy. */
+const isBlankDoc = (doc: ProseMirrorNode) =>
+  doc.children.every((block) => block.type.name === "paragraph" && block.childCount === 0);
+
 export function buildSchemaExtensions(): AnyExtension[] {
   return [
     // `listItem:false` disables StarterKit's stock ListItem so our
@@ -502,7 +507,8 @@ export function buildSchemaExtensions(): AnyExtension[] {
     // data-URI sources parse and render rather than being stripped.
     Image.configure({ allowBase64: true }),
     Placeholder.configure({
-      placeholder: "Start typing…",
+      placeholder: ({ editor, pos }) =>
+        pos === 0 && isBlankDoc(editor.state.doc) ? "Start typing…" : "",
     }),
     TableWithAlignment.configure({ resizable: true }),
     TableRow,

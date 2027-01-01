@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **"Start typing…" shows only in a blank document.** It appeared on every empty line you put the cursor on. Now it is only on the first line of a blank file or scratchpad.
+
 ### Fixed
 
 - **Saving a Markdown file no longer breaks `[[links]]` and `==highlights==`.** Obsidian and other note apps use both. In a file with a footnote or a link definition, or a paragraph with a formula, a save could turn `[[Note]]` into `\[[Note]]` and `![[picture.png]]` into `!\[[picture.png]]`, and `==text==` at the start of a line into `\==text==`, so the other app stopped seeing a link, a picture, or a highlight. Automatic saves did it too, as did Tandem's reading of footnotes. All of them are now saved as you wrote them, and the next save of a file an earlier version changed takes those backslashes out again. That includes one you typed yourself to stop a link or a highlight, because Tandem can't tell the two apart. A bracket you escaped in a footnote also stays escaped when it would otherwise become a link to a definition elsewhere in the file, in a footnote Claude adds as well.
