@@ -34,6 +34,18 @@ describe("nearBlock", () => {
     expect(nearBlock(hits, 455_000, 136_000)).toEqual([4]);
   });
 
+  it("measures beside a block against all its rows, as an empty table cell needs (PR 3027 review 5, finding 3)", () => {
+    // A table's two rows: the first has words in both cells, the second only in the left.
+    const table: PmdPageHits = {
+      rows: [
+        [100_000, 72_000, 400_000, 0],
+        [120_000, 72_000, 110_000, 0],
+      ],
+      paths: [[5]],
+    };
+    expect(nearBlock(table, 380_000, 116_000)).toEqual([5]);
+  });
+
   it("skips rows that name no block", () => {
     const none: PmdPageHits = { rows: [[100_000, 0, 100_000, -1]], paths: [] };
     expect(nearBlock(none, 50_000, 96_000)).toBeNull();

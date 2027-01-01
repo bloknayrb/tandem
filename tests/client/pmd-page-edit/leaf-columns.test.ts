@@ -106,4 +106,14 @@ describe("a new item's column", () => {
     expect(classes).toContain(`${heading.prefix}-c`);
     expect(classes.some((k) => k.endsWith("-t"))).toBe(false);
   });
+
+  it("is the last top-level leaf's for a paragraph after a list, never an item's (PR 3027 review 5, finding 2)", () => {
+    const d = doc("<p>before</p><ul><li><p>an item</p></li></ul><p></p>");
+    const a = layout(d, [0, 1]);
+    const [before] = pairedBlocks(d, a);
+    expect(columnOfFree(d, a, 2)).toBe(`${before.prefix}-c`);
+    // No top-level leaf drawn before it: the body's column (no class).
+    const lone = doc("<ul><li><p>an item</p></li></ul><p></p>");
+    expect(columnOfFree(lone, layout(lone, [0]), 1)).toBeNull();
+  });
 });

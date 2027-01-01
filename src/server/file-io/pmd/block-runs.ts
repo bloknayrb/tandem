@@ -23,6 +23,7 @@
 import { type BlockText, headingIdTail, LEAF_CHAR } from "../../../shared/pmd/block-digest.js";
 import { type TopBlock, topBlockMap } from "../../../shared/pmd/block-map.js";
 import {
+  CONTAINERS,
   copiesOf,
   editorPath,
   type LeafAccess,
@@ -297,6 +298,10 @@ function groupByBlock(
       const k = pathAt(paths, run.block);
       if (k < 0) continue;
       const path = paths.paths[k];
+      // A block nested in a list or quote that is neither text nor a
+      // container (a code block, a table) drops only itself, on any of its
+      // lines, as at the top level (PR 3027 review 5, finding 1).
+      if (nestedOther(path, nested)) continue;
       if (paths.starts[k] !== run.block || !isLeafPath(path, nested)) {
         skipped.add(path[0]);
         continue;
@@ -368,6 +373,13 @@ const TEXT_KINDS = new Set(["paragraph", "heading"]);
  * ancestor is a list, item or quote (a top-level block always passes here;
  * its kind is checked against the editor's).
  */
+/** A nested block that is neither a leaf's text kind nor a container. */
+function nestedOther(path: readonly number[], nested: ReadonlyMap<string, readonly string[]>) {
+  if (path.length === 1) return false;
+  const kind = nested.get(pathKey(path.slice(0, -1)))?.[path[path.length - 1]];
+  return kind !== undefined && !TEXT_KINDS.has(kind) && !CONTAINERS.has(kind);
+}
+
 function isLeafPath(path: readonly number[], nested: ReadonlyMap<string, readonly string[]>) {
   if (path.length === 1) return true;
   const kinds = nested.get(pathKey(path.slice(0, -1)));

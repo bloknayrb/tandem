@@ -29,8 +29,8 @@ import {
 const module = await wasm.compile(readFileSync("vendor/pmd-web/pmd.wasm"));
 const DIRS = ["tests/fixtures/pmd-samples", "tests/fixtures/pmd"];
 
-function nestedOf(path: string) {
-  const src = readFileSync(path, "utf8");
+function nestedOf(path: string, edit: (src: string) => string = (x) => x) {
+  const src = edit(readFileSync(path, "utf8"));
   const prepared = prepareForLayout(src);
   if (!prepared.ok) throw new Error("not laid out");
   const parsed = parseContainer(prepared.text);
@@ -82,6 +82,22 @@ describe("lists and quotes in the samples get their runs", () => {
         .map((n) => `${d}/${n}`),
     ).filter((p) => !listed.has(p));
     for (const p of others) expect(nestedOf(p).nested, p).toBe(0);
+  });
+});
+
+describe("a block in a list that is no leaf", () => {
+  it("drops only itself, not its list's other items (PR 3027 review 5, finding 1)", () => {
+    const line = "- Net the brassicas on the day they go in, not the day after.\n";
+    const out = nestedOf("tests/fixtures/pmd-samples/2-garden-newsletter.pmd", (src) => {
+      expect(src).toContain(line);
+      return src.replace(line, `${line}  \`\`\`sh\n  make\n  \`\`\`\n`);
+    });
+    for (const text of [
+      "Mulch early. The beds covered by the first of May needed half the water.",
+      "Net the brassicas on the day they go in, not the day after.",
+      "Slugs do not read the signs.",
+    ])
+      expect(out.missing).not.toContain(text);
   });
 });
 

@@ -445,12 +445,15 @@ export function startPageEdit(
     if (lastStale && own) staleRuns = 0;
     // The person's own change to the leaves (a new item, an indent) lays out
     // soon, not at the typing pause; a remote or Claude's edit keeps the pause.
-    if (own && isStructural(transaction)) {
-      // The items it moved lose their drawn markers until the page catches up (option C).
+    const structural = isStructural(transaction);
+    // The items any structural change moved, a remote or Claude's included,
+    // lose their drawn markers until the page catches up (option C; PR 3027
+    // review 5, finding 4).
+    if (structural) {
       const applied = pmdPageEditKey.getState(editor.state)?.layout?.applied;
       if (applied) coverMovedMarkers(editor.view, transaction, applied);
-      return soon();
     }
+    if (own && structural) return soon();
     onUpdate();
   }
   function soon(): void {

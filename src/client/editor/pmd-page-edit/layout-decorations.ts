@@ -366,6 +366,10 @@ class Columns {
   for(leaf: DocLeaf): { prefix: string; kind: string } | null {
     if (!this.last) return null;
     const same = this.byContext.get(leaf.context.join("/"));
+    // A top-level leaf takes the last drawn top-level leaf's column, never a
+    // list item's (measured from the item's text), or the body's when there
+    // is none (PR 3027 review 5, finding 2).
+    if (leaf.context.length === 0) return same ?? null;
     const near = same && same.top === leaf.top && same.page === this.last.page;
     return near ? same : this.last;
   }
