@@ -11,7 +11,7 @@ When an issue closes, remove it in the same PR or say what replaced it. A new it
 a release only by moving another one out, when Bryan adds it, or goes under Later. Check an issue's state on GitHub
 rather than trusting a status recorded here.
 
-_Last reconciled against the tracker: 2026-12-31 (v1.6.0 is being released)._
+_Last reconciled against the tracker: 2027-01-01 (v1.6.1)._
 
 ## Next release, whichever comes first
 
@@ -19,6 +19,30 @@ _Last reconciled against the tracker: 2026-12-31 (v1.6.0 is being released)._
 
 - **Tandem's own Claude inherits every API key in the environment** (#2479).
 - **OpenCode** (#2764) stays open until the version Tandem runs has been tried again on a real desktop.
+
+## Notes from Obsidian, and links between them
+
+Bryan's decision, 2026-12-31: support what Obsidian can hold inside a note, Mermaid diagrams
+included, and links between notes. Its tools for managing a collection stay out (see
+[Not doing](#not-doing)). The order below is the proposed one, and a finished piece can go into an
+earlier release. Each item gets its own issue when work on it starts.
+
+As with formulas today, what 1.7 and 1.8 show is drawn over the text, so showing it changes neither the
+file nor what Claude reads. 1.9 and 1.10 do more: 1.9 reads other files in the folder, and 1.10 writes
+to them. Several items reach a bound in [security.md](security.md#open-findings), named beside each;
+read that entry and decide it again before building.
+
+- **1.7, notes look right:** finding a file by its name alone, which the rest needs. It has Tandem
+  treat a folder of notes as one place, which ends #1666's acceptance. Then Mermaid diagrams, pictures
+  from the user's own disk, callouts, `==highlights==`, and `[[links]]` that open. The pictures need a
+  security entry of their own: a document would name files for the server to read, so a network path or
+  one outside the folder must be refused before anything touches it.
+- **1.8, the rest of the formatting:** footnotes, `%%comments%%`, tags, extra task marks, colors in code
+  blocks, and callouts that fold and nest.
+- **1.9, links between notes:** a chosen notes folder, suggestions after `[[`, embedded notes, link
+  previews, what links to a note, search across the folder, and a list of its tags.
+- **1.10:** renaming a note updates the links to it, started only by the user, with a preview and
+  backups (#1654, #2278); and exporting a Markdown file as a PDF (#2855).
 
 ## Editing a .pmd on its pages
 
@@ -39,7 +63,7 @@ _Last reconciled against the tracker: 2026-12-31 (v1.6.0 is being released)._
 Not scheduled, in no order.
 
 - **Opening `.tex` files.** Formulas inside Markdown already work.
-- **Exporting an annotated document as PDF**, for formats other than `.pmd`.
+- **Exporting comments with a PDF**, for formats other than `.pmd`. Exporting a Markdown file without them is under 1.10 above.
 - **How a save replaces the file** (#2274): it loses some file metadata, such as Finder tags.
 - **Local models that comment and suggest changes by default** (Bryan, 2026-12-30). Today that is an
   experimental switch, off, and each suggestion still waits for Accept. Before it can be the default it needs
@@ -70,7 +94,10 @@ Not scheduled, in no order.
 
 - **Word (`.docx`) files**, and SuperDoc as an engine for them.
 - **Accounts or a sign-in** to use Tandem.
-- **Obsidian vault features.** Tandem warns once per open when a `.md` holds a `[[…]]` wikilink (#1827).
+- **Obsidian's tools for a collection of notes:** graph view, Canvas, Bases, Sync, Publish, and community
+  plugins and themes. The same folder can stay open in Obsidian. Links between notes are planned
+  [above](#notes-from-obsidian-and-links-between-them); until they work, Tandem warns once per open when a
+  `.md` holds a `[[…]]` wikilink (#1827).
 - **Several people in one document**, and emoji reactions.
 - **Client-side rollback** after an update ([ADR-043](decisions.md#adr-043-updater--no-rollback-no-in-updater-post-restart-health-probe-v1)).
 
