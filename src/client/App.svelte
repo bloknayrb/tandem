@@ -277,18 +277,15 @@ const layoutModel = createLayoutModel({
   getAnnotations: () => visibleAnnotations,
 });
 // What the rail SHOWS, next to the model for whether it is shown (ADR-035 Unit
-// 10c). **Since #1719 the reference runs one way only**: this model reads
-// `layoutModel.activeRailTab` through a thunk, and `createLayoutModel` no
-// longer references `railContent` at all -- the injected `closeTransientChat`
-// is gone, because a tab switch made from inside a chat reveal is not a reason
-// to tear the reveal down. Built second, after the `const` it reads, so there
-// is no temporal-dead-zone question left in either direction.
+// 10c). Neither references the other: a tab switch made from inside a chat
+// reveal is not a reason to tear the reveal down (#1719), and a selection is
+// quoted whichever tab is open.
 const railContent = createRailContentModel({
-  getActiveRailTab: () => layoutModel.activeRailTab,
   getEffectiveRightVisible: () => effectiveRightVisible,
   getFindBarOpen: () => findBarOpen,
   getEditor: () => editor,
   getActiveTabId: () => yjsSync.activeTabId,
+  isDocumentOpen: (id) => yjsSync.tabs.some((t) => t.id === id),
   getVisibleAnnotations: () => visibleAnnotations,
   getFirstReviewTarget: () => review.getReviewTargets()[0],
   getLocalPeriodNow: () => chatAnswererView.localPeriodNow,

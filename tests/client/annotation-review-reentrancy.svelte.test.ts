@@ -1,7 +1,6 @@
 import { render } from "@testing-library/svelte";
 import { flushSync } from "svelte";
 import { afterEach, describe, expect, it } from "vitest";
-import type { RailTab } from "../../src/client/layout/model.svelte.js";
 import { createRailContentModel } from "../../src/client/layout/rail-content.svelte.js";
 import UseAnnotationReviewHarness from "../../src/client/svelte-harness/UseAnnotationReviewHarness.svelte";
 import type { Annotation } from "../../src/shared/types.js";
@@ -181,11 +180,11 @@ describe("useAnnotationReview auto-advance — through the real rail-content mod
 
     disposeRoot = $effect.root(() => {
       model = createRailContentModel({
-        getActiveRailTab: () => "annotations" as RailTab,
         getEffectiveRightVisible: () => true,
         getFindBarOpen: () => false,
         getEditor: () => null,
         getActiveTabId: () => "doc-1",
+        isDocumentOpen: () => true,
         getVisibleAnnotations: () => annotations,
         getFirstReviewTarget: () => annotations.find((a) => a.status === "pending"),
       });

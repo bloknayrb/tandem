@@ -1,4 +1,5 @@
 import type { Editor as TiptapEditor } from "@tiptap/core";
+import type { Transaction } from "@tiptap/pm/state";
 import { untrack } from "svelte";
 import { toPmPos } from "../../shared/positions/types";
 import { CHAT_QUOTE_CAP, cutQuote } from "../../shared/snapshot";
@@ -6,7 +7,6 @@ import type { Annotation, CapturedAnchor } from "../../shared/types";
 import { isInThemedMenu } from "../context-menu/themed-menu.svelte";
 import { flatTextForPmRange, pmSelectionToFlat } from "../positions";
 import { escapeIsClaimed } from "../utils/escape-owner";
-import type { RailTab } from "./model.svelte";
 
 /**
  * What the right rail is currently SHOWING, as opposed to whether it is shown.
@@ -50,8 +50,6 @@ import type { RailTab } from "./model.svelte";
  * editor.
  */
 export interface RailContentOptions {
-  /** Which right-rail tab is selected. From `createLayoutModel`. */
-  getActiveRailTab: () => RailTab;
   /** Is the right rail pinned open? A reveal only opens over a rail that is not. */
   getEffectiveRightVisible: () => boolean;
   /** Is the find bar open? Suppresses the Escape deselect — see `onEscapeDeselect`. */
@@ -60,6 +58,8 @@ export interface RailContentOptions {
   getEditor: () => TiptapEditor | null;
   /** The active document id, used to close a reveal that has outlived its document. */
   getActiveTabId: () => string | null;
+  /** Is this document still open? A quote ends with the document it is from. */
+  isDocumentOpen: (documentId: string) => boolean;
   /** The annotations currently rendered. */
   getVisibleAnnotations: () => Annotation[];
   /** First remaining review target, for `activeOrFirstPending`'s fallback branch. */
@@ -85,7 +85,8 @@ export interface RailContentModel {
   readonly quoteDocumentId: string | null;
   /**
    * What a chat message sent now is about: the quote's own document, else the shown
-   * one. Takes what is selected first, in case the message was written before it.
+   * one. With no quote on show it takes what is selected now, in case the message
+   * was written before it; a quote on show is what goes.
    */
   chatContext(): { documentId: string | null; anchor: CapturedAnchor | null };
   setActiveAnnotationId(id: string | null): void;
@@ -185,12 +186,14 @@ export function createRailContentModel(opts: RailContentOptions): RailContentMod
   }
 
   // A new selection is one the user made: an edit, theirs or a remote one, also
-  // moves the selection, and its transaction changes the document.
+  // moves the selection, and its transaction changes the document. Dropping dragged
+  // text does both at once, and leaves it selected.
   $effect(() => {
     const editor = opts.getEditor();
     if (!editor) return;
-    const onSelection = ({ transaction }: { transaction: { docChanged: boolean } }) => {
-      if (!transaction.docChanged) selectionSettled = false;
+    const onSelection = ({ transaction }: { transaction: Transaction }) => {
+      if (!transaction.docChanged || transaction.getMeta("uiEvent") === "drop")
+        selectionSettled = false;
     };
     editor.on("selectionUpdate", onSelection);
     return () => {
@@ -206,6 +209,13 @@ export function createRailContentModel(opts: RailContentOptions): RailContentMod
     const local = opts.getLocalPeriodNow?.() ?? false;
     if (wasLocalPeriod && !local) untrack(() => setCapturedAnchor(null));
     wasLocalPeriod = local;
+  });
+
+  // Nobody can open a quote's place once its document is closed, and the message
+  // would be filed under that document.
+  $effect(() => {
+    if (!capturedAnchor || !capturedAnchorDocumentId) return;
+    if (!opts.isDocumentOpen(capturedAnchorDocumentId)) capturedAnchor = null;
   });
 
   // Reveal teardown: an outside click or an Escape closes it.
@@ -345,7 +355,7 @@ export function createRailContentModel(opts: RailContentOptions): RailContentMod
       return capturedAnchor ? capturedAnchorDocumentId : null;
     },
     chatContext() {
-      captureSelectionForChat();
+      if (!capturedAnchor) captureSelectionForChat();
       return capturedAnchor
         ? { documentId: capturedAnchorDocumentId, anchor: capturedAnchor }
         : { documentId: opts.getActiveTabId(), anchor: null };

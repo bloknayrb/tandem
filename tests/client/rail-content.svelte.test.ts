@@ -1,10 +1,10 @@
 import { Editor } from "@tiptap/core";
+import { TextSelection } from "@tiptap/pm/state";
 import { flushSync } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MENU_CLASS } from "../../src/client/context-menu/themed-menu.svelte.js";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions.js";
 import { createCommentReveal } from "../../src/client/layout/comment-reveal.svelte.js";
-import type { RailTab } from "../../src/client/layout/model.svelte.js";
 import {
   createRailContentModel,
   type RailContentModel,
@@ -42,7 +42,7 @@ afterEach(() => {
 
 /** `$state`-backed stand-ins for everything the model reads through a thunk. */
 function railStubs(overrides: Partial<RailContentOptions> = {}) {
-  let activeRailTab = $state<RailTab>("annotations");
+  let closed = $state<string[]>([]);
   let rightVisible = $state(false);
   let findBarOpen = $state(false);
   let activeTabId = $state<string | null>("doc-1");
@@ -50,11 +50,11 @@ function railStubs(overrides: Partial<RailContentOptions> = {}) {
   let firstTarget = $state<Annotation | undefined>(undefined);
 
   const opts: RailContentOptions = {
-    getActiveRailTab: () => activeRailTab,
     getEffectiveRightVisible: () => rightVisible,
     getFindBarOpen: () => findBarOpen,
     getEditor: () => null,
     getActiveTabId: () => activeTabId,
+    isDocumentOpen: (id) => !closed.includes(id),
     getVisibleAnnotations: () => annotations,
     getFirstReviewTarget: () => firstTarget,
     ...overrides,
@@ -62,8 +62,8 @@ function railStubs(overrides: Partial<RailContentOptions> = {}) {
 
   return {
     opts,
-    setRailTab(next: RailTab) {
-      activeRailTab = next;
+    closeDocument(id: string) {
+      closed = [...closed, id];
       flushSync();
     },
     setRightVisible(next: boolean) {
@@ -450,15 +450,6 @@ describe("createRailContentModel — captured anchor", () => {
     };
   }
 
-  it("captures with the Chat tab already selected", () => {
-    const h = withEditor("<p>hello world</p>");
-    h.setRailTab("chat");
-    h.select(1, 6);
-    h.model.captureSelectionForChat();
-    expect(h.quote()).toBe("hello");
-    h.editor.destroy();
-  });
-
   it("quotes the server's text, so the quote and its offsets agree", () => {
     const h = withEditor("<p>intro</p><h2>Title</h2><p>one<br>two</p>");
     const text = "intro\n## Title\none\ntwo";
@@ -501,6 +492,43 @@ describe("createRailContentModel — captured anchor", () => {
     // What is selected in the document on screen can still be quoted.
     h.model.captureSelectionForChat();
     expect(h.model.chatContext().documentId).toBe("doc-2");
+    h.editor.destroy();
+  });
+
+  it("lets go of a quote when its document is closed", () => {
+    const h = withEditor("<p>hello world</p>");
+    h.select(1, 6);
+    h.model.captureSelectionForChat();
+    h.setActiveTabId("doc-2");
+    h.closeDocument("doc-3");
+    expect(h.quote()).toBe("hello");
+
+    h.closeDocument("doc-1");
+    expect(h.quote()).toBeNull();
+    h.editor.destroy();
+  });
+
+  it("sends the quote on show, not what was selected after it", () => {
+    const h = withEditor("<p>hello world</p>");
+    h.select(1, 6);
+    h.model.captureSelectionForChat();
+    h.select(7, 12);
+    expect(h.model.chatContext().anchor?.textSnapshot).toBe("hello");
+    // Going back to the message box shows the new one, and then that one goes.
+    h.model.captureSelectionForChat();
+    expect(h.model.chatContext().anchor?.textSnapshot).toBe("world");
+    h.editor.destroy();
+  });
+
+  it("text the user just dropped somewhere is a new selection", () => {
+    const h = withEditor("<p>hello world</p>");
+    h.select(1, 6);
+    h.model.setCapturedAnchor(null);
+    const { tr } = h.editor.state;
+    tr.insertText("moved ", 7).setSelection(TextSelection.create(tr.doc, 7, 12));
+    h.editor.view.dispatch(tr.setMeta("uiEvent", "drop"));
+    h.model.captureSelectionForChat();
+    expect(h.quote()).toBe("moved");
     h.editor.destroy();
   });
 

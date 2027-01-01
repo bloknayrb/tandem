@@ -1,4 +1,5 @@
 <script lang="ts">
+import { cutQuote } from "../../shared/snapshot";
 import type { CapturedAnchor } from "../../shared/types";
 
 /** What the message being written will quote, above the composer. */
@@ -13,16 +14,17 @@ const {
   onRemove: () => void;
 } = $props();
 
-const PREVIEW_CHARS = 40;
+/** The closing "..." included. */
+const PREVIEW_CHARS = 43;
 const REMOVE_LABEL = "Remove quote from message";
 </script>
 
 <div class="chat-quote" data-testid="chat-quote">
   <span>
-    with selection{fileName ? ` from ${fileName}` : ""}: &ldquo;{quote.textSnapshot.slice(
-      0,
+    with selection{fileName ? ` from ${fileName}` : ""}: &ldquo;{cutQuote(
+      quote.textSnapshot,
       PREVIEW_CHARS,
-    )}{quote.textSnapshot.length > PREVIEW_CHARS ? "..." : ""}&rdquo;
+    )}&rdquo;
   </span>
   <button
     type="button"

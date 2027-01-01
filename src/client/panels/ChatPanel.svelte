@@ -672,7 +672,7 @@ async function exportChat() {
               style="background: var(--tandem-accent-bg); border: none; border-left: 3px solid var(--tandem-accent-border); padding: 4px 8px; margin-bottom: 6px; font: inherit; color: var(--tandem-accent-fg-strong); cursor: pointer; text-align: left; width: 100%; font-size: var(--tandem-text-sm); border-radius: 0 var(--tandem-r-2) var(--tandem-r-2) 0;"
               title="Click to scroll to this text"
             >
-              {msg.anchor.textSnapshot}
+              <span style="display: block">{msg.anchor.textSnapshot}</span>
             </button>
           {/if}
 
@@ -1077,13 +1077,13 @@ async function exportChat() {
      keyboard users (Tab to the button) get the same reveal as a mouse hover
      (C2). The element is already a <button>, so focus-visible + Enter
      activation come free from native semantics. */
-  .chat-anchor-quote {
+  .chat-anchor-quote > span {
     max-height: 60px;
     overflow: hidden;
     transition: max-height 0.3s ease;
   }
-  .chat-anchor-quote:hover,
-  .chat-anchor-quote:focus-visible {
+  .chat-anchor-quote:hover > span,
+  .chat-anchor-quote:focus-visible > span {
     max-height: 500px;
     overflow-y: auto;
   }
@@ -1092,11 +1092,11 @@ async function exportChat() {
      the pre-C2 inline transition ignored it too, so this preserves that parity
      rather than introducing new prop-driven behavior. */
   @media (prefers-reduced-motion: reduce) {
-    .chat-anchor-quote {
+    .chat-anchor-quote > span {
       transition: none;
     }
   }
-  :global(body.tandem-reduce-motion) .chat-anchor-quote {
+  :global(body.tandem-reduce-motion) .chat-anchor-quote > span {
     transition: none;
   }
 

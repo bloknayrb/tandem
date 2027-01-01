@@ -17,7 +17,7 @@ import {
   noteLocalPeriodUserChat,
   selectionMayBeHanded,
 } from "../../models/local-period.js";
-import { describeRangeFailure, validateRange } from "../../positions.js";
+import { describeRangeFailure, validateFlatRange, validateRange } from "../../positions.js";
 import { clientConnectionOf } from "../../yjs/client-origin.js";
 import { getDocument, getOrCreateDocument } from "../../yjs/provider.js";
 import { noteChatMessageRowKey } from "../delivery-state.js";
@@ -47,11 +47,10 @@ function quotedSelection(
   const { from, to } = quote ?? {};
   const doc = msg.documentId ? getDocument(msg.documentId) : undefined;
   if (!doc || typeof from !== "number" || typeof to !== "number") return { selectedText };
-  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0) return { selectedText };
   const text = extractText(doc);
-  const there = to <= text.length ? text.slice(from, to) : "";
+  if (!validateFlatRange(text, from, to).ok) return { selectedText };
   // The same cut the editor made, so a quote that only ends in "..." is not taken for one.
-  return cutQuote(there, CHAT_QUOTE_CAP) === selectedText
+  return cutQuote(text.slice(from, to), CHAT_QUOTE_CAP) === selectedText
     ? { from, to, selectedText }
     : { selectedText };
 }
