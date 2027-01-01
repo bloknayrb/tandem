@@ -98,6 +98,17 @@ describe("the window's leaves", () => {
     expect(leafElement(null, root)).toBeNull();
   });
 
+  it("gives a click on a task item's checkbox to the item's own leaf (PR 3027 review 9, finding 4)", () => {
+    const root = document.createElement("div");
+    root.innerHTML =
+      '<ul><li data-checked="false"><label contenteditable="false"><input type="checkbox"></label>' +
+      "<div><p>task</p></div></li></ul><p>after</p>";
+    const label = root.querySelector("label") as Element;
+    const leaf = leafElement(label.querySelector("input"), root);
+    expect(leaf).toBe(root.querySelector("li > div"));
+    expect(leafElement(label, root)).toBe(leaf);
+  });
+
   it("finds the next leaf in document order, into and out of items (PR 3027 review 1, finding 5)", () => {
     const root = document.createElement("div");
     root.innerHTML =

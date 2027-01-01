@@ -5,10 +5,11 @@
  * numbers where they were. Until the next layout's drawings arrive, those
  * markers are papered over rather than left beside the wrong item.
  *
- * Which markers: every paired leaf's after the edit's first change, before
- * the edit or after it (an item the edit moved, as by Tab, is paired no
- * longer), on the first page among them (a later page's lines are placed from its own
- * top, so they do not move). Later lists move too, not only the edited one.
+ * Which markers: every paired or flowing leaf's after the edit's first
+ * change, before the edit or after it (an item the edit moved, as by Tab, is
+ * paired no longer), on the first page among them, and only when that can be
+ * the edit's own page (a later page's lines are placed from its own top, so
+ * they do not move). Later lists move too, not only the edited one.
  * The server gives each leaf its marker's box (`RunBlock.markers`, thousandths
  * of a point on the page); a box of another shape is skipped. A task item's
  * checkbox is drawn as rects; the server gives their union as its box.
@@ -17,6 +18,7 @@ import type { Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import type { RunBlock } from "../../utils/pmd-runs.js";
+import { ordinalOf } from "./block-ids.js";
 import { syncStepMap } from "./block-remap.js";
 import { touchedRanges } from "./changed-blocks.js";
 import { type AppliedLayout, pairedBlocks } from "./layout-decorations.js";
@@ -28,24 +30,57 @@ const PX = 96 / 72 / 1000;
 export const COVER_PAD = 1;
 
 /** The covers for the markers `tr` moved away from their items, in CSS px per page. */
-export function movedMarkers(tr: Transaction, applied: AppliedLayout): PageCover[] {
+export function movedMarkers(
+  tr: Transaction,
+  applied: AppliedLayout,
+  flowing: ReadonlyMap<string, number | null> = new Map(),
+): PageCover[] {
   const first = firstChange(tr);
   if (first === null) return [];
   const [fromBefore, from] = first;
-  // The leaves after the change as they stand now, and as they stood: an item
-  // the edit itself moved (Tab) is no longer paired, and its marker moved too.
-  const moved = new Map<number, number>();
-  for (const b of pairedBlocks(tr.before, applied))
-    if (b.pos >= fromBefore) moved.set(b.ordinal, b.model.lines[0]?.page ?? Infinity);
-  for (const b of pairedBlocks(tr.doc, applied))
-    if (b.pos >= from) moved.set(b.ordinal, b.model.lines[0]?.page ?? Infinity);
+  const byOrdinal = new Map(applied.blocks.map((b) => [b.ordinal, b]));
+  const { moved, editPage } = pairedMoved(tr, applied, fromBefore, from);
+  // A flowing item's marker stays drawn too (PR 3027 review 9, finding 3).
+  for (const [prefix, pos] of flowing) {
+    const ordinal = pos !== null && pos >= from ? ordinalOf(applied, prefix) : null;
+    const pages = ordinal === null ? [] : markersOf(byOrdinal.get(ordinal)).map((x) => x.page);
+    if (ordinal !== null && pages.length > 0) moved.set(ordinal, Math.min(...pages));
+  }
   if (moved.size === 0) return [];
   const page = Math.min(...moved.values());
-  const byOrdinal = new Map(applied.blocks.map((b) => [b.ordinal, b]));
+  // Only the edit's own page moves: past it, a later page's lines do not
+  // (PR 3027 review 9, finding 2).
+  if (page > editPage) return [];
   const out: PageCover[] = [];
   for (const ordinal of moved.keys())
     for (const box of markersOf(byOrdinal.get(ordinal))) if (box.page === page) out.push(box);
   return out;
+}
+
+/**
+ * The paired leaves after the change, as they stand now and as they stood
+ * (an item the edit itself moved, as by Tab, is no longer paired, and its
+ * marker moved too), each with its first page; and the last page the edit
+ * can be on: where the paired leaf before it ends, or the next page when the
+ * edit lies in another leaf after that one.
+ */
+function pairedMoved(
+  tr: Transaction,
+  applied: AppliedLayout,
+  fromBefore: number,
+  from: number,
+): { moved: Map<number, number>; editPage: number } {
+  const moved = new Map<number, number>();
+  let editPage = Infinity;
+  for (const b of pairedBlocks(tr.before, applied)) {
+    const lines = b.model.lines;
+    const end = lines[lines.length - 1]?.page;
+    if (b.pos >= fromBefore) moved.set(b.ordinal, lines[0]?.page ?? Infinity);
+    else if (end !== undefined) editPage = fromBefore <= b.pos + b.nodeSize ? end : end + 1;
+  }
+  for (const b of pairedBlocks(tr.doc, applied))
+    if (b.pos >= from) moved.set(b.ordinal, b.model.lines[0]?.page ?? Infinity);
+  return { moved, editPage };
 }
 
 /**
@@ -87,9 +122,14 @@ function markersOf(block: RunBlock | undefined): PageCover[] {
 }
 
 /** Papers over the markers `tr` moved, on `view`'s drawings (none when no layer is shown). */
-export function coverMovedMarkers(view: EditorView, tr: Transaction, applied: AppliedLayout): void {
+export function coverMovedMarkers(
+  view: EditorView,
+  tr: Transaction,
+  applied: AppliedLayout,
+  flowing?: ReadonlyMap<string, number | null>,
+): void {
   const layer = layerOf(view);
   if (!layer) return;
-  const covers = movedMarkers(tr, applied);
+  const covers = movedMarkers(tr, applied, flowing);
   if (covers.length > 0) layer.cover(covers);
 }

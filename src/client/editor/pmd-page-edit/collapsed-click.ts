@@ -5,7 +5,7 @@ import { blockAt, PAST_LAST_WORD, type PmdPageHits } from "../../utils/pmd-pages
 import { PE_BREAK, PE_FLOW, PE_FREE } from "./decoration-specs.js";
 import { leafElement } from "./leaves.js";
 import { probeScale } from "./probes.js";
-import { pmdPageEditKey } from "./state.js";
+import { type PageEditState, pmdPageEditKey } from "./state.js";
 import type { Underlay } from "./underlay.js";
 
 /**
@@ -48,11 +48,7 @@ export function clickOnCollapsed(
   const hits = spot && u.images.hits(spot.n);
   const path = hits ? nearBlock(hits, spot.x, spot.y) : null;
   if (!path) return false;
-  // The whole path: a code block in one item must not claim a click on another.
-  // Else the top-level block's, the key of a leaf whose inner path is unknown
-  // (`leafLayoutKeys`; PR 3027 review 8, finding 1).
-  const exact = st.collapsedIds.indexOf(pathKey(path));
-  const k = exact >= 0 ? exact : st.collapsedIds.indexOf(pathKey(path.slice(0, 1)));
+  const k = collapsedIndex(st, path);
   // A collapsed block whose start was deleted: the click goes on, as if no block were named.
   const pos = k < 0 ? null : st.collapsed[k];
   if (pos === null) return false;
@@ -60,6 +56,21 @@ export function clickOnCollapsed(
   // In a microtask: ending the mode unregisters the plugin, never inside its own handler.
   queueMicrotask(() => onCollapsed(pos + 1));
   return true;
+}
+
+/**
+ * The collapsed leaf a click map's path names, by index, or -1. The whole
+ * path: a code block in one item must not claim a click on another. Else the
+ * top-level block's, the key of a leaf whose inner path is unknown
+ * (`leafLayoutKeys`; PR 3027 review 8, finding 1), but only for a path no
+ * leaf is known by: a click on an item the layout names is that item's
+ * (PR 3027 review 9, finding 1).
+ */
+function collapsedIndex(st: PageEditState, path: readonly number[]): number {
+  const key = pathKey(path);
+  const exact = st.collapsedIds.indexOf(key);
+  if (exact >= 0 || st.layout?.leafPaths?.includes(key)) return exact;
+  return st.collapsedIds.indexOf(pathKey(path.slice(0, 1)));
 }
 
 /** Where on which page the click fell, in the hits' 1/1000 pt; null off every page. */

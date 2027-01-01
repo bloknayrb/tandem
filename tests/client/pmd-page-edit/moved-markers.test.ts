@@ -8,6 +8,7 @@ import { sinkListItem, splitListItem } from "@tiptap/pm/schema-list";
 import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
 import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensions";
+import { prefixOf } from "../../../src/client/editor/pmd-page-edit/block-ids";
 import {
   type AppliedLayout,
   modelsFor,
@@ -112,6 +113,33 @@ describe("the markers a new item moves", () => {
       expect(c.width).toBeCloseTo(18_000 * PX + 2 * COVER_PAD, 6);
       expect(c.height).toBeCloseTo(15_000 * PX + 2 * COVER_PAD, 6);
     }
+  });
+
+  it("are none on a later page than the edit's, whose lines do not move (PR 3027 review 9, finding 2)", () => {
+    const d = parse(
+      "<ul><li><p>one</p></li><li><p>two</p></li></ul><ol><li><p>other</p></li></ol>",
+    );
+    // Enter in "two", the last item on page 0; the next item is on page 1.
+    expect(movedMarkers(enterAfter(d, "two"), layout(d, [0, 0, 1]))).toEqual([]);
+    // On the edit's page they are covered, as before.
+    expect(movedMarkers(enterAfter(d, "two"), layout(d, [0, 0, 0]))).toHaveLength(1);
+  });
+
+  it("include a flowing item's, which is paired no longer (PR 3027 review 9, finding 3)", () => {
+    const three = "<ul><li><p>one</p></li><li><p>two</p></li><li><p>three</p></li></ul>";
+    const a = layout(parse(three));
+    // "three" was typed in since the layout, so it flows.
+    const d = parse(three.replace("three", "threeX"));
+    const tr = enterAfter(d, "one");
+    let at = -1;
+    tr.doc.descendants((n, p) => {
+      if (at < 0 && n.isText && n.text === "threeX") at = p - 1;
+    });
+    const tops = (covers: ReturnType<typeof movedMarkers>) =>
+      covers.map((c) => Math.round((c.top + COVER_PAD) / PX));
+    expect(tops(movedMarkers(tr, a))).toEqual([40_000 - 11_000]);
+    const flowing = new Map([[prefixOf(a, 2) as string, at]]);
+    expect(tops(movedMarkers(tr, a, flowing))).toEqual([40_000 - 11_000, 60_000 - 11_000]);
   });
 
   it("are none when the new item is the list's last, and skip a box of the wrong shape", () => {

@@ -204,7 +204,16 @@ export function leafElement(el: Element | null, root: Element): Element | null {
   // the table's, and the table is the leaf.
   const chain: Element[] = [];
   for (let at: Element | null = el; at && at !== root; at = at.parentElement) chain.push(at);
-  for (let i = chain.length - 1; i >= 0; i--) if (!isContainerEl(chain[i])) return chain[i];
+  for (let i = chain.length - 1; i >= 0; i--) {
+    const at = chain[i];
+    if (isContainerEl(at)) continue;
+    // A widget the editor does not edit (a task item's checkbox) is no leaf:
+    // the item's own leaf holds the click, as `firstLeafIn` passes it over
+    // (PR 3027 review 9, finding 4).
+    const parent = chain[i + 1];
+    if (parent && at.getAttribute("contenteditable") === "false") return firstLeafIn(parent) ?? at;
+    return at;
+  }
   return null;
 }
 

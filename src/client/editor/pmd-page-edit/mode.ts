@@ -465,8 +465,9 @@ export function startPageEdit(
     // lose their drawn markers until the page catches up (option C; PR 3027
     // review 5, finding 4).
     if (structural) {
-      const applied = pmdPageEditKey.getState(editor.state)?.layout?.applied;
-      if (applied) coverMovedMarkers(editor.view, transaction, applied);
+      const st = pmdPageEditKey.getState(editor.state);
+      const applied = st?.layout?.applied;
+      if (applied) coverMovedMarkers(editor.view, transaction, applied, st.flowing);
     }
     if (own && structural) return soon();
     onUpdate();
