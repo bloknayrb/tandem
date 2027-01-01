@@ -1,11 +1,15 @@
 /**
  * The inbox's shared shapes: what a poll hands each collector, the items it returns, and the two ledger interfaces.
  */
+import { cutQuote } from "../../shared/snapshot.js";
 import type { Annotation } from "../../shared/types.js";
 import type { getDocumentStore } from "../mcp/document-store.js";
 import type { ReaderCursor, ScopeView } from "../mcp/inbox-cursor.js";
 import type { ModeState } from "../mode.js";
 import type { inboxOwnership } from "../ownership/gates.js";
+
+/** `activity.selectedText`'s cap. Below a chat quote's, because every poll repeats it. */
+export const ACTIVITY_SELECTION_CAP = 4_000;
 
 export type DocumentStore = NonNullable<ReturnType<typeof getDocumentStore>>;
 
@@ -17,6 +21,8 @@ export interface InboxActivity {
   cursor: number | null;
   lastEdit: number | null;
   selectedText: string | null;
+  /** Where all of `selectedText` is, which may be cut. Null exactly when it is. */
+  selectionRange: { from: number; to: number } | null;
   selectionAt: number | null;
 }
 
@@ -35,6 +41,7 @@ export function emptyActivity(): InboxActivity {
     cursor: null,
     lastEdit: null,
     selectedText: null,
+    selectionRange: null,
     selectionAt: null,
   };
 }
@@ -68,17 +75,16 @@ export function viewOf(reader: ReaderCursor, documentId: string): ScopeView {
 }
 
 /**
- * Safely slice text and truncate to 100 chars.
+ * Safely slice text and truncate to `cap` chars.
  *
  * **Not test-only.** Three production callers, all on the inbox poll path: the
  * `selectedText` in `collectDocumentInbox` (`collect-document.ts`), and both
  * annotation collectors (`annotations.ts`).
  */
-export function safeSlice(text: string, from: number, to: number): string {
+export function safeSlice(text: string, from: number, to: number, cap = 100): string {
   const start = Math.max(0, Math.min(from, text.length));
   const end = Math.max(start, Math.min(to, text.length));
-  const snippet = text.slice(start, end);
-  return snippet.length > 100 ? snippet.slice(0, 97) + "..." : snippet;
+  return cutQuote(text.slice(start, end), cap);
 }
 
 /**

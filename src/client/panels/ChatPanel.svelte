@@ -20,6 +20,7 @@ import { AI_OFF_TITLE } from "../utils/license-ui";
 import AcpChatControls from "./AcpChatControls.svelte";
 import ChatDateDivider from "./ChatDateDivider.svelte";
 import ChatMessageOwnerLine from "./ChatMessageOwnerLine.svelte";
+import ChatQuote from "./ChatQuote.svelte";
 import ConsoleChatHead from "./ConsoleChatHead.svelte";
 import { CLAUDE_CODE_OFFER_TEXT, showClaudeCodeOffer } from "./chat-claude-code-offer";
 import { sizeComposer, syncComposerOverflow } from "./chat-composer-size";
@@ -49,8 +50,12 @@ interface Props {
   openDocs: Array<{ id: string; fileName: string }>;
   visible?: boolean;
   capturedAnchor: CapturedAnchor | null;
+  /** The document `capturedAnchor` is from: named beside it when another one is on screen. */
+  quoteDocumentId?: string | null;
   onCapturedAnchorChange: (anchor: CapturedAnchor | null) => void;
   onSend: (text: string) => boolean | void;
+  /** The composer took the focus: time to show what the message will quote. */
+  onComposerFocus?: () => void;
   onClear: () => Promise<unknown>;
   onExport: () => Promise<unknown>;
   onInsert: (message: ChatMessage) => boolean | void;
@@ -156,8 +161,10 @@ let {
   openDocs,
   visible,
   capturedAnchor,
+  quoteDocumentId,
   onCapturedAnchorChange,
   onSend,
+  onComposerFocus,
   onClear,
   onExport,
   onInsert,
@@ -405,6 +412,10 @@ function scrollToAnchor(anchor: { from: FlatOffset; to: FlatOffset }, docId?: st
   }
 }
 
+const quoteFileName = $derived(
+  quoteDocumentId && quoteDocumentId !== activeDocId ? getDocFileName(quoteDocumentId) : null,
+);
+
 function getDocFileName(docId?: string): string | null {
   if (!docId) return null;
   const doc = openDocs.find((d) => d.id === docId);
@@ -625,7 +636,7 @@ async function exportChat() {
               style="background: var(--tandem-accent-bg); border: none; border-left: 3px solid var(--tandem-accent-border); padding: 4px 8px; margin-bottom: 6px; font: inherit; color: var(--tandem-accent-fg-strong); cursor: pointer; text-align: left; width: 100%; font-size: var(--tandem-text-sm); border-radius: 0 var(--tandem-r-2) var(--tandem-r-2) 0;"
               title="Click to scroll to this text"
             >
-              {msg.anchor.textSnapshot}
+              <span style="display: block">{msg.anchor.textSnapshot}</span>
             </button>
           {/if}
 
@@ -817,24 +828,8 @@ async function exportChat() {
     {/if}
   </div>
 
-  <!-- Anchor indicator -->
   {#if capturedAnchor}
-    <div
-      style="padding: var(--tandem-space-1) var(--tandem-space-3); background: var(--tandem-accent-bg); border-top: 1px solid var(--tandem-accent-border); font-size: 11px; color: var(--tandem-accent-fg-strong); display: flex; justify-content: space-between; align-items: center;"
-    >
-      <span>
-        with selection: &ldquo;{capturedAnchor.textSnapshot.slice(0, 40)}{capturedAnchor.textSnapshot
-          .length > 40
-          ? "..."
-          : ""}&rdquo;
-      </span>
-      <button
-        onclick={() => onCapturedAnchorChange(null)}
-        style="background: none; border: none; cursor: pointer; color: var(--tandem-fg-muted); font-size: 14px;"
-      >
-        x
-      </button>
-    </div>
+    <ChatQuote quote={capturedAnchor} fileName={quoteFileName} onRemove={() => onCapturedAnchorChange(null)} />
   {/if}
 
   <!-- Composer: a rounded pill textarea + a standalone circular send button,
@@ -876,6 +871,7 @@ async function exportChat() {
       value={inputText}
       oninput={(e) => (inputText = (e.target as HTMLTextAreaElement).value)}
       onkeydown={handleKeyDown}
+      onfocus={() => onComposerFocus?.()}
       disabled={aiDisabled}
       placeholder={aiDisabled ? AI_OFF_TITLE : `Message ${acpName ?? "your AI"}…`}
       aria-label={aiDisabled ? AI_OFF_TITLE : `Message ${acpName ?? "your AI"}`}
@@ -1045,25 +1041,26 @@ async function exportChat() {
      keyboard users (Tab to the button) get the same reveal as a mouse hover
      (C2). The element is already a <button>, so focus-visible + Enter
      activation come free from native semantics. */
-  .chat-anchor-quote {
+  .chat-anchor-quote > span {
     max-height: 60px;
     overflow: hidden;
     transition: max-height 0.3s ease;
   }
-  .chat-anchor-quote:hover,
-  .chat-anchor-quote:focus-visible {
+  .chat-anchor-quote:hover > span,
+  .chat-anchor-quote:focus-visible > span {
     max-height: 500px;
+    overflow-y: auto;
   }
   /* Reduce-motion guard (C2) — ChatPanel had no existing reduce-motion block.
      The `reduceMotion` prop drives `scrollBehavior` (JS) but nothing CSS today;
      the pre-C2 inline transition ignored it too, so this preserves that parity
      rather than introducing new prop-driven behavior. */
   @media (prefers-reduced-motion: reduce) {
-    .chat-anchor-quote {
+    .chat-anchor-quote > span {
       transition: none;
     }
   }
-  :global(body.tandem-reduce-motion) .chat-anchor-quote {
+  :global(body.tandem-reduce-motion) .chat-anchor-quote > span {
     transition: none;
   }
 
