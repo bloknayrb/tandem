@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { MAX_EDIT_PAGES } from "../../../src/client/editor/pmd-page-edit/apply-layout";
 import { editWhyNot, waitClears } from "../../../src/client/editor/pmd-page-edit/mode";
 import {
+  CONFLICT_NOTE,
   editEndNote,
   editWhyNote,
   FACES_NOTE,
@@ -40,7 +41,7 @@ describe("editWhyNote", () => {
       [base, null, 1, WINDOW_NOTE],
       [{ ...base, editOnPages: [] }, "msedge", 1, NOT_AVAILABLE_NOTE],
       [{ ...base, live: false }, "msedge", 1, NOT_LIVE_NOTE],
-      [{ ...base, live: false, unmerged: true }, "msedge", 1, NOT_LIVE_NOTE],
+      [{ ...base, live: false, unmerged: true }, "msedge", 1, CONFLICT_NOTE],
       [{ ...base, hits: false }, "msedge", 1, NO_HITS_NOTE],
       [{ ...base, pages: 0 }, "msedge", 1, NOT_AVAILABLE_NOTE],
       [{ ...base, pages: MAX_EDIT_PAGES + 1 }, "msedge", 1, TOO_LONG_NOTE],
@@ -70,7 +71,10 @@ describe("editWhyNote", () => {
 
   it("doesn't blame the file while the answer isn't the editor's text", () => {
     const why = editWhyNot({ ...base, live: false, pages: 500, unmerged: true }, "msedge", 1);
-    expect(editWhyNote(why!)).toBe(NOT_LIVE_NOTE);
+    expect(editWhyNote(why!)).toBe(CONFLICT_NOTE);
+    expect(editWhyNote(editWhyNot({ ...base, live: false, pages: 500 }, "msedge", 1)!)).toBe(
+      NOT_LIVE_NOTE,
+    );
   });
 
   it("lets the mode wait out only the reasons that pass", () => {
@@ -103,6 +107,7 @@ describe("editEndNote", () => {
     expect(editEndNote({ kind: "refused", reason: "faces" })).toBe(NOT_EXACT_NOTE);
     expect(editEndNote({ kind: "failed" })).toBe(NOT_EXACT_NOTE);
     expect(editEndNote({ kind: "refused", reason: "not-live" })).toBe(NOT_LIVE_NOTE);
+    expect(editEndNote({ kind: "refused", reason: "conflict" })).toBe(CONFLICT_NOTE);
     expect(editEndNote({ kind: "refused", reason: "too-long" })).toBe(TOO_LONG_NOTE);
     expect(editEndNote({ kind: "refused", reason: "not-offered" })).toBe(NOT_AVAILABLE_NOTE);
     expect(editEndNote({ kind: "display" })).toMatch(/whole-pixel/);
