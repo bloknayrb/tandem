@@ -24,7 +24,9 @@ export type FormAnswer = [name: string, value: string];
  * line on the main thread, as the section can be megabytes.
  */
 export function answersIn(file: string): FormAnswer[] {
-  const text = file.includes("\r") ? file.replaceAll("\r\n", "\n") : file;
+  // A lone CR is no line end (`parseContainer`), and one written into a file
+  // would make it one Tandem refuses to save.
+  const text = file.includes("\r") ? file.replaceAll("\r\n", "\n").replaceAll("\r", " ") : file;
   const span = sectionSpan(text, "form");
   // What follows the end marker is no part of the file.
   const end = text.indexOf("\n%PMD:end");

@@ -243,7 +243,7 @@ function restoreDedupKey(id: string, format: string): string {
 function restoreNoteFor(format: string, formAnswers = false): string {
   if (format !== "pmd") return "";
   if (formAnswers) {
-    return " The text was restored, and form answers the file no longer has come back with their fields. Nothing is written to the file until you press Save.";
+    return " The text was restored, and any form answers the file no longer has come back with their fields. Nothing is written to the file until you press Save.";
   }
   return " Only the text was restored; it is saved into the file when you press Save.";
 }

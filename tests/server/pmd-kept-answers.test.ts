@@ -27,8 +27,9 @@ vi.mock(import("../../src/server/file-watcher"), async (importOriginal) => ({
 }));
 
 import { createHocuspocusLifecycle } from "../../src/server/bootstrap/hocuspocus-lifecycle.js";
+import { bumpContentGeneration } from "../../src/server/documents/content-generation.js";
 import { openFromDisk } from "../../src/server/documents/open.js";
-import { keptAnswers } from "../../src/server/documents/pmd-kept-answers.js";
+import { keepThroughRestore, keptAnswers } from "../../src/server/documents/pmd-kept-answers.js";
 import { restoreDocumentFromBackup } from "../../src/server/documents/reload-family.js";
 import { reloadFromDisk } from "../../src/server/documents/watcher.js";
 import {
@@ -282,7 +283,7 @@ describe("a form answer in a version restored from Version history", () => {
     const before = await f.read();
     const said = await restoreDocumentFromBackup(f.id, copy.name, { keepUnsavedEdits: true });
     expect(await f.read()).toBe(before);
-    expect(said.message).toContain("form answers the file no longer has come back");
+    expect(said.message).toContain("any form answers the file no longer has come back");
     const saved = await f.save();
     expect(await f.read()).toBe(
       FILE.replace("who: Ann-secret\ncity: Oslo-secret", "city: Oslo-secret\nwho: Ann-secret"),
@@ -337,6 +338,19 @@ describe("a form answer in a version restored from Version history", () => {
     expect(keptAnswers(f.doc)).toEqual([["who", "Ann-secret"]]);
   });
 
+  it("leaves what was kept as it was when the restore fails", async () => {
+    const f = await open("fails.pmd");
+    f.remove(0);
+    await f.save();
+    expect(() =>
+      keepThroughRestore(f.doc, [["who", "Old"]], () => {
+        bumpContentGeneration(f.doc);
+        throw new Error("no swap");
+      }),
+    ).toThrow("no swap");
+    expect(keptAnswers(f.doc)).toEqual([["who", "Ann-secret"]]);
+  });
+
   it("comes back again with an undo after a save took it out", async () => {
     const f = await open("undo-after.pmd", NO_FIELD);
     await restoreDocumentFromBackup(f.id, await version(f.file, FILE, 1));
@@ -367,6 +381,8 @@ describe("a form answer in a version restored from Version history", () => {
       ["b", "3"],
     ]);
     expect(answersIn(section("%PMD:form\na: 1\n").replaceAll("\n", "\r\n"))).toEqual([["a", "1"]]);
+    // A lone CR written back would leave a file no save can write into.
+    expect(answersIn(section("%PMD:form\na: 1\r2\n"))).toEqual([["a", "1 2"]]);
     expect(answersIn(section("%PMD:form\n"))).toEqual([]);
     expect(answersIn(section(""))).toEqual([]);
     expect(answersIn(section("", "%PMD:form\na: 1\n%PMD:end\n"))).toEqual([]);

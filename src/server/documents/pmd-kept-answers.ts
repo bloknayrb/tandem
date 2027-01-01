@@ -64,17 +64,23 @@ export function noteAnswers(
 
 /**
  * Run `swap`, which puts the text of a backup in the document's place, and keep
- * that backup's answers: `undefined` for one that is text only.
+ * that backup's answers: `undefined` for one that is text only. If `swap`
+ * throws, what was kept before stays.
  */
 export function keepThroughRestore<T>(
   doc: Y.Doc,
   version: readonly FormAnswer[] | undefined,
   swap: () => T,
 ): T {
-  const { saved } = heldFor(doc);
-  const result = swap();
-  keep(doc, { saved, version });
-  return result;
+  // A swap that fails can have counted the content anew already.
+  let now = heldFor(doc);
+  try {
+    const result = swap();
+    now = { saved: now.saved, version };
+    return result;
+  } finally {
+    keep(doc, now);
+  }
 }
 
 /** Hocuspocus put `to` in the place of `from` (`onDocSwapped`), which counts its content anew. */
