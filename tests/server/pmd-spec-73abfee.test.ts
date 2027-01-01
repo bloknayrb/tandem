@@ -112,6 +112,16 @@ describe("what a text reads as", () => {
   });
 });
 
+it("a box line that is mistyped in a raw block costs no table", () => {
+  const box = "::: table {.x}\n| a | b |\n|---|---|\n| 1 | 2 |\n:::";
+  const disk = file(`One.\n\n${box}`);
+  const tree = editorTree(disk);
+  tree.children[1] = { type: "html", value: box.replace("{.x}", "{.x") };
+  const { text } = savePmd(disk, tree);
+  expect(text).toMatch(/\n\| a \| b \|\n\|-+\|-+\|\n\| 1 \| 2 \|\n/);
+  expect(text).toContain("\n\\::: table {.x\n");
+});
+
 describe("cells", () => {
   /** A table of one row, with `value` typed in its first cell. */
   const typed = (value: string, kind: "text" | "inlineCode" = "text") => {

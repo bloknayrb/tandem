@@ -37,7 +37,7 @@ const OLDER_FORMS = 10;
 
 /**
  * Say in the document itself that it may hold `.pmd` text read by the rules from before
- * spec 73abfee: a session's, or a restored backup's, which does not say by which it was
+ * spec 73abfee: a session's, or a restored backup's that does not say by which it was
  * read. It is kept under that revision, so that once its edits are saved, the next start
  * reads it from its file. Cells from before 8 have a note of their own (`oweCells`).
  */

@@ -77,6 +77,8 @@ export const VALIDITY_ONLY: ReadonlySet<PmdIssue["code"]> = new Set<PmdIssue["co
   "bad-table",
   "unused-definition",
   "duplicate-definition",
+  // The line is text, and the save writes it as that.
+  "bad-directive",
 ]);
 
 interface BlockBase {

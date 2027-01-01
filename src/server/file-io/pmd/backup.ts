@@ -88,9 +88,23 @@ function backslashesForPmd(text: string): number[] {
   return at.sort((a, b) => a - b);
 }
 
+/**
+ * The last line of a backup that says by which document model its text was read: a link
+ * definition, which Markdown shows nowhere. A backup of an older version has none.
+ */
+const RULES_LINE = /\n\[\/\/\]: # "Tandem document model (\d{1,6})"\n*$/;
+
+export const withRules = (markdown: string, revision: number): string =>
+  `${markdown.replace(/\n+$/, "")}\n\n[//]: # "Tandem document model ${revision}"\n`;
+
+export function rulesOf(markdown: string): number | undefined {
+  const found = RULES_LINE.exec(toLf(markdown));
+  return found ? Number(found[1]) : undefined;
+}
+
 /** A backup's Markdown as a file the `.pmd` reader takes. Run in the worker: it parses. */
 export function backupAsPmd(markdown: string): string {
-  const text = stripBom(toLf(markdown)).replace(/\n+$/, "");
+  const text = stripBom(toLf(markdown)).replace(RULES_LINE, "").replace(/\n+$/, "");
   let body = "";
   let done = 0;
   for (const at of backslashesForPmd(text)) {

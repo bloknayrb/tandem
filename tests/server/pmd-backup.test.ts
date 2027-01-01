@@ -341,6 +341,25 @@ describe("restoring it into the open document", () => {
     expect(await fs.readFile(file, "utf8")).toContain("One, edited.\n\n:::note\n\nTwo.");
   });
 
+  it("one of today's text is taken as it is, and shows nothing of how it was read", async () => {
+    const { file, id, doc, fragment } = await opened("One.\n\n:::note\n\nTwo.\n\n:::");
+    withBrowser(doc, () => {
+      const line = new Y.XmlElement("paragraph");
+      line.insert(0, [new Y.XmlText(":::note")]);
+      fragment.delete(1, 1);
+      fragment.insert(1, [line]);
+    });
+    const before = held(doc);
+    const disk = await fs.readFile(file, "utf8");
+    await openFromDisk(file, { force: true, keepUnsavedEdits: {} });
+    const [kept] = await versions(file);
+    await restoreDocumentFromBackup(id, kept.name);
+    expect(held(doc)).toBe(before);
+    expect(await fs.readFile(file, "utf8")).toBe(disk);
+    await saveDocumentToDisk(id, "manual");
+    expect(await fs.readFile(file, "utf8")).toContain("One.\n\n\\:::note\n\nTwo.");
+  });
+
   // A .pmd can't hold it as quotes either, and read as Markdown every box would be text.
   it("text nested past what a .pmd can hold does not cost the boxes", () => {
     const back = held(restored(`${"> ".repeat(40)}deep *x*\n\n::: note\nA\n:::\n`));

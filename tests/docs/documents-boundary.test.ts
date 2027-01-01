@@ -593,8 +593,10 @@ const FAN_OUT = [
   // edits as the next autosave would, the app-data root, and the notice.
   "server/documents/keep-unsaved.ts -> server/file-io/doc-backup.ts (value) x1",
   "server/documents/keep-unsaved.ts -> server/file-io/index.ts (value) x1",
+  "server/documents/keep-unsaved.ts -> server/file-io/pmd/backup.ts (value) x1",
   "server/documents/keep-unsaved.ts -> server/notifications.ts (value) x1",
   "server/documents/keep-unsaved.ts -> server/platform.ts (value) x1",
+  "server/documents/keep-unsaved.ts -> server/session/older-cells-owed.ts (value) x1",
   "server/documents/keep-unsaved.ts -> shared/constants.ts (value) x1",
   "server/documents/keep-unsaved.ts -> shared/utils.ts (value) x1",
   "server/documents/autosave.ts -> shared/utils.ts (value) x1",
@@ -807,6 +809,7 @@ const FAN_OUT = [
   "server/documents/pmd-restore.ts -> server/file-io/index.ts (type) x1",
   "server/documents/pmd-restore.ts -> server/file-io/md-parse.ts (value) x1",
   "server/documents/pmd-restore.ts -> server/file-io/pmd-adapter.ts (value) x1",
+  "server/documents/pmd-restore.ts -> server/file-io/pmd/backup.ts (value) x1",
   "server/documents/pmd-restore.ts -> server/file-io/pmd/container.ts (value) x1",
   "server/documents/pmd-restore.ts -> server/file-io/pmd/form-answers.ts (value) x1",
   "server/documents/pmd-restore.ts -> server/platform.ts (value) x1",

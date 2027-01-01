@@ -8,7 +8,7 @@
  * look edited, and its `:` and `{` would be escaped. So the document says that
  * it is one of those (`Y_MAP_PMD_OLDER_FORMS`), until it is read from its file
  * again, and every save, page view and comparison starts here (a restored backup
- * of unsaved edits says so too, as it holds the same text):
+ * of an older version's unsaved edits says so too, as it holds the same text):
  *
  * - blocks that read the same as blocks of the file, but for what is text and
  *   what is raw, become the file's;
