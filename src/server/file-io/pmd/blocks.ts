@@ -17,18 +17,24 @@
  * makes the file not valid, `raw-html`, but is the user's).
  */
 import type { BlockContent, Heading, List, ListItem } from "mdast";
-import { attrId, parseAttrBlock } from "../../../shared/pmd/attrs.js";
+import {
+  type AttrBlock,
+  attrId,
+  attrReads,
+  parseAttrBlock,
+  trailingBlock,
+} from "../../../shared/pmd/attrs.js";
 import {
   atxOf,
+  directiveLine,
   isCloserLine,
   isDirectiveOpen,
-  isLeafDirective,
   listMarkerOf,
   unindented,
 } from "../../../shared/pmd/block-starts.js";
 import { dropColumns } from "../../../shared/pmd/columns.js";
 import { unescapeString } from "../../../shared/pmd/entities.js";
-import { inlineDirectiveIds, parseInlines } from "../../../shared/pmd/inlines.js";
+import { parseInlines } from "../../../shared/pmd/inlines.js";
 import { parseDefinitions, type RefDef, type RefMap } from "../../../shared/pmd/refs.js";
 import { isSpaceOrTab, trimBlanks, trimEndBy } from "../../../shared/pmd/space.js";
 import { parseTableLines } from "../../../shared/pmd/table.js";
@@ -71,6 +77,8 @@ export const VALIDITY_ONLY: ReadonlySet<PmdIssue["code"]> = new Set<PmdIssue["co
   "bad-table",
   "unused-definition",
   "duplicate-definition",
+  // The line is text, and the save writes it as that.
+  "bad-directive",
 ]);
 
 interface BlockBase {
@@ -188,12 +196,16 @@ function frameSlice(frame: Line[], from: number, to: number): SrcLine[] {
 }
 
 /** The id a directive marker line's attribute block declares, as a list. */
-function directiveIds(line: SrcLine): string[] {
-  const col = line.col ?? 0;
-  const src = (isDirectiveOpen(line.text, col) ?? isLeafDirective(line.text, col))?.[2];
-  const block = src === undefined ? null : parseAttrBlock(src, 0);
-  const id = block ? attrId(block) : undefined;
-  return id ? [id] : [];
+function directiveIds(ctx: Ctx, line: SrcLine): string[] {
+  return attrsRead(ctx, directiveLine(line.text, line.col)?.attrs);
+}
+
+/** Note what a block's attributes say, and give the id they declare, as a list. */
+function attrsRead(ctx: Ctx, attrs: AttrBlock | null | undefined): string[] {
+  if (!attrs) return [];
+  pushAll(ctx.reads, attrReads(attrs));
+  const id = attrId(attrs);
+  return id === undefined ? [] : [id];
 }
 
 // -- Leaves -----------------------------------------------------------------------
@@ -237,28 +249,28 @@ function htmlIssues(ctx: Ctx, lines: SrcLine[], source: string, offsets: number[
   }
 }
 
+interface HeadingSource {
+  prose: string;
+  attrs: string | null;
+}
+
 /**
  * Heading text and its attribute block (SPEC 3.2): the block starts at the
- * first `{` that follows a space or opens the text, and runs to the end.
+ * first `{`, after a space or opening the text, from which the rest is one.
  */
-function splitAttrs(content: string): { prose: string; attrs: string | null; id?: string } {
-  let brace = content.indexOf("{");
-  while (brace > 0 && content[brace - 1] !== " " && content[brace - 1] !== "\t") {
-    brace = content.indexOf("{", brace + 1);
-  }
-  const block = brace === -1 ? null : parseAttrBlock(content, brace);
-  if (!block || block.end !== content.length) return { prose: content, attrs: null };
-  return { prose: content.slice(0, brace), attrs: content.slice(brace), id: attrId(block) };
+function splitAttrs(content: string): HeadingSource {
+  const brace = trailingBlock(content);
+  if (brace === -1) return { prose: content, attrs: null };
+  return { prose: content.slice(0, brace), attrs: content.slice(brace) };
 }
 
 function headingLeaf(
   ctx: Ctx,
   lines: SrcLine[],
   depth: number,
-  source: string,
+  { prose, attrs }: HeadingSource,
   sourceLines: SrcLine[],
 ): LeafBlock {
-  const { prose, attrs, id } = splitAttrs(source);
   // The space before an attribute block stays the text's, as written, so a
   // heading made a paragraph keeps the two apart.
   const inl = inlines(ctx, attrs === null ? trimEndBy(prose, isSpaceOrTab) : prose);
@@ -266,22 +278,25 @@ function headingLeaf(
   const children = [...inl.nodes];
   if (attrs !== null) children.push({ type: "html", value: attrs });
   const node: Heading = { type: "heading", depth: depth as Heading["depth"], children };
-  const ids = [...(id ? [id] : []), ...inlineDirectiveIds(node)];
+  const ids = [...attrsRead(ctx, attrs === null ? null : parseAttrBlock(attrs, 0)), ...inl.ids];
   return { kind: "leaf", node, lines, gap: 0, text: inl.text, ids };
 }
 
-/** An ATX heading's text: the closing run of `#` (after a space or tab) is no part of it. */
-function atxContent(content: string): string {
+/**
+ * An ATX heading's text: the closing run of `#` (after a space or tab) is no
+ * part of it. One after an attribute block makes the block text.
+ */
+function atxSource(content: string): HeadingSource {
   // Spaces and tabs only: a no-break space at a heading's edge is its text.
   const { prose, attrs } = splitAttrs(trimBlanks(content));
   const closed = trimBlanks(trimEndBy(prose, isSpaceOrTab).replace(/(^|[ \t])#+$/, "$1"));
-  return attrs === null ? closed : `${closed}${closed === "" ? "" : " "}${attrs}`;
+  return { prose: attrs === null || closed === "" ? closed : `${closed} `, attrs };
 }
 
 function atxLeaf(ctx: Ctx, leaf: PLeaf): LeafBlock {
   const l = leaf.lines[0];
   const atx = atxOf(unindented(l.text, l.col) ?? "") as { depth: number; content: string };
-  return headingLeaf(ctx, leaf.lines, atx.depth, atxContent(atx.content), leaf.lines);
+  return headingLeaf(ctx, leaf.lines, atx.depth, atxSource(atx.content), leaf.lines);
 }
 
 const definitionNodes = new WeakSet<object>();
@@ -318,7 +333,7 @@ export function treeRefs(nodes: readonly { type: string }[]): RefMap {
 export function directiveStep(value: string): number {
   if (value.includes("\n")) return 0;
   const open = isDirectiveOpen(value);
-  if (open) return open[1] === "table" ? 0 : 1;
+  if (open) return open.name === "table" ? 0 : 1;
   return isCloserLine(value) ? -1 : 0;
 }
 
@@ -334,7 +349,7 @@ function holdsBodyDefinitions(value: string, depth: number): RefMap | null {
   const lines = value.split("\n").map((text) => ({ text }));
   const n = definitionLines(lines);
   if (n === lines.length && readsAsDefinitions(value)) return definitionsOf(lines);
-  if (n === 0 && isDirectiveOpen(lines[0].text)?.[1] !== "table") return null;
+  if (n === 0 && isDirectiveOpen(lines[0].text)?.name !== "table") return null;
   const read = parseBody(value);
   if (n > 0 && n < lines.length && read.issues.some((i) => !VALIDITY_ONLY.has(i.code))) {
     return null;
@@ -397,7 +412,7 @@ function setextLeaf(ctx: Ctx, leaf: PLeaf): LeafBlock[] {
     ctx,
     leaf.lines.slice(n),
     leaf.setext as number,
-    inlineSource(rest),
+    splitAttrs(inlineSource(rest)),
     rest,
   );
   return [...definitionsLeaf(leaf.lines, n, true), heading];
@@ -413,7 +428,7 @@ function paraLeaf(ctx: Ctx, leaf: PLeaf): LeafBlock[] {
   const node: BlockContent = { type: "paragraph", children: inl.nodes };
   return [
     ...definitionsLeaf(leaf.lines, n, true),
-    { kind: "leaf", node, lines, gap: 0, text: inl.text, ids: inlineDirectiveIds(node) },
+    { kind: "leaf", node, lines, gap: 0, text: inl.text, ids: inl.ids },
   ];
 }
 
@@ -421,7 +436,7 @@ function fenceLeaf(ctx: Ctx, leaf: PLeaf): LeafBlock {
   const first = leaf.lines[0];
   const run = leaf.fence as string;
   const opener = unindented(first.text, first.col) ?? "";
-  const info = unescapeString(opener.slice(run.length).trim());
+  const info = unescapeString(trimBlanks(opener.slice(run.length)));
   ctx.reads.push(info);
   const end = leaf.closed ? leaf.lines.length - 1 : leaf.lines.length;
   const body = leaf.lines.slice(1, end).map((l) =>
@@ -451,16 +466,16 @@ function tableLeaf(ctx: Ctx, leaf: PLeaf): LeafBlock {
   pushAll(ctx.reads, table.reads);
   for (const k of table.htmlRows) ctx.issues.push({ line: leaf.lines[k].abs, code: "raw-html" });
   for (const k of table.badRows) ctx.issues.push({ line: leaf.lines[k].abs, code: "bad-table" });
-  const trimCell = ctx.asBefore8 ? (c: string) => c.trim() : undefined;
-  const node = tableToMdast(table, ctx.refs, trimCell) ?? rawNode(leaf.lines);
+  const asOnce = (c: string) => parseInlines(c.trim(), ctx.refs);
+  const node = tableToMdast(table, ctx.asBefore8 ? asOnce : undefined) ?? rawNode(leaf.lines);
   return { kind: "leaf", node, lines: leaf.lines, gap: 0, cells: table.cellTexts, ids: table.ids };
 }
 
-function rawLeaf(leaf: PLeaf, marker?: LeafBlock["marker"]): LeafBlock {
+function rawLeaf(ctx: Ctx, leaf: PLeaf, marker?: LeafBlock["marker"]): LeafBlock {
   const out: LeafBlock = { kind: "leaf", node: rawNode(leaf.lines), lines: leaf.lines, gap: 0 };
   if (marker) {
     out.marker = marker;
-    out.ids = directiveIds(leaf.lines[0]);
+    out.ids = directiveIds(ctx, leaf.lines[0]);
   }
   return out;
 }
@@ -482,9 +497,9 @@ function toLeaf(ctx: Ctx, leaf: PLeaf): LeafBlock | LeafBlock[] {
     case "rule":
       return { kind: "leaf", node: { type: "thematicBreak" }, lines: leaf.lines, gap: 0 };
     case "leaf":
-      return rawLeaf(leaf, "leaf");
+      return rawLeaf(ctx, leaf, "leaf");
     default:
-      return rawLeaf(leaf);
+      return rawLeaf(ctx, leaf);
   }
 }
 
@@ -591,7 +606,7 @@ function directiveOf(ctx: Ctx, d: PCont, frame: Line[]): PmdBlock[] {
         lines,
         gap: 0,
         cells: ownTable(children)?.cells,
-        ids: [...directiveIds(open), ...collectIds(children)],
+        ids: [...directiveIds(ctx, open), ...collectIds(children)],
         inner: children,
       },
     ];
@@ -603,7 +618,7 @@ function directiveOf(ctx: Ctx, d: PCont, frame: Line[]): PmdBlock[] {
       lines: [open],
       gap: 0,
       marker: "open",
-      ids: directiveIds(open),
+      ids: directiveIds(ctx, open),
     },
   ];
   pushAll(out, children);

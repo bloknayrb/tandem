@@ -8,6 +8,7 @@
  * drawn, so a rule this scanner can't read is skipped and the rest are kept.
  * Linear in the section: one forward scan, no regular expression over it.
  */
+import { isDirectiveName, isLetterOrDigit, runWhile } from "../../../shared/pmd/letters.js";
 import {
   type BreakRule,
   type Compound,
@@ -23,7 +24,7 @@ import {
 } from "../../../shared/pmd/view-data.js";
 import { getSection, type PmdContainer } from "./container.js";
 
-const COMPOUND = /^([a-z][a-z0-9-]*)?((?:[.#][A-Za-z0-9_-]+)*)$/;
+const inName = (c: string): boolean => c === "_" || c === "-" || isLetterOrDigit(c);
 const LANG_TAG = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*$/;
 const ENTRY_NAME = /^[a-z][a-z0-9-]*$/;
 
@@ -58,19 +59,25 @@ function withoutImportant(value: string): string {
   return rest.endsWith("!") ? rest.slice(0, -1).trimEnd() : value;
 }
 
-/** One compound, or null for a form outside LAYOUT 3.2's subset. */
+/**
+ * One compound, or null for a form outside LAYOUT 3.2's subset: a type, then
+ * classes and an id. Theirs are names of letters and digits of any script, `_`
+ * and `-`, that start with neither `0` to `9` nor `-`.
+ */
 export function parseCompound(src: string): Compound | null {
-  const m = COMPOUND.exec(src);
-  if (!m || src === "") return null;
   const out: Compound = { classes: [] };
-  if (m[1]) out.type = m[1];
-  for (const part of m[2].match(/[.#][A-Za-z0-9_-]+/g) ?? []) {
-    if (part[0] === "#") {
-      if (out.id !== undefined) return null;
-      out.id = part.slice(1);
-    } else {
-      out.classes.push(part.slice(1));
-    }
+  const typeEnd = src.search(/[.#]/);
+  const type = typeEnd === -1 ? src : src.slice(0, typeEnd);
+  if (type !== "") out.type = type;
+  if (src === "" || (type !== "" && !isDirectiveName(type))) return null;
+  for (let i = type.length; i < src.length; ) {
+    const end = runWhile(src, i + 1, inName);
+    const name = src.slice(i + 1, end);
+    if (name === "" || /^[0-9-]/.test(name)) return null;
+    if (src[i] === ".") out.classes.push(name);
+    else if (src[i] === "#" && out.id === undefined) out.id = name;
+    else return null;
+    i = end;
   }
   return out;
 }
@@ -183,17 +190,14 @@ function skipped(block: string, i: number): number {
   return i;
 }
 
-/** The value of each break declaration in one rule's block. */
+/** The value of each break declaration in one rule's block. Its case counts (LAYOUT 3). */
 function breakDecls(block: string): { before?: string; after?: string } {
   const out: { before?: string; after?: string } = {};
   for (const decl of splitDecls(block)) {
     const colon = decl.indexOf(":");
     if (colon === -1) continue;
-    const prop = decl.slice(0, colon).trim().toLowerCase();
-    const value = decl
-      .slice(colon + 1)
-      .trim()
-      .toLowerCase();
+    const prop = decl.slice(0, colon).trim();
+    const value = decl.slice(colon + 1).trim();
     // `page !important` still means page; importance itself is not weighed.
     const plain = withoutImportant(value);
     if (prop === "break-before") out.before = plain;
@@ -297,11 +301,10 @@ function numberDecls(block: string): NumberDecls {
   for (const decl of splitDecls(block)) {
     const colon = decl.indexOf(":");
     if (colon === -1) continue;
-    const prop = NUMBER_PROPS.get(decl.slice(0, colon).trim().toLowerCase());
+    const prop = NUMBER_PROPS.get(decl.slice(0, colon).trim());
     if (!prop) continue;
-    // The mark keeps its case; only `!important` and `none` are matched without it.
     const value = withoutImportant(decl.slice(colon + 1).trim());
-    const mark = prop === "group" && value.toLowerCase() === "none" ? null : readMark(value, prop);
+    const mark = prop === "group" && value === "none" ? null : readMark(value, prop);
     if (mark === undefined) continue;
     if (prop === "group") out.group = mark;
     else if (mark !== null) out[prop] = mark;

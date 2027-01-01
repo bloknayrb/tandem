@@ -8,29 +8,20 @@
  * Pure and shared, so it is tested apart from the drawing. Never throws; any
  * shape it can't read exactly (SPEC 3.5) is null, never a guess.
  */
-import { type AttrBlock, attrId, attrValue, parseAttrBlock } from "./attrs.js";
+import { type AttrBlock, attrClasses, attrId, attrValue } from "./attrs.js";
 import {
-  atxOf,
-  fenceOpenOf,
+  type DirectiveLine,
   isCloserLine,
   isDirectiveOpen,
   isLeafDirective,
-  isRule,
   listMarkerOf,
   setextLevel,
+  startsBlock,
   unindented,
 } from "./block-starts.js";
-import { htmlBlockStart } from "./html.js";
 import { OBJECT_CHAR, parseInlines } from "./inlines.js";
-import { isBlank, isSpaceOrTab, trimBlanks, trimStartBy } from "./space.js";
-import {
-  alignOf,
-  isDelimiterLine,
-  parseTableLines,
-  type Row,
-  rowAttrBlock,
-  rowCellCount,
-} from "./table.js";
+import { isBlank, trimBlanks } from "./space.js";
+import { alignOf, isDelimiterLine, parseTableLines, type Row, rowCellCount } from "./table.js";
 
 export type CellAlign = "left" | "right" | "center" | null;
 
@@ -159,11 +150,8 @@ export function readTableBlock(text: string): TableView | null {
   const headerCols = headerColumns(frame.opener, width);
   if (headerCols === null) return null;
   const align = t.rows[d].cells.map(alignOf) as CellAlign[];
-  const lines = frame.tableLines.filter((_, k) => k !== d);
   const at = frame.tableAt.filter((_, k) => k !== d);
-  const grid = rows.map((r, k) =>
-    cellsOf(r, lines[k], at[k], t.cellTexts.slice(k * width, (k + 1) * width)),
-  );
+  const grid = rows.map((r, k) => cellsOf(r, at[k], t.cellTexts.slice(k * width, (k + 1) * width)));
   const spans = frame.opener ? joins(grid, d, width) : noJoins(grid);
   if (!spans) return null;
   const views = rows.map((r, k) => rowView(r, k, grid[k], spans, d, headerCols, align, columns));
@@ -196,8 +184,7 @@ function frameOf(text: string): Frame | null {
   }
   const open = isDirectiveOpen(lines[0].text);
   if (!open) return bareFrame(lines);
-  if (open[1] !== "table") return null;
-  return directiveFrame(lines, open[2]);
+  return open.name === "table" ? directiveFrame(lines, open.attrs) : null;
 }
 
 function bareFrame(lines: { text: string; at: number }[]): Frame | null {
@@ -212,9 +199,11 @@ function bareFrame(lines: { text: string; at: number }[]): Frame | null {
   };
 }
 
-function directiveFrame(lines: { text: string; at: number }[], attrs?: string): Frame | null {
-  const opener = attrs === undefined ? EMPTY_ATTRS : parseAttrBlock(attrs, 0);
-  if (!opener) return null;
+function directiveFrame(
+  lines: { text: string; at: number }[],
+  attrs: AttrBlock | null,
+): Frame | null {
+  const opener = attrs ?? EMPTY_ATTRS;
   let end = lines.length - 1;
   while (end > 0 && lines[end].text === "") end--;
   if (end < 1 || !isCloserLine(lines[end].text)) return null;
@@ -241,11 +230,9 @@ interface Walk {
 }
 
 /** A `:: column {…}` line: only before the caption and the table. */
-function columnLine(frame: Frame, w: Walk, leaf: RegExpMatchArray): boolean {
-  if (w.stage !== "columns" || leaf[1] !== "column") return false;
-  const block = leaf[2] === undefined ? EMPTY_ATTRS : parseAttrBlock(leaf[2], 0);
-  if (!block) return false;
-  frame.columns.push(block);
+function columnLine(frame: Frame, w: Walk, leaf: DirectiveLine): boolean {
+  if (w.stage !== "columns" || leaf.name !== "column") return false;
+  frame.columns.push(leaf.attrs ?? EMPTY_ATTRS);
   return true;
 }
 
@@ -265,18 +252,9 @@ function tableLine(frame: Frame, w: Walk, text: string, at: number): boolean {
  * item, a quote, a fence, HTML, a rule, a setext underline, a directive).
  */
 function startsOtherBlock(text: string): boolean {
-  if (isDirectiveOpen(text) || isCloserLine(text)) return true;
   const t = unindented(text);
-  if (t === null || t !== text) return true;
-  return (
-    t.startsWith(">") ||
-    atxOf(t) !== null ||
-    isRule(t) ||
-    setextLevel(t) !== 0 ||
-    fenceOpenOf(t) !== null ||
-    listMarkerOf(t) !== null ||
-    htmlBlockStart(t, true) !== 0
-  );
+  if (t === null || t !== text || setextLevel(t) !== 0) return true;
+  return startsBlock(t, true) || listMarkerOf(t) !== null;
 }
 
 /** One line inside a `::: table` directive, into `frame`; false when it can't be there. */
@@ -302,11 +280,7 @@ const EMPTY_ATTRS: AttrBlock = { items: [], start: 0, end: 0 };
 
 function openerFacts(opener: AttrBlock): { id?: string; classes: string[] } {
   const id = attrId(opener);
-  return { ...(id ? { id } : {}), classes: classesOf(opener) };
-}
-
-function classesOf(block: AttrBlock): string[] {
-  return block.items.filter((x) => x.kind === "class").map((x) => x.key);
+  return { ...(id ? { id } : {}), classes: attrClasses(opener) };
 }
 
 /** `header-columns=N`, or null when it is not a whole number within the width. */
@@ -327,8 +301,8 @@ function columnsOf(lines: AttrBlock[], width: number): TableColumnView[] | null 
   for (const b of lines) {
     const type = attrValue(b, "type");
     const dec = attrValue(b, "decimals");
-    if (dec !== undefined && !/^(0|[1-9][0-9]?)$/.test(dec)) return null;
-    out.push({ classes: classesOf(b), ...(type ? { type } : {}), decimals: Number(dec ?? 0) });
+    if (dec !== undefined && !/^[0-9]$/.test(dec)) return null;
+    out.push({ classes: attrClasses(b), ...(type ? { type } : {}), decimals: Number(dec ?? 0) });
   }
   return out;
 }
@@ -341,32 +315,9 @@ interface RawCell {
   at: number;
 }
 
-/** Each cell's trimmed source, text and offset in the block's text. */
-function cellsOf(row: Row, line: string, lineAt: number, texts: string[]): RawCell[] {
-  const starts = cellStarts(line);
-  return row.cells.map((c, i) => {
-    const lead = c.length - trimStartBy(c, isSpaceOrTab).length;
-    const raw = trimBlanks(c);
-    return { raw, text: shownText(raw, texts[i] ?? ""), at: lineAt + (starts[i] ?? 0) + lead };
-  });
-}
-
-/**
- * A cell's text as drawn. A `\|` is a pipe in the cell, read before the inlines
- * (GFM 4.10), so one inside a code span shows as `|`, not `\|`.
- */
-function shownText(raw: string, text: string): string {
-  return raw.includes("\\|") ? parseInlines(raw.replace(/\\\|/g, "|")).text : text;
-}
-
-/** Offsets in `line` where each cell's source starts (just past its pipe). */
-function cellStarts(line: string): number[] {
-  const out = [1];
-  for (let i = 1; i < line.length; i++) {
-    if (line[i] === "\\") i++;
-    else if (line[i] === "|") out.push(i + 1);
-  }
-  return out;
+/** Each cell's source, text and offset in the block's text. */
+function cellsOf(row: Row, lineAt: number, texts: string[]): RawCell[] {
+  return row.cells.map((raw, i) => ({ raw, text: texts[i] ?? "", at: lineAt + row.starts[i] }));
 }
 
 interface Spans {
@@ -465,7 +416,7 @@ function rowView(
     }
     out.push(cell);
   });
-  const block = rowAttrBlock(row);
+  const block = row.attrs;
   const id = block ? attrId(block) : undefined;
-  return { cells: out, ...(id ? { id } : {}), classes: block ? classesOf(block) : [] };
+  return { cells: out, ...(id ? { id } : {}), classes: block ? attrClasses(block) : [] };
 }

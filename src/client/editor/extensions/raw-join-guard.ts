@@ -4,6 +4,7 @@ import { Plugin, PluginKey, TextSelection, type Transaction } from "@tiptap/pm/s
 import { ReplaceAroundStep, ReplaceStep } from "@tiptap/pm/transform";
 import type { EditorView } from "@tiptap/pm/view";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
+import { directiveLine, isCloserLine } from "../../../shared/pmd/block-starts.js";
 import { COLLAPSED_CLASS, SOURCE_CLASS } from "./frontmatter-view";
 import { RAW_ATTRS } from "./markdown-html";
 
@@ -235,7 +236,7 @@ function splitDelete(
 function tailStart($from: ResolvedPos): number {
   const text = rawText($from.parent);
   const nl = text?.lastIndexOf("\n") ?? -1;
-  if (!text || nl < 0 || !/^:{3,}\s*$/.test(text.slice(nl + 1))) return $from.end();
+  if (!text || nl < 0 || !isCloserLine(text.slice(nl + 1))) return $from.end();
   return Math.max($from.pos, $from.start() + nl);
 }
 
@@ -243,7 +244,9 @@ function tailStart($from: ResolvedPos): number {
 function headEnd($to: ResolvedPos): number {
   const text = rawText($to.parent);
   const nl = text?.indexOf("\n") ?? -1;
-  if (!text || nl < 0 || !/^:{3,}/.test(text)) return $to.start();
+  // One whose attributes are wrong just now is a fence too.
+  const kind = text && nl >= 0 ? directiveLine(text.slice(0, nl))?.kind : undefined;
+  if (kind !== "open" && kind !== "bad") return $to.start();
   return Math.min($to.pos, $to.start() + nl + 1);
 }
 

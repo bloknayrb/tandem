@@ -2,11 +2,11 @@
  * Links by reference (SPEC 3.1, 3.3): definitions, `[name]: target "title"`
  * at the start of a paragraph, and the names that links and images use to
  * point at them. Read as CommonMark 0.31.2 reads its link reference
- * definitions; the code follows commonmark.js (`parseReference`,
- * `normalizeReference`, `reLinkLabel`), the spec's reference parser.
+ * definitions, but for a tab, which is a space here wherever a space is allowed.
  */
-import { unescapeString } from "./entities.js";
-import { angleTarget, matchTitle, plainTarget } from "./inline-spans.js";
+import { matchTitle, pastBlanks, pastLineEnd, readTarget, titleText } from "./inline-spans.js";
+import { charFrom } from "./letters.js";
+import { isLineSpace } from "./space.js";
 
 export interface RefDef {
   url: string;
@@ -23,39 +23,41 @@ const MAX_LABEL = 999;
 
 /**
  * The end (past `]`) of a name in brackets at `i`: `[`, up to 999 characters
- * that are not a bracket or are escaped, `]`. -1 if there is none.
+ * that are not a bracket or are escaped, not all of them blank, `]`. -1 if
+ * there is none.
  */
 export function matchLabel(s: string, i: number): number {
   if (s[i] !== "[") return -1;
-  let j = i + 1;
-  while (j < s.length && j - i - 1 <= MAX_LABEL) {
-    const c = s[j];
-    if (c === "]") return j - i - 1 <= MAX_LABEL ? j + 1 : -1;
+  let blank = true;
+  for (let j = i + 1, count = 0; j < s.length && count <= MAX_LABEL; count++) {
+    const c = charFrom(s, j);
+    if (c === "]") return blank ? -1 : j + 1;
     if (c === "[") return -1;
-    j += c === "\\" && j + 1 < s.length ? 2 : 1;
+    if (c === "\\" && /[[\]\\]/.test(s[j + 1] ?? "")) {
+      count++;
+      j++;
+    }
+    blank &&= isLineSpace(c);
+    j += c.length;
   }
   return -1;
 }
 
 /**
  * The key two names share when they differ only in letter case and in the
- * spaces, tabs and line ends between their words. `label` includes its brackets.
- * Case is folded as commonmark.js folds it (lower, then upper), so `ẞ` and
- * `SS` are one name.
+ * spaces, tabs and line ends between their words. `name` is what stands between
+ * the brackets, as written. Each character is made small and then capital, so
+ * `ẞ` and `SS` are one name; the i without a dot stays apart from the others.
  */
-export function normalizeLabel(label: string): string {
-  return label
-    .slice(1, -1)
-    .trim()
-    .replace(/[ \t\r\n]+/g, " ")
-    .toLowerCase()
-    .toUpperCase();
+export function normalizeLabel(name: string): string {
+  return name
+    .split(/[ \t\n]+/)
+    .filter((word) => word !== "")
+    .map((word) => [...word].map(foldChar).join(""))
+    .join(" ");
 }
 
-/** Is the text between `[` and `]` (exclusive) usable as a name? */
-export function isLabelText(s: string, open: number, close: number): boolean {
-  return close - open - 1 <= MAX_LABEL && matchLabel(s, open) === close + 1;
-}
+const foldChar = (c: string): string => (c === "ı" ? c : c.toLowerCase().toUpperCase());
 
 export interface ParsedDef {
   key: string;
@@ -64,54 +66,30 @@ export interface ParsedDef {
   end: number;
 }
 
-/**
- * Past spaces and at most one line end (commonmark.js `reSpnl`: spaces only,
- * as the reference parser reads a definition; a tab there ends it).
- */
-function skipSpace(s: string, i: number): number {
-  let j = i;
-  while (s[j] === " ") j++;
-  if (s[j] === "\n") {
-    j++;
-    while (s[j] === " ") j++;
-  }
-  return j;
-}
-
-/** Past spaces, then a line end or the end of `s`; -1 if anything else follows. */
+/** Past spaces and tabs, then a line end or the end of `s`; -1 if anything else follows. */
 function lineEnd(s: string, i: number): number {
-  let j = i;
-  while (s[j] === " ") j++;
+  const j = pastBlanks(s, i);
   if (j === s.length) return j;
   return s[j] === "\n" ? j + 1 : -1;
 }
 
-/** One definition at the start of `s`, or null. */
+/** One definition at the start of the line at `from`, or null. */
 function parseOne(s: string, from: number): ParsedDef | null {
-  const labelEnd = matchLabel(s, from);
+  const open = pastBlanks(s, from);
+  const labelEnd = matchLabel(s, open);
   if (labelEnd === -1 || s[labelEnd] !== ":") return null;
-  const key = normalizeLabel(s.slice(from, labelEnd));
-  if (key === "") return null;
-  const destStart = skipSpace(s, labelEnd + 1);
-  if (destStart >= s.length) return null;
-  const angle = s[destStart] === "<";
-  const destEnd = angle ? angleTarget(s, destStart) : plainTarget(s, destStart);
-  if (destEnd === -1) return null;
-  const url = unescapeString(
-    angle ? s.slice(destStart + 1, destEnd - 1) : s.slice(destStart, destEnd),
-  );
+  const key = normalizeLabel(s.slice(open + 1, labelEnd - 1));
+  const destStart = pastLineEnd(s, labelEnd + 1);
+  const dest = readTarget(s, destStart);
+  if (!dest) return null;
+  const { url, end: destEnd } = dest;
   // A title needs space before it; with anything after it on its line, the
   // definition is the target alone, which must then end its line.
-  const titleStart = skipSpace(s, destEnd);
+  const titleStart = pastLineEnd(s, destEnd);
   if (titleStart > destEnd && /["'(]/.test(s[titleStart] ?? "")) {
     const titleEnd = matchTitle(s, titleStart);
-    if (titleEnd !== -1) {
-      const end = lineEnd(s, titleEnd);
-      if (end !== -1) {
-        const title = unescapeString(s.slice(titleStart + 1, titleEnd - 1));
-        return { key, def: { url, title }, end };
-      }
-    }
+    const end = titleEnd === -1 ? -1 : lineEnd(s, titleEnd);
+    if (end !== -1) return { key, def: { url, title: titleText(s, titleStart, titleEnd) }, end };
   }
   const end = lineEnd(s, destEnd);
   if (end === -1) return null;
@@ -126,9 +104,7 @@ function parseOne(s: string, from: number): ParsedDef | null {
 export function parseDefinitions(content: string): { defs: ParsedDef[]; lines: number } {
   const defs: ParsedDef[] = [];
   let at = 0;
-  while (content[at] === "[") {
-    const d = parseOne(content, at);
-    if (!d) break;
+  for (let d = parseOne(content, at); d; d = parseOne(content, at)) {
     defs.push(d);
     at = d.end;
   }

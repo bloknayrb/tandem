@@ -227,7 +227,7 @@ export async function saveSession(
     filePath,
     format,
     sourceFileMtime,
-    modelRevision: revisionToStamp(filePath),
+    modelRevision: revisionToStamp(filePath, doc),
     ...(opts?.dirty ? { dirty: true } : {}),
     ...(opts?.conflict ? { conflict: opts.conflict } : {}),
     // Conditional, so a writable document's record stays as it was before this field existed.

@@ -11,7 +11,6 @@
  *   trailing `\` would read as a backslash); whitespace at a mark's edge is
  *   moved outside it, as the writer does;
  * - a mark PMD has no syntax for (underline, …): its plain text, reported;
- * - inline code holding a `|` in a table cell: plain text, reported;
  * - an image: the raw `![alt](url)` run the reader keeps images as (its title
  *   is dropped, reported as dropped formatting);
  * - a link: its title kept on one line (one holding a blank line cannot be
@@ -33,6 +32,7 @@ import type {
 } from "mdast";
 import { parseAttrBlock } from "../../../shared/pmd/attrs.js";
 import { readsAsLink } from "../../../shared/pmd/inlines.js";
+import { keepsColon } from "../../../shared/pmd/letters.js";
 import { type RefMap } from "../../../shared/pmd/refs.js";
 import {
   isAnySpace,
@@ -143,17 +143,9 @@ function hoistEdges(mark: PhrasingContent & { children: PhrasingContent[] }): Ph
   ];
 }
 
-function inlineCode(value: string, place: Place, report: NormalizeReport): PhrasingContent[] {
+function inlineCode(value: string): PhrasingContent[] {
   const v = value.replace(/\r\n?|\n/g, " ");
-  if (v === "") return [];
-  // A `|` in a code span would split a table cell: such code is written as
-  // text. Edge backticks are padded with a space by the writer, and a span's
-  // closing fence on its own line keeps it from opening a code block.
-  if (place === "cell" && v.includes("|")) {
-    report.droppedMarks = true;
-    return [{ type: "text", value: v }];
-  }
-  return [{ type: "inlineCode", value: v }];
+  return v === "" ? [] : [{ type: "inlineCode", value: v }];
 }
 
 /**
@@ -175,12 +167,9 @@ function link(n: PhrasingContent & { type: "link" }, place: Place, report: Norma
   // Blank text reads back as a raw run (the reader's form), so it is one.
   if (children.every((c) => c.type === "text" && c.value.trim() === "")) {
     const text = children.map((c) => (c as { value: string }).value).join("");
-    return [
-      { type: "html" as const, value: blankLinkSource(n.url, text, place === "cell", title) },
-    ];
+    return [{ type: "html" as const, value: blankLinkSource(n.url, text, title) }];
   }
-  const url = place === "cell" ? pmdUrl(n.url).replace(/\|/g, "%7C") : pmdUrl(n.url);
-  return [{ ...n, url, title, children }];
+  return [{ ...n, url: pmdUrl(n.url), title, children }];
 }
 
 /**
@@ -193,12 +182,6 @@ function link(n: PhrasingContent & { type: "link" }, place: Place, report: Norma
 function rawRun(source: string, place: Place, report: NormalizeReport): PhrasingContent[] {
   const value = lfOnly(source);
   if (place === "line" && value.startsWith("{")) return [{ type: "html", value }];
-  // Written verbatim, an unescaped pipe in a table cell would split the row;
-  // as text it is escaped. (A backslash escapes the character after it.)
-  if (place === "cell" && value.replace(/\\./g, "").includes("|")) {
-    report.droppedMarks = true;
-    return [{ type: "text", value }];
-  }
   // Touching raw runs (`![a](x)![b](y)`) are one run in the editor, which
   // marks raw text alike and so merges neighbours: it stays raw if it reads
   // back as raw runs alone that join to the same text.
@@ -214,7 +197,7 @@ function image(n: PhrasingContent & { type: "image" }, place: Place, report: Nor
   if (n.url === "") return n.alt ? [{ type: "text" as const, value: cleanText(n.alt, place) }] : [];
   // An alt is one line wherever it sits: a line end in it is a space.
   const alt = n.alt ? replaceBreakRuns(lfOnly(n.alt), isLineSpace, " ") : n.alt;
-  return [{ type: "html" as const, value: imageSource({ ...n, alt }, place === "cell") }];
+  return [{ type: "html" as const, value: imageSource({ ...n, alt }) }];
 }
 
 function one(
@@ -231,7 +214,7 @@ function one(
     case "html":
       return rawRun(n.value, place, report);
     case "inlineCode":
-      return inlineCode(n.value, place, report);
+      return inlineCode(n.value);
     case "image":
       return image(n, place, report);
     case "link":
@@ -275,7 +258,11 @@ function phrasing(
     // An inline directive only starts at a `:` that does not follow a letter,
     // digit or colon (SPEC 3.3); one that now does is read, and so kept, as text.
     const prev = out[k - 1];
-    if (n.value.startsWith(":") && prev?.type === "text" && /[A-Za-z0-9:]$/.test(prev.value)) {
+    if (
+      n.value.startsWith(":") &&
+      prev?.type === "text" &&
+      keepsColon(prev.value, prev.value.length)
+    ) {
       report.droppedMarks = true;
       return { type: "text", value: n.value };
     }
@@ -315,15 +302,28 @@ function trimEdges(nodes: PhrasingContent[]): PhrasingContent[] {
   return trimAroundBreaks(out);
 }
 
-/** The reader drops spaces before a hard break, and a line after one starts without indentation. */
+/**
+ * A line starts without indentation, after a hard break as after a line end, so
+ * a line of blanks alone holds none. Blanks before a hard break stay: it is
+ * written `\`, and what stands before that is text (SPEC 3.3, Line breaks).
+ * Texts that touch are joined first, as a mark's edge can part a line's start.
+ */
 function trimAroundBreaks(nodes: PhrasingContent[]): PhrasingContent[] {
-  return nodes.map((n, k) => {
-    if (n.type !== "text") return n;
-    let value = n.value;
-    if (nodes[k + 1]?.type === "break") value = trimEndBy(value, isSpaceOrTab);
-    if (nodes[k - 1]?.type === "break") value = trimStartBy(value, isSpaceOrTab);
-    return value === n.value ? n : { ...n, value };
+  const out: PhrasingContent[] = [];
+  let touching: string[] = [];
+  nodes.forEach((n, k) => {
+    if (n.type !== "text") {
+      out.push(n);
+      return;
+    }
+    touching.push(n.value);
+    if (nodes[k + 1]?.type === "text") return;
+    let value = replaceBreakRuns(touching.join(""), isLineSpace, "\n");
+    touching = [];
+    if (out[out.length - 1]?.type === "break") value = trimStartBy(value, isSpaceOrTab);
+    if (value !== "") out.push({ ...n, value });
   });
+  return out;
 }
 
 /**
@@ -381,9 +381,8 @@ function headingChildren(nodes: PhrasingContent[], report: NormalizeReport): Phr
   const out: PhrasingContent[] =
     prose.length === 0 ? tail : [...prose, { type: "text", value: " " }, ...tail];
   if (attrsReadBack(out, attrs, report.refs)) return out;
-  // The reader takes the first ` {` on the line, and one inside a code span
-  // or raw run (written unescaped) would hide the attribute block: it is
-  // written as text instead.
+  // The block must be what the reader takes: the first ` {` from which the
+  // rest of the line is one attribute block. Otherwise it is written as text.
   report.droppedMarks = true;
   return all.map(
     (c): PhrasingContent =>

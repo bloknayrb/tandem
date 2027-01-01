@@ -24,7 +24,7 @@ import { PmdSaveError } from "./save.js";
 import { textSignature } from "./signature.js";
 
 function isTableOpener(text: string): boolean {
-  return isDirectiveOpen(text)?.[1] === "table";
+  return isDirectiveOpen(text)?.name === "table";
 }
 
 /**

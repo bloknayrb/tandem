@@ -533,7 +533,7 @@ describe("PMD save, second review round", () => {
       { type: "text", value: " " },
       { type: "link", url: "u|v", children: [{ type: "text", value: "l" }] },
     ];
-    expect(bodyOf(savePmd(text, tree).text)).toBe("| h |\n|---|\n| a\\|b [l](u%7Cv) |");
+    expect(bodyOf(savePmd(text, tree).text)).toBe("| h |\n|---|\n| `a\\|b` [l](u\\|v) |");
   });
 
   it("keeps a comment on an edited block when the block before it is deleted", () => {
@@ -591,7 +591,7 @@ describe("PMD save, third review round", () => {
     expect(bodyOf(savePmd(text, tree).text)).toBe("P\n\n::: warning\nB\n:::\n\nAfter.");
   });
 
-  it("drops the space before a hard break, as the reader does", () => {
+  it("keeps the space before a hard break, as the reader does, and drops one after it", () => {
     const text = file("One.");
     const tree = editorTree(text);
     tree.children.push({
@@ -599,10 +599,10 @@ describe("PMD save, third review round", () => {
       children: [
         { type: "text", value: "foo " },
         { type: "break" },
-        { type: "text", value: "bar" },
+        { type: "text", value: " bar" },
       ],
     });
-    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\nfoo\\\nbar");
+    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\nfoo \\\nbar");
   });
 
   it("saves text typed after a heading's attribute block, reshaped", () => {
@@ -1293,10 +1293,10 @@ describe("PMD save, thirteenth review round", () => {
     expect(bodyOf(savePmd(text, tree).text)).toBe("Intro, edited, :abbr[first\n2. second] end.");
   });
 
-  it("splits a row at a pipe after an escaped backslash", () => {
-    const tree = loadPmd(file("| a | b |\n|---|---|\n|C:\\\\|x|")).tree;
-    const table = tree.children[0] as Table;
-    expect(table.children[1].children).toHaveLength(2);
+  it("splits no row at a pipe after a backslash, escaped or not", () => {
+    const tree = loadPmd(file("| a |\n|---|\n|C:\\\\|x|")).tree;
+    const cell = (tree.children[0] as Table).children[1].children[0];
+    expect(cell.children).toEqual([{ type: "text", value: "C:|x" }]);
   });
 
   it("refuses a save whose unwrapped closer would move a raw line into a list item", () => {
@@ -1388,7 +1388,7 @@ describe("PMD save, fifteenth review round", () => {
     expect(saved.notices).toContainEqual({ kind: "directive-unwrapped", count: 1 });
   });
 
-  it("writes a raw run holding a pipe in a table cell as escaped text", () => {
+  it("keeps a raw run holding a pipe in a table cell", () => {
     const text = file("One.");
     const tree = editorTree(text);
     const cell = (children: PhrasingContent[]) => ({ type: "tableCell", children });
@@ -1410,8 +1410,8 @@ describe("PMD save, fifteenth review round", () => {
       ],
     } as Table);
     const saved = savePmd(text, tree);
-    expect(bodyOf(saved.text)).toContain("| !\\[chart\\](a.png?x=1\\|2) | c |");
-    expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
+    expect(bodyOf(saved.text)).toContain("| ![chart](a.png?x=1\\|2) | c |");
+    expect(saved.notices).toEqual([]);
   });
 
   it("raises no marks-dropped for a disk code span copied as it was", () => {
@@ -1629,11 +1629,11 @@ describe("PMD save, nineteenth review round", () => {
 
 describe("PMD save, twentieth review round", () => {
   it("reports a mark PMD can't write added to unchanged text, though nothing is written", () => {
-    // Since spec aad68c6 struck text is PMD's; code holding a `|` in a cell is not.
-    const text = file("| h |\n|---|\n| a\\|b |");
+    // A link's title with a blank line in it is one of the few left.
+    const text = file("See [a](https://b.example).");
     const tree = editorTree(text);
-    const cell = (tree.children[0] as Table).children[1].children[0];
-    cell.children = [{ type: "inlineCode", value: "a|b" }];
+    const link = (tree.children[0] as Paragraph).children[1];
+    (link as { title?: string }).title = "one\n\ntwo";
     const saved = savePmd(text, tree);
     expect(saved.changed).toBe(false);
     expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
@@ -1775,9 +1775,8 @@ describe("PMD save, twenty-third review round", () => {
       ],
     } as RootContent;
     const saved = savePmd(text, tree);
-    expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
-    const back = loadPmd(saved.text).tree.children[0];
-    expect(back.type).toBe("heading");
+    expect(saved.notices).toEqual([]);
+    expect(bodyOf(saved.text)).toBe("## The `if {` block {#if}");
   });
 
   it("makes a comment document-level when the non-start line it names is deleted", () => {

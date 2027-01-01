@@ -1,5 +1,5 @@
 {
-  "wasmSha256": "8f208b7a537fa75af3f4a9e85332e4811bad2e27b7c92d58c1e448c139ee3fbf",
+  "wasmSha256": "56ef82c6bd6d1d996dfff67bbd914c38a54f50ad4862199a2b43c7f55c2ab805",
   "crates": [
     {
       "name": "bitflags",

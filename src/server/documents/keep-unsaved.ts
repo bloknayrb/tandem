@@ -39,8 +39,10 @@ import { keepsUnsavedEditsOnDiscard } from "../../shared/constants.js";
 import { generateNotificationId } from "../../shared/utils.js";
 import { markSnapshotNewest, snapshotUnsavedEdits } from "../file-io/doc-backup.js";
 import { getAdapter } from "../file-io/index.js";
+import { withRules } from "../file-io/pmd/backup.js";
 import { pushNotification } from "../notifications.js";
 import { resolveAppDataDir } from "../platform.js";
+import { revisionToStamp } from "../session/older-cells-owed.js";
 import { readPendingConflict } from "./conflict.js";
 import { isDirty } from "./dirty.js";
 
@@ -84,7 +86,11 @@ export function unsavedEditsOf(id: string, doc: Y.Doc, docState: DocFacts): stri
   if (!keepsUnsavedEditsOnDiscard(docState)) return null;
   if (!isDirty(id) && readPendingConflict(doc) === undefined) return null;
   try {
-    return unsavedEditsText(doc, docState.format);
+    const text = unsavedEditsText(doc, docState.format);
+    // A restore has to know if this text was read by older rules (`pmd-restore.ts`).
+    return text !== null && docState.format === "pmd"
+      ? withRules(text, revisionToStamp(docState.filePath, doc))
+      : text;
   } catch (err) {
     // The edits cannot be serialized, so they cannot be kept: refuse, under the
     // code that says so, rather than let the action discard them.

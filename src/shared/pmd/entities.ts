@@ -26,6 +26,14 @@ export function matchEntity(s: string, i: number): { end: number; value: string 
   return named === false ? null : { end, value: named };
 }
 
+/** `s` as `unescapeString` reads it back: a backslash before each of `chars`, and before a reference. */
+export function escapeString(s: string, chars: RegExp): string {
+  let out = "";
+  for (let i = 0; i < s.length; i++)
+    out += chars.test(s[i]) || matchEntity(s, i) ? `\\${s[i]}` : s[i];
+  return out;
+}
+
 /** Backslash escapes and character references read, as in a target, a title or an info string. */
 export function unescapeString(s: string): string {
   if (!s.includes("\\") && !s.includes("&")) return s;

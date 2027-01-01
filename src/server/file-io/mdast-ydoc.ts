@@ -7,6 +7,7 @@ import { cellBlockText, codeToMdast, codeToYxml } from "./code-block.js";
 import { normalizeHardBreaks } from "./hardbreak-normalize.js";
 import { serializeMdastBlock, serializeMdastInline, withLabelsOf } from "./markdown.js";
 import { coalescePhrasing, hoistEdgeWhitespace } from "./phrasing-tidy.js";
+import { treeOf, type YDocRoot } from "./pmd-older-mark.js";
 import { setTableAttributes, tableAttributes } from "./table-separator.js";
 
 /** A pass-2 text population op: attach the Y.XmlText first, then run these. */
@@ -654,18 +655,17 @@ function processInline(
 /**
  * Convert a Y.Doc's XmlFragment back to an MDAST Root tree.
  */
-export function yDocToMdast(doc: Y.Doc): Root {
-  const fragment = doc.getXmlFragment("default");
+export function yDocToMdast(doc: Y.Doc): YDocRoot {
   const children: RootContent[] = [];
 
-  for (const node of fragment.toArray()) {
+  for (const node of doc.getXmlFragment("default").toArray()) {
     if (node instanceof Y.XmlElement) {
       const mdastNode = yxmlToMdast(node);
       if (mdastNode) children.push(mdastNode);
     }
   }
 
-  return { type: "root", children };
+  return treeOf(doc, children);
 }
 
 /** Convert a Y.XmlElement back to an MDAST block node */

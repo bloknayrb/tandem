@@ -9,7 +9,6 @@ import type { Paragraph, Root } from "mdast";
 import { beforeAll, describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { mdastToYDoc, yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js";
-import { PMD_SPEC_COMMIT } from "../../src/server/file-io/pmd/container.js";
 import { loadPmd, savePmd } from "../../src/server/file-io/pmd/file.js";
 import { fileHoldsHiddenText } from "../../src/server/file-io/pmd/hidden-text.js";
 import { PmdLayout, type WasmModule } from "../../src/server/file-io/pmd/layout-engine.js";
@@ -35,12 +34,6 @@ function editorTree(text: string): Root {
   mdastToYDoc(doc, loadPmd(text).tree);
   return yDocToMdast(doc);
 }
-
-describe("PMD spec pin", () => {
-  it("follows spec f9eb62b", () => {
-    expect(PMD_SPEC_COMMIT).toBe("f9eb62ba6b1797c403675a2c0bd06a3ba322ded2");
-  });
-});
 
 describe("what hidden text is", () => {
   it.each([

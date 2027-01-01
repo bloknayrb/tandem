@@ -7,6 +7,7 @@
  */
 
 import type { PhrasingContent } from "mdast";
+import { charFrom, charUpTo, flanks, isUnicodeSpace } from "../../../shared/pmd/letters.js";
 import { matchLabel } from "../../../shared/pmd/refs.js";
 import { isAnySpace } from "../../../shared/pmd/space.js";
 
@@ -35,27 +36,8 @@ export function endsWithBareBang(parts: string[]): boolean {
   return slashes % 2 === 0;
 }
 
-const WS = /^[\t\n\f\r\p{Zs}]$/u;
-const PUNCT = /^[\p{P}\p{S}]$/u;
-
-/** Can a run of `*` between `before` and `after` open (or, with the sides swapped, close)? */
-function flanks(before: string | undefined, after: string | undefined): boolean {
-  const ws = (c: string | undefined) => c === undefined || WS.test(c);
-  const punct = (c: string | undefined) => c !== undefined && PUNCT.test(c);
-  return !ws(after) && (!punct(after) || ws(before) || punct(before));
-}
-
-function lastChar(s: string): string | undefined {
-  if (s === "") return undefined;
-  // A surrogate pair is one character: take both halves.
-  const pair = s.length > 1 && /[\uDC00-\uDFFF]/.test(s[s.length - 1]);
-  const at = pair && /[\uD800-\uDBFF]/.test(s[s.length - 2]) ? s.length - 2 : s.length - 1;
-  return String.fromCodePoint(s.codePointAt(at) as number);
-}
-
-function firstChar(s: string): string | undefined {
-  return s === "" ? undefined : String.fromCodePoint(s.codePointAt(0) as number);
-}
+const lastChar = (s: string): string => charUpTo(s, s.length);
+const firstChar = (s: string): string => charFrom(s, 0);
 
 /**
  * Emphasis whose `*` runs would not open or close where they stand (SPEC 3.3:
@@ -103,7 +85,7 @@ export function unflankedMarks(
  * number it does: the `;` or `&` is punctuation. A letter there is left for the save
  * to refuse, which tells the user to put a space in; this they could not see.
  */
-const isOddSpace = (c: string) => isAnySpace(c) && !WS.test(c);
+const isOddSpace = (c: string) => isAnySpace(c) && !isUnicodeSpace(c);
 const byNumber = (c: string) => `&#x${c.charCodeAt(0).toString(16).toUpperCase()};`;
 
 const isOddText = (node: PhrasingContent | undefined, c: string) =>
@@ -177,7 +159,7 @@ function markFit(w: string, ch: string, tail: string, next: string | undefined):
   while (close > open && w[close] === ch) close--;
   // Characters are judged whole, as the reader does: an emoji is one.
   const before = lead === 0 ? lastChar(tail) : lastChar(w.slice(0, lead));
-  const after = end === w.length - 1 ? next : firstChar(w.slice(end + 1));
+  const after = end === w.length - 1 ? (next ?? "") : firstChar(w.slice(end + 1));
   // A run that touches a neighbour's run (`*a***b**`) is one run with it.
   const joinsBefore = lead === 0 && endsWithBare(tail, ch);
   const joinsAfter = end === w.length - 1 && next === ch;

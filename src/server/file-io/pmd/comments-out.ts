@@ -13,6 +13,7 @@
 import type { PhrasingContent, Root, RootContent, TableCell, TableRow } from "mdast";
 import { attrId, attrValue, formatAttrValue } from "../../../shared/pmd/attrs.js";
 import { holdsHiddenText, withoutHiddenText } from "../../../shared/pmd/hidden.js";
+import { toLf } from "../line-endings.js";
 import { mdParser } from "../md-parser.js";
 import { type BodyIndex, declaredIds, type IndexedBlock, indexBody } from "./anchor.js";
 import { canonicalize, keyOf } from "./canon.js";
@@ -24,7 +25,7 @@ import {
   passageOf,
   readSection,
 } from "./comment-list.js";
-import { attrsOf, topLevelCommentLines } from "./comments.js";
+import { attrsOf, commentLine, topLevelCommentLines } from "./comments.js";
 import {
   bodyText,
   getSection,
@@ -94,7 +95,7 @@ function chunksOf(lines: string[]): Chunk[] {
   let at = 0;
   for (const [line, end] of topLevelCommentLines(lines)) {
     const first = line - 1;
-    const isLeaf = !/^ {0,3}:::/.test(lines[first]);
+    const isLeaf = commentLine(lines[first]) === "mark";
     // The line its content ends before is its closing one.
     const next = isLeaf ? line : end;
     // One that never ends would take in whatever is written after it.
@@ -243,7 +244,8 @@ function commentChunk(c: OutComment, where: Where, content: string[]): Chunk | u
   if (c.root !== undefined && where.re === undefined) return undefined;
   const lines = [`::: comment ${attrLine(c, where)}`, ...content, ":::"];
   const chunk = { lines, comment: true, id: c.id, re: where.re };
-  return readsAs([chunk]) ? chunk : undefined;
+  // A line whose attributes can't be read is taken for a comment's too.
+  return attrsOf(lines[0]) && readsAs([chunk]) ? chunk : undefined;
 }
 
 /**
@@ -351,7 +353,7 @@ function append(chunks: Chunk[], c: Chunk): Chunk[] {
 
 /** A lone half of a two-unit character can't be written in a file, and hidden text makes one invalid. */
 const wellFormed = (c: OutComment): OutComment => {
-  const fix = (s: string) => withoutHiddenText(s.replace(/\p{Surrogate}/gu, "\ufffd"));
+  const fix = (s: string) => withoutHiddenText(toLf(s).replace(/\p{Surrogate}/gu, "\ufffd"));
   const { suggestion } = c;
   return {
     ...c,

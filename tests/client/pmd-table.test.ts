@@ -343,7 +343,7 @@ describe("drawing a raw table (PR B)", () => {
 
   it("keeps rows whose classes join to the same text apart", () => {
     const text =
-      "::: table\n:: column\n:: column {type=number}\n| a | b |\n| - | - |\n| x | 1200 | {.a.b}\n| y | 1200 | {.a .b}\n:::";
+      "::: table\n:: column\n:: column {type=number}\n| a | b |\n| - | - |\n| x | 1200 | {.a:b}\n| y | 1200 | {.a .b}\n:::";
     const editor = makeEditor([para("Before."), rawBlock(text)]);
     caretAtStart(editor);
     setData(editor, {

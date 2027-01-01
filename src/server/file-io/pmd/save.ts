@@ -44,6 +44,7 @@ import { PmdSaveError } from "./save-error.js";
 export { PmdSaveError };
 
 import { canonicalizeDisk, dropsInWrittenBlock, normalizeForPmd, readBack } from "./normalize.js";
+import { fromOlderForms } from "./older-forms.js";
 import { type Entry, type Mode, pairSiblings } from "./pair.js";
 import { pushAll } from "./push-all.js";
 import {
@@ -55,6 +56,7 @@ import {
   widthAfter,
 } from "./save-markers.js";
 import { textSignature } from "./signature.js";
+import { withoutTypedControls } from "./typed-controls.js";
 import {
   newReport,
   quoteLines,
@@ -671,18 +673,15 @@ function reshapedTarget(diskBody: string, editedCanon: RootContent[], reads: Dis
  * swallow what follows, so no mode could save it. One the disk does not hold
  * open as written gets its closer back, as a deleted `:::` marker line does.
  */
-function closeRawDirectives(edited: Root, diskBody: string): { root: Root; count: number } {
-  const disk = rawSources(diskBody);
+function closeRawDirectives(edited: Root, disk: Set<string>): { root: Root; count: number } {
   let count = 0;
   const fix = (node: RootContent): RootContent => {
     if (node.type === "html") {
       const value = node.value.replace(/\r\n?/g, "\n");
-      const issues = parseBody(value).issues;
-      const table = isDirectiveOpen(value.split("\n")[0])?.[1] === "table";
-      const open = issues.some((i) => i.line === 1 && i.code === "unclosed-directive");
-      if (!table || !open || disk.has(value)) {
+      if (isDirectiveOpen(value.split("\n", 1)[0])?.name !== "table" || disk.has(value))
         return node;
-      }
+      const { issues } = parseBody(value);
+      if (!issues.some((i) => i.line === 1 && i.code === "unclosed-directive")) return node;
       count++;
       return { ...node, value: `${value}\n:::` };
     }
@@ -694,8 +693,7 @@ function closeRawDirectives(edited: Root, diskBody: string): { root: Root; count
     }
     return node;
   };
-  const root = { ...edited, children: edited.children.map(fix) };
-  return { root, count };
+  return { root: { ...edited, children: edited.children.map(fix) }, count };
 }
 
 /**
@@ -752,22 +750,24 @@ function directiveDepth(value: string): number {
 
 /** The edited tree in the form a save compares and writes it in. */
 export function normalizedEdit(diskBody: string, editedIn: Root) {
-  const before = diskReads(parseBody(diskBody));
-  const { root: closed, count: rawClosed } = closeRawDirectives(editedIn, diskBody);
+  const disk = parseBody(diskBody);
+  const before = diskReads(disk);
+  const diskRaw = rawSources(disk);
+  const older = fromOlderForms(editedIn, disk);
+  const typed = withoutTypedControls(older.root, disk);
+  const { root: closed, count: rawClosed } = closeRawDirectives(typed, diskRaw);
   const edited = typedDefinitions(closed, before);
-  const diskRaw = rawSources(diskBody);
   const refs = treeRefs(edited.children);
   const reads = savedReads(diskBody, refs, before);
   const normal = normalizeForPmd(edited, diskRaw, refs, reads);
   const { root: closedRoot, count: htmlClosed } = closeRawHtml(normal.root, diskRaw);
-  return { before, edited, refs, reads, normal, closedRoot, rawClosed, htmlClosed };
+  const resplit = older.resplit || normal.report.reparsed;
+  return { before, edited, refs, reads, normal, closedRoot, rawClosed, htmlClosed, resplit };
 }
 
 export function mergeBody(diskBody: string, editedIn: Root): SaveBodyResult {
-  const { before, edited, refs, reads, normal, closedRoot, rawClosed, htmlClosed } = normalizedEdit(
-    diskBody,
-    editedIn,
-  );
+  const was = normalizedEdit(diskBody, editedIn);
+  const { before, edited, refs, reads, normal, closedRoot, rawClosed, htmlClosed } = was;
   if (usesRemovedDefinition(normal.root.children, refs, before)) throw new PmdSaveError(true);
   const editedCanon = canonicalize(closedRoot.children);
   let reshaped = false;
@@ -791,7 +791,7 @@ export function mergeBody(diskBody: string, editedIn: Root): SaveBodyResult {
     lineMap,
     changed: body !== diskBody,
     report: ctx.report,
-    reshaped: reshaped || normal.report.reparsed,
+    reshaped: reshaped || was.resplit,
     rawClosed,
     htmlClosed,
     verified: editedCanon,

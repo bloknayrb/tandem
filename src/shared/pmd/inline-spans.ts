@@ -1,13 +1,9 @@
 /**
  * The spans of a PMD inline source that bind tightest or are found by
- * scanning ahead (SPEC 3.3): code spans, a link's brackets, and its target
- * and title. Shared by the inline reader and, for brackets, by the directive
- * reader.
+ * scanning ahead (SPEC 3.3): code spans, and a link's target and title.
  */
 import { ASCII_PUNCT, unescapeString } from "./entities.js";
-import { matchAutolink, matchInlineHtml } from "./html.js";
 
-const MAX_NESTING = 32;
 /** Parentheses in a target nest at most eight deep (SPEC 3.3). */
 const MAX_PARENS = 8;
 
@@ -19,44 +15,37 @@ export function runEnd(s: string, i: number, ch: string): number {
 }
 
 /**
- * Start positions of every backtick run, by run length, built once per string
- * for the duration of one `parseInlines` call (which clears it). Without it
- * each unmatched run rescanned the rest of the input, which a paragraph of
- * runs of growing length made quadratic.
+ * The backtick runs of one string, for one pass over it from its start on. Each
+ * length keeps where its runs start, found in one read of the string: looking
+ * ahead from every run in turn is quadratic in a paragraph of runs of growing
+ * length, none of which closes.
  */
-const runCache = new Map<string, Map<number, number[]>>();
+export class CodeRuns {
+  private starts: Map<number, number[]> | null = null;
 
-export function clearSpanCache(): void {
-  runCache.clear();
-}
+  constructor(private readonly s: string) {}
 
-function backtickRuns(s: string): Map<number, number[]> {
-  const cached = runCache.get(s);
-  if (cached) return cached;
-  const runs = new Map<number, number[]>();
-  for (let k = s.indexOf("`"); k !== -1; ) {
-    const e = runEnd(s, k, "`");
-    const list = runs.get(e - k) ?? [];
-    list.push(k);
-    runs.set(e - k, list);
-    k = s.indexOf("`", e);
+  /** Start of the first run of exactly `n` at or after `from`, or -1. `from` only grows. */
+  close(from: number, n: number): number {
+    this.starts ??= this.read();
+    const starts = this.starts.get(n) ?? [];
+    while (starts.length > 0 && starts[starts.length - 1] < from) starts.pop();
+    return starts[starts.length - 1] ?? -1;
   }
-  runCache.set(s, runs);
-  return runs;
-}
 
-/** Start of the first backtick run of exactly `n` at or after `from`, or -1. */
-export function findCodeClose(s: string, from: number, n: number): number {
-  const list = backtickRuns(s).get(n);
-  if (!list) return -1;
-  let lo = 0;
-  let hi = list.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (list[mid] < from) lo = mid + 1;
-    else hi = mid;
+  /** Where the runs of each length start, last first. */
+  private read(): Map<number, number[]> {
+    const found = new Map<number, number[]>();
+    for (let k = this.s.indexOf("`"); k !== -1; ) {
+      const end = runEnd(this.s, k, "`");
+      const starts = found.get(end - k);
+      if (starts) starts.push(k);
+      else found.set(end - k, [k]);
+      k = this.s.indexOf("`", end);
+    }
+    for (const starts of found.values()) starts.reverse();
+    return found;
   }
-  return lo < list.length ? list[lo] : -1;
 }
 
 /** A code span's text: line ends as spaces, one space stripped from each side if both have one. */
@@ -68,57 +57,17 @@ export function codeSpanValue(raw: string): string {
   return v;
 }
 
-/** Past a `<` that starts an address or HTML (which bind tighter than brackets), or -1. */
-function skipAngle(s: string, i: number): number {
-  const auto = matchAutolink(s, i);
-  if (auto) return auto.end;
-  return matchInlineHtml(s, i);
+/** Past spaces and tabs. */
+export function pastBlanks(s: string, i: number): number {
+  let j = i;
+  while (s[j] === " " || s[j] === "\t") j++;
+  return j;
 }
 
-/**
- * Index of the `]` matching the `[` at `open`, skipping escapes, code spans,
- * addresses and HTML; -1 if none, or if brackets nest past the limit.
- */
-export function matchBracket(s: string, open: number): number {
-  let depth = 0;
-  let i = open;
-  while (i < s.length) {
-    const c = s[i];
-    if (c === "\\") {
-      i += 2;
-      continue;
-    }
-    if (c === "`") {
-      const e = runEnd(s, i, "`");
-      const close = findCodeClose(s, e, e - i);
-      i = close === -1 ? e : close + (e - i);
-      continue;
-    }
-    if (c === "<") {
-      const end = skipAngle(s, i);
-      if (end !== -1) {
-        i = end;
-        continue;
-      }
-    }
-    if (c === "[") depth++;
-    if (c === "]") depth--;
-    if (depth > MAX_NESTING) return -1;
-    if (depth === 0) return i;
-    i++;
-  }
-  return -1;
-}
-
-/** Past spaces, tabs and at most one line end; -1 at a second line end. */
-function skipSpace(s: string, from: number): number {
-  let i = from;
-  let ends = 0;
-  while (i < s.length && (s[i] === " " || s[i] === "\t" || s[i] === "\n")) {
-    if (s[i] === "\n" && ++ends > 1) return -1;
-    i++;
-  }
-  return i;
+/** Past spaces, tabs and one line end at most. */
+export function pastLineEnd(s: string, i: number): number {
+  const j = pastBlanks(s, i);
+  return s[j] === "\n" ? pastBlanks(s, j + 1) : j;
 }
 
 /** `<target>`: no line end, no unescaped `<`. End past the `>`, or -1. */
@@ -159,10 +108,12 @@ export function plainTarget(s: string, from: number): number {
   return depth === 0 && i > from ? i : -1;
 }
 
-function blankLineAfter(s: string, nl: number): boolean {
-  let k = nl + 1;
-  while (s[k] === " " || s[k] === "\t") k++;
-  return s[k] === "\n";
+/** A target at `from`, in either way of writing one: what it is, and its end. */
+export function readTarget(s: string, from: number): { url: string; end: number } | null {
+  const angle = s[from] === "<";
+  const end = angle ? angleTarget(s, from) : plainTarget(s, from);
+  if (end === -1) return null;
+  return { url: unescapeString(angle ? s.slice(from + 1, end - 1) : s.slice(from, end)), end };
 }
 
 /** A title between `"`, `'` or parentheses, with no blank line in it. End past its close, or -1. */
@@ -178,11 +129,15 @@ export function matchTitle(s: string, from: number): number {
     }
     if (c === close) return i + 1;
     if (open === "(" && c === "(") return -1;
-    if (c === "\n" && blankLineAfter(s, i)) return -1;
+    if (c === "\n" && s[pastBlanks(s, i + 1)] === "\n") return -1;
     i++;
   }
   return -1;
 }
+
+/** A title as read, from its mark at `start` to past the mark that closes it; null for an empty one. */
+export const titleText = (s: string, start: number, end: number): string | null =>
+  unescapeString(s.slice(start + 1, end - 1)) || null;
 
 export interface Target {
   url: string;
@@ -194,22 +149,16 @@ export interface Target {
 /** Parse `(target "title")` at `open`. */
 export function matchTarget(s: string, open: number): Target | null {
   if (s[open] !== "(") return null;
-  let i = skipSpace(s, open + 1);
-  if (i === -1) return null;
-  if (s[i] === ")") return { url: "", title: null, end: i + 1 };
-  const destEnd = s[i] === "<" ? angleTarget(s, i) : plainTarget(s, i);
-  if (destEnd === -1) return null;
-  const rawUrl = s[i] === "<" ? s.slice(i + 1, destEnd - 1) : s.slice(i, destEnd);
-  i = skipSpace(s, destEnd);
-  if (i === -1) return null;
-  let title: string | null = null;
-  if (i > destEnd && (s[i] === '"' || s[i] === "'" || s[i] === "(")) {
-    const tEnd = matchTitle(s, i);
-    if (tEnd === -1) return null;
-    title = unescapeString(s.slice(i + 1, tEnd - 1));
-    i = skipSpace(s, tEnd);
-    if (i === -1) return null;
-  }
-  if (s[i] !== ")") return null;
-  return { url: unescapeString(rawUrl), title, end: i + 1 };
+  const from = pastLineEnd(s, open + 1);
+  if (s[from] === ")") return { url: "", title: null, end: from + 1 };
+  const dest = readTarget(s, from);
+  if (!dest) return null;
+  const { url, end: destEnd } = dest;
+  const after = pastLineEnd(s, destEnd);
+  if (s[after] === ")") return { url, title: null, end: after + 1 };
+  if (after === destEnd || !/["'(]/.test(s[after] ?? "")) return null;
+  const titleEnd = matchTitle(s, after);
+  if (titleEnd === -1) return null;
+  const close = pastLineEnd(s, titleEnd);
+  return s[close] === ")" ? { url, title: titleText(s, after, titleEnd), end: close + 1 } : null;
 }

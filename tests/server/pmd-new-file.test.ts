@@ -351,7 +351,7 @@ describe("what is changed is counted", () => {
     ],
     ["a link that never closes", '<a href="https://e.com/">\n\na\n\n</a>', "a", { html: 1 }],
     ["a picture with no address", '<img alt="Our cat">', "Our cat", {}],
-    ["code in a cell with a bar", "| `a\\|b` |\n|---|", "| a\\|b |\n|--|", { mark: 1 }],
+    ["code in a cell with a bar", "| `a\\|b` |\n|---|", "| `a\\|b` |\n|--|", {}],
   ])("%s", (_, source, body, changes) => {
     const made = good(source);
     expect(made.body).toBe(body);

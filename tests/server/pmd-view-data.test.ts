@@ -168,7 +168,10 @@ describe("readNumberRules", () => {
       'table { number-decimal: ","; number-group: "."; number-minus: "−" }',
     );
     expect(r).toMatchObject({ decimal: ",", group: ".", minus: "−" });
-    expect(readNumberRules("td.x { number-group: NONE }")[0].group).toBeNull();
+    expect(readNumberRules("td.x { number-group: none }")[0].group).toBeNull();
+    // The case of a property and of a keyword counts (LAYOUT 3).
+    expect(readNumberRules("td.x { number-group: NONE }")).toEqual([]);
+    expect(readNumberRules('td.x { Number-Group: "." }')).toEqual([]);
   });
 
   it("skips a mark LAYOUT 7.3 does not allow, keeping an earlier one", () => {

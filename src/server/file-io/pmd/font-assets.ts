@@ -16,7 +16,7 @@
  * asset ids, and the window maps a run's face to its family by that id.
  */
 import { createHash } from "node:crypto";
-import { PMD_ASSET_ID } from "../../../shared/pmd/view-data.js";
+import { assetMarker } from "./asset-marker.js";
 import { strictBase64 } from "./assets.js";
 import {
   type PmdContainer,
@@ -28,10 +28,11 @@ import { FILE_FACES_MAX, FILE_FONTS_MAX_BYTES, rebuildFile } from "./fonts/rebui
 import { pushAll } from "./push-all.js";
 
 const FONT_TYPES = new Set(["font/ttf", "font/otf"]);
+const isFont = (s: PmdSection): boolean => FONT_TYPES.has(assetMarker(s)?.type ?? "");
 
 /** Whether the file carries any font asset, readable or not. */
 export function carriesFonts(c: PmdContainer): boolean {
-  return c.sections.some((s) => s.name === "asset" && FONT_TYPES.has(s.marker.split(" ")[2] ?? ""));
+  return c.sections.some(isFont);
 }
 
 export interface FontAsset {
@@ -63,12 +64,11 @@ function decodedLength(b64: string): number {
 
 /** A font asset section's id and base64, null when not a font, "bad" when malformed. */
 function readFontAsset(section: PmdSection): FontAsset | null | "bad" {
-  const parts = section.marker.split(" ");
-  const [, id = "", type = ""] = parts;
-  if (!FONT_TYPES.has(type)) return null;
-  if (parts.length !== 4 || !PMD_ASSET_ID.test(id) || parts[3] !== "base64") return "bad";
+  const marker = assetMarker(section);
+  if (!marker || !FONT_TYPES.has(marker.type)) return null;
+  if (!marker.wellFormed || marker.encoding !== "base64") return "bad";
   const base64 = strictBase64(section.lines);
-  return base64 === null ? "bad" : { id, base64 };
+  return base64 === null ? "bad" : { id: marker.id, base64 };
 }
 
 /**
@@ -81,7 +81,7 @@ export function fontAssetSignature(container: PmdContainer): string {
   for (const section of container.sections) {
     if (section.name !== "asset") continue;
     parts.push(section.marker);
-    if (FONT_TYPES.has(section.marker.split(" ")[2] ?? "")) pushAll(parts, section.lines);
+    if (isFont(section)) pushAll(parts, section.lines);
   }
   return parts.join("\n");
 }
@@ -104,10 +104,9 @@ export function fontSourceOf(container: PmdContainer, have = ""): FontSource {
   const hash = createHash("sha256");
   let bytes = 0;
   for (const section of container.sections) {
-    if (section.name !== "asset") continue;
     // The first asset of an id is the asset, whatever its type (a repeat makes the file invalid).
-    const id = section.marker.split(" ")[1] ?? "";
-    if (seen.has(id)) continue;
+    const id = assetMarker(section)?.id;
+    if (id === undefined || seen.has(id)) continue;
     seen.add(id);
     const asset = readFontAsset(section);
     if (asset === null) continue;
@@ -165,10 +164,10 @@ export function withFaces(text: string, faces: Record<string, Uint8Array>): stri
   if (!parsed.ok) return null;
   const done = new Set<string>();
   const sections = parsed.container.sections.map((section) => {
-    const [, id = "", type = ""] = section.marker.split(" ");
-    if (section.name !== "asset" || done.has(id)) return section;
+    const id = assetMarker(section)?.id;
+    if (id === undefined || done.has(id)) return section;
     done.add(id);
-    if (!FONT_TYPES.has(type)) return section;
+    if (!isFont(section)) return section;
     const bytes = Object.hasOwn(faces, id) ? faces[id] : undefined;
     if (!bytes) return null;
     return { ...section, lines: base64Lines(Buffer.from(bytes).toString("base64")) };

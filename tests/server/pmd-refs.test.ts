@@ -21,7 +21,7 @@ import { loadPmd, savePmd } from "../../src/server/file-io/pmd/file.js";
 import { normalizeForPmd } from "../../src/server/file-io/pmd/normalize.js";
 import { PmdSaveError } from "../../src/server/file-io/pmd/save.js";
 import { newReport, writeBlock } from "../../src/server/file-io/pmd/write.js";
-import { inlineDirectiveIds, parseInlines, referenceOf } from "../../src/shared/pmd/inlines.js";
+import { parseInlines, referenceOf } from "../../src/shared/pmd/inlines.js";
 import { normalizeLabel, parseDefinitions } from "../../src/shared/pmd/refs.js";
 
 function file(body: string): string {
@@ -79,14 +79,20 @@ describe("definitions (SPEC 3.1)", () => {
   });
 
   it("folds case and inner space, as commonmark.js does (ẞ is SS)", () => {
-    expect(normalizeLabel("[The  Spec]")).toBe(normalizeLabel("[the\nspec]"));
-    expect(normalizeLabel("[ẞ]")).toBe(normalizeLabel("[SS]"));
+    expect(normalizeLabel("The  Spec")).toBe(normalizeLabel("the\nspec"));
+    expect(normalizeLabel(" \tThe Spec\n")).toBe(normalizeLabel("the spec"));
+    expect(normalizeLabel("The Spec")).not.toBe(normalizeLabel("TheSpec"));
+    expect(normalizeLabel("ẞ")).toBe(normalizeLabel("SS"));
   });
 
   it("takes a name of 999 characters but not 1000", () => {
     const n999 = "a".repeat(999);
     expect(parseDefinitions(`[${n999}]: /u`).lines).toBe(1);
     expect(parseDefinitions(`[${n999}a]: /u`).lines).toBe(0);
+  });
+
+  it("finds a name by a bracket's own text of any length, as commonmark.js does", () => {
+    expect(refRun(`[a${" ".repeat(1200)}b]\n\n[a b]: /u`)?.url).toBe("/u");
   });
 
   it("does not end a paragraph", () => {
@@ -509,9 +515,9 @@ describe("saving a body with links by reference", () => {
     expect(savePmd(text, tree).text).toContain("> \t[a]: /u\n\nSee [a], edited.");
   });
 
-  it("counts no definition as used inside an object directive's content, HTML or not", () => {
+  it("counts a definition as used inside an object directive's content, HTML or not", () => {
     for (const content of ["see [docs]", "see [docs] <b>"]) {
-      expect(codes(`:field[${content}]\n\n[docs]: /a`)).toContain("3:unused-definition");
+      expect(codes(`:field[${content}]\n\n[docs]: /a`)).not.toContain("3:unused-definition");
     }
   });
 
@@ -525,8 +531,8 @@ describe("saving a body with links by reference", () => {
   });
 
   it("counts the id of a directive inside a link by reference's text", () => {
-    const run = inlinesOf("[see :abbr[X]{#a}][ref]\n\n[ref]: /u").find((n) => n.type === "html");
-    expect(inlineDirectiveIds(run)).toEqual(["a"]);
+    const { blocks } = parseBody("[see :abbr[X]{#a}][ref]\n\n[ref]: /u");
+    expect(blocks[0]).toMatchObject({ ids: ["a"] });
   });
 
   it("escapes a `(` typed straight after a shortcut reference", () => {
@@ -1173,7 +1179,7 @@ describe("saving a body with links by reference", () => {
     };
     const normal = normalizeForPmd(tree, undefined, refs);
     const p = normal.root.children[0] as Paragraph;
-    expect(p.children[1]).toEqual({ type: "text", value: ":mark[x][s]" });
+    expect(p.children[0]).toEqual({ type: "text", value: "abc:mark[x][s]" });
     expect(normal.report.droppedMarks).toBe(true);
   });
 

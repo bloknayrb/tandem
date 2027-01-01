@@ -20,11 +20,12 @@ import {
   atxOf,
   boxOf,
   closesFence,
+  directiveLine,
   fenceOpenOf,
   isCloserLine,
   isDirectiveOpen,
-  isLeafDirective,
   isRule,
+  itemIsText,
   type ListMarker,
   listMarkerOf,
   setextLevel,
@@ -34,7 +35,7 @@ import {
 import { dropColumns, isBlankText, leadingSpace } from "../../../shared/pmd/columns.js";
 import { htmlBlockEnds, htmlBlockStart } from "../../../shared/pmd/html.js";
 import { parseDefinitions } from "../../../shared/pmd/refs.js";
-import { hasPipe, isClosedRow, isDelimiterLine, rowCellCount } from "../../../shared/pmd/table.js";
+import { headerStart } from "../../../shared/pmd/table.js";
 
 export interface Line {
   text: string;
@@ -44,7 +45,12 @@ export interface Line {
   col: number;
 }
 
-export type IssueCode = "too-deep" | "unclosed-directive" | "unclosed-fence" | "raw-html";
+export type IssueCode =
+  | "bad-directive"
+  | "too-deep"
+  | "unclosed-directive"
+  | "unclosed-fence"
+  | "raw-html";
 
 export interface Issue {
   line: number;
@@ -130,8 +136,8 @@ interface State {
   chain: PCont[];
   issues: Issue[];
   lines: string[];
-  /** Per container: does a table start at this line index? */
-  tables: WeakMap<PCont, Map<number, boolean>>;
+  /** Per container: for a line index, 0 if no table starts there, else its delimiter row's. */
+  tables: WeakMap<PCont, Map<number, number>>;
 }
 
 function deepest(st: State): PCont {
@@ -278,58 +284,38 @@ function viewsOf(st: State, v0: Line, idx: number): Line[] {
 /**
  * Does a table start at line `i` in container `c` (the chain up to it)? Line `i`
  * may read like a block alone (`2. a | b` under a paragraph: GFM takes a paragraph's
- * last line as a header); the lines after it hold a pipe and start no block. A table at its
- * first delimiter row that has a row with as many cells straight above it;
- * the table starts at that row, or higher at the rows above it that start and
- * end with a pipe and have as many cells (its header rows), and what is above
- * them is a paragraph (SPEC 3.1). A delimiter row with no such row above is
- * text. A lazy line is never in the run. A run is scanned once per container.
+ * last line as a header); the lines after it hold a pipe and start no block. The first
+ * delimiter row that has a row with as many cells straight above it makes the table,
+ * which starts at that row, or higher at the rows above it that start and end with a
+ * pipe and have as many cells (its header rows). What is above them is a paragraph
+ * (SPEC 3.1). A lazy line is never in the run. A run is scanned once per container.
  */
 function tableStartsAt(st: State, upTo: number, i: number, first: string): boolean {
   const c = st.chain[upTo];
-  let memo = st.tables.get(c);
-  if (!memo) {
-    memo = new Map();
-    st.tables.set(c, memo);
-  }
-  const known = memo.get(i);
-  if (known !== undefined) return known;
-  const texts = [first, ...rowRun(st, upTo, i)];
-  const start = headerStart(texts);
+  const memo = st.tables.get(c) ?? new Map<number, number>();
+  st.tables.set(c, memo);
+  if (memo.has(i)) return memo.get(i) !== 0;
+  const texts = [{ text: first, deep: false }, ...rowRun(st, upTo, i)];
+  const { start, delimiter } = headerStart(texts);
   // Lines before the table's first header row start none. The table takes
   // the lines after it as rows, so none of them is asked again.
-  for (let k = 0; k < texts.length && k <= start; k++) memo.set(i + k, k === start);
-  if (start === -1) for (let k = 0; k < texts.length; k++) memo.set(i + k, false);
-  return memo.get(i) as boolean;
+  const asked = start === -1 ? texts.length : start + 1;
+  for (let k = 0; k < asked; k++) memo.set(i + k, k === start ? i + delimiter : 0);
+  return start === 0;
 }
 
 /** The lines after `i` in container `upTo` that could be rows above or at a delimiter row. */
-function rowRun(st: State, upTo: number, i: number): string[] {
+function rowRun(st: State, upTo: number, i: number): { text: string; deep: boolean }[] {
   const chain = st.chain.slice(0, upTo + 1);
-  const texts: string[] = [];
+  const texts: { text: string; deep: boolean }[] = [];
   for (let j = i + 1; j < st.lines.length; j++) {
     const m = matchChain(chain, { text: st.lines[j], abs: j + 1, col: 0 });
     if (m.idx !== upTo) break;
     const t = unindented(m.v.text, m.v.col);
-    if (t === null || !t.includes("|") || startsBlock(t)) break;
-    texts.push(t);
+    if (!m.v.text.includes("|") || (t !== null && startsBlock(t, true))) break;
+    texts.push({ text: t ?? m.v.text, deep: t === null });
   }
   return texts;
-}
-
-/** The index of a run's first header row, or -1 when it holds no table. */
-function headerStart(texts: string[]): number {
-  const counts = texts.map(rowCellCount);
-  for (let k = 1; k < texts.length; k++) {
-    // The row straight above the delimiter row has a pipe of its own (SPEC 3.1).
-    if (!isDelimiterLine(texts[k]) || counts[k - 1] !== counts[k] || !hasPipe(texts[k - 1])) {
-      continue;
-    }
-    let h = k - 1;
-    while (h > 0 && counts[h - 1] === counts[k] && isClosedRow(texts[h - 1])) h--;
-    return h;
-  }
-  return -1;
 }
 
 /** Does the line end a table: a blank line, an indented one, or one that starts another block? */
@@ -349,6 +335,10 @@ interface Ctx {
   i: number;
 }
 
+/** The line index of the delimiter row of the table in `tip`. */
+const delimiterLine = (ctx: Ctx, tip: PLeaf): number =>
+  ctx.st.tables.get(cont(ctx))?.get(tip.lines[0].abs - 1) ?? 0;
+
 function startsTable(ctx: Ctx, t: string): boolean {
   return t.includes("|") && tableStartsAt(ctx.st, ctx.at, ctx.i, t);
 }
@@ -363,10 +353,18 @@ function startsTable(ctx: Ctx, t: string): boolean {
 function startsBlockLazily(ctx: Ctx): boolean {
   const t = unindented(ctx.v.text, ctx.v.col);
   if (t === null || t === "") return false;
-  if (t.startsWith(">") || atxOf(t) || fenceOpenOf(t) || isRule(t)) return true;
   // A paragraph is open, so a type 7 line cannot interrupt it: it is lazy text.
-  if (htmlBlockStart(t, true) !== 0 || listMarkerOf(t)) return true;
-  return isCloserLine(t) || isDirectiveOpen(t) !== null || isLeafDirective(t) !== null;
+  return startsBlock(t, true) || listMarkerOf(t) !== null;
+}
+
+/**
+ * A line of text that is no directive but starts as one. The format refuses it
+ * (`bad-directive`), and so has no pages for the file, until it is written right.
+ */
+function noteBadDirective(st: State, v: Line): void {
+  if (directiveLine(v.text, v.col)?.kind === "bad") {
+    st.issues.push({ line: v.abs, code: "bad-directive" });
+  }
 }
 
 function cont(ctx: Ctx): PCont {
@@ -543,10 +541,7 @@ function tryContainer(ctx: Ctx, t: string, interrupting: boolean): boolean | nul
   if (t.startsWith(">")) return startQuote(ctx);
   const m = listMarkerOf(t);
   if (!m || isRule(t)) return null;
-  if (interrupting) {
-    const empty = isBlankText(t.slice(m.length));
-    if (empty || (m.ordered && m.start !== 1)) return null;
-  }
+  if (interrupting && itemIsText(t, m)) return null;
   return startItem(ctx, m);
 }
 
@@ -560,21 +555,21 @@ function tryHtml(ctx: Ctx, t: string, interrupting: boolean): boolean {
 }
 
 function tryDirectiveLine(ctx: Ctx, t: string): boolean {
-  if (isCloserLine(t)) {
-    if (cont(ctx).kind === "directive") closeDirective(ctx);
-    else leafHere(ctx, "raw", false);
-    return true;
+  const line = directiveLine(t);
+  switch (line?.kind) {
+    case "close":
+      if (cont(ctx).kind === "directive") closeDirective(ctx);
+      else leafHere(ctx, "raw", false);
+      return true;
+    case "open":
+      startDirective(ctx, line.name);
+      return true;
+    case "leaf":
+      leafHere(ctx, "leaf", false);
+      return true;
+    default:
+      return false;
   }
-  const open = isDirectiveOpen(t);
-  if (open) {
-    startDirective(ctx, open[1]);
-    return true;
-  }
-  if (isLeafDirective(t)) {
-    leafHere(ctx, "leaf", false);
-    return true;
-  }
-  return false;
 }
 
 function tryLeafStart(ctx: Ctx, t: string, interrupting: boolean): boolean {
@@ -652,14 +647,16 @@ function startBlocks(ctx: Ctx): void {
       continue;
     }
     if (t === null) {
-      if (interrupting) lineContinuesParagraph(ctx);
-      else leafHere(ctx, "icode", true);
+      if (!interrupting) leafHere(ctx, "icode", true);
+      else if (startsTable(ctx, ctx.v.text)) leafHere(ctx, "table", true);
+      else lineContinuesParagraph(ctx);
       return;
     }
     const c = tryContainer(ctx, t, interrupting);
     if (c === true) continue;
     if (c === false) return;
     if (tryLeafStart(ctx, t, interrupting)) return;
+    noteBadDirective(ctx.st, ctx.v);
     if (startsTable(ctx, t)) {
       leafHere(ctx, "table", true);
       return;
@@ -694,7 +691,9 @@ function feedTip(ctx: Ctx, tip: PLeaf): boolean {
       closeLeaf(ctx.st, tip);
       return false;
     case "table":
-      if (!endsTable(v)) {
+      // A header row after the first can be indented as far as it likes.
+      if (ctx.i <= delimiterLine(ctx, tip) || !endsTable(v)) {
+        noteBadDirective(ctx.st, v);
         tip.lines.push(v);
         return true;
       }
@@ -747,6 +746,7 @@ function feedRawDirective(st: State, tip: PLeaf, v: Line): void {
 function lazyContinue(st: State, idx: number, views: Line[], para: PLeaf): void {
   const v = views[idx];
   para.lines.push(v);
+  noteBadDirective(st, v);
   for (let k = 0; k < st.chain.length; k++) {
     const c = st.chain[k];
     const view = views[Math.min(k, idx)];

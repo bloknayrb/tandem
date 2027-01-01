@@ -358,7 +358,9 @@ describe("PMD body reader: random documents against commonmark.js", () => {
   it("reads 1500 random documents as the reference parser does", () => {
     let boxed = 0;
     for (let seed = 1; seed <= 1500; seed++) {
-      const body = randomBody(mulberry32(seed), ALL);
+      // CommonMark ends a definition's line with "spaces or tabs"; commonmark.js
+      // takes spaces alone, so none here ends with a tab.
+      const body = randomBody(mulberry32(seed), ALL).replace(/(\]:[^\n]*?)\t+$/gm, "$1");
       // A box (`- [x]`, SPEC 3.1) is PMD's, not CommonMark's.
       if (holdsBox(body)) {
         boxed++;

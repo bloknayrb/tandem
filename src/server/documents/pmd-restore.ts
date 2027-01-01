@@ -29,10 +29,12 @@ import { MAX_FILE_SIZE } from "../../shared/constants.js";
 import { acknowledgeKeptEdits } from "../file-io/doc-backup.js";
 import type { Prepared } from "../file-io/index.js";
 import { backupAsPmdInWorker } from "../file-io/md-parse.js";
+import { rulesOf } from "../file-io/pmd/backup.js";
 import { looksLikePmd } from "../file-io/pmd/container.js";
 import { answersIn, type FormAnswer } from "../file-io/pmd/form-answers.js";
 import { decodePmd } from "../file-io/pmd-adapter.js";
 import { resolveAppDataDir } from "../platform.js";
+import { noteOlderForms } from "../session/older-cells-owed.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
 import { notifyDetached } from "./detached-notice.js";
 import { settle } from "./just-opened.js";
@@ -78,7 +80,13 @@ export async function replacePmdBody(
   const swap = opts.keepUnsavedEdits ? captureAtSwap(id, existing) : undefined;
 
   try {
-    swapBody(id, existing, doc, { prepared, answers }, { atSwap: swap?.capture });
+    swapBody(
+      id,
+      existing,
+      doc,
+      { prepared, answers, rules: rulesOf(text) },
+      { atSwap: swap?.capture },
+    );
   } catch (err) {
     // The edits were already kept: a failed restore says where (ADR-057).
     throw reportKeptBackupOnFailure(err, id, existing.filePath, "restore", keptBefore, { actor });
@@ -105,7 +113,7 @@ function swapBody(
   id: string,
   existing: OpenDoc,
   doc: Y.Doc,
-  backup: { prepared: Prepared; answers: FormAnswer[] | undefined },
+  backup: { prepared: Prepared; answers: FormAnswer[] | undefined; rules?: number },
   swapOpts: Parameters<typeof swapContent>[4],
 ): void {
   const fileName = path.basename(existing.filePath);
@@ -128,6 +136,9 @@ function swapBody(
     const remap = keepThroughRestore(doc, backup.answers, () =>
       swapContent(id, doc, existing.filePath, backup.prepared, swapOpts),
     );
+    // An unsaved-edits backup has in it as text what was text in the document. One
+    // that doesn't say by which version's rules that was is from an older version.
+    if (!backup.answers) noteOlderForms(doc, backup.rules);
     notifyDetached(id, doc, remap);
   } finally {
     settle(existing.filePath);
