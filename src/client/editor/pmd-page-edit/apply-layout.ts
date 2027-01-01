@@ -77,7 +77,6 @@ export type ApplyResult =
         | "stale";
     };
 
-/** A top-level block's own font size in CSS px, as drawn now (NaN when it has no element). */
 /** The paired block's line-height, as a share of its font size (`blockCss`). */
 const STRUT_LINE_HEIGHT = 0.5;
 
