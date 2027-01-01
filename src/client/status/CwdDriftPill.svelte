@@ -1,5 +1,6 @@
 <script lang="ts">
 import { clickOutside } from "../actions/clickOutside.svelte";
+import { fingerRows } from "../actions/finger-rows";
 import { ESCAPE_OWNER_ATTR } from "../utils/escape-owner";
 import { focusMenuEntryPoint, handleMenuArrowKeys } from "../utils/menuKeys";
 import type { CwdDriftPill } from "./status-ai-view";
@@ -124,7 +125,7 @@ function choose(run: () => void, { unmounts = false }: { unmounts?: boolean } = 
   </button>
 
   {#if menuOpen}
-    <div bind:this={menuEl} class="menu console-menu" role="menu" aria-label="Working folder">
+    <div bind:this={menuEl} use:fingerRows class="menu console-menu" role="menu" aria-label="Working folder">
       <div class="menu-head">Working folder</div>
       <p class="menu-help">{pill.explanation}</p>
 

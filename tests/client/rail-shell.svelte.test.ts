@@ -235,6 +235,12 @@ describe("RailShell, live props", () => {
 });
 
 describe("RailShell, the shell's handlers", () => {
+  it("a finger never starts the hover reveal", async () => {
+    const { shell, handlers } = mountRail("right", {});
+    await fireEvent(shell, new PointerEvent("pointerenter", { pointerType: "touch" }));
+    expect(handlers.onEnter).not.toHaveBeenCalled();
+  });
+
   it("passes pointer, focus and transition events to the owner, with the shell as currentTarget", async () => {
     let current: EventTarget | null = null;
     const onTransitionEnd = vi.fn((e: TransitionEvent) => {
@@ -247,7 +253,7 @@ describe("RailShell, the shell's handlers", () => {
       focusOut = { current: e.currentTarget, type: e.type };
     });
     const { shell, handlers } = mountRail("left", { onTransitionEnd, onFocusOut });
-    await fireEvent.mouseEnter(shell);
+    await fireEvent(shell, new PointerEvent("pointerenter", { pointerType: "mouse" }));
     await fireEvent.mouseLeave(shell);
     await fireEvent.focusIn(shell.querySelector(".peek") as HTMLElement);
     await fireEvent.focusOut(shell.querySelector(".peek") as HTMLElement);
@@ -282,13 +288,16 @@ describe("RailShell, the drag strip", () => {
     }
   });
 
-  it("starts a drag on mousedown", async () => {
+  it("starts a drag on a press and keeps the focus where it was", async () => {
     const d = drag();
     const { container } = mountRail("left", { drag: d });
-    await fireEvent.mouseDown(container.querySelector(".rail-resize-handle") as HTMLElement);
-    // The hook reads the pointer position from the event and prevents its default.
-    expect(d.handleResizeStart).toHaveBeenCalledOnce();
-    expect(d.handleResizeStart.mock.calls[0][0]).toBeInstanceOf(MouseEvent);
+    const handle = container.querySelector(".rail-resize-handle") as HTMLElement;
+    const down = new PointerEvent("pointerdown", { bubbles: true, cancelable: true });
+    await fireEvent(handle, down);
+    expect(d.handleResizeStart).toHaveBeenCalledExactlyOnceWith(down);
+    // Cancelling the pointerdown would drop the mousedown that closes an open menu.
+    expect(down.defaultPrevented).toBe(false);
+    expect(await fireEvent.mouseDown(handle)).toBe(false);
   });
 
   it.each([

@@ -63,6 +63,12 @@ export const SELECTION_POPUP_FADE_FAR_PX = 120;
 // would run an invisible Bold or swatch instead.
 export const SELECTION_POPUP_FADE_ARM_MS = 150;
 
+// The popup's tallest format state with finger-sized keys, in any theme. Its real height
+// is checked against this in tests/e2e/text-touch.spec.ts.
+export const SELECTION_POPUP_TOUCH_FORMAT_HEIGHT = 140;
+// Clear of the round handles the system hangs under both ends of a touch selection.
+export const SELECTION_TOUCH_HANDLE_PX = 30;
+
 export type SelectionToolbarPlacement = "above" | "below";
 
 export interface SelectionToolbarPositionArgs {
@@ -186,6 +192,33 @@ export function computeSelectionToolbarPosition({
     top: Math.min(Math.max(rawTop, SELECTION_TOOLBAR_MIN_TOP), maxTop),
     bottom,
     placement,
+  };
+}
+
+/**
+ * The place for a popup brought up by a finger: above the selected rows, where the hand
+ * doesn't cover it, else under them and their handles. Never at the point of the tap,
+ * which is in the middle of the selected word. In a window too short for either, it can
+ * lie over them. `top` is the foot of the title bar.
+ */
+export function computeTouchToolbarPosition(
+  args: Omit<SelectionToolbarPositionArgs, "anchorY">,
+  rows: { top: number; bottom: number },
+  top: number,
+): SelectionToolbarPosition {
+  const foot = rows.top - SELECTION_TOOLBAR_EDGE_GAP;
+  const slack = args.previousPlacement === "above" ? 0 : SELECTION_TOOLBAR_FLIP_HYSTERESIS;
+  const under = computeSelectionToolbarPosition({
+    ...args,
+    anchorY: rows.bottom + SELECTION_TOUCH_HANDLE_PX,
+  });
+  if (foot - args.toolbarHeight < top + slack) return under;
+  return {
+    left: under.left,
+    top: foot - args.toolbarHeight,
+    // On screen even when the rows have been scrolled below the window.
+    bottom: Math.max(args.viewportHeight - foot, SELECTION_TOOLBAR_EDGE_GAP),
+    placement: "above",
   };
 }
 
