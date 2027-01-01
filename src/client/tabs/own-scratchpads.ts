@@ -10,7 +10,9 @@
  * restart. Two things it gets wrong: an AI's empty scratchpad that was open at a
  * reload counts as the user's, and one made in another window doesn't.
  */
+import type * as Y from "yjs";
 import { isScratchpadPath } from "../../shared/paths.js";
+import { notifyUser } from "../actions/executor.js";
 import { onFirstSync } from "../editor/first-sync.js";
 import type { OpenTab } from "../types.js";
 
@@ -20,7 +22,8 @@ const ARRIVAL_MS = 5000;
 const own = new Set<string>();
 let loaded = false;
 let current: readonly OpenTab[] = [];
-let arriving: { id: string; since: number } | null = null;
+/** `ydoc` once its tab is open: whose first content is waited for. */
+let arriving: { id: string; since: number; ydoc?: Y.Doc; stop?: () => void } | null = null;
 
 export function isOwnScratchpad(tab: OpenTab): boolean {
   return own.has(tab.id);
@@ -34,9 +37,20 @@ export function scratchpadIsArriving(): boolean {
   return arriving !== null && Date.now() - arriving.since < ARRIVAL_MS;
 }
 
-/** Call with every new list of tabs. */
-export function noteTabs(tabs: readonly OpenTab[]): void {
-  if (!loaded && tabs.length > 0) {
+/** For a press that means the one already on its way: a silent one looks broken. */
+export function sayScratchpadIsComing(): void {
+  notifyUser("info", "Still creating a scratchpad…", {
+    dedupKey: "scratchpad-inflight",
+    id: "scratchpad-inflight",
+  });
+}
+
+/**
+ * Call with every new list of tabs. `fromServer`: the server's list has come, be
+ * it empty. Before that there are no tabs because nobody knows of any.
+ */
+export function noteTabs(tabs: readonly OpenTab[], fromServer: boolean): void {
+  if (!loaded && fromServer) {
     loaded = true;
     for (const tab of tabs) if (isScratchpadPath(tab.filePath)) own.add(tab.id);
   }
@@ -57,10 +71,14 @@ export async function noteScratchpadMade(res: Response): Promise<void> {
 /** The tab can open before the answer comes, or after it. */
 function settle(): void {
   if (!arriving) return;
-  const { id } = arriving;
-  const tab = current.find((t) => t.id === id);
-  if (!tab) return;
-  onFirstSync(tab.ydoc, () => {
-    if (arriving?.id === id) arriving = null;
-  });
+  const one = arriving;
+  const ydoc = current.find((t) => t.id === one.id)?.ydoc;
+  if (ydoc === one.ydoc) return;
+  one.stop?.();
+  one.ydoc = ydoc;
+  const arrived = () => {
+    if (arriving === one) arriving = null;
+  };
+  if (ydoc) one.stop = onFirstSync(ydoc, arrived);
+  else arrived(); // it was open, and was closed
 }

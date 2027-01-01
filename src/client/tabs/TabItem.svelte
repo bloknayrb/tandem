@@ -629,7 +629,7 @@ const tagPrefix = $derived(ownerBadge && ownerTag ? `${ownerTag} ` : "");
      ring lands on the tab you just watched fly home.
 
      Deliberately far quieter than the house ring, and quieter than the `+` pill
-     beside it (DocumentTabs `.tab-add-pill`, which uses the full
+     beside it (NewTabButton `.tab-add-key`, which uses the full
      `--tandem-accent`): a tab is chrome you look past, not a control you aim
      at, and the ring's most common trigger is cancelling a drag — a moment
      where a loud outline reads as an error report on an action that succeeded.

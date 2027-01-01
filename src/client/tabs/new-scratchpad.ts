@@ -6,7 +6,7 @@ import { awaitsFirstSync } from "../editor/first-sync.js";
 import { focusLiveEditor } from "../editor/swap-caret.js";
 import { isBlankFragment } from "../hooks/scratchpad-recovery.js";
 import type { OpenTab } from "../types.js";
-import { isOwnScratchpad, scratchpadIsArriving } from "./own-scratchpads.js";
+import { isOwnScratchpad, sayScratchpadIsComing, scratchpadIsArriving } from "./own-scratchpads.js";
 
 interface TabStrip {
   tabs: readonly OpenTab[];
@@ -35,7 +35,7 @@ function findBlankScratchpad(strip: TabStrip): OpenTab | undefined {
  * all have the same name. Ctrl+N always makes one.
  */
 export function goToBlankScratchpad(strip: TabStrip, onTabSwitch: (id: string) => void): void {
-  if (scratchpadIsArriving()) return;
+  if (scratchpadIsArriving()) return sayScratchpadIsComing();
   const blank = findBlankScratchpad(strip);
   if (!blank) {
     void createScratchpad({ announceBusy: true });

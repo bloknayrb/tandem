@@ -238,10 +238,12 @@ test("Shift with + opens the menu, by mouse and by keyboard", async ({ page }) =
 
   await plus.click({ modifiers: ["Shift"] });
   await expect(page.locator(SEARCH)).toBeFocused();
-  // Out of sight behind the menu, + can't be reached with the keyboard either.
-  await page.keyboard.press("Shift+Tab");
-  await page.keyboard.press("Shift+Tab");
-  await expect(plus).not.toBeFocused();
+  // Out of sight behind the menu, neither button can be reached with the keyboard.
+  for (let i = 0; i < 2; i++) {
+    await page.keyboard.press("Shift+Tab");
+    await expect(plus).not.toBeFocused();
+    await expect(page.locator(OPEN_BTN)).not.toBeFocused();
+  }
   await page.locator(SEARCH).press("Escape");
   await expect(page.locator(MENU)).toHaveCount(0);
 

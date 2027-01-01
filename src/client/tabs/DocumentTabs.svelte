@@ -34,7 +34,6 @@ import NewTabButton from "./NewTabButton.svelte";
 import NewTabMenu from "./NewTabMenu.svelte";
 import { goToBlankScratchpad } from "./new-scratchpad";
 import { placeNewTabMenu } from "./new-tab-placement";
-import { noteTabs } from "./own-scratchpads";
 import TabItem from "./TabItem.svelte";
 import TabOwnerPopover from "./TabOwnerPopover.svelte";
 import {
@@ -1258,8 +1257,6 @@ $effect(() => {
     prev.focus({ preventScroll: true });
   }
 });
-
-$effect(() => noteTabs(tabs));
 
 // Ctrl+T (App-level shortcut) toggles the new-tab menu via this counter prop.
 // Only `openMenuTrigger` is a tracked dependency; the mount value 0 is skipped.

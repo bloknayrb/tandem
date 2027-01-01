@@ -35,6 +35,7 @@ function pressNew(e: MouseEvent) {
   </svg>
 {/snippet}
 
+<!-- inert: out of sight behind the open menu, Shift+Tab and Enter would still press them. -->
 <div
   role="group"
   aria-label="New tab"
@@ -42,15 +43,14 @@ function pressNew(e: MouseEvent) {
   class:open
   class:filled
   class:grow-right={growRight}
+  inert={open}
 >
-  <!-- inert: out of sight behind the open menu, Shift+Tab and Enter would still press it. -->
   <button
     type="button"
     class="tab-add-key tab-add-new"
     data-testid="new-tab-scratchpad-btn"
     title="New scratchpad (Shift+click for recent files)"
     aria-label="New scratchpad"
-    inert={open}
     onclick={pressNew}
   >
     {@render glyph("M5 0.5V9.5M0.5 5H9.5")}

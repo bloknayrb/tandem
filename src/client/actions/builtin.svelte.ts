@@ -37,7 +37,7 @@ import { SAVE_ERROR_CODE_SUFFIX_EXEMPT } from "../components/activityCenter.js";
 import { handFocusToEditor } from "../editor/focus-handover.js";
 import { clearDriftNudgeOptOut, driftNudgeOptedOut } from "../status/cwdDriftDismiss.svelte.js";
 import { otherAgent, tandemAgentName } from "../status/tandem-agent.svelte.js";
-import { noteScratchpadMade } from "../tabs/own-scratchpads.js";
+import { noteScratchpadMade, sayScratchpadIsComing } from "../tabs/own-scratchpads.js";
 import { logClientWarning } from "../utils/client-log.js";
 import { confirmDialog } from "../utils/confirm.js";
 import { resolveDefaultDirectory } from "../utils/default-directory.js";
@@ -145,12 +145,7 @@ export async function createScratchpad({
   announceBusy?: boolean;
 } = {}): Promise<void> {
   if (scratchpadInflight) {
-    if (announceBusy) {
-      notifyUser("info", "Still creating a scratchpad…", {
-        dedupKey: "scratchpad-inflight",
-        id: "scratchpad-inflight",
-      });
-    }
+    if (announceBusy) sayScratchpadIsComing();
     return;
   }
   scratchpadInflight = true;

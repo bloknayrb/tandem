@@ -45,6 +45,9 @@ function tab(id: string, filePath = scratchpadPath(id)): OpenTab {
   return { id, filePath, ydoc } as OpenTab;
 }
 
+/** The server's list of tabs. */
+const list = (tabs: OpenTab[]) => app.noteTabs(tabs, true);
+
 const made = (id: string) => app.noteScratchpadMade(Response.json({ data: { documentId: id } }));
 
 function press(
@@ -66,21 +69,21 @@ function press(
 describe("the + button", () => {
   it("makes a scratchpad when none is open", () => {
     const file = tab("file", "/home/you/notes.md");
-    app.noteTabs([file]);
+    list([file]);
     expect(press([file], "file")).toBeNull();
     expect(app.createScratchpad).toHaveBeenCalledExactlyOnceWith({ announceBusy: true });
   });
 
   it("goes to an empty one that came back with the window", () => {
     const tabs = [tab("file", "/home/you/notes.md"), tab("pad")];
-    app.noteTabs(tabs);
+    list(tabs);
     expect(press(tabs, "file")).toBe("pad");
     expect(app.createScratchpad).not.toHaveBeenCalled();
   });
 
   it("says so, and gives the focus, when the one on screen is empty", () => {
     const tabs = [tab("first"), tab("second")];
-    app.noteTabs(tabs);
+    list(tabs);
     expect(press(tabs, "second")).toBeNull();
     expect(app.createScratchpad).not.toHaveBeenCalled();
     expect(app.focusLiveEditor).toHaveBeenCalledWith("second");
@@ -89,19 +92,28 @@ describe("the + button", () => {
 
   it("never goes to one that somebody else opened meanwhile", () => {
     const file = tab("file", "/home/you/notes.md");
-    app.noteTabs([file]);
+    list([file]);
     const tabs = [file, tab("claudes")];
-    app.noteTabs(tabs);
+    list(tabs);
     press(tabs, "file");
     expect(app.createScratchpad).toHaveBeenCalledOnce();
   });
 
   it("nor when it is the first tab after all were closed", () => {
     const file = tab("file", "/home/you/notes.md");
-    app.noteTabs([file]);
-    app.noteTabs([]);
+    list([file]);
+    list([]);
     const tabs = [tab("claudes")];
-    app.noteTabs(tabs);
+    list(tabs);
+    press(tabs, null);
+    expect(app.createScratchpad).toHaveBeenCalledOnce();
+  });
+
+  it("nor when this window started with no document at all", () => {
+    app.noteTabs([], false); // before the server's list
+    list([]);
+    const tabs = [tab("claudes")];
+    list(tabs);
     press(tabs, null);
     expect(app.createScratchpad).toHaveBeenCalledOnce();
   });
@@ -128,29 +140,30 @@ describe("the + button", () => {
     ["another AI as its holder", () => ({ owners: [["pad", "opened"]] })],
   ])("doesn't take one with %s for empty", (_what, use) => {
     const pad = tab("pad");
-    app.noteTabs([pad]);
+    list([pad]);
     press([pad], "pad", use(pad));
     expect(app.createScratchpad).toHaveBeenCalledOnce();
   });
 
   it("takes one of the user's own with the default holder", () => {
     const tabs = [tab("pad"), tab("file", "/home/you/notes.md")];
-    app.noteTabs(tabs);
+    list(tabs);
     expect(press(tabs, "file", { owners: [["pad", "default"]] })).toBe("pad");
   });
 
   it("does nothing more while the one it asked for is on its way", async () => {
     const file = tab("file", "/home/you/notes.md");
-    app.noteTabs([file]);
+    list([file]);
     await made("pad");
     press([file], "file");
     expect(app.createScratchpad).not.toHaveBeenCalled();
+    expect(app.notifyUser).toHaveBeenCalledOnce(); // never a silent press
 
     // Open, and its content still to come.
     const pad = tab("pad");
     let synced: Synced = () => {};
     app.trackFirstSync(pad.ydoc, { on: (_event, fn) => (synced = fn) });
-    app.noteTabs([file, pad]);
+    list([file, pad]);
     expect(press([file, pad], "file")).toBeNull();
     expect(app.createScratchpad).not.toHaveBeenCalled();
 
@@ -160,11 +173,36 @@ describe("the + button", () => {
 
   it("works again at once when that one was closed", async () => {
     const pad = tab("pad");
-    app.noteTabs([pad]); // the tab can be here before the answer
+    list([pad]); // the tab can be here before the answer
     await made("pad");
-    app.noteTabs([]);
+    list([]);
     press([], null);
     expect(app.createScratchpad).toHaveBeenCalledOnce();
+  });
+
+  it("works again at once when that one was closed before its content came", async () => {
+    const file = tab("file", "/home/you/notes.md");
+    const pad = tab("pad");
+    app.trackFirstSync(pad.ydoc, { on: () => {} });
+    list([file]);
+    await made("pad");
+    list([file, pad]);
+    list([file]);
+    press([file], "file");
+    expect(app.createScratchpad).toHaveBeenCalledOnce();
+  });
+
+  it("waits for the content of the document that took its place", async () => {
+    const before = tab("pad");
+    const after = tab("pad");
+    let synced: Synced = () => {};
+    app.trackFirstSync(before.ydoc, { on: () => {} });
+    app.trackFirstSync(after.ydoc, { on: (_event, fn) => (synced = fn) });
+    list([before]);
+    await made("pad");
+    list([after]);
+    synced({ state: true });
+    expect(app.scratchpadIsArriving()).toBe(false);
   });
 
   it("works again when that one never came", async () => {

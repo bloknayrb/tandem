@@ -167,6 +167,7 @@ import { attributeActivity } from "./status/attributed-activity";
 import { countHeldInSolo } from "./status/held-count";
 import StatusBar from "./status/StatusBar.svelte";
 import DocumentTabs from "./tabs/DocumentTabs.svelte";
+import { noteTabs } from "./tabs/own-scratchpads";
 import { NOTIFICATION_ACTIVATED_EVENT } from "./tauri/notifications-invoke";
 import { isTauriRuntime } from "./tauri/runtime";
 import { openFileForRuntime } from "./utils/browse-file";
@@ -1525,19 +1526,18 @@ $effect(() => {
   };
 });
 
+$effect(() => noteTabs(yjsSync.tabs, yjsSync.ctrlInitialSyncComplete));
+
 // #842: when the user reaches the empty tab-bar state (e.g. closes the last
 // tab) with a live connection, auto-open a fresh scratchpad instead of
 // stranding them on "No document open."
 //
 // The debounce is load-bearing, not cosmetic: on initial connect `connected`
 // flips true before the server's `openDocuments` list syncs, so `tabs` is
-// briefly empty. Firing immediately would race the startup doc
-// (welcome.md / CHANGELOG.md, opened server-side before HTTP bind) and open a
-// stray scratchpad ahead of it. The timer also rides out the transient
-// `activeTab === null` during a Y.Doc swap (reload-from-disk) and never fires
-// during the disconnect-debounce window (gate requires `connected`). The
-// startup doc arriving within the window re-runs this effect, cleanup clears
-// the pending timer, and the gate no longer passes — so no scratchpad opens.
+// briefly empty. Firing at once would open a stray scratchpad ahead of the startup
+// doc (welcome.md / CHANGELOG.md), which re-runs this effect and clears the timer.
+// It also rides out the transient `activeTab === null` during a Y.Doc swap
+// (reload-from-disk), and never fires while disconnected.
 $effect(() => {
   if (
     !shouldAutoOpenScratchpad({
