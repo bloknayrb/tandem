@@ -122,9 +122,10 @@ describe("pmd-edit-6b job", () => {
       read(`${SUITE}/far-pages.spec.ts`) +
       read(`${SUITE}/samples.spec.ts`);
     // In minutes, from either form a spec writes: `N * 60_000` or plain ms.
-    const limits = [...spec.matchAll(/setTimeout\(([\d_]+)(?: \* 60_000)?\)/g)].map((m) => {
+    const limits = [...spec.matchAll(/setTimeout\(([\d_]+)( \* 60_000)?\)/g)].map((m) => {
       const n = Number(m[1].replaceAll("_", ""));
-      return m[0].includes("60_000") ? n : n / 60_000;
+      // The multiplier's own group: a plain 60_000 or 160_000 is milliseconds.
+      return m[2] ? n : n / 60_000;
     });
     expect(limits.length).toBeGreaterThanOrEqual(3);
     const longest = Math.max(...limits);

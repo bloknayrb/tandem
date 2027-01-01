@@ -185,7 +185,11 @@ export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> 
         mousedown: (view, event) =>
           ours(
             "click",
-            () => clickOnCollapsed(view, event, opts.onCollapsed) || clickOnLine(view, event),
+            () =>
+              // Ending the mode unregisters this plugin: never inside its own handler.
+              clickOnCollapsed(view, event, (pos) =>
+                queueMicrotask(() => opts.onCollapsed?.(pos)),
+              ) || clickOnLine(view, event),
           ),
         // ProseMirror reads the composed text after compositionend (a
         // microtask, then its own 20 ms end); the rebuild comes after both.

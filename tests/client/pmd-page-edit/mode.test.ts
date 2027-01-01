@@ -104,6 +104,25 @@ describe("the mode and its page drawings", () => {
     expect(b.ends).toEqual([{ kind: "collapsed", pos: 2 }]);
   });
 
+  // PR 3009 review: the place is kept in step with the edits made while the
+  // end waits (a composition) and before the Text view is drawn.
+  it("puts the caret where the clicked block is now, after a composition moved it", async () => {
+    const a = await started();
+    a.e.commands.setContent("<p>one</p><p>two</p>");
+    let composing = true;
+    Object.defineProperty(a.e.view, "composing", { get: () => composing, configurable: true });
+    seen.opts?.onCollapsed?.(6);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(a.ends).toEqual([]);
+    a.e.view.dispatch(a.e.state.tr.insertText("abc", 2));
+    composing = false;
+    a.e.view.dom.dispatchEvent(new Event("compositionend"));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(a.ends).toEqual([{ kind: "collapsed", pos: 6 }]);
+    expect(a.e.state.selection.head).toBe(9);
+    expect(a.e.state.doc.resolve(9).parent.textContent).toBe("two");
+  });
+
   it("a busy server before a layout is asked again, then ends as pages unavailable", async () => {
     applied.mockImplementation(async () => ({ kind: "refused", reason: "pages-busy" }) as never);
     const a = await started();
@@ -111,6 +130,23 @@ describe("the mode and its page drawings", () => {
     expect(applied.mock.calls.length).toBeGreaterThan(1);
     expect(a.ends).toEqual([{ kind: "pages-unavailable" }]);
   });
+
+  // The Pages view keeps its last good answer for these (`waitClears`), so the
+  // mode must really ask again, not end on the first (PR 3005 review 3).
+  it.each(["not-live", "no-hits", "no-pages"] as const)(
+    "a %s refusal is asked again after the quiet time, then ends with its reason",
+    async (reason) => {
+      applied.mockImplementation(async () => ({ kind: "refused", reason }) as never);
+      const a = await started();
+      await vi.advanceTimersByTimeAsync(1600);
+      expect(a.ends).toEqual([]);
+      expect(applied.mock.calls.length).toBe(2);
+      await vi.advanceTimersByTimeAsync(60_000);
+      // The first ask and MAX_STALE (5) more.
+      expect(applied.mock.calls.length).toBe(6);
+      expect(a.ends).toEqual([{ kind: "refused", reason }]);
+    },
+  );
 
   it("ignores trouble from a layout no longer shown", async () => {
     const a = await started(7);

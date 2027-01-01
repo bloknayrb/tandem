@@ -1,10 +1,12 @@
 import { Editor } from "@tiptap/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensions";
+import { strutReach } from "../../../src/client/editor/pmd-page-edit/apply-layout";
 import { prefixOf } from "../../../src/client/editor/pmd-page-edit/block-ids";
 import { PE_FREE } from "../../../src/client/editor/pmd-page-edit/decoration-specs";
 import {
   type AppliedLayout,
+  collapsesAt,
   layoutSpecs,
   leadOf,
   mapRuns,
@@ -13,6 +15,7 @@ import {
   reachable,
   toDecorationSet,
   topBlocks,
+  unsupportedStarts,
 } from "../../../src/client/editor/pmd-page-edit/layout-decorations";
 import { columnClass, flowClass } from "../../../src/client/editor/pmd-page-edit/page-sheet";
 import { type PmNodeLike, type RunBlock, textOfNode } from "../../../src/client/utils/pmd-runs";
@@ -103,6 +106,42 @@ describe("modelsFor: a block that starts above, or too little below, the one pla
     const big = { ...a, runs: [{ ...a.runs[0], size: 30 }] };
     expect(reachable(a, b, () => Number.NaN)).toBe(true);
     expect(reachable(big, b, () => Number.NaN)).toBe(false);
+  });
+
+  // PR 3006 review 3: 10 pt on 12 pt leading (16 px apart) under a 17 px
+  // editor font stays placed; the strut's measured reach, not its size, counts.
+  it("reachable: the strut's reach counts, not the editor's font size", () => {
+    const e = editor("<p>one</p><p>two</p>");
+    const models = modelsFor(e.state.doc, [at(e, 0, 0, 20_000), at(e, 1, 0, 32_000)]);
+    const [a, b] = [models.get(0)!, models.get(1)!];
+    const tight = {
+      ...a,
+      runs: [{ ...a.runs[0], size: 10 }],
+    };
+    const next = { ...b, runs: [{ ...b.runs[0], size: 10 }] };
+    const gap = next.lines[0].baseline - tight.lines[0].baseline;
+    expect(gap).toBeCloseTo(16, 0);
+    // A common face (ascent 0.93, descent 0.24 of the size) at 17 px.
+    const reach = strutReach(17, 0.93 * 17, 0.24 * 17);
+    expect(reach).toBeCloseTo(10.1, 1);
+    expect(reachable(tight, next, () => reach)).toBe(true);
+    expect(reachable(tight, next, () => 17)).toBe(false);
+    // A face whose descent reaches past its ascent needs more below too.
+    expect(strutReach(10, 5, 6)).toBeCloseTo(5, 5);
+  });
+});
+
+describe("collapsesAt", () => {
+  it("names exactly the blocks unsupportedStarts names, without working out prefixes", () => {
+    const e = editor(
+      "<p>one two</p><p>three four</p><p>five</p><p></p><ul><li><p>six</p></li></ul>",
+    );
+    const applied = apply(e);
+    const doc = e.state.doc;
+    const collapsed = new Set(unsupportedStarts(doc, applied));
+    for (const t of topBlocks(doc))
+      expect(collapsesAt(doc, applied, t.pos)).toBe(collapsed.has(t.pos));
+    expect(collapsed.size).toBe(2);
   });
 });
 

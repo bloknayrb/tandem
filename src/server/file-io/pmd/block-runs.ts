@@ -23,7 +23,7 @@
 import { type BlockText, headingIdTail, LEAF_CHAR } from "../../../shared/pmd/block-digest.js";
 import { type TopBlock, topBlockMap } from "../../../shared/pmd/block-map.js";
 import { type BodyPaths, pathAt } from "./layout-hits.js";
-import { blockedOwners, type StripPage } from "./page-strip.js";
+import { blockedOwners, DOC_STRIP_BUDGET, StripBudget, type StripPage } from "./page-strip.js";
 import { type RecordPage, type RecordRun, type RecordRuns, readRuns } from "./record-runs.js";
 
 /** Most words kept for one layout; past it a layout carries no runs (151 pages hold about 60,000). */
@@ -176,8 +176,9 @@ function blockedBlocks(blocks: readonly KeptRunBlock[], pages: readonly StripPag
       left[r.page]?.set(b.firstWord[i], b.ordinal);
     });
   const out = new Set<number>();
+  const doc = new StripBudget(DOC_STRIP_BUDGET);
   pages.forEach((p, n) => {
-    for (const o of blockedOwners(p, left[n])) out.add(o);
+    for (const o of blockedOwners(p, left[n], doc)) out.add(o);
   });
   return out;
 }

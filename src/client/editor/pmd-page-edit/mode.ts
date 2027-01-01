@@ -25,9 +25,16 @@ const MAX_STALE = 5;
 /** Busy answers in a row (composition, overtaken face syncs) before giving up: about 30 s. */
 const MAX_BUSY = 20;
 
-/** Refusals that say nothing about whether the page can be drawn. */
+/**
+ * Refusals that say nothing about whether the page can be drawn, asked again
+ * up to `MAX_STALE` times. It holds the refusal of every reason `waitClears`
+ * names (not-live also for unmerged, no-pages for "pages 0"), so the Pages
+ * view's kept answer and the mode agree; the mode test pins it.
+ */
 const TRANSIENT: ReadonlySet<Extract<ApplyResult, { kind: "refused" }>["reason"]> = new Set([
   "stale",
+  "not-live",
+  "no-hits",
   "behind",
   "no-pages",
   "faces",
@@ -119,8 +126,9 @@ export function editWhyNot(
 
 /**
  * Whether waiting can clear this reason: the running mode asks for its own
- * layout and retries these refusals itself, so the Pages view keeps its last
- * good answer rather than end the mode on one.
+ * layout and retries these refusals itself (`TRANSIENT`, up to `MAX_STALE`
+ * times, then it ends with the reason's note), so the Pages view keeps its
+ * last good answer rather than end the mode on one.
  */
 export function waitClears(why: EditWhy): boolean {
   return why === "not-live" || why === "unmerged" || why === "no-hits" || why === "pages 0";
@@ -157,6 +165,23 @@ function caretTo(editor: Editor, pos: number): void {
 }
 
 /**
+ * `pos`, kept in step with every edit until it is read (and the watch ends):
+ * a composition the end waits out moves the block the caret is bound for
+ * (PR 3009 review).
+ */
+function trackPos(editor: Editor, pos: number): () => number {
+  let at = pos;
+  const onTr = ({ transaction }: { transaction: Transaction }) => {
+    if (transaction.docChanged) at = transaction.mapping.map(at, 1);
+  };
+  editor.on("transaction", onTr);
+  return () => {
+    editor.off("transaction", onTr);
+    return at;
+  };
+}
+
+/**
  * Starts the mode on `editor`; `onEnd` is called once if it ends by itself.
  * The returned function ends it (and does not call `onEnd`).
  */
@@ -181,9 +206,16 @@ export function startPageEdit(
   /** The layout instance whose stale drawing already asked for a re-layout. */
   let relaidFor = 0;
   let waiting: (() => void) | null = null;
+  /** A collapsed end's caret place, tracked from when the end was asked for. */
+  let caretAt: (() => number) | null = null;
   const end = (why: EditEnd | null) => {
     if (!live) return;
     live = false;
+    // Read before the plugin goes: leaving the mode can replace the
+    // document's nodes, and no mapping through that is a place.
+    const read = caretAt;
+    caretAt = null;
+    const caret = read?.();
     waiting?.();
     if (timer) clearTimeout(timer);
     editor.off("update", onEdit);
@@ -191,10 +223,12 @@ export function startPageEdit(
     // Never inside the dispatch that failed: the caller writes UI state.
     if (why) queueMicrotask(() => onEnd(why));
     // After the caller has shown the Text view: the caret is then scrolled to.
-    if (why?.kind === "collapsed")
+    if (why?.kind === "collapsed") {
+      const pos = caret ?? why.pos;
       requestAnimationFrame(() => {
-        if (!editor.isDestroyed) caretTo(editor, why.pos);
+        if (!editor.isDestroyed) caretTo(editor, pos);
       });
+    }
   };
   /**
    * An end decided outside the user's typing (a page's drawing refused):
@@ -203,6 +237,7 @@ export function startPageEdit(
    */
   const endSoon = (why: EditEnd) => {
     if (!live || waiting) return;
+    if (why.kind === "collapsed") caretAt = trackPos(editor, why.pos);
     if (!editor.view.composing) return end(why);
     const dom = editor.view.dom;
     const go = () => {

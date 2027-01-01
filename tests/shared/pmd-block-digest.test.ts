@@ -108,6 +108,9 @@ describe("headingIdTail", () => {
       ]),
     );
     expect(para && headingIdTail(para)).toBe(12);
+    // A heading that is only an attribute block is shown as text: no tail.
+    const bare = h([{ text: "{.cover}", marks: ["rawMarkdown"] }]);
+    expect(headingIdTail(bare)).toBe(bare.text.length);
   });
 
   it("finds a whole attribute block: a class, several, key=value (fault 8)", () => {
