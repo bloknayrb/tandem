@@ -83,6 +83,10 @@ describe("editWhyNot", () => {
       expect(editWhyNot(pages, e, 1)).toBe(why);
       expect(editOffered(pages, e, 1)).toBe(why === null);
     }
+    // The saved file's count waits behind a reason that the answer isn't the
+    // editor's text, as applyPageLayout orders them.
+    expect(editWhyNot({ ...base, live: false, pages: 500 }, "msedge", 1)).toBe("not-live");
+    expect(editWhyNot({ ...base, unmerged: true, layoutMs: 9000 }, "msedge", 1)).toBe("unmerged");
     // Once the mode runs, the layout time does not count.
     expect(editWhyNot({ ...base, layoutMs: 1200 }, "msedge", 1, false)).toBeNull();
     expect(editWhyNot(base, "msedge", 1.23)).toBe("scale 1.23");
