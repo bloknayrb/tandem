@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import { type CDPSession, expect, type Page, test } from "@playwright/test";
 import path from "path";
 import {
@@ -57,10 +58,15 @@ async function useFinger(page: Page) {
   await expect(page.locator("html")).toHaveAttribute("data-finger");
 }
 
-const touch = (cdp: CDPSession, type: "touchStart" | "touchMove" | "touchEnd", x?: number) =>
+const touch = (
+  cdp: CDPSession,
+  type: "touchStart" | "touchMove" | "touchEnd",
+  x?: number,
+  y = 450,
+) =>
   cdp.send("Input.dispatchTouchEvent", {
     type,
-    touchPoints: x === undefined ? [] : [{ x, y: 450 }],
+    touchPoints: x === undefined ? [] : [{ x, y }],
   });
 
 for (const theme of ["light", "console"]) {
@@ -96,6 +102,31 @@ for (const theme of ["light", "console"]) {
 
       await expect.poll(width).toBeCloseTo(before + 60, 0);
       await expect(page.locator(`.rail-shell-${side}`)).not.toHaveClass(/\bdragging\b/);
+    });
+
+    test(`${theme}: an up and down swipe beside the ${side} panel scrolls the text`, async ({
+      page,
+    }) => {
+      writeFileSync(path.join(tmpDir, "sample.md"), "A paragraph of text.\n\n".repeat(120));
+      await open(page, { theme });
+      await setRailVisible(page, side, true);
+      await useFinger(page);
+      const edge = await innerEdge(page, side);
+      const width = async () => (await page.locator(`.rail-shell-${side}`).boundingBox())!.width;
+      const before = await width();
+      const scrolled = () =>
+        page.getByTestId("editor-scroll-container").evaluate((el) => el.scrollTop);
+      const top = await scrolled();
+
+      const at = edge + 14 * (side === "left" ? 1 : -1);
+      const cdp = await page.context().newCDPSession(page);
+      await touch(cdp, "touchStart", at);
+      // With the wobble of a thumb.
+      for (const step of [5, 40, 120]) await touch(cdp, "touchMove", at + step / 12, 450 - step);
+      await touch(cdp, "touchEnd");
+
+      expect(await scrolled()).toBeCloseTo(top + 120, 0);
+      expect(await width()).toBeCloseTo(before, 0);
     });
   }
 }

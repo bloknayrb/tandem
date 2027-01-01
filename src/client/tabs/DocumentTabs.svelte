@@ -799,10 +799,10 @@ $effect(() => {
   const el = scrollEl;
   if (!el) return;
   el.addEventListener("contextmenu", handleTabContextMenu);
-  // A lifted tab follows the finger, so the strip must not scroll with it. Only a
-  // cancelled touchmove stops that, from a listener that is not passive.
+  // A lifted tab follows the finger: only a cancelled touchmove keeps the strip still.
   const keepStill = (e: TouchEvent) => dragging && e.cancelable && e.preventDefault();
-  const onTouchStart = () => pointerId !== null && press.waitForHold(liftHeld);
+  const onTouchStart = (e: TouchEvent) =>
+    captureEl?.contains(e.target as Node) && press.waitForHold(liftHeld);
   el.addEventListener("touchstart", onTouchStart, { passive: true });
   el.addEventListener("touchmove", keepStill, { passive: false });
   return () => {

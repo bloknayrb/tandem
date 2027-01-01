@@ -14,6 +14,7 @@ import type { Snippet } from "svelte";
 import { isHoverPointer } from "../editor/proximity";
 import type { DragResizeState } from "../hooks/useDragResize.svelte";
 import { PANEL_MAX_WIDTH, PANEL_MIN_WIDTH } from "../panel-layout";
+import { StripTouch } from "./strip-touch";
 
 let {
   side,
@@ -62,8 +63,6 @@ let {
 
 const STEP = 16;
 const BIG_STEP = 80;
-/** A finger that taps can still move the strip this much. */
-const TAP_SLOP_PX = 3;
 
 /** A finger can't hover: its tap opens the panel, and a hover reveal on top of that would
     open it twice. Leaving stays a mouse event, because a tap elsewhere sends one. */
@@ -71,28 +70,13 @@ function onPointerEnter(e: PointerEvent) {
   if (isHoverPointer(e.pointerType)) onEnter();
 }
 
-/** For a finger the strip also lies over the document's side padding, where a heading's
-    fold arrow can hang. A tap there is for the arrow; only a drag is for the strip.
-    Looked up where the finger came down: Chromium moves a tap's click some px, toward
-    the middle of what it takes as its target, and that can be off the arrow. The press
-    says what pointer it was: in WebKit the click may not. */
-const pressed = { x: 0, y: 0, travel: 0, byFinger: false };
+const touch = new StripTouch();
 function onHandlePointerDown(e: PointerEvent) {
+  touch.press(e);
   drag.handleResizeStart(e);
-  if (!e.isPrimary || e.button !== 0) return;
-  pressed.x = e.clientX;
-  pressed.y = e.clientY;
-  pressed.travel = 0;
-  pressed.byFinger = !isHoverPointer(e.pointerType);
 }
-/** Not the panel's width, which stands still at its widest and narrowest. */
 function onHandlePointerMove(e: PointerEvent) {
-  if (e.isPrimary) pressed.travel = Math.max(pressed.travel, Math.abs(e.clientX - pressed.x));
-}
-function onHandleClick() {
-  if (!pressed.byFinger || pressed.travel > TAP_SLOP_PX) return;
-  const [, ...beneath] = document.elementsFromPoint(pressed.x, pressed.y);
-  beneath[0]?.closest("button")?.click();
+  touch.move(e, drag.handleResizeCancel);
 }
 
 function onHandleKeydown(e: KeyboardEvent) {
@@ -175,7 +159,7 @@ function onHandleKeydown(e: KeyboardEvent) {
     onpointerdown={onHandlePointerDown}
     onpointermove={onHandlePointerMove}
     onmousedown={(e) => e.preventDefault()}
-    onclick={onHandleClick}
+    onclick={() => touch.click()}
     onkeydown={onHandleKeydown}
   ></div>
 {/snippet}
@@ -264,7 +248,7 @@ function onHandleKeydown(e: KeyboardEvent) {
     width: 4px;
     background: transparent;
     cursor: col-resize;
-    /* A finger or a pen on the strip drags it and never scrolls. */
+    /* The browser would scroll nothing here. What a finger does is in strip-touch.ts. */
     touch-action: none;
     transition: background 0.15s;
   }

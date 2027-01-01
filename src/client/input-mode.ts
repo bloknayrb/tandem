@@ -25,15 +25,15 @@ export function lastPressWasTouch(): boolean {
  */
 function keepMenuOffTaps(doc: Document): () => void {
   let inTap = false;
-  const onPress = (e: MouseEvent) => {
-    inTap = e.type === "mousedown" && e.button === 0 && finger;
+  const onPress = (e: Event) => {
+    inTap = e.type === "mousedown" && (e as MouseEvent).button === 0 && finger;
   };
   const onContextMenu = (e: Event) => {
     if (!inTap) return;
     e.preventDefault();
     e.stopImmediatePropagation();
   };
-  const presses = ["pointerdown", "mousedown", "mouseup"] as const;
+  const presses = ["pointerdown", "mousedown", "mouseup", "keydown"] as const;
   for (const type of presses) doc.addEventListener(type, onPress, { capture: true, passive: true });
   doc.addEventListener("contextmenu", onContextMenu, true);
   return () => {

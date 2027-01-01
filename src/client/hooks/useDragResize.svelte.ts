@@ -11,6 +11,7 @@ export interface DragResizeState {
    */
   readonly dragging: boolean;
   handleResizeStart: (e: PointerEvent) => void;
+  handleResizeCancel: () => void;
   handleResizeStep: (deltaPx: number) => void;
 }
 
@@ -40,6 +41,7 @@ export function createDragResize(opts: {
   let dragging = $state(false);
   /** Ends the drag in flight without saving its width. Null when there is none. */
   let release: (() => void) | null = null;
+  let startWidth = 0;
 
   // Abort drag if the panel is hidden while a drag is in progress.
   $effect(() => {
@@ -57,7 +59,7 @@ export function createDragResize(opts: {
     release?.();
 
     const { pointerId, clientX: startX } = e;
-    const startWidth = width;
+    startWidth = width;
 
     // Capture keeps the drag alive over the Pages view and outside the window. It throws
     // when the pointer is already gone; the document listeners below then do without it.
@@ -109,6 +111,13 @@ export function createDragResize(opts: {
     for (const type of END_EVENTS) document.addEventListener(type, onEnd);
   };
 
+  /** The press turned out not to be a drag: as if it had never been. */
+  const handleResizeCancel = () => {
+    if (!release) return;
+    release();
+    width = startWidth;
+  };
+
   const persist = () => {
     if (!opts.getVisible()) return;
     try {
@@ -131,6 +140,7 @@ export function createDragResize(opts: {
       return dragging;
     },
     handleResizeStart,
+    handleResizeCancel,
     handleResizeStep,
   };
 }

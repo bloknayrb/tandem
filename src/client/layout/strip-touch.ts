@@ -1,0 +1,65 @@
+import { isHoverPointer } from "../editor/proximity";
+
+/** A finger that means to tap, or hasn't yet shown where it is going, wanders this much. */
+const SLOP_PX = 6;
+
+/**
+ * A finger on the strip beside a panel. For a finger the strip also lies over the
+ * document's side padding, so not everything there is for the strip: across, it drags the
+ * panel; up and down, it scrolls the text beneath, as it would without the strip (which
+ * the browser can't do, as the strip isn't inside that text); and a tap is for the fold
+ * arrow of a heading, which can hang there.
+ */
+export class StripTouch {
+  #x = 0;
+  #y = 0;
+  #byFinger = false;
+  #going: "nowhere" | "across" | "along" = "nowhere";
+  #text: Element | null = null;
+  #textTop = 0;
+
+  /** The press says what pointer it is: in WebKit the click may not. */
+  press(e: PointerEvent) {
+    if (!e.isPrimary || e.button !== 0) return;
+    this.#x = e.clientX;
+    this.#y = e.clientY;
+    this.#byFinger = !isHoverPointer(e.pointerType);
+    this.#going = "nowhere";
+    this.#text = null;
+  }
+
+  /** @param cancelDrag Puts the panel back: this press turned out not to be for it. */
+  move(e: PointerEvent, cancelDrag: () => void) {
+    if (!e.isPrimary || !this.#byFinger) return;
+    const across = Math.abs(e.clientX - this.#x);
+    const along = Math.abs(e.clientY - this.#y);
+    if (this.#going === "nowhere" && Math.max(across, along) > SLOP_PX) {
+      this.#going = along > across ? "along" : "across";
+      if (this.#going === "along") {
+        cancelDrag();
+        this.#text = scrollerOf(this.#beneath());
+        this.#textTop = this.#text?.scrollTop ?? 0;
+      }
+    }
+    this.#text?.scrollTo({ top: this.#textTop + this.#y - e.clientY, behavior: "instant" });
+  }
+
+  /** Looked up where the finger came down: Chromium moves a tap's click some px, toward
+      the middle of what it takes as its target, and that can be off the arrow. */
+  click() {
+    if (!this.#byFinger || this.#going !== "nowhere") return;
+    this.#beneath()?.closest("button")?.click();
+  }
+
+  #beneath(): Element | undefined {
+    return document.elementsFromPoint(this.#x, this.#y)[1];
+  }
+}
+
+function scrollerOf(el: Element | null | undefined): Element | null {
+  for (let at = el; at; at = at.parentElement) {
+    const scrolls = at.scrollHeight > at.clientHeight;
+    if (scrolls && /auto|scroll/.test(getComputedStyle(at).overflowY)) return at;
+  }
+  return null;
+}
