@@ -24,9 +24,9 @@
  * flows the browser's way.
  */
 
-/** One record point is a thousandth of a point; one point is 4/3 CSS px. */
 /** CSS pixels per point. */
 export const PX_PER_PT = 96 / 72;
+/** One record point is a thousandth of a point; one point is 4/3 CSS px. */
 const PX_PER_MILLI = PX_PER_PT / 1000;
 
 import { LEAF_CHAR } from "./block-digest.js";
