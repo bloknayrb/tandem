@@ -39,7 +39,9 @@ export function movedMarkers(
   if (first === null) return [];
   const [fromBefore, from] = first;
   const byOrdinal = new Map(applied.blocks.map((b) => [b.ordinal, b]));
-  const { moved, editPage } = pairedMoved(tr, applied, fromBefore, from);
+  const paired = pairedMoved(tr, applied, fromBefore, from);
+  const moved = paired.moved;
+  const editPage = Math.min(paired.editPage, flowingEditPage(tr, applied, flowing, from));
   // A flowing item's marker stays drawn too (PR 3027 review 9, finding 3).
   for (const [prefix, pos] of flowing) {
     const ordinal = pos !== null && pos >= from ? ordinalOf(applied, prefix) : null;
@@ -55,6 +57,26 @@ export function movedMarkers(
   for (const ordinal of moved.keys())
     for (const box of markersOf(byOrdinal.get(ordinal))) if (box.page === page) out.push(box);
   return out;
+}
+
+/**
+ * The last page, as last laid out, of the flowing leaf the edit at `from`
+ * lies in, or Infinity: past it, lines do not move (PR 3027 review 14, finding 2).
+ */
+function flowingEditPage(
+  tr: Transaction,
+  applied: AppliedLayout,
+  flowing: ReadonlyMap<string, number | null>,
+  from: number,
+): number {
+  for (const [prefix, pos] of flowing) {
+    const node = pos !== null && pos < from ? tr.doc.nodeAt(pos) : null;
+    if (!node || pos === null || from >= pos + node.nodeSize) continue;
+    const at = ordinalOf(applied, prefix);
+    const end = at === null ? undefined : applied.models.get(at)?.lines.at(-1)?.page;
+    if (end !== undefined) return end;
+  }
+  return Infinity;
 }
 
 /**

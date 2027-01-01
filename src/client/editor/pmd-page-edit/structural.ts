@@ -122,7 +122,9 @@ export function syncStructural(before: PmNode, after: PmNode): boolean {
   const b = docLeaves(after);
   const same = (x: DocLeaf, y: DocLeaf) => sameContext(x, y) && x.node.eq(y.node);
   const contextsSame = a.length === b.length && a.every((x, i) => sameContext(x, b[i]));
-  if (contextsSame) return false;
+  // A container's attributes (a task ticked, a list's start) are drawn too,
+  // as a local change to them counts (PR 3027 review 14, finding 1).
+  if (contextsSame) return !sameContainerAttrs(before, after);
   let head = 0;
   while (head < a.length && head < b.length && same(a[head], b[head])) head++;
   let tail = 0;
@@ -134,4 +136,20 @@ export function syncStructural(before: PmNode, after: PmNode): boolean {
     tail++;
   const inside = (l: DocLeaf) => l.context.length > 0;
   return a.slice(head, a.length - tail).some(inside) || b.slice(head, b.length - tail).some(inside);
+}
+
+/** Whether every list, item or quote keeps its attributes, in order. */
+function sameContainerAttrs(before: PmNode, after: PmNode): boolean {
+  const attrs = (doc: PmNode) => {
+    const out: PmNode["attrs"][] = [];
+    doc.descendants((n) => {
+      if (!WINDOW_CONTAINERS.has(n.type.name)) return false;
+      out.push(n.attrs);
+      return true;
+    });
+    return out;
+  };
+  const x = attrs(before);
+  const y = attrs(after);
+  return x.length === y.length && x.every((v, i) => JSON.stringify(v) === JSON.stringify(y[i]));
 }

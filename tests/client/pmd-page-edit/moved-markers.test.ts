@@ -149,6 +149,25 @@ describe("the markers a new item moves", () => {
     for (const c of covers) expect(c.page).toBe(1);
   });
 
+  it("are none on a later page than a flowing leaf's edit (PR 3027 review 14, finding 2)", () => {
+    const d = parse(
+      "<ul><li><p>one</p></li><li><p>two</p></li></ul><ol><li><p>other</p></li></ol>",
+    );
+    const a = layout(d, [0, 0, 1]);
+    // "two" was typed in since the layout, so it flows; Enter at its end.
+    const typed = parse(
+      "<ul><li><p>one</p></li><li><p>twoX</p></li></ul><ol><li><p>other</p></li></ol>",
+    );
+    const tr = enterAfter(typed, "twoX");
+    let at = -1;
+    tr.doc.descendants((n, p) => {
+      if (at < 0 && n.isText && n.text === "twoX") at = p - 1;
+    });
+    expect(movedMarkers(tr, a)).toHaveLength(1); // unknown: no bound
+    const flowing = new Map([[prefixOf(a, 1) as string, at]]);
+    expect(movedMarkers(tr, a, flowing)).toEqual([]);
+  });
+
   it("include a flowing item's, which is paired no longer (PR 3027 review 9, finding 3)", () => {
     const three = "<ul><li><p>one</p></li><li><p>two</p></li><li><p>three</p></li></ul>";
     const a = layout(parse(three));

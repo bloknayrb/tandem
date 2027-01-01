@@ -190,6 +190,18 @@ describe("a y-sync change, judged by its leaves (PR 3027 review 1, finding 3)", 
       ),
     ).toBe(true);
   });
+  it("is structural when an undo unticks a task or moves a list's start (PR 3027 review 14, finding 1)", () => {
+    const task = (on: boolean) =>
+      `<ul data-type="taskList"><li data-type="taskItem" data-checked="${on}"><p>one</p></li></ul>`;
+    expect(syncStructural(docOf(task(true)), docOf(task(false)))).toBe(true);
+    expect(syncStructural(docOf(task(true)), docOf(task(true)))).toBe(false);
+    expect(
+      syncStructural(
+        docOf('<ol start="3"><li><p>one</p></li></ol>'),
+        docOf("<ol><li><p>one</p></li></ol>"),
+      ),
+    ).toBe(true);
+  });
   it("is not when only an item's text changes", () => {
     const edited = "<ul><li><p>one</p></li><li><p>twoX</p></li></ul>";
     expect(syncStructural(docOf(LIST), docOf(edited))).toBe(false);
