@@ -2199,18 +2199,18 @@ const tutorial = createTutorial(
            there's no bind:this feedback loop (the storm INVARIANT 1 guards is a
            self-triggering cycle, not a one-way unmount on an external toggle). -->
       <!-- Keyed on the tab ID so switching to another source-view tab remounts
-           a fresh SourceView that re-fetches + restores that tab's own draft —
-           rather than reactively swapping documentId on a shared instance. -->
+           a fresh SourceView with that tab's own text or draft, never a shared one. -->
       {#key activeTab.id}
         <SourceView
           documentId={activeTab.id}
           ydoc={activeYdoc!}
+          provider={activeTab.provider}
           initialDraft={documentWorkspace.sourceDrafts.get(activeTab.id)}
-          onDraftChange={(documentId, text, dirty) => documentWorkspace.updateSourceDraft(documentId, text, dirty)}
-          onSave={(documentId, intent, ydoc) =>
-            documentWorkspace.saveDocumentTargetAfterSourceCommit(documentId, intent, ydoc)}
+          onDraftChange={documentWorkspace.updateSourceDraft}
+          onSave={documentWorkspace.saveDocumentTargetAfterSourceCommit}
           onCommandsChange={documentWorkspace.updateSourceViewCommands}
           onExit={documentWorkspace.exitSourceView}
+          onMerged={documentWorkspace.sayMerged}
           lineWrap={settingsState.settings.sourceViewLineWrap}
         />
       {/key}

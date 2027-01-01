@@ -1294,7 +1294,9 @@ describe("conflict-adjacent surfaces", () => {
 
     // Resolving unblocks it — the refusal is a gate, not a dead end.
     await resolveExternalConflict(id, "keep");
-    await expect(reloadDocumentFromMarkdown(id, "# Deliberate draft")).resolves.toBeUndefined();
+    await expect(reloadDocumentFromMarkdown(id, "# Deliberate draft")).resolves.toMatchObject({
+      markdown: "# Deliberate draft\n",
+    });
   });
 
   it("preserves a NEW conflict flagged during the async prepareContent gap (source-view commit race, #1238)", async () => {

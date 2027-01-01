@@ -216,7 +216,11 @@ describe("#1981 — /api bodies are parsed at their route's limit, after the gat
       const res = await raw(port, apiPaths.API_DOCUMENT_RELOAD, {
         host: HOST,
         headers: { Origin: ORIGIN },
-        body: JSON.stringify({ documentId: uploadedId, markdown: `# R\n\n${"b".repeat(300_000)}` }),
+        body: JSON.stringify({
+          documentId: uploadedId,
+          markdown: `# R\n\n${"b".repeat(300_000)}`,
+          revision: "0".repeat(64),
+        }),
       });
       expect(res.status, res.body.slice(0, 200)).not.toBe(413);
       expectNoLeak(res.body);
