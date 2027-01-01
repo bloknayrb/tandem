@@ -193,11 +193,13 @@ function backslashedDollars(
 /**
  * `value` with its formulas (and the dollars at `escapes`) swapped out for
  * numbered placeholders, and how to put them back, in the whole or in any part.
+ * `beside` is other text that will stand in what is restored.
  */
 export function shieldMath(
   value: string,
   place: TextPlace,
   escapes: readonly number[] | undefined,
+  beside = "",
 ): { text: string; restore: (escaped: string) => string } {
   if (!value.includes("$")) return { text: value, restore: (s) => s };
   const spans = scanMath(value);
@@ -228,7 +230,7 @@ export function shieldMath(
     found.push({ from, to: from + 2, out: `${MAYBE_BLOCK}$$` });
   }
   found.sort((a, b) => a.from - b.from);
-  const mark = standIn(value);
+  const mark = standIn(value + beside);
   const pieces: string[] = [];
   let text = "";
   let at = 0;
