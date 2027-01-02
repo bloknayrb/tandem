@@ -310,6 +310,9 @@ help-modal
 help-modal-close
 help-modal-content
 high-contrast-toggle
+insert-menu
+insert-menu-trigger
+insert-menu-{*}
 integration-wizard
 integration-wizard-advanced
 integration-wizard-apply-result-{*}
@@ -422,6 +425,8 @@ margin-line-reach-{*}-btn
 margin-pin-btn-{*}
 math-drawn
 math-preview
+mermaid-drawn
+mermaid-preview
 mode-solo-btn
 mode-tandem-btn
 mode-toggle

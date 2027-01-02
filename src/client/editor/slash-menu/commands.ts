@@ -1,6 +1,9 @@
 import type { Editor as TiptapEditor } from "@tiptap/core";
+import type { EditorState } from "@tiptap/pm/state";
 import { formatHasMath, NEW_MATH_BLOCK } from "../../../shared/math/scan";
+import { isMarkdown } from "../extensions/wikilink-items";
 import { requestNewProperty } from "../properties/properties-commands";
+import { PMD_COMMANDS } from "./pmd-commands";
 
 export type SlashCommandId =
   | "paragraph"
@@ -13,9 +16,16 @@ export type SlashCommandId =
   | "quote"
   | "code-block"
   | "math-block"
+  | "diagram"
   | "horizontal-rule"
   | "table"
-  | "property";
+  | "property"
+  | "pmd-page-break"
+  | "pmd-box"
+  | "pmd-figure"
+  | "pmd-field"
+  | "pmd-check"
+  | "pmd-choice";
 
 // One SVG primitive inside an icon badge. `attrs` are applied verbatim via
 // setAttribute; the extension wraps these in a 16x16 stroke=currentColor svg.
@@ -41,6 +51,8 @@ export interface SlashCommandItem {
   icon: SlashCommandIcon;
   /** The document formats the row is offered in; left out, all of them. */
   inFormat?: (format: string | undefined) => boolean;
+  /** Why it can't go where the caret is, or null when it can; left out, it goes anywhere the menu opens. */
+  whyNot?: (state: EditorState) => string | null;
   run: (editor: TiptapEditor) => void;
 }
 
@@ -83,6 +95,25 @@ function runParagraph(editor: TiptapEditor): boolean {
   return $from.parent.type.name === "paragraph" && listDepth >= 2
     ? chain(editor).lift("listItem").run()
     : chain(editor).setParagraph().run();
+}
+
+/** Something to see at once, and to change. */
+const NEW_DIAGRAM = "flowchart LR\n    A[Start] --> B[Finish]";
+
+/** On an empty line, in its place. Words that stand there are no part of a diagram: below them. */
+function runDiagram(editor: TiptapEditor): boolean {
+  const { $from } = editor.state.selection;
+  const block = {
+    type: "codeBlock",
+    attrs: { language: "mermaid" },
+    content: [{ type: "text", text: NEW_DIAGRAM }],
+  };
+  const to = $from.after();
+  const from = $from.parent.content.size === 0 ? $from.before() : to;
+  return chain(editor)
+    .insertContentAt({ from, to }, block)
+    .setTextSelection(from + 1 + NEW_DIAGRAM.length) // selection-ok: collapsed caret, user command
+    .run();
 }
 
 // SVG primitives lifted verbatim from the B3 bundle mockup
@@ -259,6 +290,21 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     run: (editor) => chain(editor).setCodeBlock(NEW_MATH_BLOCK).run(),
   },
   {
+    id: "diagram",
+    label: "Diagram",
+    keywords: ["diagram", "mermaid", "flowchart", "chart", "graph", "sequence"],
+    hint: "mermaid",
+    icon: {
+      kind: "svg",
+      els: [
+        { tag: "path", attrs: { d: "M2 3h5v3.5H2zM9 9.5h5V13H9z" } },
+        { tag: "path", attrs: { d: "M4.5 6.5v4.75H9" } },
+      ],
+    },
+    inFormat: isMarkdown,
+    run: runDiagram,
+  },
+  {
     id: "horizontal-rule",
     label: "Horizontal rule",
     keywords: ["hr", "divider", "rule", "separator"],
@@ -300,6 +346,7 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     inFormat: (format) => format === "md",
     run: requestNewProperty,
   },
+  ...PMD_COMMANDS,
 ];
 
 export interface SlashCommandMatch {
@@ -316,13 +363,19 @@ export function findSlashCommandMatch(textBeforeCursor: string): SlashCommandMat
   return { fromOffset: slashOffset, query };
 }
 
-export function filterSlashCommands(query: string, format?: string): SlashCommandItem[] {
-  const offered = SLASH_COMMANDS.filter((c) => c.inFormat?.(format) ?? true);
+export function filterSlashCommands(
+  query: string,
+  format?: string,
+  state?: EditorState,
+): SlashCommandItem[] {
   const normalized = query.trim().toLowerCase();
-  if (!normalized) return offered;
-
-  return offered.filter((command) => {
+  const found = SLASH_COMMANDS.filter((command) => {
+    if (!(command.inFormat?.(format) ?? true)) return false;
     const haystack = [command.label, ...command.keywords].join(" ").toLowerCase();
-    return haystack.includes(normalized);
+    if (!haystack.includes(normalized)) return false;
+    return !state || !command.whyNot?.(state);
   });
+  // A row typed by its whole name comes first: `/box` is in "checkbox" too.
+  const named = found.find((command) => command.label.toLowerCase() === normalized);
+  return named ? [named, ...found.filter((command) => command !== named)] : found;
 }

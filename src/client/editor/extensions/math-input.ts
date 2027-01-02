@@ -132,7 +132,7 @@ export const MathInputExtension = Extension.create<MathInputOptions>({
         },
         props: {
           // A formula over several lines hides its line breaks, and at the end of one
-          // Chrome types a space as a no-break space (`.math-hide-lines`).
+          // Chrome types a space as a no-break space (`.drawn-hide-lines`).
           handleTextInput: (view, from, to, text) => {
             if (text !== "\u00a0" || !active()) return false;
             const typed = textBefore(view.state.doc.resolve(from));

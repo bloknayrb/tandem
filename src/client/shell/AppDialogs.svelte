@@ -227,20 +227,20 @@ const sayCopy = (severity: "info" | "warning", message: string) =>
   />
 {/if}
 
-<!-- The server's own "Restored … from backup" notice (same dedupKey)
-     coalesces with this toast in the tray. -->
+<!-- The server's own "Restored … from backup" notice has this toast's id, so
+     the tray counts one restore once. -->
 <VersionHistoryModal
   documentId={docModals.versionHistoryDocId}
   fileName={docModals.fileName}
   canCompare={docModals.canCompare}
   onClose={docModals.close}
-  onRestored={(editsKept, note) => {
+  onRestored={(editsKept, note, noticeId) => {
     // The server's notice also re-reads the banner, but not while the
     // stream is down; a second read is coalesced by the banner's sequence.
     bumpBackupsRevision();
     const docId = docModals.versionHistoryDocId;
     notifications.push({
-      id: generateNotificationId(),
+      id: noticeId ?? generateNotificationId(),
       type: "file-reloaded",
       severity: "info",
       message:

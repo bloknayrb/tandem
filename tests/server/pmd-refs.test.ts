@@ -1156,7 +1156,7 @@ describe("saving a body with links by reference", () => {
     });
   });
 
-  it("writes as text a directive run that text was typed against, even ending in a shortcut", () => {
+  it("keeps a directive run that text was typed against, even ending in a shortcut", () => {
     const refs = parseBody("[s]: /s").refs;
     const tree: Root = {
       type: "root",
@@ -1173,8 +1173,8 @@ describe("saving a body with links by reference", () => {
     };
     const normal = normalizeForPmd(tree, undefined, refs);
     const p = normal.root.children[0] as Paragraph;
-    expect(p.children[1]).toEqual({ type: "text", value: ":mark[x][s]" });
-    expect(normal.report.droppedMarks).toBe(true);
+    expect(p.children[1]).toEqual({ type: "html", value: ":mark[x][s][]" });
+    expect(normal.report.droppedMarks).toBe(false);
   });
 
   it("splits a long merged run at its references, quickly", () => {

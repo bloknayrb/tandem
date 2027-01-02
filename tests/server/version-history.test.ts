@@ -345,6 +345,8 @@ describe('restoreDocumentFromBackup with actor: "user"', () => {
     expect(types).not.toContain("unsaved-edits-kept");
     expect(pushNotificationMock).toHaveBeenCalledWith(
       expect.objectContaining({
+        // The window's own toast takes it, so that the two count as one.
+        id: result.noticeId,
         type: "file-reloaded",
         message: expect.stringContaining("Your unsaved edits were kept as a backup."),
       }),

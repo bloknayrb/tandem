@@ -105,10 +105,11 @@ export function registerRestoreBackupTool(server: ToolHost): void {
           }
           // ADR-057: unsaved edits the restore discards are kept as a backup
           // first; a backup that cannot be kept refuses with nothing written.
-          // `message` already holds `note`.
+          // `message` already holds `note`, and `noticeId` is for the editor.
           const {
             unsavedEditsKept,
             note: _note,
+            noticeId: _noticeId,
             ...result
           } = await restoreDocumentFromBackup(docState.id, path.basename(args.backup), {
             keepUnsavedEdits: true,

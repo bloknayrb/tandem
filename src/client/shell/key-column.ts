@@ -16,6 +16,8 @@ const ATTR = "data-console-keys";
 const MIN_WIDTH = 1101;
 /** Eighteen 24px keys, the gaps between them and the corner piece above. */
 export const KEY_COLUMN_MIN_HEIGHT = 598;
+/** One key more, with its group's gap: the Insert menu of a `.pmd`. */
+export const INSERT_KEY_HEIGHT = 34;
 /** Height slack before an open column gives way, so a drag across the limit can't
  *  flicker. None on the width: the row's own rules start at exactly 1100px. */
 const HYSTERESIS = 8;
@@ -23,13 +25,17 @@ const HYSTERESIS = 8;
 export function keyColumnFits(
   space: { width: number; height: number; bannerBottom: number; footer: number },
   showing: boolean,
+  withInsert = false,
 ): boolean {
   // The column's own `top` in console-keys.css. A script can't read that sum
   // back: a custom property returns its calc() unresolved.
   const top = Math.max(56, space.bannerBottom) + 8;
   const free = space.height - top - space.footer;
   const slack = showing ? HYSTERESIS : 0;
-  return space.width >= MIN_WIDTH && free >= KEY_COLUMN_MIN_HEIGHT - slack;
+  return (
+    space.width >= MIN_WIDTH &&
+    free >= KEY_COLUMN_MIN_HEIGHT + (withInsert ? INSERT_KEY_HEIGHT : 0) - slack
+  );
 }
 
 /** 0 while the row shows. */
@@ -53,7 +59,8 @@ export function keyColumnReserve(): number {
 }
 
 /** Mount on the formatting bar: no bar, no column. */
-export function keyColumn(_node: HTMLElement) {
+export function keyColumn(_node: HTMLElement, insert = false) {
+  let withInsert = insert;
   const root = document.documentElement;
   let showing = false;
   let seen = "";
@@ -66,6 +73,7 @@ export function keyColumn(_node: HTMLElement) {
     const now = [
       root.dataset.theme,
       root.dataset.density,
+      withInsert,
       window.innerWidth,
       window.innerHeight,
       px("--tandem-banner-stack-bottom"),
@@ -84,6 +92,7 @@ export function keyColumn(_node: HTMLElement) {
           footer: Math.max(px("--tandem-status-clearance"), bar) + px("--tandem-space-3"),
         },
         showing,
+        withInsert,
       );
     let next = fits(px("--console-bar-height"));
     if (!next && !showing && fits(0)) {
@@ -110,6 +119,10 @@ export function keyColumn(_node: HTMLElement) {
   window.addEventListener("resize", resized);
 
   return {
+    update(insert: boolean): void {
+      withInsert = insert;
+      update();
+    },
     destroy(): void {
       observer.disconnect();
       window.removeEventListener("resize", resized);

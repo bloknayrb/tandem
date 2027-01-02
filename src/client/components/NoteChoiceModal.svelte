@@ -195,8 +195,9 @@ function onListKey(e: KeyboardEvent) {
     overflow-wrap: anywhere;
     cursor: pointer;
   }
+  /* Not only when `focus-visible`: a click opened this, and Enter takes the one in focus. */
   li button:hover,
-  li button:focus-visible {
+  li button:focus {
     background: var(--tandem-surface-sunk);
     border-color: var(--tandem-accent);
     outline: none;

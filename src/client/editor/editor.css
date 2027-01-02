@@ -944,10 +944,12 @@ html[data-finger] .tandem-editor .tandem-heading-chevron::after {
 .tandem-editor .pmd-hide {
   display: none;
 }
-/* The last character of a construct that fills its whole line: kept in the line,
- * unseen, so the caret has text to land on. */
+/* The last character of a construct that ends its line: kept in the line, unseen,
+ * so the caret has text to land on. It takes no room, which would wrap a full line,
+ * and has no ink even where a color is forced on it. */
 .tandem-editor .pmd-anchor,
 .tandem-editor .pmd-anchor * {
+  font-size: 0;
   color: transparent;
 }
 .tandem-editor .pmd-source {
@@ -1153,13 +1155,9 @@ html[data-finger] .tandem-editor .tandem-heading-chevron::after {
 .tandem-editor .pmd-image-pending {
   opacity: 0.6;
 }
-/* Short of the line by more than the anchor's width: an image alone in its paragraph
-   keeps its source's last character beside it as the caret's landing place
-   (`.pmd-anchor`, in the raw run's mono font at 0.92em, about 0.55em wide), which
-   would otherwise wrap onto a blank line of its own. */
 .tandem-editor .pmd-image-img {
   display: inline-block;
-  max-width: calc(100% - 1em);
+  max-width: 100%;
   height: auto;
   vertical-align: bottom;
 }
@@ -1277,13 +1275,13 @@ body.tandem-reduce-motion
 }
 
 /* ---------------------------------------------------------------------------
- * LaTeX formulas in a Markdown document, drawn over their source by
- * `extensions/math-view.ts`. KaTeX's own stylesheet loads with it.
+ * What is drawn over its source in a Markdown document (`extensions/drawn-source.ts`):
+ * LaTeX formulas, whose KaTeX stylesheet loads with them, and Mermaid diagrams.
  * ------------------------------------------------------------------------- */
 /* No size, but still laid out: comment cards and scrolling ask where a position
    is on screen, and `display: none` has no answer. */
-.tandem-editor .math-hide,
-.tandem-editor .math-hide *,
+.tandem-editor .drawn-hide,
+.tandem-editor .drawn-hide *,
 .tandem-editor .wikilink-hide,
 .tandem-editor .wikilink-hide * {
   font-size: 0;
@@ -1292,11 +1290,11 @@ body.tandem-reduce-motion
 }
 /* Its line breaks would show. Not on the others: where white space collapses, Chrome
    writes a space typed at the formula's end as a no-break space. */
-.tandem-editor .math-hide-lines,
-.tandem-editor .math-hide-lines *,
-.show-soft-breaks .tandem-editor .math-hide-lines,
-.show-soft-breaks .tandem-editor .math-hide-lines *,
-.tandem-editor .math-block-drawn .math-hide {
+.tandem-editor .drawn-hide-lines,
+.tandem-editor .drawn-hide-lines *,
+.show-soft-breaks .tandem-editor .drawn-hide-lines,
+.show-soft-breaks .tandem-editor .drawn-hide-lines *,
+.tandem-editor .drawn-block .drawn-hide {
   white-space: normal;
 }
 /* What a document draws stays in its own box: `\kern-50em` would paint over the
@@ -1353,13 +1351,13 @@ body.tandem-reduce-motion
   font-family: var(--tandem-font-mono);
   font-size: 0.92em;
 }
-.tandem-editor .math-error {
+.tandem-editor .drawn-error {
   text-decoration: underline wavy var(--tandem-error-border);
   text-underline-offset: 3px;
 }
 /* The block's own line: the drawing brings its size back. */
-.tandem-editor .math-block-drawn,
-.tandem-editor .math-block-drawn > code {
+.tandem-editor .drawn-block,
+.tandem-editor .drawn-block > code {
   display: block;
   padding: 0;
   border: 0;
@@ -1368,39 +1366,78 @@ body.tandem-reduce-motion
   background: none;
 }
 /* The preview's line spans the block, so the parts carry the padding. */
-.tandem-editor:where(:not(.pmd-pe-on)) .math-editing {
+.tandem-editor:where(:not(.pmd-pe-on)) .drawn-editing {
   padding: 0;
 }
 /* The preview, or what is wrong with the formula, follows at once. */
-.tandem-editor:where(:not(.pmd-pe-on)) :is(.math-editing, pre.math-error) {
+.tandem-editor:where(:not(.pmd-pe-on)) :is(.drawn-editing, pre.drawn-error) {
   margin-bottom: 0;
 }
-.tandem-editor .math-editing > code {
+.tandem-editor .drawn-editing > code {
   display: block;
   padding: var(--tandem-space-2) var(--tandem-space-3);
 }
 .tandem-editor .math-empty::before {
   content: "Empty formula";
+}
+.tandem-editor .mermaid-empty::before {
+  content: "Empty diagram";
+}
+.tandem-editor :is(.math-empty, .mermaid-empty)::before {
   float: left;
   height: 0;
   pointer-events: none;
 }
 /* Its theme ink only, off the white pages of the page-editing mode. */
-.tandem-editor:where(:not(.pmd-pe-on)) .math-empty::before {
+.tandem-editor:where(:not(.pmd-pe-on)) :is(.math-empty, .mermaid-empty)::before {
   color: var(--tandem-fg-subtle);
 }
-.tandem-editor .math-preview {
+.tandem-editor .diagram-drawn {
+  display: block;
+  overflow-x: auto;
+  padding: var(--tandem-space-2) 0;
+  cursor: pointer;
+}
+.tandem-editor .diagram-drawn [data-annotation-id] {
+  display: block;
+}
+/* Down to the text's width, but no further than half its own size, where its words
+   could no longer be read: past that the box scrolls. */
+.tandem-editor .diagram-picture {
+  display: block;
+  box-sizing: content-box;
+  width: var(--diagram-width);
+  max-width: max(100%, calc(var(--diagram-width) * 0.5));
+  height: auto;
+  margin: 0 auto;
+}
+/* Its source picked a theme, so it brings that theme's paper. */
+.tandem-editor .diagram-paper {
+  box-sizing: border-box;
+  padding: var(--tandem-space-2);
+  border-radius: var(--tandem-radius-sm);
+}
+.tandem-editor .drawn-preview {
   padding: var(--tandem-space-2) var(--tandem-space-3);
+  margin-bottom: var(--tandem-space-3);
   border-bottom: 1px dashed var(--tandem-border-strong);
   user-select: none;
   cursor: default;
 }
-.tandem-editor .math-problem {
+/* It stands beside its block, so a folded section does not take it along. */
+.tandem-editor .tandem-heading-collapsed-hidden + .drawn-preview {
+  display: none;
+}
+.tandem-editor .drawn-problem {
   font-family: var(--tandem-font-sans);
   font-size: 0.85em;
   white-space: normal;
 }
 /* Its theme ink only, off the white pages of the page-editing mode. */
-.tandem-editor:where(:not(.pmd-pe-on)) .math-problem {
+.tandem-editor:where(:not(.pmd-pe-on)) .drawn-problem {
   color: var(--tandem-error-fg-strong);
+}
+/* The last drawing that worked, over what is wrong now. */
+.tandem-editor .drawn-stale > :first-child {
+  opacity: 0.4;
 }
