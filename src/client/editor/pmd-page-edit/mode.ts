@@ -14,6 +14,7 @@ import type { PmdPagesEngine } from "../../../shared/pmd/edit-on-pages.js";
 import { editScaleChecked } from "../../../shared/pmd/edit-scales.js";
 import type { PmdPages } from "../../utils/pmd-pages.js";
 import { type ApplyResult, applyPageLayout, MAX_EDIT_PAGES, offeredTo } from "./apply-layout.js";
+import { DrawnCovers } from "./drawn-covers.js";
 import { coverMovedMarkers } from "./moved-markers.js";
 import type { PageTrouble } from "./page-images.js";
 import { pmdPageEditKey, pmdPageEditPlugin } from "./plugin.js";
@@ -251,6 +252,8 @@ export function startPageEdit(
    * findings 1 and 2).
    */
   let coverDue: ReturnType<typeof setTimeout> | null = null;
+  /** Drawn-only blocks that moved text overlaps, papered over until the next layout. */
+  const drawnCovers = new DrawnCovers(editor.view);
   let running: Promise<void> | null = null;
   let again = false;
   /** The layout asked for behind a running one is not to wait for the quiet time (a conflict flag, or a structural edit: plan L2b, item 8). */
@@ -295,6 +298,7 @@ export function startPageEdit(
     waiting?.();
     if (timer) clearTimeout(timer);
     if (coverDue) clearTimeout(coverDue);
+    drawnCovers.stop();
     meta.unobserve(onMeta);
     editor.off("update", onEdit);
     if (!editor.isDestroyed) editor.unregisterPlugin(pmdPageEditKey);
@@ -429,6 +433,7 @@ export function startPageEdit(
           // Laid out as the document stands: nothing is due any more.
           if (coverDue) clearTimeout(coverDue);
           coverDue = null;
+          drawnCovers.laid(res.runs?.drawn);
         }
         lastStale = res.kind === "refused" && res.reason === "stale";
       })
@@ -479,6 +484,7 @@ export function startPageEdit(
     // soon, not at the typing pause; a remote or Claude's edit keeps the pause.
     // Another plugin's appended change counts too (PR 3027 review 15, finding 3).
     const all = [transaction, ...appendedTransactions];
+    drawnCovers.edited(all);
     const changes = all.map(isStructural);
     const structural = changes.includes(true);
     // The items any structural change moved, a remote or Claude's included,

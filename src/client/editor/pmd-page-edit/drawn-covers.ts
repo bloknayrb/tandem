@@ -1,0 +1,212 @@
+/**
+ * A block the mode shows only in the page's drawing (a note box, a struck
+ * item: "collapsed") cannot move until the next layout, so text that an edit
+ * moves down is drawn over it meanwhile. Until the next layout's drawings
+ * arrive, each such drawing that the editor's text now overlaps is papered
+ * over, in the colour of the ground it stands on (plan
+ * pmd-render/drawn-covers, Rev 7). The moved text stays readable above the
+ * paper; the drawing comes back with the next layout.
+ *
+ * Measured rather than reasoned from the edit: text moves down for more than
+ * Enter (a paste, typing that wraps, Claude's edit), and the overlap is a
+ * fact about the screen. At most one read pass per animation frame, and none
+ * when no collapsed block with a box lies after the first change.
+ */
+import type { Transaction } from "@tiptap/pm/state";
+import type { EditorView } from "@tiptap/pm/view";
+import type { DrawnBox } from "../../utils/pmd-runs.js";
+import { COVER_PAD, firstChange, PX } from "./moved-markers.js";
+import { pmdPageEditKey } from "./state.js";
+import { layerOf, type PageCover, type UnderlayLayer } from "./underlay.js";
+
+/** How far two boxes must overlap, in viewport px both ways, to count. */
+const OVERLAP_PX = 1;
+
+interface OnScreen {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/**
+ * The boxes that pass the client's own checks (plan Rev 5, item 4), by
+ * laid-out path key; a key may come in several entries (one per span asked).
+ */
+export function checkedBoxes(drawn: unknown): Map<string, DrawnBox[]> {
+  const out = new Map<string, DrawnBox[]>();
+  if (!Array.isArray(drawn)) return out;
+  for (const entry of drawn) {
+    if (!Array.isArray(entry) || typeof entry[0] !== "string" || !Array.isArray(entry[1])) continue;
+    const boxes = (entry[1] as unknown[]).filter(isBox);
+    if (boxes.length > 0) out.set(entry[0], [...(out.get(entry[0]) ?? []), ...boxes]);
+  }
+  return out;
+}
+
+function isBox(b: unknown): b is DrawnBox {
+  if (!Array.isArray(b) || b.length !== 10) return false;
+  const [page, l, r, t, bottom, colour, gl, gr, gt, gb] = b as unknown[];
+  const nums = [page, l, r, t, bottom, gl, gr, gt, gb];
+  if (!nums.every((n) => typeof n === "number" && Number.isFinite(n))) return false;
+  const [p, L, R, T, B, GL, GR, GT, GB] = nums as number[];
+  if (!Number.isInteger(p) || p < 0 || R <= L || B <= T) return false;
+  if (!(GL <= L && R <= GR && GT <= T && B <= GB)) return false;
+  return colour === null || (typeof colour === "string" && /^[0-9a-f]{6}$/.test(colour));
+}
+
+/** The cover for `box`: a pixel more on every side, but never past its ground. */
+export function coverOf(box: DrawnBox): PageCover {
+  const [page, l, r, t, b, colour, gl, gr, gt, gb] = box;
+  const left = Math.max(l * PX - COVER_PAD, gl * PX);
+  const top = Math.max(t * PX - COVER_PAD, gt * PX);
+  const right = Math.min(r * PX + COVER_PAD, gr * PX);
+  const bottom = Math.min(b * PX + COVER_PAD, gb * PX);
+  return {
+    page,
+    left,
+    top,
+    width: right - left,
+    height: bottom - top,
+    ...(colour === null ? {} : { colour }),
+  };
+}
+
+/** Whether two viewport boxes share more than `OVERLAP_PX` each way. */
+export function overlapping(a: OnScreen, b: OnScreen): boolean {
+  const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+  const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+  return w > OVERLAP_PX && h > OVERLAP_PX;
+}
+
+/** What one layout's collapsed blocks are drawn as, and the edits since. */
+export class DrawnCovers {
+  private boxes = new Map<string, DrawnBox[]>();
+  /** The first change since the layout, in the current document; null: none. */
+  private from: number | null = null;
+  private frame = 0;
+
+  constructor(private readonly view: EditorView) {}
+
+  /** A layout was applied: its boxes, and nothing due. */
+  laid(drawn: unknown): void {
+    this.boxes = checkedBoxes(drawn);
+    this.from = null;
+    this.cancel();
+  }
+
+  /** The editor took these transactions: note where they first changed it, and look soon. */
+  edited(all: readonly Transaction[]): void {
+    for (const tr of all) {
+      if (!tr.docChanged) continue;
+      const mapped = this.from === null ? null : tr.mapping.map(this.from, -1);
+      const first = firstChange(tr)?.[1] ?? null;
+      const at = [mapped, first].filter((x): x is number => x !== null);
+      if (at.length > 0) this.from = Math.min(...at);
+    }
+    this.schedule();
+  }
+
+  stop(): void {
+    this.cancel();
+    this.boxes.clear();
+  }
+
+  private cancel(): void {
+    if (this.frame) cancelAnimationFrame(this.frame);
+    this.frame = 0;
+  }
+
+  private schedule(): void {
+    if (this.frame || this.from === null || this.boxes.size === 0) return;
+    const layer = layerOf(this.view);
+    if (!layer) return;
+    const generation = layer.generation;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      // New drawings came meanwhile: they are not stale, and a later edit looks again.
+      if (layer.generation === generation) this.look(layer);
+    });
+  }
+
+  /** Cover each collapsed block after the first change whose drawing shown text overlaps. */
+  private look(layer: UnderlayLayer): void {
+    const from = this.from;
+    const st = pmdPageEditKey.getState(this.view.state);
+    if (from === null || !st) return;
+    const wanted: { box: DrawnBox; on: OnScreen; pos: number }[] = [];
+    const reach = window.innerHeight;
+    st.collapsed.forEach((pos, i) => {
+      const id = st.collapsedIds[i];
+      if (pos === null || pos < from || id === null) return;
+      for (const box of this.boxes.get(id) ?? []) {
+        const on = onScreen(layer, box);
+        // Near the view only: a layout comes long before the reader scrolls far.
+        if (on && on.bottom > -reach && on.top < 2 * reach) wanted.push({ box, on, pos });
+      }
+    });
+    if (wanted.length === 0) return;
+    const hidden = new Set(st.collapsed.filter((p): p is number => p !== null));
+    const last = Math.max(...wanted.map((w) => w.pos));
+    const lowest = Math.max(...wanted.map((w) => w.on.bottom));
+    const rects = shownRects(this.view, from, last, lowest, hidden);
+    const covers = wanted
+      .filter((w) => rects.some((r) => r.top < w.on.bottom && overlapping(r, w.on)))
+      .map((w) => coverOf(w.box));
+    if (covers.length > 0) layer.cover(covers);
+  }
+}
+
+function onScreen(layer: UnderlayLayer, box: DrawnBox): OnScreen | null {
+  const page = layer.pageOnScreen(box[0]);
+  if (!page) return null;
+  const k = PX * page.scale;
+  return {
+    left: page.left + box[1] * k,
+    right: page.left + box[2] * k,
+    top: page.top + box[3] * k,
+    bottom: page.top + box[4] * k,
+  };
+}
+
+/**
+ * The text rects of the leaves from `from` to `to` that the editor shows (not
+ * the collapsed ones, not widgets), stopping at the first leaf below `lowest`.
+ */
+function shownRects(
+  view: EditorView,
+  from: number,
+  to: number,
+  lowest: number,
+  hidden: ReadonlySet<number>,
+): OnScreen[] {
+  const out: OnScreen[] = [];
+  let done = false;
+  view.state.doc.nodesBetween(from, to, (node, pos) => {
+    if (done) return false;
+    if (!node.isTextblock) return true;
+    if (hidden.has(pos)) return false;
+    const el = view.nodeDOM(pos);
+    if (!(el instanceof HTMLElement)) return false;
+    const box = el.getBoundingClientRect();
+    if (box.top > lowest) {
+      done = true;
+      return false;
+    }
+    for (const r of textRects(el)) out.push(r);
+    return false;
+  });
+  return out;
+}
+
+function textRects(el: HTMLElement): OnScreen[] {
+  const out: OnScreen[] = [];
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    if (n.parentElement?.closest(".ProseMirror-widget")) continue;
+    range.selectNodeContents(n);
+    for (const r of range.getClientRects()) out.push(r);
+  }
+  return out;
+}

@@ -155,7 +155,7 @@ describe("pmd-edit-6b proof", () => {
     const samples = read(`${SUITE}/samples.spec.ts`);
     const SAMPLE =
       /^samples: (\S+) (opens in the mode, places its words, and keeps typing in its block)$/;
-    const looped = loopedTitles(spec);
+    const looped = loopedTitles(spec + samples);
     for (const t of Object.values(LEG_TESTS).flat() as string[]) {
       const m = SAMPLE.exec(t);
       if (looped.includes(t)) continue;
@@ -183,7 +183,7 @@ describe("pmd-edit-6b proof", () => {
       (m) => JSON.parse(m[1]) as string,
     );
     const listed = new Set(Object.values(LEG_TESTS).flat() as string[]);
-    for (const t of [...literal, ...loopedTitles(spec)]) expect(listed, t).toContain(t);
+    for (const t of [...literal, ...loopedTitles(spec + samples)]) expect(listed, t).toContain(t);
     expect(loopedTitles(spec).length).toBeGreaterThan(0);
   });
 

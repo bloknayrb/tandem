@@ -27,7 +27,7 @@ import { type AppliedLayout, pairedBlocks } from "./layout-decorations.js";
 import { layerOf, type PageCover, type Underlay } from "./underlay.js";
 
 /** Thousandths of a point to CSS px. */
-const PX = 96 / 72 / 1000;
+export const PX = 96 / 72 / 1000;
 /** CSS px a cover reaches past its marker's box on each side. */
 export const COVER_PAD = 1;
 
@@ -183,7 +183,7 @@ function attrOnlyEnd(tr: Transaction): number {
  * transaction's one step spans the whole document, so its change is read
  * from the leaves it left alike (`syncStepMap`) instead.
  */
-function firstChange(tr: Transaction): [number, number] | null {
+export function firstChange(tr: Transaction): [number, number] | null {
   if (tr.getMeta(ySyncPluginKey) !== undefined) {
     // A change of attributes alone leaves every leaf alike, so `syncStepMap`
     // puts it past the last leaf (merge review of PR 3027): read it from

@@ -52,10 +52,32 @@ export interface RunBlock {
   markers?: [number, number, number, number, number][];
 }
 
+/**
+ * Where a laid-out block is drawn on one page, and the ground it stands on:
+ * `[page, left, right, top, bottom, colour, groundLeft, groundRight,
+ * groundTop, groundBottom]` in thousandths of a point, `colour` as `rrggbb` or
+ * null for the page's paper (the server's `drawn-extents.ts`). Read with care:
+ * `drawn-covers.ts` checks every box.
+ */
+export type DrawnBox = [
+  number,
+  number,
+  number,
+  number,
+  number,
+  string | null,
+  number,
+  number,
+  number,
+  number,
+];
+
 export interface RunsReply {
   key: string;
   faces: string[];
   blocks: RunBlock[];
+  /** Every laid-out block's drawn boxes on the asked pages, by laid-out path key. */
+  drawn?: [string, DrawnBox[]][];
   /**
    * Why an empty answer is empty: `words` (past the word cap: the file is
    * too long for the mode), else another reason the server gives.
