@@ -28,6 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Tandem measures animated pictures in a `.pmd` the way they are drawn.** Some GIFs and animated PNGs are larger, or need more memory, than their first lines say, and could slow or freeze the window when the file was opened. One past the limits now shows its description instead, like any other picture that is too large, and the space kept for a GIF matches its real proportions.
 - **Undo still works after you switch tabs.** Going to another document and back, opening the source view, or changing the smart typography setting used to empty the undo history, so Ctrl+Z did nothing. It now takes back what you typed before that, and a comment on text you deleted comes back with the text.
 - **Undo no longer brings back parts of the old text after a document's whole content was replaced.** After you edited the source, restored a version, or reloaded the file, Undo could put a paragraph you had deleted before that beside the new text. Undo now starts fresh there.
+- **Ctrl+Shift+Z no longer undoes when there is nothing left to redo.** With Caps Lock on, it took back what you had just typed.
+- **Backspace, Delete, and Enter pressed right after Home or a click act where the cursor is.** They could act where it had been, and Backspace at the start of a heading put the fold arrow into its text.
+- **Undo opens a folded section when it puts the cursor there**, also when the cursor was in another folded section before.
+- **The Undo offered after you put back your AI's edit no longer undoes something else** when that paragraph has been deleted in another window since.
 - **A letter typed right before a form field or a highlight in a `.pmd` no longer turns it into plain text when you save.** The same goes for a digit or a colon, and for a kept copy of unsaved edits.
 - **The End key goes past a form field or a highlight at the end of a line** in a `.pmd`. It stopped before the field, or inside the highlight, and selecting a line from the keyboard left the field out.
 - **One restore from Version history counts once in the activity list**, not twice.

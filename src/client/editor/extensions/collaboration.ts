@@ -14,6 +14,16 @@ export function editorCollaboration(ydoc: Y.Doc) {
   const fragment = ydoc.getXmlFragment("default");
   const undoManager = undoHistoryOf(ydoc);
   return Collaboration.extend({
+    /**
+     * Tiptap's own three, but always handled. With nothing to redo its redo answers
+     * false, and the keymap then tries the key without Shift, which is undo: with
+     * Caps Lock on, Ctrl+Shift+Z arrives as a small z and took back the typing.
+     */
+    addKeyboardShortcuts() {
+      const undo = () => this.editor.commands.undo() || true;
+      const redo = () => this.editor.commands.redo() || true;
+      return { "Mod-z": undo, "Mod-y": redo, "Shift-Mod-z": redo };
+    },
     addProseMirrorPlugins() {
       const plugins: Plugin[] = this.parent?.() ?? [];
       for (const plugin of plugins) {

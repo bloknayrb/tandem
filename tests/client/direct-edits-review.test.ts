@@ -25,6 +25,7 @@ import {
   directEditMarksKey,
 } from "../../src/client/editor/extensions/direct-edit-marks";
 import { FrontmatterGuardExtension } from "../../src/client/editor/extensions/frontmatter-guard";
+import { undoHistoryOf } from "../../src/client/editor/text-undo-manager";
 import { relRangeToPmPositions } from "../../src/client/positions";
 import { loadMarkdown, saveMarkdown } from "../../src/server/file-io/markdown.js";
 import { extractText, registerDocumentTools } from "../../src/server/mcp/document.js";
@@ -105,6 +106,14 @@ async function edit({ doc }: Rig, target: string, newText: string) {
   const from = extractText(doc).indexOf(target);
   expect(from, target).toBeGreaterThanOrEqual(0);
   await call("tandem_edit", { from, to: from + target.length, newText });
+}
+
+/** Another window deletes block `index`. */
+function deleteBlockElsewhere({ doc }: Rig, index: number) {
+  const other = new Y.Doc();
+  Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+  withBrowser(other, () => other.getXmlFragment("default").delete(index, 1));
+  Y.applyUpdate(doc, Y.encodeStateAsUpdate(other));
 }
 
 const editList = ({ doc }: Rig, item: string, rest: Record<string, unknown>) =>
@@ -564,6 +573,23 @@ describe("keeping", () => {
   });
 });
 
+it("hands an undone put-back to no other step when its paragraph is gone", async () => {
+  const rig = open("one two\n\nthree");
+  await edit(rig, "two", "2");
+  rig.review.putBack(ids(rig));
+  // Deleted and undone, so the paragraph is a copy, which Yjs still counts as changed.
+  const { doc } = rig.editor.state;
+  rig.editor.commands.deleteRange({ from: 0, to: doc.child(0).nodeSize });
+  rig.editor.commands.undo();
+  expect(extractText(rig.doc)).toBe("one two\nthree");
+  deleteBlockElsewhere(rig, 0);
+  const { redoStack } = undoHistoryOf(rig.doc);
+  const held = () => redoStack.map((step) => [...step.meta.keys()].length);
+  const before = held();
+  rig.editor.commands.undo();
+  expect(held()).toEqual(before);
+});
+
 describe("the Undo offered after putting back", () => {
   it("undoes it, once", async () => {
     const rig = open("one two");
@@ -582,6 +608,22 @@ describe("the Undo offered after putting back", () => {
     type(rig, "one", "A");
     expect(outcome?.undo()).toBe(false);
     expect(extractText(rig.doc)).toBe("oneA two");
+  });
+
+  it("undoes nothing else once another window deleted the paragraph", async () => {
+    const rig = open("one two\n\nthree four five");
+    type(rig, "three", "!");
+    await edit(rig, "two", "2");
+    await edit(rig, "four", "4");
+    await edit(rig, "five", "5");
+    const outcome = rig.review.putBack([ids(rig)[0]]);
+    rig.review.step(1);
+    const shown = rig.review.current;
+    expect(shown).toBe(rig.review.items[1]);
+    deleteBlockElsewhere(rig, 0);
+    expect(outcome?.undo()).toBe(false);
+    expect(extractText(rig.doc)).toBe("three! 4 5");
+    expect(rig.review.current?.record.id).toBe(shown?.record.id);
   });
 });
 

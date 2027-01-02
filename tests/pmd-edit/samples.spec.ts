@@ -268,7 +268,7 @@ if (LEG === "msedge") {
       await page.locator(DRAWN_P).first().click();
       await page.keyboard.press("End");
       await page.keyboard.type(" zqx");
-      await page.keyboard.press("End");
+      // Right there, in the middle of the paragraph: the undo joins its two halves again.
       await page.keyboard.press("Enter");
       await page.keyboard.type("nqv");
       const made = await holding("nqv");

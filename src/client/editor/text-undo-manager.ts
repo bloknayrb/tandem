@@ -65,6 +65,11 @@ export class TextUndoManager extends Y.UndoManager {
     return popStep(this, "undo", this.shown?.binding);
   }
 
+  /** Undoes `step` if it is the newest one, and never an earlier one in its place. */
+  undoOnly(step: StackItem): StackItem | null {
+    return popStep(this, "undo", this.shown?.binding, step);
+  }
+
   override redo(): StackItem | null {
     return popStep(this, "redo", this.shown?.binding);
   }
@@ -126,6 +131,13 @@ type ShownEditor = {
   lastSelection: () => RelativeSelection | null;
 };
 type StackItem = Y.UndoManager["undoStack"][number];
+/** What a `stack-item-popped` listener gets. */
+export type PoppedStep = {
+  stackItem: StackItem;
+  type: "undo" | "redo";
+  /** The step this one made for the way back. None when nothing visible changed. */
+  opposite?: StackItem | null; // Optional only because Yjs types its event without it.
+};
 type Struct = Y.Item | Y.GC;
 type Place = { left: Y.Item | null; right: Y.Item | null };
 type RelativeSelection = ReturnType<typeof getRelativeSelection>;
@@ -382,11 +394,12 @@ function aimCursor(
   return now;
 }
 
-/** Undo or redo the newest step in `stack` that still changes anything. */
+/** Undo or redo the newest step that still changes anything, or `only` that one. */
 function popStep(
   um: Y.UndoManager,
   type: "undo" | "redo",
   binding: ProsemirrorBinding | undefined,
+  only?: StackItem,
 ): StackItem | null {
   const [from, to] =
     type === "undo" ? (["undoStack", "redoStack"] as const) : (["redoStack", "undoStack"] as const);
@@ -400,6 +413,7 @@ function popStep(
     um.doc.transact((tr) => {
       ({ changedParentTypes } = tr);
       while (um[from].length > 0 && um.currStackItem === null) {
+        if (only && um[from].at(-1) !== only) break;
         const step = um[from].pop() as StackItem;
         if (applyStep(tr, um, step)) um.currStackItem = step;
       }
@@ -411,9 +425,11 @@ function popStep(
     const step = um.currStackItem;
     if (step === null) return null;
     // None is added when nothing visible changed: the newest is an earlier step's.
-    const opposite = um[to].at(-1);
-    if (opposite !== newest) opposite?.meta.set(CURSOR, selection);
-    um.emit("stack-item-popped", [{ stackItem: step, type, changedParentTypes, origin: um }, um]);
+    const top = um[to].at(-1) ?? null;
+    const opposite = top === newest ? null : top;
+    opposite?.meta.set(CURSOR, selection);
+    const event = { stackItem: step, type, changedParentTypes, origin: um, opposite };
+    um.emit("stack-item-popped", [event satisfies PoppedStep, um]);
     return step;
   } finally {
     // Left set by a listener that throws, no later undo would run.

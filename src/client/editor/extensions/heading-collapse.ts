@@ -396,7 +396,7 @@ function foldsOver(
  * `collapsed` without the sections that hide the cursor since this undo or redo,
  * or the user would type where they can't see: it moved the cursor into them, or
  * took away the heading that kept the cursor's paragraph out of them. A cursor
- * that was hidden before opens nothing.
+ * that stays in the sections that hid it before opens nothing.
  */
 function openAfterUndo(
   tr: Transaction,
@@ -407,11 +407,18 @@ function openAfterUndo(
 ): Set<string> {
   const sync = tr.getMeta(ySyncPluginKey) as { isUndoRedoOperation?: boolean } | undefined;
   if (!sync?.isUndoRedoOperation || collapsed.size === 0) return collapsed;
-  if (foldsOver(old.doc, prev.headings, prev.collapsed, old.selection.head).length > 0) {
-    return collapsed;
-  }
+  const before = foldsOver(old.doc, prev.headings, prev.collapsed, old.selection.head);
+  // By its text, since the undo may have moved the section. One whose own text the undo
+  // changed has no match by that, and is the one that had its place.
+  const sameCount = prev.headings.length === headings.length;
+  const wasOver = (h: HeadingEntry) => {
+    const same = prev.headings.find(({ hash }) => hash === h.hash);
+    const then = same ?? (sameCount ? prev.headings[headings.indexOf(h)] : undefined);
+    return then !== undefined && before.includes(then);
+  };
   const over = foldsOver(tr.doc, headings, collapsed, tr.selection.head);
-  if (over.length === 0) return collapsed;
+  // All of them for one new one: inside a section that stays shut it would show nothing.
+  if (over.every(wasOver)) return collapsed;
   const next = new Set(collapsed);
   for (const { hash } of over) next.delete(hash);
   saveCollapsed(prev.filePath, next);

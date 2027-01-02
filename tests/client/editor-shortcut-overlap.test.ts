@@ -12,7 +12,6 @@
  * raw-join guard) is not seen, nor is a chord the user remapped.
  */
 import { type AnyExtension, Editor, getExtensionField } from "@tiptap/core";
-import Collaboration from "@tiptap/extension-collaboration";
 import { afterEach, describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import {
@@ -22,6 +21,7 @@ import {
 } from "../../src/client/actions/keybindings";
 import { claimedByFixedShortcut } from "../../src/client/actions/shortcut-conflicts";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
+import { editorCollaboration } from "../../src/client/editor/extensions/collaboration";
 import { FindReplaceExtension } from "../../src/client/editor/extensions/find-replace";
 import { MathInputExtension } from "../../src/client/editor/extensions/math-input";
 import { PlaintextBreaksExtension } from "../../src/client/editor/extensions/plaintext-breaks";
@@ -92,7 +92,7 @@ function editorBindings(extra: AnyExtension[] = []): [string, string][] {
     element: document.createElement("div"),
     extensions: [
       ...buildSchemaExtensions(),
-      Collaboration.configure({ document: new Y.Doc() }),
+      editorCollaboration(new Y.Doc()),
       FindReplaceExtension,
       MathInputExtension.configure({ getFormat: () => "md" }),
       PlaintextBreaksExtension.configure({ getFormat: () => "md" }),
@@ -173,6 +173,7 @@ describe("editor and app shortcuts (#2802)", () => {
       .sort();
     expect(declaring).toEqual([
       "editor-extensions.ts",
+      "extensions/collaboration.ts",
       "extensions/find-replace.ts",
       "extensions/list-item-checkbox.ts",
       "extensions/math-input.ts",
