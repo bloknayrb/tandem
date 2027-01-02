@@ -195,7 +195,7 @@ class Search {
 
   /** Folder by folder, the nearest to the top first. */
   async #list(): Promise<void> {
-    const { root, topOnly } = this.#folder;
+    const { root } = this.#folder;
     const top = await statOf(root);
     if (!top) return;
     const seen: Set<string> = new Set();
@@ -205,18 +205,7 @@ class Search {
       const below: string[] = [];
       for (const dir of level) {
         if (this.signal.aborted) return;
-        // Asked again just before listing it: a link put there meanwhile would be followed.
-        const s = await statOf(dir);
-        if (!s?.isDirectory() || deviceOf(s) !== deviceOf(top)) {
-          this.#unread = true;
-          continue;
-        }
-        const id = `${s.dev}:${s.ino}`;
-        if (s.ino !== 0n && seen.has(id)) continue;
-        seen.add(id);
-        const listed = await readdir(dir, { withFileTypes: true }).catch(() => null);
-        if (!listed) this.#unread = true;
-        for (const entry of listed ?? []) {
+        for (const entry of await this.#entriesOf(dir, top, seen)) {
           if (++entries > this.limits.entries) {
             this.cut = true;
             return;
@@ -225,8 +214,7 @@ class Search {
           const at = path.join(dir, entry.name);
           const kind = await kindOf(entry, at);
           if (kind === "file") this.#look(at);
-          if (kind !== "folder" || topOnly || entry.name === "node_modules") continue;
-          if (!this.#only || fold(entry.name) === this.#only[depth]) below.push(at);
+          if (kind === "folder" && this.#goesInto(entry.name, depth)) below.push(at);
         }
       }
       if (below.length > 0 && depth + 1 >= this.limits.depth) {
@@ -235,6 +223,27 @@ class Search {
       }
       level = below;
     }
+  }
+
+  /** What a folder holds: nothing when it was listed already, or can't be. */
+  async #entriesOf(dir: string, top: BigIntStats, seen: Set<string>): Promise<Dirent[]> {
+    // Asked again just before listing it: a link put there meanwhile would be followed.
+    const s = await statOf(dir);
+    if (!s?.isDirectory() || deviceOf(s) !== deviceOf(top)) {
+      this.#unread = true;
+      return [];
+    }
+    const id = `${s.dev}:${s.ino}`;
+    if (s.ino !== 0n && seen.has(id)) return [];
+    seen.add(id);
+    const listed = await readdir(dir, { withFileTypes: true }).catch(() => null);
+    if (!listed) this.#unread = true;
+    return listed ?? [];
+  }
+
+  #goesInto(name: string, depth: number): boolean {
+    if (this.#folder.topOnly || name === "node_modules") return false;
+    return !this.#only || fold(name) === this.#only[depth];
   }
 
   #look(filePath: string): void {
