@@ -605,6 +605,25 @@ describe("PMD save, third review round", () => {
     expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\nfoo\\\nbar");
   });
 
+  it("saves a break that took the place of a line end, as Shift+Enter there leaves it", () => {
+    for (const [one, two] of [
+      ["One", "two."],
+      [":field{name=a type=text}", ":field{name=b type=text}"],
+    ]) {
+      const text = file(`${one}\n${two}\n\nAfter.`);
+      const tree = editorTree(text);
+      const paragraph = tree.children[0] as Paragraph;
+      paragraph.children = paragraph.children.flatMap((node): PhrasingContent[] => {
+        if (node.type !== "text" || !node.value.includes("\n")) return [node];
+        const [before, after] = node.value.split("\n");
+        const words = (value: string): PhrasingContent[] =>
+          value ? [{ type: "text", value }] : [];
+        return [...words(before), { type: "break" }, ...words(after)];
+      });
+      expect(bodyOf(savePmd(text, tree).text)).toBe(`${one}\\\n${two}\n\nAfter.`);
+    }
+  });
+
   it("saves text typed after a heading's attribute block, reshaped", () => {
     const text = file("# Title {#intro}");
     const tree = editorTree(text);

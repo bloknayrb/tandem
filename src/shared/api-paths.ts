@@ -75,6 +75,8 @@ export const API_PMD_COPY = "/api/pmd/copy";
 export const API_PMD_COPY_SAVE = "/api/pmd/copy/save";
 export const API_PMD_COPY_TEXT = "/api/pmd/copy/text";
 export const API_PMD_COPY_OPEN = "/api/pmd/copy/open";
+/** The notes a `[[link]]` could mean (`routes/find-note.ts`). Tandem's own window only. */
+export const API_DOCUMENT_FIND_NOTE = "/api/document/find-note";
 export const API_DOCUMENT_RELOAD = "/api/document/reload";
 // What a window still held when the server restarted (#2837): its Y.Doc state, as bytes.
 export const API_WINDOW_COPY = "/api/document/window-copy";

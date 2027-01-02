@@ -303,7 +303,7 @@ formatting-bar-wrap
 harness-acknowledge
 harness-banner-dismiss
 harness-banner-install
-harness-banner-version
+harness-banner-update
 harness-version
 heading-chevron
 help-modal
@@ -477,6 +477,10 @@ new-tab-no-match
 new-tab-recent-{*}
 new-tab-reopen-closed
 new-tab-search
+note-choice-close
+note-choice-item
+note-choice-modal
+note-choice-why
 notifications-allow-button
 notifications-content-select
 notifications-enable-toggle
@@ -792,7 +796,9 @@ unsaved-dot
 unsaved-indicator-{*}
 update-lock
 updater-banner
+updater-banner-command
 updater-banner-dismiss
+updater-banner-download
 updater-banner-install
 updater-banner-live
 updater-banner-visible
@@ -813,6 +819,7 @@ version-history-row
 version-history-row-error
 wake-stall-banner
 wake-stall-live
+wikilink
 {*}-cancel
 {*}-input
 {*}-submit

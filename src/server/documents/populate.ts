@@ -66,14 +66,13 @@ async function prepareContent(format: string, source: string | Buffer): Promise<
 /**
  * Sync apply step — must run INSIDE the caller's origin-tagged transact.
  *
- * Delegates doc mutation to `adapter.apply`. Parse-time and apply-time
- * `LoadIssue`s surface as deduped user-facing notifications.
+ * Delegates doc mutation to `adapter.apply`. Parse-time `LoadIssue`s
+ * surface as deduped user-facing notifications.
  */
 function applyPreparedContent(doc: Y.Doc, prepared: Prepared, ctx: PopulateContext): void {
   const adapter = getAdapter(prepared.format);
-  const applyIssues = adapter.apply(doc, prepared, { fileName: ctx.displayName });
+  adapter.apply(doc, prepared);
   for (const issue of prepared.issues) notifyIssue(issue, ctx);
-  for (const issue of applyIssues) notifyIssue(issue, ctx);
   if (prepared.format === "pmd" && hiddenTextIsNews(doc, prepared.hidden)) {
     toldInWindow(doc, ctx.dedupSource);
   }

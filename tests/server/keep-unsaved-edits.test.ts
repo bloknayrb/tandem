@@ -119,7 +119,7 @@ async function openWithUnsavedEdits(name: string, body: string, edited: string) 
   const doc = getOrCreateDocument(opened.documentId);
   const adapter = getAdapter("md");
   const prepared = await adapter.parse(edited);
-  withMcp(doc, () => adapter.apply(doc, prepared, { fileName: name }));
+  withMcp(doc, () => adapter.apply(doc, prepared));
   markDirty(opened.documentId);
   return { filePath, id: opened.documentId, doc };
 }
@@ -278,7 +278,7 @@ describe("tandem_restoreBackup keeps unsaved edits", () => {
     const doc = getOrCreateDocument(opened.documentId);
     const adapter = getAdapter("md");
     const prepared = await adapter.parse("unsaved edits\n");
-    withMcp(doc, () => adapter.apply(doc, prepared, { fileName: "restore.md" }));
+    withMcp(doc, () => adapter.apply(doc, prepared));
     markDirty(opened.documentId);
 
     const result = await restoreDocumentFromBackup(opened.documentId, good.name, {
@@ -360,7 +360,7 @@ describe("tandem_restoreBackup keeps unsaved edits", () => {
     const doc = getOrCreateDocument(opened.documentId);
     const adapter = getAdapter("md");
     const prepared = await adapter.parse("unsaved edits\n");
-    withMcp(doc, () => adapter.apply(doc, prepared, { fileName: "refuse.md" }));
+    withMcp(doc, () => adapter.apply(doc, prepared));
     markDirty(opened.documentId);
     // Keep the named snapshot readable, but make new backups fail: replace the
     // per-path subdir's parent with read-only permissions is platform-split, so
@@ -620,7 +620,7 @@ describe("second cloud review (d2de584)", () => {
         typed = true;
         const adapter = getAdapter("md");
         const prepared = await adapter.parse("first edits plus more typed in the gap\n");
-        withMcp(doc, () => adapter.apply(doc, prepared, { fileName: "late.md" }));
+        withMcp(doc, () => adapter.apply(doc, prepared));
       }
       return r;
     });

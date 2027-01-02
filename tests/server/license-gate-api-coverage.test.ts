@@ -76,6 +76,11 @@ const ROUTE_GATES: RouteGate[] = [
     why: "writes a separate export file, not document content",
   },
   {
+    constant: "API_DOCUMENT_FIND_NOTE",
+    gate: "open",
+    why: "looks up the notes a `[[link]]` names for Tandem's own window; opens and writes nothing",
+  },
+  {
     constant: "API_PMD_SOURCE_CHECK",
     gate: "open",
     why: "says what would stop a `.pmd`'s pages from being laid out; changes nothing",

@@ -275,11 +275,13 @@ describe("the held reveal", () => {
     expect(removed).toEqual(expect.arrayContaining(["mouseup", "dragend", "blur"]));
   });
 
-  it("keeps a composition held through a mouseup, and lets blur end it", () => {
+  it("keeps a composition held through a mouseup, and lets blur end it", async () => {
     const editor = makeEditor([para(txt("ab "), raw(":mark[hi]"))]);
     editor.view.dispatch(editor.state.tr.setMeta(pmdViewKey, { ime: true }));
     editor.view.dom.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
     window.dispatchEvent(new MouseEvent("mouseup"));
+    // The press itself lets go after its click.
+    await new Promise((r) => setTimeout(r, 0));
     expect(pmdViewKey.getState(editor.state)?.held).toBe(true);
     editor.view.dom.dispatchEvent(new FocusEvent("blur"));
     expect(pmdViewKey.getState(editor.state)?.held).toBe(false);

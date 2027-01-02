@@ -433,6 +433,10 @@ const FAN_IN = [
   "server/mcp/routes/document-raw.ts -> server/documents/registry.ts (value) x1",
   "server/mcp/routes/document-reload.ts -> server/documents/registry.ts (value) x1",
   "server/mcp/routes/external-conflict.ts -> server/documents/registry.ts (value) x1",
+  // A `[[link]]` is looked up for an open document named by id, and never for
+  // one in Tandem's own folders, whose neighbors aren't the user's notes.
+  "server/mcp/routes/find-note.ts -> server/documents/editable-tier.ts (value) x1",
+  "server/mcp/routes/find-note.ts -> server/documents/registry.ts (value) x1",
   "server/mcp/routes/make-editable.ts -> server/documents/make-editable.ts (value) x1",
   "server/mcp/routes/read-only-file.ts -> server/documents/read-only-file.ts (value) x1",
   "server/mcp/routes/read-only-file.ts -> server/documents/registry.ts (value) x1",

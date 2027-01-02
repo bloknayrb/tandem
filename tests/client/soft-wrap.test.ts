@@ -3,7 +3,16 @@
 import { Editor, type JSONContent } from "@tiptap/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
-import { keepLineEnd, SoftWrapExtension } from "../../src/client/editor/extensions/soft-wrap";
+import { softBreakOffsets } from "../../src/client/editor/extensions/soft-offsets";
+import {
+  keepLineEnd,
+  overLineEnd,
+  SoftWrapExtension,
+} from "../../src/client/editor/extensions/soft-wrap";
+import {
+  SlashCommandExtension,
+  slashCommandPluginKey,
+} from "../../src/client/editor/slash-menu/extension";
 
 const para = (text: string, attrs = {}): JSONContent => ({
   type: "paragraph",
@@ -22,6 +31,8 @@ function open(content: JSONContent[]): Editor {
     content: { type: "doc", content },
     extensions: [
       ...buildSchemaExtensions(),
+      // In the editor's order: it is asked about a key after the one below it.
+      SlashCommandExtension.configure({ getFormat: () => format }),
       SoftWrapExtension.configure({ getFormat: () => format }),
     ],
   });
@@ -80,6 +91,80 @@ describe("soft line ends in Markdown", () => {
     // The user's own replacement of a selected line end stands.
     e.commands.setTextSelection({ from: 3, to: 4 });
     expect(type(3, 4, " ")).toBeUndefined();
+  });
+
+  describe("Shift+Enter beside a line end", () => {
+    const press = (e: Editor, mods: KeyboardEventInit = { shiftKey: true }) => {
+      const event = new KeyboardEvent("keydown", { key: "Enter", ...mods });
+      expect(e.view.someProp("handleKeyDown", (handle) => handle(e.view, event))).toBe(true);
+    };
+    /** The first block's text, with `/` for a break and `|` at the caret. */
+    const shown = (e: Editor) => {
+      const { doc, selection } = e.state;
+      const end = doc.firstChild?.nodeSize ?? 0;
+      const part = (from: number, to: number) => doc.textBetween(from, to, "", "/");
+      return `${part(1, selection.from)}|${part(selection.from, end - 1)}`;
+    };
+
+    it.each([
+      ["before it", 4, 4, "One/|two."],
+      ["after it", 5, 5, "One/|two."],
+      ["over the word before it", 1, 4, "/|two."],
+      ["over the word after it", 5, 9, "One/|"],
+      ["elsewhere", 2, 2, "O/|ne\ntwo."],
+    ])("puts the break in its place: %s", (_, from, to, expected) => {
+      for (const [as, key] of [
+        ["md", { shiftKey: true }],
+        ["pmd", { ctrlKey: true }],
+      ] as const) {
+        const e = open([para("One\ntwo.")]);
+        format = as;
+        e.commands.setTextSelection({ from, to });
+        press(e, key);
+        expect(shown(e), as).toBe(expected);
+        e.destroy();
+      }
+    });
+
+    it("a second press adds a line", () => {
+      const e = open([para("One\ntwo.")]);
+      e.commands.setTextSelection(4);
+      press(e);
+      press(e);
+      expect(shown(e)).toBe("One//|two.");
+    });
+
+    it("leaves the keys to an open slash menu", () => {
+      const e = open([para("One\ntwo.")]);
+      e.commands.insertContentAt(4, " /");
+      e.commands.setTextSelection(6);
+      e.view.dispatch(e.state.tr.insertText("quote"));
+      expect(slashCommandPluginKey.getState(e.state)?.active).toBeTruthy();
+      press(e);
+      expect(shown(e)).not.toContain("/");
+      expect(e.state.doc.firstChild?.textContent).toContain("\n");
+    });
+
+    it("leaves a line of a .pmd heading alone, which shows as one", () => {
+      const heading = { type: "heading", content: [{ type: "text", text: "One\ntwo" }] };
+      const e = open([heading]);
+      format = "pmd";
+      e.commands.setTextSelection(4);
+      press(e);
+      expect(shown(e)).toBe("One/|\ntwo");
+    });
+
+    it("leaves a line end alone that shows as one", () => {
+      const e = open([para("One\ntwo."), para("<i>\n</i>", { markdownHtml: true })]);
+      const box = document.createElement("div");
+      box.className = "show-soft-breaks";
+      e.commands.setTextSelection(14);
+      expect(overLineEnd(e.state, softBreakOffsets)).toBeNull();
+      box.append(e.view.dom);
+      e.commands.setTextSelection(4);
+      press(e);
+      expect(shown(e)).toBe("One/|\ntwo.");
+    });
   });
 
   it("draws nothing in any other format, and follows a Save As that changes it", () => {

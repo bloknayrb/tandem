@@ -119,13 +119,22 @@ A Markdown file can start with *front matter*: lines between two `---` that hold
 
 Only the lines you change are changed: comments, quotes and the order of the rest stay as they were. **Edit as text** (**Show as text** in a read-only file) shows the source between its `---` lines, and **Show as a list** goes back. To change what kind of value a property holds, or to edit a value that itself holds properties, a time with a time zone, or an unquoted `yes` or `no`, use the text.
 
-The source is shown on its own when the list can't show it: TOML front matter (`+++`), YAML that isn't valid, YAML with anchors, aliases or tags of its own, or more than the list has room for. Tandem edits the properties of the open file. It does not read an Obsidian vault, so it doesn't suggest tags or property names from other notes.
+The source is shown on its own when the list can't show it: TOML front matter (`+++`), YAML that isn't valid, YAML with anchors, aliases or tags of its own, or more than the list has room for. Tandem edits the properties of the open file. It doesn't read your other notes, so it doesn't suggest tags or property names from other notes.
 
 ### Links
 
 Select some text and click **Link** on the selection popup or the formatting bar to open a small link editor: type or paste the address in the `https://` field and click **Apply** (or press `Enter`), or **Cancel** to back out. With the caret in an existing link, the same button opens the editor on that link; clear the field and apply to remove the link. In the desktop app, right-clicking a link also offers **Edit Link…** and **Remove Link**.
 
-Clicking a link to a web page opens it in your default browser. A relative link to another Markdown, plain-text or HTML file opens that file in a new Tandem tab, resolved from the current document's folder. A link that climbs above the top of the drive is refused, and so is a relative link in a document that hasn't been saved to disk yet.
+Clicking a link to a web page opens it in your default browser. A relative link to another Markdown, plain-text or HTML file opens that file in a new Tandem tab, resolved from the current document's folder. A link that climbs above the top of the drive is refused, and so is a relative link in a document that hasn't been saved to disk yet. With the caret in a link, `Alt+Enter` follows it.
+
+#### Links to notes by name
+
+In a Markdown file, `[[Note]]` is a link to the note called `Note.md`, as in Obsidian. `[[Note|other words]]` shows the other words, and `[[Folder/Note]]` says which folder. Click one to open the note in a tab. Move the caret into it with the arrow keys to edit its source; then `Ctrl+click` or `Alt+Enter` follows it.
+
+- Tandem looks in the folder that holds an `.obsidian` folder, if this document is somewhere inside one, and otherwise in the document's own folder and the folders inside it. It reads only the names of files, not what is in them, and only when you follow a link. It doesn't look in hidden folders, or through shortcuts and links to other folders.
+- If several notes have that name, Tandem asks which one, unless one is exactly where the link says, counted from the top of the folder: with a `Note.md` at the top, `[[Note]]` means that one, as in Obsidian. If none does, it says where it looked.
+- In your home folder, or at the top of a drive, it looks only at the files directly there. A drive with an `.obsidian` folder at its top is searched.
+- `[[Note#Heading]]` opens the note at its top. `[[#Heading]]` and `![[embeds]]` are shown as text, and so are links in a note's properties.
 
 ### Copy and Paste
 
@@ -234,7 +243,7 @@ A few messages appear as a banner across the top of the window rather than as a 
 - **A file changed on disk** — offers **Keep my edits** or **Reload from file**. See [When a file changes on disk](#when-a-file-changes-on-disk).
 - **Your trial** — during the 14-day free trial of the AI features, how many days are left, with a link to buy a license. **Remind me in 3 days** (**tomorrow** near the end) puts it away for now, and **Don't show this again** turns it off for good in that browser or desktop app. The days left stay in **Settings → License**.
 - **Your comments in a `.pmd`** — asks once per file whether to put them in it. See [Portable Markdown](#portable-markdown).
-- **Update available** (desktop app) — "Tandem v… is available." with **Restart to install**. The app checks when it starts and every eight hours after that; the tray's **Check for Updates** checks on demand. Dismiss the banner with its × (opening Settings also clears it) to install later.
+- **Update available** (desktop app) — "Tandem v… is available." with **Restart to install**. The app checks when it starts and every eight hours after that; the tray's **Check for Updates** checks on demand. Dismiss the banner with its × (opening Settings also clears it) to install later. On Linux, if a package manager looks after Tandem, the banner gives the command to run instead. Once the package manager has updated it, the banner says so and offers **Restart now**.
 - **Update didn't finish** (desktop app) — "Tandem may not have finished updating — it restarted on the previous version." with **Check for updates**, which looks for the update again.
 
 ### System Tray (desktop app)
@@ -913,6 +922,7 @@ Press `?` to open the in-app shortcuts reference at any time. It shows your curr
 | `Ctrl+E` | Inline code |
 | `Ctrl+Alt+C` | Code block |
 | `Ctrl+K` | Add a link |
+| `Alt+Enter` | Follow the link at the caret |
 | `Ctrl+Shift+B` | Blockquote |
 | `Ctrl+Z` | Undo |
 | `Ctrl+Y` or `Ctrl+Shift+Z` | Redo |

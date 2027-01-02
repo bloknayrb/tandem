@@ -9,16 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Click a `[[link]]` in a Markdown file to open the note it names**, as in Obsidian. `[[Note|other words]]` and `[[Folder/Note]]` work too. Tandem looks in your Obsidian folder when the document is inside one, and otherwise in the document's own folder and those below it. If two notes have the same name, it asks which. `Alt+Enter` follows the link at the caret, ordinary links included.
 - **Edit the source of a Portable Markdown (`.pmd`) file.** `Ctrl+Shift+E` and the `</>` button now work in a `.pmd`, so you can add a box, a page break, or a form field by typing it. You see the file's text, not its styles or pictures. Your changes go into the document when you leave the source, and into the file when you save. If something you typed would leave the file with no pages, a line below the text says what it is and takes you there.
 - **Add boxes, page breaks, and form fields to a `.pmd`.** The new **+** button in the formatting bar puts in a page break, a box, a figure, a text field, a check box, or a choice, and highlights words on the page. All but the highlight are in the `/` menu too. Each field gets a name of its own, and so does a pasted copy, because a file with two fields of one name has no pages.
 - **Discard changes** in the source view drops what you typed there and shows the document's text again.
+- **On Linux, Tandem notices when a package manager updates it while it is open**, and offers the restart that finishes the update. Your open documents are saved first.
+- **On Linux, Tandem doesn't install over a package manager that looks after it.** The update bar and **Check for Updates** then give the command to run, and a link to the download.
 
 ### Fixed
 
+- **Arrow keys pressed right after a click near a formula or a link count.** Tandem could draw the text again a moment after the click and put the cursor back where it was.
+- **Tandem measures animated pictures in a `.pmd` the way they are drawn.** Some GIFs and animated PNGs are larger, or need more memory, than their first lines say, and could slow or freeze the window when the file was opened. One past the limits now shows its description instead, like any other picture that is too large, and the space kept for a GIF matches its real proportions.
 - **Undo no longer brings back parts of the old text after a document's whole content was replaced.** After you edited the source, restored a version, or reloaded the file, Undo could put a paragraph you had deleted before that beside the new text. Undo now starts fresh there.
 - **A letter typed right before a form field or a highlight in a `.pmd` no longer turns it into plain text when you save.** The same goes for a digit or a colon, and for a kept copy of unsaved edits.
 - **The End key goes past a form field or a highlight at the end of a line** in a `.pmd`. It stopped before the field, or inside the highlight, and selecting a line from the keyboard left the field out.
 - **One restore from Version history counts once in the activity list**, not twice.
+- **Saving no longer joins two lines when the second starts with an HTML tag, a footnote mark, or a picture.** A line such as `<kbd>Ctrl</kbd>` or `[^1]` inside a paragraph was put at the end of the line above it. The unsaved-edits copy of a `.pmd` file did the same to a line that starts with a form field.
+- **Saving no longer turns a line break into a backslash.** A break made with Shift+Enter came back as `\` in the text when it stood at the end of a paragraph, or before a tag, a footnote mark, or a picture. Pressed at the end of a wrapped line, it also split the paragraph in two, and a `.pmd` file refused to save. It now takes the place of that line end.
 
 ## [1.6.2] - 2027-01-02
 

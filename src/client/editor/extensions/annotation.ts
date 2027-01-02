@@ -259,12 +259,13 @@ function buildDecorations(
     // underline/highlight that identifies the annotation stays visible under
     // the tint. The CSS rule is `[data-annotation-id].tandem-annotation-active`,
     // so it only ever paints on a span that already carries an id.
-    if (activeId !== null && ann.id === activeId) {
+    const active = activeId !== null && ann.id === activeId;
+    if (active) {
       attrs.class = `${attrs.class} tandem-annotation-active`;
     }
 
     try {
-      decorations.push(Decoration.inline(from, to, attrs));
+      decorations.push(Decoration.inline(from, to, attrs, { active }));
     } catch (err) {
       if (!(err instanceof RangeError)) throw err;
       console.debug("[annotation] RangeError for %s (from=%d, to=%d), skipping", ann.id, from, to);

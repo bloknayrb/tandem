@@ -3,7 +3,12 @@
 //! dialog. Callers are `check_for_update`, `install_update` and
 //! `perform_install` in `lib.rs`, and `os_floor::refuse_if_below_macos_floor`.
 
+use tauri::utils::{config::BundleType, platform::bundle_type};
+
+use crate::available_update::package_manager::{by_hand, ByHand};
 use crate::{attach_main_window_or_warn, WithheldReason};
+
+const DOWNLOAD_PAGE: &str = "tandem.ink/download";
 
 /// Prompt the user to install an available update. Returns true if they accept.
 /// This is intentionally a sync `fn`, NOT `async fn` — `blocking_show()` blocks
@@ -26,6 +31,63 @@ pub(crate) fn show_update_available_dialog(app: &tauri::AppHandle, version: &str
         .buttons(MessageDialogButtons::OkCancel);
     builder = attach_main_window_or_warn(app, builder, "show_update_available_dialog");
     builder.blocking_show()
+}
+
+fn update_by_hand_text(version: &str, by_hand: &ByHand) -> String {
+    let how = match by_hand.command {
+        Some(command) => format!("Update it in your system's software updates, or in a terminal:\n\n{command}"),
+        None => "Your package manager looks after this copy. Update it there.".to_string(),
+    };
+    format!("Tandem v{version} is available.\n\n{how}\n\nYou can also download it from {DOWNLOAD_PAGE}.")
+}
+
+/// If a package manager looks after Tandem, say how to update, and return true: the
+/// app must not install then.
+pub(crate) fn show_update_by_hand_instead(app: &tauri::AppHandle, version: &str) -> bool {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+
+    let Some(by_hand) = by_hand(app) else {
+        return false;
+    };
+    let mut builder = app
+        .dialog()
+        .message(update_by_hand_text(version, &by_hand))
+        .title("Update Available")
+        .kind(MessageDialogKind::Info);
+    builder = attach_main_window_or_warn(app, builder, "show_update_by_hand_instead");
+    builder.show(|_| {});
+    true
+}
+
+/// A package manager has updated Tandem while it runs. True for "Restart Now".
+pub(crate) fn show_restart_to_finish_dialog(app: &tauri::AppHandle) -> bool {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+
+    let mut builder = app
+        .dialog()
+        .message("Tandem was updated. Restart it to finish.")
+        .title("Update Installed")
+        .kind(MessageDialogKind::Info)
+        .buttons(MessageDialogButtons::OkCancelCustom("Restart Now".into(), "Later".into()));
+    builder = attach_main_window_or_warn(app, builder, "show_restart_to_finish_dialog");
+    builder.blocking_show()
+}
+
+/// "Restart now" after Tandem was uninstalled while it runs.
+pub(crate) fn show_nothing_to_restart_into_dialog(app: &tauri::AppHandle) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+
+    let mut builder = app
+        .dialog()
+        .message(format!(
+            "Tandem's program is no longer on this computer, so it can't start again once it \
+             closes. This window still works: save what you need first. You can install Tandem \
+             again from {DOWNLOAD_PAGE}."
+        ))
+        .title("Tandem Can't Restart")
+        .kind(MessageDialogKind::Warning);
+    builder = attach_main_window_or_warn(app, builder, "show_nothing_to_restart_into_dialog");
+    builder.show(|_| {});
 }
 
 /// Inform the user they're on the latest version (manual check feedback).
@@ -95,10 +157,20 @@ pub(crate) fn show_update_error_dialog(app: &tauri::AppHandle, lead: &str, error
 const SERVER_STOPPED_HINT: &str =
     "Tandem's server is stopped. To start it again, choose Settings, then Server, then Restart server.";
 
+/// Fedora 45 refuses ours from `rpm`, which the updater runs, as it isn't signed;
+/// `dnf` takes it. The updater drops what `rpm` says, and its error is the same
+/// for a refusal, a canceled password, and a full disk. Hence "may".
+fn rpm_hint() -> String {
+    format!("Your system may refuse an update that has no signature. If so, download the .rpm from {DOWNLOAD_PAGE}, and install it with \"sudo dnf install ./\" and the file's name, or on openSUSE \"sudo zypper install ./\" and the name.")
+}
+
 /// What the dialog says when the install itself failed. `server_stopped` is false
 /// when the server still answered after the kill; the warnings then say so.
 pub(crate) fn install_failure_text(error: &str, server_stopped: bool, warnings: &[String]) -> String {
     let mut text = error.to_string();
+    if bundle_type() == Some(BundleType::Rpm) {
+        text.push_str(&format!("\n\n{}", rpm_hint()));
+    }
     if server_stopped {
         text.push_str(&format!("\n\n{SERVER_STOPPED_HINT}"));
     }
@@ -111,16 +183,16 @@ pub(crate) fn install_failure_text(error: &str, server_stopped: bool, warnings: 
 /// `drafts`: raw Markdown edits would hold the next attempt back as well, so say it now.
 fn update_postponed_text(drafts: bool) -> String {
     let mut text = String::from(
-        "This window lost contact with Tandem's server, and installing the update now could \
-         lose changes that aren't saved yet.\n\n\
-         Once the window is connected again, you can install the update. If it stays \
+        "This window lost contact with Tandem's server, and going on with the update now \
+         could lose changes that aren't saved yet.\n\n\
+         Once the window is connected again, try the update again. If it stays \
          disconnected, choose Settings, then Server, then Restart server.",
     );
     if drafts {
         text.push_str(
             "\n\nA document also has raw Markdown changes that aren't applied yet. When the window \
-             is connected again, save it or switch back to the formatted editor before you install \
-             the update.",
+             is connected again, save it or switch back to the formatted editor before you try \
+             again.",
         );
     }
     text
@@ -134,7 +206,7 @@ pub(crate) fn show_update_postponed_dialog(app: &tauri::AppHandle, drafts: bool)
     let mut builder = app
         .dialog()
         .message(update_postponed_text(drafts))
-        .title("Update Not Installed")
+        .title("Update Postponed")
         .kind(MessageDialogKind::Warning);
     builder = attach_main_window_or_warn(app, builder, "show_update_postponed_dialog");
     builder.show(|_| {});
@@ -147,12 +219,12 @@ pub(crate) fn show_update_waits_for_drafts_dialog(app: &tauri::AppHandle) {
     let mut builder = app
         .dialog()
         .message(
-            "A document has raw Markdown changes that aren't applied yet, and installing the \
-             update now would lose them.\n\n\
-             Go to its tab and save it, or switch back to the formatted editor. Then install the \
-             update.",
+            "A document has raw Markdown changes that aren't applied yet, and going on with \
+             the update now would lose them.\n\n\
+             Go to its tab and save it, or switch back to the formatted editor. Then try the \
+             update again.",
         )
-        .title("Update Not Installed")
+        .title("Update Postponed")
         .kind(MessageDialogKind::Warning);
     builder = attach_main_window_or_warn(app, builder, "show_update_waits_for_drafts_dialog");
     builder.show(|_| {});

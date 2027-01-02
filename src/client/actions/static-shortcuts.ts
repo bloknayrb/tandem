@@ -6,6 +6,7 @@
 export const STATIC_SHORTCUT_ROWS = [
   { keys: "Ctrl+B", description: "Bold" },
   { keys: "Ctrl+I", description: "Italic" },
+  { keys: "Alt+Enter", description: "Follow the link at the caret" },
   { keys: "Ctrl+Z", description: "Undo" },
   { keys: "Ctrl+Y", description: "Redo" },
   { keys: "? or Ctrl+/", description: "Show keyboard shortcuts" },

@@ -115,9 +115,8 @@ export async function parsePmd(content: string | Buffer, asBefore8 = false): Pro
 export const pmdAdapter: FormatAdapter = {
   parse: (content) => parsePmd(content),
   apply(doc, prepared) {
-    if (prepared.format !== "pmd") return [];
+    if (prepared.format !== "pmd") return;
     mdastToYDoc(doc, prepared.tree);
-    return [];
   },
   backupText(doc: Y.Doc) {
     return pmdBackupText(doc);

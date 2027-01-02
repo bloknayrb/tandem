@@ -65,6 +65,7 @@ import { resolveAppDataDir } from "../../src/server/platform.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import { withMcp } from "../../src/shared/origins.js";
 import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
+import { failNextRenameTo } from "../helpers/fail-rename.js";
 
 const pushNotificationMock = vi.mocked(pushNotification);
 
@@ -96,15 +97,15 @@ async function openWithUnsavedEdits(name: string, body: string, edited: string) 
   await fs.writeFile(filePath, body);
   const opened = await openFromDisk(filePath);
   const doc = getOrCreateDocument(opened.documentId);
-  await giveEdits(opened.documentId, edited, name);
+  await giveEdits(opened.documentId, edited);
   return { filePath, id: opened.documentId, doc };
 }
 
-async function giveEdits(id: string, edited: string, name = "doc.md") {
+async function giveEdits(id: string, edited: string) {
   const doc = getOrCreateDocument(id);
   const adapter = getAdapter("md");
   const prepared = await adapter.parse(edited);
-  withMcp(doc, () => adapter.apply(doc, prepared, { fileName: name }));
+  withMcp(doc, () => adapter.apply(doc, prepared));
   markDirty(id);
 }
 
@@ -623,9 +624,9 @@ describe("POST /api/backups/acknowledge", () => {
   it("answers 500 when the dismissal cannot be saved, so the banner can say so", async () => {
     const { filePath, id } = await openWithUnsavedEdits("ackfail.md", "disk\n", "edits\n");
     const kept = await claudeForceOpen(filePath);
-    const spy = vi
-      .spyOn(fs, "rename")
-      .mockRejectedValueOnce(Object.assign(new Error("locked"), { code: "EPERM" }));
+    const locked = Object.assign(new Error("locked"), { code: "EPERM" });
+    const unseen = path.join(docHash(filePath), "kept-unseen.json");
+    const spy = failNextRenameTo(unseen, () => Promise.reject(locked));
     try {
       const res = mockRes();
       await handleAcknowledgeKeptEdits(req({ body: { documentId: id, backups: [kept] } }), res);
