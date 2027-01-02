@@ -62,13 +62,14 @@ export function focusMenuEntryPoint(menu: HTMLElement | null | undefined): void 
  * attribute only exists on form controls — an APG menu item need not be a
  * `<button>`, and `aria-disabled` is the only way such an item can say
  * "unavailable". A disabled item that still takes focus is worse than one that
- * is skipped.
+ * is skipped, unless it says why it is disabled: one with `aria-describedby`
+ * keeps its place, or the reason could not be reached from the keyboard.
  */
 export function menuItems(menu: HTMLElement): HTMLElement[] {
   return Array.from(menu.querySelectorAll<HTMLElement>('[role^="menuitem"]')).filter(
     (el) =>
       !el.hasAttribute("disabled") &&
-      el.getAttribute("aria-disabled") !== "true" &&
+      (el.getAttribute("aria-disabled") !== "true" || el.hasAttribute("aria-describedby")) &&
       el.getAttribute("aria-hidden") !== "true",
   );
 }

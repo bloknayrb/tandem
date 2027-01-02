@@ -121,6 +121,33 @@ describe("startup notice replay on reconnect", () => {
     expect(api.activity.map((a) => a.count)).toEqual([2]);
   });
 
+  // A restore too, but its notice on the stream is quiet, so the window's own must pop.
+  it.each(["stream first", "answer first"])(
+    "counts a restore once, and says it (%s)",
+    async (order) => {
+      const { api } = await mount();
+      const restored: TandemNotification = {
+        ...STARTUP_NOTICE,
+        id: "restore-1",
+        type: "file-reloaded",
+        severity: "info",
+        message: "Restored a.md from backup.",
+        dedupKey: "restore-backup:doc-1",
+      };
+      const steps = [
+        () => deliver(restored),
+        () => api.push({ ...restored, message: "Restored." }),
+      ];
+      if (order === "answer first") steps.reverse();
+      for (const step of steps) step();
+      await tick();
+      expect(api.toasts.map((t) => [t.message, t.count])).toEqual([["Restored.", 1]]);
+      expect(api.activity.map((a) => a.count)).toEqual([1]);
+      api.push({ ...restored, id: "restore-2" });
+      expect(api.activity.map((a) => a.count)).toEqual([2]);
+    },
+  );
+
   it("still shows a client notice that reuses its own fixed id", async () => {
     const { api } = await mount();
     const busy = { ...STARTUP_NOTICE, id: "save-inflight", dedupKey: "save-inflight" };

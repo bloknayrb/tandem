@@ -774,14 +774,14 @@ describe("PMD save, fifth review round", () => {
   const para = (value: string) =>
     ({ type: "paragraph", children: [{ type: "text", value }] }) as RootContent;
 
-  it("keeps a directive that now touches a letter as text, and says so", () => {
+  it("keeps a directive that now touches a letter", () => {
     const text = file("Fill :field{name=x} here");
     const tree = editorTree(text);
     const p = tree.children[0] as { children: PhrasingContent[] };
     p.children[0] = { type: "text", value: "Fill" };
     const saved = savePmd(text, tree);
-    expect(bodyOf(saved.text)).toBe("Fill:field{name=x} here");
-    expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
+    expect(bodyOf(saved.text)).toBe("Fil&#x6C;:field{name=x} here");
+    expect(saved.notices).toEqual([]);
   });
 
   it("escapes a { typed right after an inline directive", () => {

@@ -37,9 +37,9 @@ interface Props {
   onClose: () => void;
   /**
    * A restore landed. `editsKept`: the document's unsaved edits were kept first.
-   * `note`: what the user still has to do.
+   * `note`: what the user still has to do. `noticeId`: the server's own notice of it.
    */
-  onRestored: (editsKept: boolean, note?: string) => void;
+  onRestored: (editsKept: boolean, note?: string, noticeId?: string) => void;
   /** Rows offer Compare: the document is one `canCompareWithBackups` admits. */
   canCompare?: boolean;
 }
@@ -226,7 +226,7 @@ async function doRestore(name: string, discardUnsavedEdits: boolean) {
   if (forDoc !== documentId) return;
   restoring = null;
   if (r.ok) {
-    onRestored(r.editsKept, r.note);
+    onRestored(r.editsKept, r.note, r.noticeId);
     onClose();
     return;
   }

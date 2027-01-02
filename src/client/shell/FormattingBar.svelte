@@ -11,6 +11,7 @@ import "../editor/toolbar/toolbar-chrome.css";
 import type { DisplayPrefsUpdate, EditorMeasure } from "../hooks/useTandemSettings";
 import DecorationsMenu from "./DecorationsMenu.svelte";
 import DisplayMenu from "./DisplayMenu.svelte";
+import InsertMenu from "./InsertMenu.svelte";
 import { keyColumn } from "./key-column.js";
 
 interface Props {
@@ -96,9 +97,12 @@ $effect(() => {
   });
   ed.on("selectionUpdate", handler);
   ed.on("transaction", handler);
+  // All that a change to read-only sends.
+  ed.on("update", handler);
   return () => {
     ed.off("selectionUpdate", handler);
     ed.off("transaction", handler);
+    ed.off("update", handler);
   };
 });
 
@@ -106,6 +110,13 @@ const canHighlight = $derived.by(() => {
   void _tick;
   if (!editor || editor.isDestroyed || !ydoc) return false;
   return !editor.state.selection.empty;
+});
+
+// The slash menu's format getter: App has no line to spare for a prop, and it is live, as the tick is.
+const insertInto = $derived.by(() => {
+  void _tick;
+  if (!editor || editor.isDestroyed || sourceViewActive || !editor.isEditable) return null;
+  return editor.storage.slashCommand?.getFormat() === "pmd" ? editor : null;
 });
 
 function handleHighlight(color: HighlightColor) {
@@ -155,7 +166,7 @@ function handleHighlight(color: HighlightColor) {
      buttons remain clickable on macOS where the surrounding titlebar
      drag-region might otherwise capture them. -->
 <div
-  use:keyColumn
+  use:keyColumn={insertInto !== null}
   class="tandem-fmtbar-wrap"
   data-testid="formatting-bar-wrap"
   style="position: fixed; top: var(--tandem-fmtbar-top, 52px); left: 0; right: 0; display: flex; justify-content: center; pointer-events: none;"
@@ -206,6 +217,13 @@ function handleHighlight(color: HighlightColor) {
       <div class="tandem-toolbar-sep"></div>
       <HighlightColorPicker disabled={!canHighlight} onHighlight={handleHighlight} />
     </div>
+    {#if insertInto}
+      <!-- Outside the clipped track, which would cut its menu off in a narrow window. -->
+      <div class="tandem-toolbar-sep"></div>
+      {#key insertInto}
+        <InsertMenu editor={insertInto} {ydoc} />
+      {/key}
+    {/if}
     {#if onUpdateDecorations}
       <div class="tandem-toolbar-sep"></div>
       <DecorationsMenu

@@ -272,13 +272,6 @@ function phrasing(
   const out = place === "para" ? trimAroundBreaks(flat) : flat;
   return out.map((n, k) => {
     if (n.type !== "html") return n;
-    // An inline directive only starts at a `:` that does not follow a letter,
-    // digit or colon (SPEC 3.3); one that now does is read, and so kept, as text.
-    const prev = out[k - 1];
-    if (n.value.startsWith(":") && prev?.type === "text" && /[A-Za-z0-9:]$/.test(prev.value)) {
-      report.droppedMarks = true;
-      return { type: "text", value: n.value };
-    }
     // A link by reference written `[name]` would take a link or a `[` run
     // straight after it as its name: `[name][]` reads the same and does not.
     const next = out[k + 1];

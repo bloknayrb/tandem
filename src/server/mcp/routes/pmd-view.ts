@@ -7,11 +7,13 @@ import {
   type PmdViewData,
 } from "../../../shared/pmd/view-data.js";
 import { isLoopback } from "../../auth/middleware.js";
+import { keptAnswers } from "../../documents/pmd-kept-answers.js";
 import { getOpenDocs } from "../../documents/registry.js";
 import { PmdWorkerRefusal, readPmdViewInWorker } from "../../file-io/md-parse.js";
 import type { PmdViewPayload } from "../../file-io/md-parse-worker.js";
 import { decodePmd } from "../../file-io/pmd-adapter.js";
 import { readWithin } from "../../file-io/regular-file.js";
+import { getDocument } from "../../yjs/provider.js";
 
 /**
  * GET /api/pmd/view?documentId= — what the editor draws from an open `.pmd`'s
@@ -174,7 +176,10 @@ export async function handleGetPmdView(req: Request, res: Response): Promise<voi
       return;
     }
     if (!loaded.data) throw new Error("parse failed for this version of the file");
-    res.json(loaded.data);
+    // Not created here: the tab may have closed during the read.
+    const doc = getDocument(entry.id);
+    const kept = doc ? keptAnswers(doc).map(([name]) => name) : [];
+    res.json(kept.length > 0 ? { ...loaded.data, kept } : loaded.data);
   } catch {
     unavailable(res);
   }

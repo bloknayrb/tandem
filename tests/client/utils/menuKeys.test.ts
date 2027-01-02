@@ -120,6 +120,18 @@ describe("handleMenuArrowKeys", () => {
   });
 });
 
+describe("a disabled item with a reason", () => {
+  it("keeps its place in the keyboard's order", () => {
+    const menu = buildMenu(`
+      <button role="menuitem" id="on">On</button>
+      <button role="menuitem" id="off" aria-disabled="true" aria-describedby="why">Off</button>
+      <span id="why">Select some text first</span>
+    `);
+    press(menu.querySelector<HTMLElement>("#on")!, "ArrowDown");
+    expect(focusedId()).toBe("off");
+  });
+});
+
 describe("focusMenuEntryPoint", () => {
   it("focuses the first item when nothing is checked", () => {
     focusMenuEntryPoint(standardMenu());
