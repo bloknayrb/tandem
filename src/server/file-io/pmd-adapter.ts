@@ -14,7 +14,8 @@
  *    is merged into it), so they are made only by `documents/pmd-save.ts` on an
  *    explicit save. Every caller that reads `adapter.save` as "the file's
  *    bytes" therefore skips a `.pmd` rather than overwrite one with Markdown.
- *  - **`backupText` is standard Markdown**, for the unsaved-edits backup only,
+ *  - **`backupText` is standard Markdown**, for the unsaved-edits backup only
+ *    (the source view keeps the whole file instead, `documents/pmd-source.ts`),
  *    and a restore reads it with this format's reader (`pmd/backup.ts`).
  *    Compare writes both its sides in the worker instead (`pmd/compare.ts`).
  */

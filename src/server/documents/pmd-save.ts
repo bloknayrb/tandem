@@ -53,7 +53,7 @@ import { cellsStillOwed } from "../session/older-cells-owed.js";
 import { getDocument } from "../yjs/provider.js";
 import { contentGeneration } from "./content-generation.js";
 import { mayStillGo } from "./pmd-comments-out.js";
-import { keptAnswers, noteAnswers } from "./pmd-kept-answers.js";
+import { isSameDocument, keptAnswers, noteAnswers } from "./pmd-kept-answers.js";
 import { keepLayout } from "./pmd-save-layout.js";
 import { spotMessage, spotRange } from "./pmd-save-spot.js";
 import { getOpenDocs, type OpenDoc } from "./registry.js";
@@ -344,7 +344,7 @@ function noteAfterWrite(
   generation: number,
   answers: Merged["answers"],
 ): void {
-  if (!getOpenDocs().has(id) || contentGeneration(doc) !== generation) return;
+  if (!getOpenDocs().has(id) || !isSameDocument(doc, generation)) return;
   noteAnswers(getDocument(id) ?? doc, answers);
 }
 

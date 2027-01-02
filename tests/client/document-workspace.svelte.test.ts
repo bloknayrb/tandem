@@ -745,7 +745,7 @@ describe("createDocumentWorkspace — source view commands", () => {
     expect(h.calls.notifications).toHaveLength(2);
     expect(h.calls.notifications[0]).toMatchObject({
       severity: "info",
-      message: "Source view is only available for Markdown documents.",
+      message: "Source view is only available for Markdown and Portable Markdown documents.",
       dedupKey: "source-view-unavailable:not-markdown:d",
     });
     // Both presses carry ONE key, which is what makes a held shortcut a single
@@ -791,7 +791,7 @@ describe("createDocumentWorkspace — source view commands", () => {
     expect(h.calls.notifications).toHaveLength(1);
     expect(h.calls.notifications[0]).toMatchObject({
       severity: "info",
-      message: "Source view is only available for Markdown documents.",
+      message: "Source view is only available for Markdown and Portable Markdown documents.",
       dedupKey: "source-view-unavailable:not-markdown:a",
     });
     h.dispose();

@@ -191,6 +191,7 @@ const PAGES_REACHABLE = [
   "src/server/file-io/pmd/save.ts",
   "src/server/file-io/pmd/signature.ts",
   "src/server/file-io/pmd/slow-layout.ts",
+  "src/server/file-io/pmd/source-check.ts",
   "src/server/file-io/pmd/stale-at.ts",
   "src/server/file-io/pmd/stray-closers.ts",
   "src/server/file-io/pmd/table.ts",
@@ -271,6 +272,7 @@ describe("pages worker import graph", () => {
       "src/server/file-io/pmd/record-layout.ts",
       "src/server/file-io/pmd/record-runs.ts",
       "src/server/file-io/pmd/slow-layout.ts",
+      "src/server/file-io/pmd/source-check.ts",
       "src/shared/pmd/block-digest.ts",
       "src/shared/pmd/block-map.ts",
     ]);

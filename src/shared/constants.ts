@@ -430,6 +430,13 @@ export const Y_MAP_EXTERNAL_CONFLICT = "externalConflict";
  * peer can write this map, so the server never decides anything from it.
  */
 export const Y_MAP_READ_ONLY_FILE = "readOnlyFile";
+/**
+ * How often this document's content was replaced whole (a reload, a restore, a
+ * source view's apply), written in the transaction that replaces it. A window
+ * that sees it change drops its undo history, whose steps would put text of the
+ * old content into the new.
+ */
+export const Y_MAP_CONTENT_REPLACED = "contentReplaced";
 /** Whether comments go into this `.pmd` (`PmdCommentsState`): the server's mirror, never an answer. */
 export const Y_MAP_PMD_COMMENTS = "pmdComments";
 /**
