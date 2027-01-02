@@ -22,6 +22,7 @@ import {
   pmPosToFlatOffset,
   pmSelectionToFlat,
 } from "../../positions";
+import { redrawPlugin } from "../read-selection-now";
 import { afterYjsTransaction } from "./after-yjs-transaction";
 
 /** Exported so a test can read the decoration set back; see #1669. */
@@ -171,15 +172,15 @@ export const AwarenessExtension = Extension.create<{
         },
 
         view(editorView) {
-          const redraw = afterYjsTransaction(ydoc, () => {
-            editorView.dispatch(editorView.state.tr.setMeta(awarenessPluginKey, true));
+          const changed = afterYjsTransaction(ydoc, () => {
+            redrawPlugin(editorView, awarenessPluginKey, true);
           });
-          awarenessMap.observe(redraw.request);
+          awarenessMap.observe(changed.request);
 
           return {
             destroy() {
-              redraw.cancel();
-              awarenessMap.unobserve(redraw.request);
+              changed.cancel();
+              awarenessMap.unobserve(changed.request);
             },
           };
         },

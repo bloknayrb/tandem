@@ -59,7 +59,7 @@ import { UpdateFreezeExtension } from "./extensions/update-freeze";
 import { WikilinkViewExtension, wikilinkClicked } from "./extensions/wikilink-view";
 import { handFocusToEditor, takeHandedFocus } from "./focus-handover";
 import PropertiesPanel from "./properties/PropertiesPanel.svelte";
-import { readSelectionNow } from "./read-selection-now";
+import { readSelectionNow, redrawPlugin } from "./read-selection-now";
 import { SlashCommandExtension } from "./slash-menu";
 import { restoreHeldCaret, setLiveEditor, startsAtTop } from "./swap-caret";
 import { undoHistoryOf } from "./text-undo-manager";
@@ -417,7 +417,7 @@ $effect(() => {
 $effect(() => {
   const ed = editor;
   void claudeFocusOwner;
-  if (ed && !ed.isDestroyed) ed.view.dispatch(ed.state.tr.setMeta(awarenessPluginKey, true));
+  if (ed && !ed.isDestroyed) untrack(() => redrawPlugin(ed.view, awarenessPluginKey, true));
 });
 
 // -- .pmd: the file's style breaks, form values and images (pmd-render plan) -
@@ -437,7 +437,7 @@ $effect(() => {
   if (!ed || ed.isDestroyed) return;
   const send = (meta: PmdViewMeta) =>
     untrack(() => {
-      if (!ed.isDestroyed) ed.view.dispatch(ed.state.tr.setMeta(pmdViewKey, meta));
+      if (!ed.isDestroyed) redrawPlugin(ed.view, pmdViewKey, meta);
     });
   send({ data: EMPTY_VIEW_DATA, images: NO_IMAGES });
   pmdLang = undefined;
@@ -531,9 +531,7 @@ $effect(() => {
   const ed = editor;
   const id = activeAnnotationId;
   if (!ed || ed.isDestroyed) return;
-  untrack(() => {
-    ed.view.dispatch(ed.state.tr.setMeta(annotationPluginKey, { type: "set-active", id }));
-  });
+  untrack(() => redrawPlugin(ed.view, annotationPluginKey, { type: "set-active", id }));
 });
 
 function notifyLinkProblem(message: string, severity: "warning" | "error", dedupKey: string): void {

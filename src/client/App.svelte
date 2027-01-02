@@ -38,6 +38,7 @@ import { authorshipPluginKey } from "./editor/extensions/authorship";
 import { getFindState } from "./editor/extensions/find-replace.js";
 import FindReplaceBar from "./editor/find-replace/FindReplaceBar.svelte";
 import PmdPages from "./editor/PmdPages.svelte";
+import { redrawPlugin } from "./editor/read-selection-now";
 import { revealSpot } from "./editor/reveal-range";
 import ScrollPill from "./editor/ScrollPill.svelte";
 import SourceView from "./editor/SourceView.svelte";
@@ -901,10 +902,7 @@ $effect(() => {
   const firstRun = lastDispatchedAuthorship === null;
   lastDispatchedAuthorship = visible;
   if (firstRun) return;
-  untrack(() => {
-    const tr = ed.state.tr.setMeta(authorshipPluginKey, { type: "toggle", visible });
-    ed.view.dispatch(tr);
-  });
+  untrack(() => redrawPlugin(ed.view, authorshipPluginKey, { type: "toggle", visible }));
 });
 
 // #596 → 1.13: per-type decoration visibility. Plugin reads localStorage at
@@ -927,13 +925,9 @@ $effect(() => {
   const firstRun = lastDispatchedDecorations === null;
   lastDispatchedDecorations = encoded;
   if (firstRun) return;
-  untrack(() => {
-    const tr = ed.state.tr.setMeta(annotationPluginKey, {
-      type: "toggle-decorations",
-      visible,
-    });
-    ed.view.dispatch(tr);
-  });
+  untrack(() =>
+    redrawPlugin(ed.view, annotationPluginKey, { type: "toggle-decorations", visible }),
+  );
 });
 
 $effect(() => {

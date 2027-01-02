@@ -4,6 +4,7 @@ import { type FlatOffset, toFlatOffset } from "../../shared/positions/types";
 import { flatOffsetToPmPos } from "../positions";
 import { expandSectionsAround } from "./extensions/heading-collapse";
 import { REVEAL_FLASH_CLASS, setRevealFlash } from "./extensions/reveal-flash";
+import { catchUp } from "./read-selection-now";
 
 /**
  * Show the user a RANGE (annotation card click, annotation next/prev, chat
@@ -115,6 +116,8 @@ export function revealFlatRange(
 export function revealSpot(editor: Editor | null, range: { from: number; to: number }): void {
   if (!editor || editor.isDestroyed) return;
   try {
+    catchUp(editor.view);
+    if (editor.isDestroyed) return;
     const { doc } = editor.state;
     const from = flatOffsetToPmPos(doc, toFlatOffset(range.from));
     const to = flatOffsetToPmPos(doc, toFlatOffset(range.to));
