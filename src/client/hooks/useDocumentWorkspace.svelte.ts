@@ -56,6 +56,7 @@
 
 import { tick } from "svelte";
 import { crossBasename } from "../../shared/cross-basename.js";
+import { hasSourceView } from "../../shared/markdown-source.js";
 import { isScratchpadPath, isUploadPath, scratchpadUuidFromPath } from "../../shared/paths";
 import { generateNotificationId } from "../../shared/utils";
 import { exportMarkdownCopy } from "../actions/pmd-actions.js";
@@ -243,7 +244,7 @@ export function createDocumentWorkspace(opts: CreateDocumentWorkspaceOpts): Docu
 
   const canSourceView = $derived.by(() => {
     const tab = opts.getActiveTab();
-    return !!tab && tab.format === "md" && !opts.getIsReadOnly();
+    return !!tab && hasSourceView(tab.format) && !opts.getIsReadOnly();
   });
   const inSourceView = $derived.by(() => {
     const tab = opts.getActiveTab();
@@ -292,7 +293,8 @@ export function createDocumentWorkspace(opts: CreateDocumentWorkspaceOpts): Docu
 
   function enterSourceViewTarget(documentId: string): void {
     const tab = opts.getTabs().find((candidate) => candidate.id === documentId);
-    if (!tab || tab.format !== "md" || tab.readOnly || sourceViewTabs.has(documentId)) return;
+    if (!tab || !hasSourceView(tab.format) || tab.readOnly || sourceViewTabs.has(documentId))
+      return;
     opts.setActiveTabId(documentId);
     const next = new Set(sourceViewTabs);
     next.add(documentId);
@@ -327,7 +329,7 @@ export function createDocumentWorkspace(opts: CreateDocumentWorkspaceOpts): Docu
 
   async function requestToggleSourceViewTarget(documentId: string): Promise<void> {
     const tab = opts.getTabs().find((candidate) => candidate.id === documentId);
-    if (!tab || tab.format !== "md" || tab.readOnly) return;
+    if (!tab || !hasSourceView(tab.format) || tab.readOnly) return;
     opts.setActiveTabId(documentId);
     if (!sourceViewTabs.has(documentId)) {
       enterSourceViewTarget(documentId);
@@ -355,15 +357,13 @@ export function createDocumentWorkspace(opts: CreateDocumentWorkspaceOpts): Docu
     // An active id resolving to no tab is a transient between swaps, with no
     // format to name. Silence is the honest answer there.
     if (!tab) return;
-    // Format FIRST, because it is the durable rule. A read-only `.md` fails
-    // this test, falls through, and gets the read-only sentence; a read-only
-    // `.html` must be told the rule it can never satisfy. Read-only-first is
-    // the order that misreports — it implies that making the file writable
-    // would enable source view, which the format gate never will.
-    if (tab.format !== "md") {
+    // Format FIRST, because it is the durable rule: a read-only `.html` must be
+    // told the one it can never satisfy. Read-only-first would imply that making
+    // the file writable enables source view, which the format gate never will.
+    if (!hasSourceView(tab.format)) {
       pushWorkspaceNotification(
         "info",
-        "Source view is only available for Markdown documents.",
+        "Source view is only available for Markdown and Portable Markdown documents.",
         `source-view-unavailable:not-markdown:${tab.id}`,
       );
       return;

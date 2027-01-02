@@ -1,6 +1,6 @@
 ---
 name: tandem
-version: 54
+version: 55
 description: >
   Use before the first tandem_* call in a session — including a lone status
   check — or when the user asks about Tandem document editing or iterating on
@@ -127,7 +127,7 @@ When you write a new document wholesale (create the file on disk, then open it),
 
 ## Reacting to Document Events
 
-Selections are not sent as events of their own. A pushed chat message carries the user's selection as `selection`, and a polled one may carry it as `anchor`. A poll also shows the latest selection as `activity.selectedText`, made at `activity.selectionAt`. It may not be what they have selected now, and both are `null` if that text has changed since. React to the document with `tandem_reply`, except an answer to a user's comment, which goes in that comment's thread; keep terminal output for work that is not about the document. In Solo mode, hold reactions until the user sends a chat message.
+Selections are not sent as events of their own. A pushed chat message carries the user's selection as `selection`, and a polled one may carry it as `anchor`. A poll also shows the latest selection as `activity.selectedText`, made at `activity.selectionAt`. It may not be what they have selected now, and both are `null` if that text has changed since. A very long one arrives cut, with `...` at its end: read all of it with `tandem_getContext`, with the item's `documentId` and the `from` and `to` beside it (`activity.selectionRange` for `activity.selectedText`), and check that it starts the same. React to the document with `tandem_reply`, except an answer to a user's comment, which goes in that comment's thread; keep terminal output for work that is not about the document. In Solo mode, hold reactions until the user sends a chat message.
 
 ## Review Workflow
 

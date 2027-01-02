@@ -36,10 +36,13 @@ export interface ContextMenuRequest {
 
 /**
  * Closed set of action ids that Rust may emit back to JS. Native clipboard
- * items (Cut/Copy/Paste/Select All) are `PredefinedMenuItem`s handled by the OS
+ * items (Cut/Copy/Paste) are `PredefinedMenuItem`s handled by the OS
  * and do NOT appear here — only items that must hit Tiptap/Yjs specifically.
  */
 export const CONTEXT_MENU_ACTION_IDS = [
+  "ctx:undo",
+  "ctx:redo",
+  "ctx:selectAll",
   "ctx:pastePlain",
   "ctx:selection:askAi",
   "ctx:selection:comment",

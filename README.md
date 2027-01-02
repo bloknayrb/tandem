@@ -13,11 +13,11 @@
 
 **A Markdown editor for the files on your disk, with Claude, Codex, or OpenCode working on them in place.**
 
-Claude Code can already edit your files. Tandem is where you talk it over: comment on a sentence the way you would in a shared doc, and Claude's suggested rewrites wait beside your text until you accept or dismiss them.
+Select text in your document and your AI can see it, with nothing to copy and paste. Ask about it in the chat, or comment on it the way you would in a shared doc. Suggested rewrites wait beside your text until you accept or dismiss them. Claude Code can already edit your files; Tandem is where you talk them over.
 
 ## Why I built this
 
-Sometimes I would start with a draft that Claude Code wrote. Sometimes I would start with my own draft. Either way, I was getting tired of the back and forth between Claude Code and my Markdown editor. I needed a way to just work seamlessly with Markdown files and Claude.
+Sometimes I would start with a draft that Claude Code wrote. Sometimes I would start with my own draft. Either way, I was getting tired of the back and forth between Claude Code and my Markdown editor. I needed a way to just work seamlessly with Markdown files and Claude. The main thing was selecting some text and having Claude see what I'd selected, without having to copy and paste it.
 
 So I built Tandem. I tell Claude to pull something up in Tandem, and then I just keep talking to it there: in the chat beside the document, or by commenting on a specific paragraph, or by highlighting a sentence and asking about *that* (it knows what I'm pointing at). Its changes usually come back as suggestions I accept or dismiss, and what I accept is saved back to the file. It works the other way too. I can open any file in Tandem and Claude is already attached to it, with no session to start and nothing to paste in.
 
@@ -77,7 +77,7 @@ Tandem has to be running, and once you've been through [Install](#install) it an
 
 Either way, the rest is the same:
 
-1. Type a question in the chat panel, or highlight text in the document to point the AI at a passage. It sees what you highlight as you highlight it.
+1. Type a question in the chat panel, or select text in the document to point the AI at a passage. It can see what you've selected.
 2. The AI's suggestions show up as cards beside the document. You decide what to accept.
 3. Save when you're finished. Edited `.md` and `.txt` files are also saved back to disk automatically every 60 seconds and when Tandem quits; a file you only opened to read is never rewritten, and a Portable Markdown (`.pmd`) file is written only when you press Save or ask Claude to save it.
 
@@ -136,7 +136,7 @@ Either way, the rest is the same:
   <img src="docs/screenshots/04-toolbar-actions.png" alt="The top of the editor showing several documents open in tabs, the formatting toolbar, a text selection, and the Solo and Tandem mode toggle" width="800">
 </p>
 
-*Several documents open in tabs, with the formatting toolbar above the text. Highlight a passage and the AI sees the selection as you make it. The Solo / Tandem toggle on the right decides whether you're working alongside the AI or on your own; [Privacy and trust](#privacy-and-trust) covers what Solo holds back.*
+*Several documents open in tabs, with the formatting toolbar above the text. Select a passage and the AI can see it. The Solo / Tandem toggle on the right decides whether you're working alongside the AI or on your own; [Privacy and trust](#privacy-and-trust) covers what Solo holds back.*
 
 <p align="center">
   <img src="docs/screenshots/11-margin-annotations.png" alt="Comment cards laid out down the right margin, each one level with the underlined sentence it refers to" width="800">

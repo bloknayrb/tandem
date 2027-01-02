@@ -1,12 +1,12 @@
 import type { Request, Response } from "express";
 import type { CopyRefusal, PageSize, SavedCopy, SaveRefusal } from "../../../shared/pmd/copy.js";
 import { isPmdPath } from "../../../shared/pmd/path.js";
-import { assertLoopbackForMutation } from "../../integrations/api-routes.js";
-import { type OwnWindowPolicy, refuseNotOwnWindow } from "../../models/own-window.js";
+import type { OwnWindowPolicy } from "../../models/own-window.js";
 import { applyUserOpenDefault } from "../../ownership/changes.js";
 import { copyableDoc, copyText, openSavedCopy, prepareCopy, saveCopy } from "../pmd-copy.js";
 import { sendApiError } from "./_shared.js";
 import { caughtUpDoc } from "./pmd-pages.js";
+import { refusedToOthers } from "./refused-to-others.js";
 
 /**
  * "Save a copy as Portable Markdown" (`mcp/pmd-copy.ts`), for a Markdown document.
@@ -40,14 +40,8 @@ import { caughtUpDoc } from "./pmd-pages.js";
 export const PMD_COPY_OWN_WINDOW_MESSAGE = "Only Tandem's own window can make this copy.";
 
 /** The gates every handler holds for itself; true when it answered. */
-function refused(req: Request, res: Response, policy: OwnWindowPolicy | undefined): boolean {
-  res.setHeader("Cache-Control", "no-store");
-  if (!policy || policy.classify(req) === null) {
-    refuseNotOwnWindow(res, PMD_COPY_OWN_WINDOW_MESSAGE);
-    return true;
-  }
-  return assertLoopbackForMutation(req, res);
-}
+const refused = (req: Request, res: Response, policy: OwnWindowPolicy | undefined): boolean =>
+  refusedToOthers(req, res, policy, PMD_COPY_OWN_WINDOW_MESSAGE);
 
 const badRequest = (res: Response, message: string) =>
   void res.status(400).json({ error: "BAD_REQUEST", message });

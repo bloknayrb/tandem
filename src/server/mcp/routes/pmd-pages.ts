@@ -164,13 +164,12 @@ export function front(
   req: Request,
   res: Response,
   policy: OwnWindowPolicy | undefined,
+  refusal = "Only Tandem's own window can ask for pages.",
 ): OpenPmd | null {
   forgetClosed();
   if (!policy || !mayReadOwnWindowSetting(policy, req)) {
     res.setHeader("Cache-Control", "no-store");
-    res
-      .status(403)
-      .json({ error: "FORBIDDEN", message: "Only Tandem's own window can ask for pages." });
+    res.status(403).json({ error: "FORBIDDEN", message: refusal });
     return null;
   }
   const entry = findPmd(req, res);

@@ -50,7 +50,7 @@
 /// never calls `set_theme` — `window.theme()` reads the xdg-desktop-portal
 /// `org.freedesktop.appearance` `color-scheme` and falls back to Light only
 /// when that read fails
-/// (`tao-0.37.1/src/platform_impl/linux/window.rs:1026-1037`). Whether a real
+/// (`tao-0.38.1/src/platform_impl/linux/window.rs:1034-1045`). Whether a real
 /// desktop's portal answers is unverified (needs Linux hardware, #1363).
 #[tauri::command]
 pub(crate) fn get_app_theme(window: tauri::WebviewWindow) -> Result<String, String> {
@@ -178,13 +178,11 @@ pub(crate) enum AppModeOutcome {
 }
 
 /// The decided action for a `set_native_theme` call, one per platform:
-/// Linux has no reachable native surface (#1363: re-verified against
-/// tao 0.37.1, whose `SetTheme` handler at
-/// `tao-0.37.1/src/platform_impl/linux/event_loop.rs:967-980` still writes
-/// `prefer-dark = (theme == Some(Dark))` and reports
-/// `theme.unwrap_or_default()`, and `Theme` defaults to `Light` at
-/// `tao-0.37.1/src/window.rs:1513-1518` — so `set_theme(None)` forces light
-/// rather than releasing, and there is still no release path); macOS pushes via
+/// Linux pushes nothing yet. Until tao 0.38 `set_theme(None)` forced light there
+/// instead of following the system again, so a push could not be taken back;
+/// since then it does follow the system
+/// (`tao-0.38.1/src/platform_impl/linux/event_loop.rs:982-1017`), and pushing
+/// the theme is the open work in #1363. macOS pushes via
 /// `WebviewWindow::set_theme`; Windows forces (or releases) the process-wide
 /// uxtheme app mode instead of calling `set_theme`, which reaches nothing
 /// visible there — see the module doc comment on `win_app_mode` for why.
@@ -773,7 +771,7 @@ mod theme_pref_tests {
 
         for case in cases {
             for high_contrast in [false, true] {
-                // Linux: always Skip — no reachable native surface (#1363) —
+                // Linux: always Skip for now (#1363),
                 // regardless of pref or High Contrast.
                 assert_eq!(
                     native_theme_action(case.pref, high_contrast, NativeHost::Linux),

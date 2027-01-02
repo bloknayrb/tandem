@@ -35,7 +35,7 @@ import {
   type MdCoreState,
   type MdToken,
   readListSpacing,
-  readTableAlign,
+  readTableAttrs,
   readTaskItems,
   unusedDefinition,
 } from "./markdown-paste-rules";
@@ -414,7 +414,13 @@ function buildTokenSpec(schema: Schema): { [name: string]: ParseSpec } {
     // `html_inline`). `th`/`td` map to Tiptap's `block+` cell nodes; their
     // inline content is paragraph-wrapped by the `wrapCellParagraphs`
     // core-ruler plugin before this spec ever sees them.
-    table: { block: "table", getAttrs: (tok) => ({ align: tok.meta?.align ?? null }) },
+    table: {
+      block: "table",
+      getAttrs: (tok) => ({
+        align: tok.meta?.align ?? null,
+        separator: tok.meta?.separator ?? null,
+      }),
+    },
     thead: { ignore: true },
     tbody: { ignore: true },
     tr: { block: "tableRow" },
@@ -525,7 +531,7 @@ function createMarkdownParser(
   }
   tokenizer.core.ruler.push("tandem-tasks", readTaskItems);
   tokenizer.core.ruler.push("tandem-list-spacing", readListSpacing);
-  tokenizer.core.ruler.push("tandem-table-align", readTableAlign);
+  tokenizer.core.ruler.push("tandem-table-attrs", readTableAttrs);
   tokenizer.core.ruler.push("tandem-wrap-cell-paragraphs", wrapCellParagraphs);
   tokenizer.core.ruler.push("tandem-normalize-images", (state: MdCoreState) =>
     normalizeImagesForPaste(state, hasSource && inlineImages),

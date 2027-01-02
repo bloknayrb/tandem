@@ -908,10 +908,10 @@ export type UnsavedEditsOutcome =
  * snapshot that guards against serializer bugs. Its failure contract is the
  * opposite one: a `skipped-size-cap` or `failed` outcome means the caller
  * must REFUSE the action, because the edits it would discard are exactly what
- * this was meant to keep. So it raises no notification of its own — the
- * refusal is what the caller reports. A byte-identical repeat of the newest
- * `unsaved` snapshot is not written again; its name is returned, since it
- * already holds these edits.
+ * this was meant to keep (but a user's own source edit, `pmd-source.ts`, only
+ * warns). So it raises no notification of its own: the caller reports. A
+ * byte-identical repeat of the newest `unsaved` snapshot is not written again;
+ * its name is returned, since it already holds these edits.
  */
 export async function snapshotUnsavedEdits(
   filePath: string,

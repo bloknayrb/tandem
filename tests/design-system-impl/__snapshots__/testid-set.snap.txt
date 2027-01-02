@@ -111,6 +111,8 @@ chat-owner-line-action
 chat-panel
 chat-pickup-live
 chat-pickup-status
+chat-quote
+chat-quote-remove
 chat-send-btn
 chat-tab
 chat-tandem-claude-resume-failed
@@ -732,6 +734,9 @@ source-view-error
 source-view-exit-btn
 source-view-kept
 source-view-live
+source-view-problem
+source-view-problem-go
+source-view-problem-live
 source-view-review
 source-view-switch-side-btn
 source-view-textarea

@@ -169,6 +169,20 @@ describe("table align re-indexing on column ops (#1535)", () => {
     expect(saveMarkdown(ydoc)).toBe(before);
   });
 
+  it("the file's own separator line lasts through an edit, until the columns change", () => {
+    const source = "| L | C |\n|:---|:-----:|\n| 1 | 2 |\n";
+    const { ydoc, editor } = boundEditor(source);
+    putCursorInCell(editor, 2);
+    editor.commands.insertContent("0");
+    expect(saveMarkdown(ydoc)).toBe(source.replace("| 1 |", "| 01 |"));
+
+    expect(editor.commands.addColumnAfter()).toBe(true);
+    expect(delimiterRow(ydoc)).toBe("| :- | - | :-: |");
+    putCursorInCell(editor, 1);
+    expect(editor.commands.deleteColumn()).toBe(true);
+    expect(delimiterRow(ydoc)).toBe("|:---|:-----:|");
+  });
+
   it("align.length equals the column width after every column op", () => {
     for (const op of ["addColumnBefore", "addColumnAfter", "deleteColumn"] as const) {
       const { editor } = boundEditor(ALIGNED);

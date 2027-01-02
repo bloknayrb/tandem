@@ -35,6 +35,7 @@ import {
   type PmdContainer,
   type PmdContainerError,
   parseContainer,
+  reservedLineAt,
   type StaleNotice,
   serializeContainer,
   withoutStale,
@@ -592,7 +593,7 @@ function splitBody(body: string): string[] {
   // The writer escapes a `%PMD:` line start in text and code. One left in raw
   // text (a raw block or run) cannot be escaped without changing that text,
   // which the read-back has already judged, so the save is refused.
-  if (lines.some((l) => l.startsWith("%PMD:"))) throw new PmdSaveError();
+  if (reservedLineAt(lines) >= 0) throw new PmdSaveError();
   return lines;
 }
 

@@ -13,8 +13,10 @@ import {
   HeadingCollapseExtension,
   headingCollapseKey,
 } from "../../src/client/editor/extensions/heading-collapse";
-import { TextUndoManager } from "../../src/client/editor/text-undo-manager";
+import { clearUndoOnReplace, TextUndoManager } from "../../src/client/editor/text-undo-manager";
+import { bumpContentGeneration } from "../../src/server/documents/content-generation";
 import { loadMarkdown } from "../../src/server/file-io/markdown";
+import { withReload } from "../../src/shared/origins";
 import { posOfWord } from "../helpers/pos-of-word";
 import { mulberry32 } from "../helpers/prng";
 
@@ -925,6 +927,34 @@ describe("a new document, undone to nothing", () => {
       closeAll();
     }
     expect(faults).toEqual([]);
+  });
+});
+
+describe("the whole content replaced by the server", () => {
+  /** A paragraph the user deletes, then a reload's content, then Ctrl+Z. */
+  function replaceThenUndo(clears: boolean) {
+    const { server, ydoc, editor, um } = open("Old one.\n\nOld two.\n");
+    const stop = clears ? clearUndoOnReplace(ydoc, () => um) : () => undefined;
+    const { doc } = editor.state;
+    editor.commands.deleteRange({ from: doc.child(0).nodeSize, to: doc.content.size });
+    Y.applyUpdate(server, Y.encodeStateAsUpdate(ydoc));
+    withReload(server, () => {
+      bumpContentGeneration(server);
+      loadMarkdown(server, "New text.\n");
+    });
+    Y.applyUpdate(ydoc, Y.encodeStateAsUpdate(server));
+    editor.commands.undo();
+    const after = blocks(editor);
+    stop();
+    return after;
+  }
+
+  it("leaves nothing to undo", () => {
+    expect(replaceThenUndo(true)).toEqual(["New text."]);
+  });
+
+  it("would otherwise put old text into the new", () => {
+    expect(replaceThenUndo(false)).not.toEqual(["New text."]);
   });
 });
 

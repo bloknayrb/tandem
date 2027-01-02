@@ -249,7 +249,8 @@ export const SESSION_MAX_AGE = 30 * 24 * 60 * 60 * 1000; // 30 days
  *       image kept as source; an older session holds one and would save it. And one
  *       in a `\[a&b]` there whose definition is spelled `[a&amp;b]:`, which had none.
  *  10 — the same for an address in a `[[a@b.example]]` there, and for a few rarer
- *       backslashes; an older session also holds that address as a link.
+ *       backslashes; an older session also holds that address as a link. And a
+ *       table carries its file's separator line, which an older one would lose.
  */
 export const DOCUMENT_MODEL_REVISION = 10;
 export const TYPING_DEBOUNCE = 3000; // 3 seconds
@@ -429,6 +430,13 @@ export const Y_MAP_EXTERNAL_CONFLICT = "externalConflict";
  * peer can write this map, so the server never decides anything from it.
  */
 export const Y_MAP_READ_ONLY_FILE = "readOnlyFile";
+/**
+ * How often this document's content was replaced whole (a reload, a restore, a
+ * source view's apply), written in the transaction that replaces it. A window
+ * that sees it change drops its undo history, whose steps would put text of the
+ * old content into the new.
+ */
+export const Y_MAP_CONTENT_REPLACED = "contentReplaced";
 /** Whether comments go into this `.pmd` (`PmdCommentsState`): the server's mirror, never an answer. */
 export const Y_MAP_PMD_COMMENTS = "pmdComments";
 /**

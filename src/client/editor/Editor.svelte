@@ -6,6 +6,11 @@ import Typography from "@tiptap/extension-typography";
 import { yUndoPluginKey } from "@tiptap/y-tiptap";
 import { untrack } from "svelte";
 import * as Y from "yjs";
+import {
+  Y_MAP_DOCUMENT_META,
+  Y_MAP_EXTERNAL_CONFLICT,
+  Y_MAP_SAVED_AT_VERSION,
+} from "../../shared/constants";
 import type { PublishedOwnerFields } from "../../shared/ownership-published";
 import { isPlaintextFormat } from "../../shared/plaintext-format";
 import type { TandemNotification } from "../../shared/types.js";
@@ -56,14 +61,15 @@ import PropertiesPanel from "./properties/PropertiesPanel.svelte";
 import { readSelectionNow } from "./read-selection-now";
 import { SlashCommandExtension } from "./slash-menu";
 import { restoreHeldCaret, setLiveEditor, startsAtTop } from "./swap-caret";
+import { clearUndoOnReplace } from "./text-undo-manager";
 import { applyLink, getInitialLinkHref } from "./toolbar/handlers";
 import { canClearRange, highlightRange } from "./toolbar/highlight-range";
 import type { RemoveHighlights } from "./toolbar/highlight-toggle";
 import LinkEditor from "./toolbar/LinkEditor.svelte";
+import { interceptAnchorGesture } from "./utils/anchor-intercept";
 // resolveRelativeLink + INTERNAL_LINK_EXTS hoisted to ./utils/relative-link.ts:
 // module-private here, it had zero test coverage, and its fail-closed traversal
 // guards are exactly the kind of thing that has to be tested.
-import { interceptAnchorGesture } from "./utils/anchor-intercept";
 import {
   linkRefusalMessage,
   resolveRelativeLink,
@@ -406,6 +412,11 @@ $effect(() => {
   }
 });
 
+$effect(() => {
+  const ed = editor;
+  if (ed) return clearUndoOnReplace(ydoc, () => yUndoPluginKey.getState(ed.state)?.undoManager);
+});
+
 // #2167: a change of holder can change whether Claude's focus marker shows,
 // with no awareness write to rebuild it; rebuild it here.
 $effect(() => {
@@ -415,8 +426,9 @@ $effect(() => {
 });
 
 // -- .pmd: the file's style breaks, form values and images (pmd-render plan) -
-// Fetched per document, and again when the window comes back or takes focus
-// (the style or form may have been edited in another program). Cleared first
+// Fetched per document, again when the document has been matched to a new
+// version of its file (another program's change, a save), and when the window
+// comes back or takes focus. Cleared first
 // so a tab switch never draws one file's breaks over another's body.
 // The dispatches are untracked: a reactive value some plugin reads during
 // them must not become this effect's dependency and blank the view.
@@ -426,6 +438,7 @@ $effect(() => {
   // The Hocuspocus room name is the document id (registry.ts).
   const id = provider.configuration.name;
   const isPmd = format === "pmd";
+  const meta = ydoc.getMap(Y_MAP_DOCUMENT_META);
   if (!ed || ed.isDestroyed) return;
   const send = (meta: PmdViewMeta) =>
     untrack(() => {
@@ -438,16 +451,17 @@ $effect(() => {
   // One image store per document view: its blob URLs are revoked when the
   // manifest drops an image and when this effect is torn down.
   const images = new PmdAssetStore(id, (lookup) => send({ images: lookup }));
-  // Only the latest request may answer: a slow first fetch must not draw
-  // over the newer view a visibility refetch already sent.
-  let latest = 0;
+  // A slow first fetch must not draw over the view a later one already sent.
+  let asked = 0;
+  let drawn = 0;
   // An unchanged reply keeps the installed object, so the breaks and their
   // per-block matches (cached by its identity) are not worked out again.
   let lastJson = "";
   const load = () => {
-    const ticket = ++latest;
+    const ticket = ++asked;
     void fetchPmdView(id).then((data) => {
-      if (cancelled || ticket !== latest || !data) return;
+      if (cancelled || ticket < drawn || !data) return;
+      drawn = ticket;
       // Every reply, changed or not: it also drops images that failed, to try again.
       images.setManifest(data.assets);
       const json = JSON.stringify(data);
@@ -461,10 +475,17 @@ $effect(() => {
   const onVisible = () => {
     if (document.visibilityState === "visible") load();
   };
+  // None of this is in the Y.Doc, so a change to the form alone moves only the stamp, or
+  // raises the question about the file when there are unsaved edits.
+  const onMeta = ({ keysChanged }: Y.YMapEvent<unknown>) => {
+    if (keysChanged.has(Y_MAP_SAVED_AT_VERSION) || keysChanged.has(Y_MAP_EXTERNAL_CONFLICT)) load();
+  };
   document.addEventListener("visibilitychange", onVisible);
   window.addEventListener("focus", load);
+  meta.observe(onMeta);
   return () => {
     cancelled = true;
+    meta.unobserve(onMeta);
     images.destroy();
     document.removeEventListener("visibilitychange", onVisible);
     window.removeEventListener("focus", load);

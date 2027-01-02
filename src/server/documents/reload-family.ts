@@ -266,19 +266,20 @@ export interface RestoreBackupResult {
    * edits the restore discarded: the backup now holding them (ADR-057).
    */
   unsavedEditsKept?: KeptBackup;
+  /** What the user still has to do, a sentence already in `message`; the editor's own toast adds it. */
+  note?: string;
 }
 
-/** A `.pmd` restore brings the text and the form's answers, and writes nothing (`pmd-restore.ts`). */
-function restoreDedupKey(id: string, format: string): string {
-  return format === "pmd" ? `restore-backup:${id}:pmd` : `restore-backup:${id}`;
-}
-
-function restoreNoteFor(format: string, formAnswers = false): string {
-  if (format !== "pmd") return "";
-  if (formAnswers) {
-    return " The text was restored, and any form answers the file no longer has come back with their fields. Nothing is written to the file until you press Save.";
-  }
-  return " Only the text was restored; it is saved into the file when you press Save.";
+/**
+ * What a `.pmd` restore leaves to the user: it swaps the text and writes
+ * nothing, and answers it kept go back at the save (`pmd-restore.ts`). Fixed
+ * text, never the document's. Undefined for a format whose restore writes the file.
+ */
+function restoreNoteFor(format: string, formAnswers = false): string | undefined {
+  if (format !== "pmd") return undefined;
+  return formAnswers
+    ? "Press Save to put the text, and any form answers the file has lost, into the file."
+    : "Only the text is back. Press Save to put it into the file.";
 }
 
 /**
@@ -363,7 +364,8 @@ export async function restoreDocumentFromBackup(
     ...(snapshotKind(backupName) === "unsaved" ? { acknowledge: backupName } : {}),
   });
 
-  const pmdRestoreNote = restoreNoteFor(existing.format, formAnswers);
+  const note = restoreNoteFor(existing.format, formAnswers);
+  const pmdRestoreNote = note ? ` ${note}` : "";
   if (unsavedEditsKept && actor === "claude") {
     // The kept-edits notice replaces the plain one: it says the same thing and
     // where the discarded edits went.
@@ -385,9 +387,9 @@ export async function restoreDocumentFromBackup(
           ? `Restored ${path.basename(existing.filePath)} from backup. Your unsaved edits were kept as a backup.`
           : `Restored ${path.basename(existing.filePath)} from backup.`) + pmdRestoreNote,
       documentId: id,
-      // Its own key for a `.pmd`: the editor's "Restored." shares the plain key,
-      // and the newer of two notices on one key replaces the other.
-      dedupKey: restoreDedupKey(id, existing.format),
+      // The editor's own "Restored." shares this key, and both carry the note:
+      // the newer of two notices on one key replaces the other.
+      dedupKey: `restore-backup:${id}`,
       timestamp: Date.now(),
     });
   }
@@ -397,6 +399,7 @@ export async function restoreDocumentFromBackup(
     restoredFrom: snapshotPath,
     filePath: existing.filePath,
     ...(unsavedEditsKept ? { unsavedEditsKept } : {}),
+    ...(note ? { note } : {}),
   };
 }
 

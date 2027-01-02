@@ -41,6 +41,8 @@ import {
   API_PMD_PDF,
   API_PMD_RUNS,
   API_PMD_RUNS_PAGE,
+  API_PMD_SOURCE,
+  API_PMD_SOURCE_CHECK,
   API_PMD_VIEW,
   API_READ_ONLY_FILE_RESOLVE,
   API_REMOVE_ANNOTATION,
@@ -108,6 +110,12 @@ import { makePmdPageHandler, makePmdPagesHandler } from "./routes/pmd-pages.js";
 import { makePmdPdfHandler } from "./routes/pmd-pdf.js";
 import { makePmdRunsHandler } from "./routes/pmd-runs.js";
 import { makePmdRunsPageHandler } from "./routes/pmd-runs-page.js";
+import {
+  makePmdSourceApplyHandler,
+  makePmdSourceCheckHandler,
+  makePmdSourceHandler,
+  PMD_SOURCE_OWN_WINDOW_MESSAGE,
+} from "./routes/pmd-source.js";
 import { handleGetPmdAsset, handleGetPmdView } from "./routes/pmd-view.js";
 import { handleResolveReadOnlyFile } from "./routes/read-only-file.js";
 import { handleRemoveAnnotation } from "./routes/remove-annotation.js";
@@ -508,6 +516,13 @@ export function registerApiRoutes(
     smallBody,
     makePmdCommentsHandler(ownWindow),
   );
+  // A .pmd's text as source, and an edited one put back: loopback and own window only.
+  app.get(API_PMD_SOURCE, mw, makePmdSourceHandler(ownWindow));
+  const sourceGate = ownWindowGate(ownWindow, PMD_SOURCE_OWN_WINDOW_MESSAGE);
+  app.options(API_PMD_SOURCE, mw);
+  app.post(API_PMD_SOURCE, mw, sourceGate, reloadBody, makePmdSourceApplyHandler(ownWindow));
+  app.options(API_PMD_SOURCE_CHECK, mw);
+  app.post(API_PMD_SOURCE_CHECK, mw, sourceGate, reloadBody, makePmdSourceCheckHandler(ownWindow));
   // A new .pmd from a Markdown document: made and held, then written beside it or handed over.
   const copyGate = ownWindowGate(ownWindow, PMD_COPY_OWN_WINDOW_MESSAGE);
   app.options(API_PMD_COPY, mw);

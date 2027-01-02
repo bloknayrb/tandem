@@ -115,7 +115,7 @@ impl From<crate::native_theme::AppMode> for PreferredAppMode {
             crate::native_theme::AppMode::ForceLight => PreferredAppMode::ForceLight,
             // Release maps to AllowDark, not Default — AllowDark is what tao
             // itself installs at event-loop init
-            // (`windows/event_loop.rs:195`), so releasing restores the status
+            // (`windows/event_loop.rs:190`), so releasing restores the status
             // quo ante rather than switching to a third, different mode.
             crate::native_theme::AppMode::AllowDark => PreferredAppMode::AllowDark,
         }

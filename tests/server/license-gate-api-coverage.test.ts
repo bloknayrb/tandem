@@ -47,6 +47,7 @@ const ROUTE_GATES: RouteGate[] = [
   // ---- the old Surface B: browser document / annotation writes, now open ----
   { constant: "API_SCRATCHPAD", gate: "open", why: BROWSER_WRITE },
   { constant: "API_DOCUMENT_RELOAD", gate: "open", why: BROWSER_WRITE },
+  { constant: "API_PMD_SOURCE", gate: "open", why: BROWSER_WRITE },
   { constant: "API_WINDOW_COPY", gate: "open", why: BROWSER_WRITE },
   { constant: "API_BACKUPS_RESTORE", gate: "open", why: BROWSER_WRITE },
   { constant: "API_BACKUPS_ACKNOWLEDGE", gate: "open", why: BROWSER_WRITE },
@@ -78,6 +79,11 @@ const ROUTE_GATES: RouteGate[] = [
     constant: "API_DOCUMENT_FIND_NOTE",
     gate: "open",
     why: "looks up the notes a `[[link]]` names for Tandem's own window; opens and writes nothing",
+  },
+  {
+    constant: "API_PMD_SOURCE_CHECK",
+    gate: "open",
+    why: "says what would stop a `.pmd`'s pages from being laid out; changes nothing",
   },
   {
     constant: "API_PMD_COPY",

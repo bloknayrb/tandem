@@ -78,7 +78,7 @@ export type ParseContainerResult =
   | { ok: false; error: PmdContainerError };
 
 const HEADER = /^%PMD-(\d+)\.(\d+)$/;
-const MARKER_PREFIX = "%PMD:";
+export const MARKER_PREFIX = "%PMD:";
 
 function sectionNameOf(marker: string): string {
   const rest = marker.slice(MARKER_PREFIX.length);
@@ -192,6 +192,10 @@ export function getSection(c: PmdContainer, name: SectionName): PmdSection | und
   return c.sections.find((s) => s.name === name);
 }
 
+/** The index of the first line only the file's own sections may have, or -1. */
+export const reservedLineAt = (lines: readonly string[]): number =>
+  lines.findIndex((l) => l.startsWith(MARKER_PREFIX));
+
 /**
  * Where a file's `name` section first stands, marker and line ends included,
  * without splitting the file: it can be megabytes, and this runs on the main
@@ -217,6 +221,14 @@ export function sectionSpan(
 }
 
 export const layoutSpan = (text: string) => sectionSpan(text, "layout");
+
+/** The body of a whole file, as `bodyText` gives it. */
+export function bodyOfFile(text: string): string | undefined {
+  const span = sectionSpan(text, "body");
+  if (!span) return undefined;
+  const first = text.indexOf("\n", span.from) + 1;
+  return first === span.to ? "" : text.slice(first, span.to - 1);
+}
 
 /** The file without its `%PMD:layout` section, to the byte. */
 export function withoutLayout(text: string): string {

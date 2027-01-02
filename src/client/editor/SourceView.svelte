@@ -4,8 +4,10 @@ import type * as Y from "yjs";
 import { Y_MAP_ANNOTATIONS } from "../../shared/constants.js";
 import type { MarkdownSource } from "../../shared/markdown-source.js";
 import LiveRegion from "../components/LiveRegion.svelte";
+import { confirmDialog } from "../utils/confirm.js";
 import { moveCaret } from "../utils/merge-source.js";
 import { type SyncState, waitForSync } from "../utils/wait-for-sync.js";
+import SourceProblem from "./SourceProblem.svelte";
 import {
   appliedMeanwhile,
   applySource,
@@ -19,6 +21,8 @@ import {
 
 interface Props {
   documentId: string;
+  /** `.md`, or a `.pmd`, whose view holds the body section alone and says what stops its pages. */
+  format?: string;
   ydoc: Y.Doc;
   /** The document's connection: its own unsent edits must land before a request about them. */
   provider: SyncState;
@@ -66,6 +70,7 @@ interface SourceViewCommands {
 
 const {
   documentId,
+  format = "md",
   ydoc,
   provider,
   initialDraft,
@@ -84,6 +89,7 @@ const {
 // input, which would otherwise change the `initialDraft` prop and retrigger a
 // fetch that clobbers the live text.
 const sourceDocumentId = untrack(() => documentId);
+const sourceFormat = untrack(() => format);
 const draftAtMount = untrack(() => initialDraft);
 
 /** The source the edits started from. `null`: not known yet, or it could not be loaded. */
@@ -102,6 +108,7 @@ let textarea = $state<HTMLTextAreaElement | null>(null);
 let reviewPanel = $state<HTMLElement | null>(null);
 let saving = $state(false);
 let lockedMarkdown: string | null = null;
+/** The apply or discard under way, or the last one. */
 let committing: Promise<CommitOutcome> | null = null;
 let errorMessage = $state<string | null>(null);
 
@@ -176,7 +183,7 @@ async function load(id: string): Promise<void> {
     // Text typed right before this view opened may still be on its way. After
     // the wait, show what there is: a later arrival is merged like any change.
     await waitForSync(provider, LOAD_SYNC_WAIT_MS);
-    const source = await loadSource(id);
+    const source = await loadSource(id, sourceFormat);
     if (gone) return;
     base = source;
     currentMarkdown = source.markdown;
@@ -217,8 +224,9 @@ async function awaitEarlierApply(): Promise<CommitOutcome> {
  * question about the file on disk comes first.
  */
 function commit(): Promise<CommitOutcome> {
-  committing = sendMarkdown();
-  return committing;
+  const sent = sendMarkdown();
+  committing = sent;
+  return sent;
 }
 
 async function sendMarkdown(): Promise<CommitOutcome> {
@@ -228,7 +236,7 @@ async function sendMarkdown(): Promise<CommitOutcome> {
   saving = true;
   errorMessage = null;
   try {
-    const result = await applySource(sourceDocumentId, draft, provider, () => gone);
+    const result = await applySource(sourceDocumentId, draft, provider, () => gone, sourceFormat);
     if (result.kind === "applied") {
       onDraftChange(sourceDocumentId, null, draft.text);
       if (result.merged) onMerged(sourceDocumentId);
@@ -290,19 +298,6 @@ function handleSwitchSide(): void {
   }
 }
 
-/** Let go of edits kept from before a question about the file, and show the document. */
-async function handleDiscard(): Promise<void> {
-  onDraftChange(sourceDocumentId, null);
-  review = undefined;
-  kept = false;
-  errorMessage = null;
-  base = null;
-  loading = true;
-  await load(sourceDocumentId);
-  await tick();
-  textarea?.focus();
-}
-
 /** Report a textarea edit up to App for cross-switch preservation + close/quit warning. */
 function handleInput(e: Event): void {
   const target = e.target as HTMLTextAreaElement;
@@ -336,6 +331,70 @@ async function settleText(): Promise<CommitOutcome> {
     onDraftChange(sourceDocumentId, null);
   }
   return "applied";
+}
+
+/** Back to the document's own text: as it is now, or as it was last seen when that can't be read. */
+async function discard(): Promise<CommitOutcome> {
+  // Gone before the first wait: a save that waits for this, or a view of the
+  // document opened meanwhile, would apply text that is still here.
+  const wasKept = kept;
+  currentMarkdown = base?.markdown ?? "";
+  review = undefined;
+  kept = false;
+  onDraftChange(sourceDocumentId, null);
+  lockedMarkdown = currentMarkdown;
+  saving = true;
+  errorMessage = null;
+  try {
+    await waitForSync(provider, LOAD_SYNC_WAIT_MS);
+    const source = await loadSource(sourceDocumentId, sourceFormat);
+    if (gone) return "applied";
+    base = source;
+    currentMarkdown = source.markdown;
+    return "applied";
+  } catch (err) {
+    if (gone) return "applied";
+    const why = err instanceof Error ? err.message : "";
+    if (wasKept) {
+      // From before the question about the file: a reload may have replaced it.
+      base = null;
+      currentMarkdown = "";
+      nothingToEdit = true;
+      errorMessage =
+        `Your changes are discarded. Tandem couldn't read the document's text again. ${why}`.trim();
+      return "applied";
+    }
+    errorMessage =
+      `Your changes are discarded. This may not be the document's newest text, because Tandem couldn't read it again. ${why}`.trim();
+    return "applied";
+  } finally {
+    saving = false;
+    lockedMarkdown = null;
+  }
+}
+
+async function handleDiscard(): Promise<void> {
+  // Edits kept from before a question about the file are offered as just that.
+  const sure = kept || (await confirmDialog("Discard the changes you made in the source?"));
+  if (!sure || saving || gone) return;
+  const done = discard();
+  committing = done;
+  await done;
+  await tick();
+  if (gone) return;
+  // The button that had the focus is gone.
+  textarea?.focus();
+}
+
+/** The caret at the start of a line of the text, with the line in view. */
+function goToLine(line: number): void {
+  if (!textarea) return;
+  const before = currentMarkdown.split("\n").slice(0, line - 1);
+  const at = before.reduce((n, l) => n + l.length + 1, 0);
+  // Taking focus brings the caret into view, which setting it does not.
+  textarea.blur();
+  textarea.setSelectionRange(at, at);
+  textarea.focus();
 }
 
 async function handleExit(): Promise<void> {
@@ -414,7 +473,20 @@ async function copyToClipboard(): Promise<void> {
     >
       ← Formatted editor
     </button>
-    <span class="source-view-title">Markdown source</span>
+    <span class="source-view-title">
+      Markdown source{#if sourceFormat === "pmd"}: the text only, not its page style{/if}
+    </span>
+    {#if (dirty || review) && !kept}
+      <button
+        type="button"
+        class="source-view-btn"
+        data-testid="source-view-discard-btn"
+        disabled={saving}
+        onclick={handleDiscard}
+      >
+        Discard changes
+      </button>
+    {/if}
     <button
       type="button"
       class="source-view-btn"
@@ -538,6 +610,10 @@ async function copyToClipboard(): Promise<void> {
       aria-label="Markdown source"
     ></textarea>
   {/if}
+
+  {#if sourceFormat === "pmd" && base}
+    <SourceProblem documentId={sourceDocumentId} text={currentMarkdown} onGoToLine={goToLine} />
+  {/if}
 </div>
 
 <style>
@@ -560,7 +636,7 @@ async function copyToClipboard(): Promise<void> {
     color: var(--tandem-fg-subtle);
   }
 
-  .source-view-btn {
+  .source-view :global(.source-view-btn) {
     font-size: var(--tandem-text-sm);
     padding: var(--tandem-space-1) var(--tandem-space-3);
     border: 1px solid var(--tandem-border);
@@ -570,25 +646,25 @@ async function copyToClipboard(): Promise<void> {
     cursor: pointer;
   }
 
-  .source-view-btn:hover:not(:disabled) {
+  .source-view :global(.source-view-btn:hover:not(:disabled)) {
     background: var(--tandem-surface-hover);
   }
 
-  .source-view-btn:focus-visible {
+  .source-view :global(.source-view-btn:focus-visible) {
     outline: 2px solid var(--tandem-accent);
     outline-offset: 2px;
   }
 
-  .source-view-btn:disabled {
+  .source-view :global(.source-view-btn:disabled) {
     opacity: 0.5;
     cursor: default;
   }
 
-  .source-view-exit {
+  .source-view-toolbar .source-view-exit {
     font-weight: 600;
   }
 
-  .source-view-warning {
+  .source-view :global(.source-view-warning) {
     font-size: var(--tandem-text-sm);
     padding: var(--tandem-space-2) var(--tandem-space-3);
     border: 1px solid var(--tandem-warning-border);

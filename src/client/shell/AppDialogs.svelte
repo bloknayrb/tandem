@@ -234,7 +234,7 @@ const sayCopy = (severity: "info" | "warning", message: string) =>
   fileName={docModals.fileName}
   canCompare={docModals.canCompare}
   onClose={docModals.close}
-  onRestored={(editsKept) => {
+  onRestored={(editsKept, note) => {
     // The server's notice also re-reads the banner, but not while the
     // stream is down; a second read is coalesced by the banner's sequence.
     bumpBackupsRevision();
@@ -243,9 +243,10 @@ const sayCopy = (severity: "info" | "warning", message: string) =>
       id: generateNotificationId(),
       type: "file-reloaded",
       severity: "info",
-      message: editsKept
-        ? "Restored. Your unsaved edits were kept as a backup in Version history."
-        : "Restored.",
+      message:
+        (editsKept
+          ? "Restored. Your unsaved edits were kept as a backup in Version history."
+          : "Restored.") + (note ? ` ${note}` : ""),
       ...(docId ? { documentId: docId, dedupKey: `restore-backup:${docId}` } : {}),
       timestamp: Date.now(),
     });
