@@ -149,7 +149,7 @@ function layoutMeta(e: Editor, pageOf = (i: number) => i): PageEditMeta {
       families: new Map(blocks.map((b) => [b.ordinal, [`pmd-${"a".repeat(59)}`]])),
       underlay,
       blockPages: null,
-      blockMap: null,
+      leafPaths: null,
     },
   };
 }

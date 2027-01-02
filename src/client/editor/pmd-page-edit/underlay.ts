@@ -96,6 +96,23 @@ function scrollerOf(el: Element): HTMLElement | null {
   return null;
 }
 
+/** A box over a page's drawing, in CSS px from the page's corner. */
+export interface PageCover {
+  page: number;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** The layer showing under each editor, for what edits cover on its pages (`moved-markers.ts`). */
+const layers = new WeakMap<EditorView, UnderlayLayer>();
+
+/** The layer under `view`'s text, or null when none is shown. */
+export function layerOf(view: EditorView): UnderlayLayer | null {
+  return layers.get(view) ?? null;
+}
+
 /** How close, in viewport px, the layer's corner must be to the editor's to be left where it is. */
 const PLACED_PX = 1 / 128;
 
@@ -111,6 +128,13 @@ export class UnderlayLayer {
   private asked = 0;
   /** The window set at dispatch (the caret's, joined with the view's): kept until the reader scrolls. */
   private dispatched: PageWindow | null = null;
+  /** What `cover` put over the drawings, gone with them. */
+  private covers: HTMLDivElement[] = [];
+  /** The boxes covered, so a box covered again adds no second div. */
+  private coverKeys = new Set<string>();
+  /** Covers for drawings not shown yet (`cover`), put when they are. */
+  private pending: { u: Underlay; boxes: readonly PageCover[] } | null = null;
+  private view: EditorView | null = null;
 
   /**
    * `onChanged`: a drawing was shown or released (the colour sheet follows
@@ -152,6 +176,9 @@ export class UnderlayLayer {
       this.shown = u;
       this.dispatched = u.images.window();
       for (let n = 0; n < u.images.count; n++) this.put(n);
+      const pending = this.pending;
+      this.pending = null;
+      if (pending?.u === u) this.cover(pending.boxes);
       u.images.listen({
         changed: (n) => {
           this.put(n);
@@ -178,7 +205,40 @@ export class UnderlayLayer {
         for (let up: Element | null = parent; up; up = up.parentElement) this.watch.observe(up);
       }
     }
+    layers.set(view, this);
+    this.view = view;
     this.place(view);
+  }
+
+  /**
+   * Paper over parts of the drawings (a list item's marker that an edit moved
+   * the item away from: plan L2b, option C), until the next layout's
+   * drawings, which come in a new layer state (`show` of another underlay).
+   */
+  cover(boxes: readonly PageCover[], forUnderlay: Underlay | null = null): void {
+    // Worked out for a layout whose drawings are not shown yet (its pass is
+    // queued): kept for them, as `show` would take them off the old ones
+    // (merge review of PR 3027).
+    if (forUnderlay && forUnderlay !== this.shown) {
+      const held = this.pending?.u === forUnderlay ? this.pending.boxes : [];
+      this.pending = { u: forUnderlay, boxes: [...held, ...boxes] };
+      return;
+    }
+    for (const b of boxes) {
+      const box = this.boxes[b.page];
+      const ok = [b.left, b.top, b.width, b.height].every(Number.isFinite);
+      if (!box || !ok || !(b.width > 0) || !(b.height > 0)) continue;
+      const key = `${b.page}:${b.left}:${b.top}:${b.width}:${b.height}`;
+      if (this.coverKeys.has(key)) continue;
+      this.coverKeys.add(key);
+      const el = document.createElement("div");
+      el.className = "pmd-pe-cover";
+      el.style.cssText =
+        `position:absolute;left:${b.left}px;top:${b.top}px;width:${b.width}px;` +
+        `height:${b.height}px;background:${PMD_PAGE_PAPER};z-index:1;forced-color-adjust:none`;
+      this.covers.push(el);
+      box.append(el);
+    }
   }
 
   /** Page `n`'s box holds its drawing when it has one, and nothing else. */
@@ -186,10 +246,12 @@ export class UnderlayLayer {
     const box = this.boxes[n];
     const img = this.shown?.images.image(n) ?? null;
     if (!box) return;
+    // Its covers stay over whatever drawing it holds.
+    const covers = this.covers.filter((c) => c.parentElement === box);
     if (img && img.parentElement !== box) {
       img.style.cssText = "display:block;width:100%;height:100%;user-select:none";
-      box.replaceChildren(img);
-    } else if (!img && box.firstChild) box.replaceChildren();
+      box.replaceChildren(img, ...covers);
+    } else if (!img && box.querySelector("img")) box.replaceChildren(...covers);
   }
 
   private readonly onScroll = (e: Event): void => {
@@ -269,6 +331,10 @@ export class UnderlayLayer {
     this.el?.remove();
     this.el = null;
     this.boxes = [];
+    this.covers = [];
+    this.coverKeys = new Set();
+    if (this.view && layers.get(this.view) === this) layers.delete(this.view);
+    this.view = null;
     this.shown = null;
     this.dispatched = null;
     this.dir = 0;

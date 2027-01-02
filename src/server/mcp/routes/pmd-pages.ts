@@ -412,7 +412,7 @@ function tooLarge(res: Response): void {
 }
 
 function answer(res: Response, key: string, laidOut: LaidOut, isLive: boolean, unmerged = false) {
-  const { hadLayout, replacedImages, kinds, ranges, layoutMs, carriesFonts } = laidOut;
+  const { hadLayout, replacedImages, kinds, inner, ranges, layoutMs, carriesFonts } = laidOut;
   // An unmerged answer is the saved file's layout while the editor holds other
   // blocks, so neither clicks nor the Pages tab's page map may trust it.
   const hits = laidOut.hits && !unmerged;
@@ -428,6 +428,8 @@ function answer(res: Response, key: string, laidOut: LaidOut, isLive: boolean, u
     hadLayout,
     replacedImages,
     kinds,
+    // Only with hits: it maps the editor's lists and quotes to these pages.
+    ...(hits ? { inner } : {}),
     hits,
     ...(hits && ranges ? { starts: ranges.starts, ends: ranges.ends } : {}),
     live: isLive,

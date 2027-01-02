@@ -1,20 +1,12 @@
 <script lang="ts">
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
-import { onDestroy, tick, untrack } from "svelte";
+import { onDestroy, tick } from "svelte";
 import type * as Y from "yjs";
 import { Y_MAP_DIRTY, Y_MAP_DOCUMENT_META } from "../../shared/constants.js";
 import { commentsExportStem } from "../panels/comments-export.js";
 import type { DocListEntry } from "../types.js";
-import { windowEngine } from "../utils/pmd-faces.js";
-import {
-  blockAt,
-  blockMap,
-  type PmdPages,
-  pagesNotices,
-  pathPosition,
-  REFUSAL_TEXT,
-} from "../utils/pmd-pages.js";
+import { blockAt, blockMap, pagesNotices, pathPosition, REFUSAL_TEXT } from "../utils/pmd-pages.js";
 import {
   type PmdViewMode,
   pmdPagesCover,
@@ -26,8 +18,7 @@ import { problemPlace } from "../utils/pmd-pages-problem.js";
 import { attachPmdPages, type PmdPagesSession } from "../utils/pmd-pages-session.svelte.js";
 import { exportPmdPdf, type PmdPdfOutcome, pdfOutcomeText } from "../utils/pmd-pdf.js";
 import PmdPagesProblem from "./PmdPagesProblem.svelte";
-import { cssZoom, editWhyNot, startPageEdit, waitClears } from "./pmd-page-edit/mode.js";
-import { editEndNote, editWhyNote } from "./pmd-page-edit/why-note.js";
+import { pageEditView } from "./pmd-pages-edit.svelte.js";
 import ScrollPill from "./ScrollPill.svelte";
 import { DRAGGING_CLASS } from "./scroll-pill-controller.js";
 
@@ -147,114 +138,33 @@ $effect(() => {
   return () => a.session.need(a.viewer, null);
 });
 
-/** How long a passing note (a deletion refused on a page still loading) stays. */
-const PASSING_NOTE_MS = 3000;
-
 function setMode(next: PmdViewMode): void {
   setPmdPagesMode(documentId, next);
 }
 
-// "Edit on page" (plan step 4): offered only where the server offers this
-// engine and the window's scale is one the fidelity check passed. The text
-// stays in the editor; the mode draws it on its pages there. Any refusal goes
-// back to Text and says why.
-const engine = windowEngine();
-let scale = $state(1);
-$effect(() => {
-  // A resolution query matches one ratio only, so it is armed again for the
-  // new one each time it fires; a browser zoom also fires resize.
-  let media: MediaQueryList | null = null;
-  const read = () => {
-    scale = cssZoom() * window.devicePixelRatio;
-    media?.removeEventListener("change", read);
-    media = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
-    media.addEventListener("change", read);
-  };
-  read();
-  window.addEventListener("resize", read);
-  return () => {
-    window.removeEventListener("resize", read);
-    media?.removeEventListener("change", read);
-  };
-});
-// While editing on the page, the last good answer stands when the session
-// drops one (a refusal mid-typing) or gives one that waiting clears (not live,
-// no hits, no pages): the mode asks for its own layout and retries its own refusals,
-// so it, not this view, decides when to give up. A document reopened in the
-// mode has no good answer to keep yet and no mode running to retry, so a
-// passing first answer ends it with its note (below), as any first refusal does.
-let keptPages = $state<PmdPages | null>(null);
-let keptFor: PmdPagesSession | null = null;
-$effect(() => {
-  const p = pages;
-  const s = session;
-  const editing = mode === "edit" && s === keptFor && untrack(() => keptPages) !== null;
-  const why = p && editing ? editWhyNot(p, engine, scale, false) : null;
-  if (p && !(why && waitClears(why))) keptPages = p;
-  else if (!p && !editing) keptPages = null;
-  keptFor = s;
-});
-const known = $derived(mode === "edit" ? (keptPages ?? pages) : (pages ?? keptPages));
-// Rule 7's layout time is judged on entering the mode (the button, and the start
-// below the first time it runs), never while editing. $state, so leaving the mode
-// judges it again; the start effect's write changes nothing it reads.
-let timeJudgedFor = $state<string | null>(null);
-$effect(() => {
-  if (mode !== "edit") timeJudgedFor = null;
-});
-const editWhy = $derived(editWhyNot(known, engine, scale, timeJudgedFor !== documentId));
-const canEdit = $derived(editWhy === null);
-let editNote = $state("");
-$effect(() => {
-  if (mode === "edit" && editWhy !== null && known) {
-    editNote = editWhyNote(editWhy);
-    setMode("text");
-  } else if (mode === "edit" && !known && refusal && refusal !== "unavailable") {
-    // A document reopened in the mode whose first answer is refused: no
-    // mode has run to retry it. ("unavailable" retries on its own.)
-    editNote = "This page couldn't be laid out for editing, so it's back in the Text view.";
-    setMode("text");
-  }
-});
-/** The user's own pick of a view: an old note about the mode no longer applies. */
-function pick(next: PmdViewMode): void {
-  editNote = "";
-  setMode(next);
-}
-$effect(() => {
-  // canEdit too: a document reopened in "edit" waits for its pages answer.
-  if (mode !== "edit" || !canEdit || !editor || editor.isDestroyed) return;
-  editNote = "";
-  // The end is reported a microtask later: by then this effect may belong to
-  // another document, so it answers only for its own, and only while it runs.
-  const id = documentId;
-  timeJudgedFor = id;
-  let alive = true;
-  let passing: ReturnType<typeof setTimeout> | null = null;
-  const stop = startPageEdit(
-    editor,
-    id,
-    ydoc,
-    (why) => {
-      if (!alive) return;
-      editNote = editEndNote(why);
-      setPmdPagesMode(id, "text");
-    },
-    // Called a microtask after the refused transaction, never inside it.
-    (text) => {
-      if (!alive) return;
-      editNote = text;
-      if (passing) clearTimeout(passing);
-      passing = setTimeout(() => {
-        if (alive && editNote === text) editNote = "";
-      }, PASSING_NOTE_MS);
-    },
-  );
-  return () => {
-    alive = false;
-    if (passing) clearTimeout(passing);
-    stop();
-  };
+// "Edit on page": whether it is offered, its notes, its start and end.
+const edit = pageEditView({
+  get documentId() {
+    return documentId;
+  },
+  get ydoc() {
+    return ydoc;
+  },
+  get editor() {
+    return editor;
+  },
+  get mode() {
+    return mode;
+  },
+  get session() {
+    return session;
+  },
+  get pages() {
+    return pages;
+  },
+  get refusal() {
+    return refusal;
+  },
 });
 
 // Beside the text in a wide column, over it in a narrow one. Narrowing while
@@ -457,33 +367,33 @@ async function onKeydown(e: KeyboardEvent): Promise<void> {
 </script>
 
 <div class="pmd-pages-host" bind:this={host}>
-  <div class="pmd-view-switch" class:beside role="group" aria-label="View" data-edit-why={import.meta.env.DEV ? (editWhy ?? "") : undefined}>
+  <div class="pmd-view-switch" class:beside role="group" aria-label="View" data-edit-why={import.meta.env.DEV ? (edit.editWhy ?? "") : undefined}>
     <button
       type="button"
       data-testid="pmd-view-switch-text"
       aria-pressed={mode === "text"}
-      onclick={() => pick("text")}>Text</button
+      onclick={() => edit.pick("text")}>Text</button
     >
     <button
       type="button"
       data-testid="pmd-view-switch-pages"
       aria-pressed={mode === "pages"}
       title={beside ? "See the pages beside the text" : "See the pages"}
-      onclick={() => pick("pages")}>Pages</button
+      onclick={() => edit.pick("pages")}>Pages</button
     >
-    {#if canEdit || mode === "edit"}
+    {#if edit.canEdit || mode === "edit"}
       <button
         type="button"
         data-testid="pmd-view-switch-edit"
         aria-pressed={mode === "edit"}
         title="Edit the text where it sits on its pages"
         disabled={!editor || editor.isDestroyed}
-        onclick={() => pick("edit")}>Edit on page</button
+        onclick={() => edit.pick("edit")}>Edit on page</button
       >
     {/if}
   </div>
-  {#if editNote}
-    <p class="pmd-edit-note" class:beside role="status" data-testid="pmd-edit-note">{editNote}</p>
+  {#if edit.editNote}
+    <p class="pmd-edit-note" class:beside role="status" data-testid="pmd-edit-note">{edit.editNote}</p>
   {/if}
 
   {#if mode === "pages"}

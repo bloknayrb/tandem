@@ -38,36 +38,44 @@ function headOf(why: EditWhy): Head {
   return (why === "no :has" || sp === -1 ? why : why.slice(0, sp)) as Head;
 }
 
-export function editWhyNote(why: EditWhy): string {
+const TOO_DEEP_NOTE =
+  "This document's lists or quotes are nested too deeply for editing on the page.";
+
+/** No pages because of an error in the file (the Pages view names it). */
+export const PROBLEM_NOTE =
+  "This file has a problem that keeps its pages from being laid out, so it's back in the Text view. The Pages view shows where it is.";
+
+/**
+ * The note for `why`; `stopped`: the layout has no pages because of an error
+ * in the file (`pagesProblem`), which "pages 0" alone can't tell from a
+ * layout that simply isn't there yet.
+ */
+export function editWhyNote(why: EditWhy, stopped = false): string {
   const head = headOf(why);
-  switch (head) {
-    case "no-engine":
-    case "no :has":
-      return WINDOW_NOTE;
-    case "no-layout":
-    case "not-offered":
-      return NOT_AVAILABLE_NOTE;
-    case "not-live":
-      return NOT_LIVE_NOTE;
-    case "unmerged":
-      return CONFLICT_NOTE;
-    case "no-hits":
-      return NO_HITS_NOTE;
-    case "pages":
-      // No pages yet is passing (waitClears), so not a limit of the file's.
-      return why === "pages 0" ? PAGES_UNAVAILABLE_NOTE : TOO_LONG_NOTE;
-    case "slow":
-      return SLOW_NOTE;
-    case "scale":
-      return "Editing on the page isn't available at this zoom.";
-    default: {
-      // A reason the typecheck didn't see (a cast): a note all the same.
-      const never: never = head;
-      void never;
-      return NOT_AVAILABLE_NOTE;
-    }
-  }
+  if (head !== "pages") return WHY_NOTES[head] ?? NOT_AVAILABLE_NOTE;
+  // No pages yet is passing (waitClears), so not a limit of the file's.
+  if (why !== "pages 0") return TOO_LONG_NOTE;
+  return stopped ? PROBLEM_NOTE : PAGES_UNAVAILABLE_NOTE;
 }
+
+/**
+ * Each reason's note but "pages"'s, which depends on its figure; a `Record`
+ * so a new reason fails to compile until it has one (a cast past the
+ * typecheck still gets a note).
+ */
+const WHY_NOTES: Readonly<Record<Exclude<Head, "pages">, string>> = {
+  "no-engine": WINDOW_NOTE,
+  "no :has": WINDOW_NOTE,
+  "no-layout": NOT_AVAILABLE_NOTE,
+  "not-offered": NOT_AVAILABLE_NOTE,
+  "not-live": NOT_LIVE_NOTE,
+  unmerged: CONFLICT_NOTE,
+  conflict: CONFLICT_NOTE,
+  "no-hits": NO_HITS_NOTE,
+  slow: SLOW_NOTE,
+  scale: "Editing on the page isn't available at this zoom.",
+  "too-deep": TOO_DEEP_NOTE,
+};
 
 /** A block the mode leaves to the drawing (a list, a table) was clicked, or the caret went into one. */
 export const COLLAPSED_NOTE =
@@ -113,6 +121,7 @@ const REFUSAL_NOTES: Readonly<Record<Refusal, string>> = {
   "no-hits": NO_HITS_NOTE,
   "too-long": TOO_LONG_NOTE,
   "too-many-words": "This document has too many words for editing on the page.",
+  "too-deep": TOO_DEEP_NOTE,
   "faces-refused": FACES_NOTE,
   // The pages couldn't be fetched, the server stayed behind, or it was too busy to draw them.
   "no-pages": PAGES_UNAVAILABLE_NOTE,

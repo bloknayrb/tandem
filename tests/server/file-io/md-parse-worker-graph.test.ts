@@ -220,6 +220,7 @@ const PAGES_REACHABLE = [
   "src/shared/pmd/block-map.ts",
   "src/shared/pmd/block-starts.ts",
   "src/shared/pmd/columns.ts",
+  "src/shared/pmd/containers.ts",
   "src/shared/pmd/entities.ts",
   "src/shared/pmd/escape.ts",
   "src/shared/pmd/hidden.ts",
@@ -227,6 +228,7 @@ const PAGES_REACHABLE = [
   "src/shared/pmd/image-size.ts",
   "src/shared/pmd/inline-spans.ts",
   "src/shared/pmd/inlines.ts",
+  "src/shared/pmd/leaf-walk.ts",
   "src/shared/pmd/refs.ts",
   "src/shared/pmd/space.ts",
   "src/shared/pmd/table.ts",
@@ -281,6 +283,8 @@ describe("pages worker import graph", () => {
       "src/server/file-io/pmd/source-check.ts",
       "src/shared/pmd/block-digest.ts",
       "src/shared/pmd/block-map.ts",
+      "src/shared/pmd/containers.ts",
+      "src/shared/pmd/leaf-walk.ts",
     ]);
   });
 });

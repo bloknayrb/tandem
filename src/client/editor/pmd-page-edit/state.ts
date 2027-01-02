@@ -10,13 +10,14 @@ import { Mapping } from "@tiptap/pm/transform";
 import { type Decoration, DecorationSet } from "@tiptap/pm/view";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { assignIds, type BlockIds, idsOf, ordinalOf } from "./block-ids.js";
-import { blockRemap, syncStepMap } from "./block-remap.js";
+import { type BlockRemap, remapBlocks, syncStepMap } from "./block-remap.js";
 import { blockKeys, ChangeLog, changedStarts, touchedRanges } from "./changed-blocks.js";
 import { type DecorationSpec, PE_BREAK } from "./decoration-specs.js";
 import {
   across,
   columnTail,
   disturbersAcross,
+  leafAfter,
   type Middle,
   middlePages,
   middleStarts,
@@ -38,6 +39,7 @@ import {
   toDecorations,
   unsupportedStarts,
 } from "./layout-decorations.js";
+import { docLeaves, leafAt } from "./leaves.js";
 import type { Spacers } from "./spacers.js";
 import type { Underlay } from "./underlay.js";
 import type { Disturber } from "./vertical.js";
@@ -50,8 +52,11 @@ export interface PageEditApply {
   underlay: Underlay | null;
   /** By the editor's top-level block index at dispatch, the pages it lies on; null if unknown. */
   blockPages: ReadonlyMap<number, readonly number[]> | null;
-  /** The layout's top-level block index to the editor's at dispatch (`blockMap`); null if unknown. */
-  blockMap: readonly number[] | null;
+  /**
+   * By leaf index at dispatch (`docLeaves`), its laid-out path key, the one the
+   * click maps name it by (`leafLayoutKeys`); null if unknown.
+   */
+  leafPaths: readonly (string | null)[] | null;
 }
 
 /** `rebuild`: decorations mapped through a composition are built again once it ends. */
@@ -65,11 +70,11 @@ export interface PageEditState {
   /** Per collapsed block, the pages it lies on (null: unknown, so it counts as on every one). */
   collapsedPages: (readonly number[] | null)[];
   /**
-   * Per collapsed block, its top-level index in the layout (the hits' paths
-   * name it so); null when unknown. Fixed at dispatch: it names the layout's
-   * block, whatever edits move it in the editor.
+   * Per collapsed block, its laid-out path key (the hits' paths name it so);
+   * null when unknown. Fixed at dispatch: it names the layout's block,
+   * whatever edits move it in the editor.
    */
-  collapsedIds: (number | null)[];
+  collapsedIds: (string | null)[];
   /** The mapped run spans of each block that stopped pairing (see `nextRuns`). */
   runs: Map<string, RunSpec[]>;
   decos: DecorationSet;
@@ -148,27 +153,24 @@ function mapBlock(tr: Transaction, pos: number | null): number | null {
 }
 
 /**
- * The top-level children of `doc` and their starts, worked out once per
- * document: `doc.nodeAt` and `doc.resolve` scan the children from the first,
- * which for each of a hundred flowing blocks at thousands of blocks costs
- * milliseconds a keystroke.
+ * The leaves of `doc` (`leaves.ts`: the top-level blocks until lists and
+ * quotes are placed) and their starts, worked out once per document:
+ * `doc.nodeAt` and `doc.resolve` scan the children from the first, which for
+ * each of a hundred flowing blocks at thousands of blocks costs milliseconds
+ * a keystroke.
  */
 const topsMemo = new WeakMap<PmNode, { starts: number[]; nodes: PmNode[] }>();
 function tops(doc: PmNode): { starts: number[]; nodes: PmNode[] } {
   let t = topsMemo.get(doc);
   if (!t) {
-    const starts: number[] = [];
-    const nodes: PmNode[] = [];
-    doc.forEach((n, at) => {
-      starts.push(at);
-      nodes.push(n);
-    });
-    topsMemo.set(doc, (t = { starts, nodes }));
+    const leaves = docLeaves(doc);
+    t = { starts: leaves.map((l) => l.pos), nodes: leaves.map((l) => l.node) };
+    topsMemo.set(doc, t);
   }
   return t;
 }
 
-/** The index of the last top-level child starting at or before `pos`, or -1. */
+/** The index of the last leaf starting at or before `pos`, or -1. */
 function topIndex(doc: PmNode, pos: number): number {
   const { starts } = tops(doc);
   let lo = 0;
@@ -184,13 +186,13 @@ function topIndex(doc: PmNode, pos: number): number {
   return found;
 }
 
-/** The top-level child starting exactly at `pos`, or null. */
+/** The leaf starting exactly at `pos`, or null. */
 function topAt(doc: PmNode, pos: number): PmNode | null {
   const i = topIndex(doc, pos);
   return i >= 0 && tops(doc).starts[i] === pos ? tops(doc).nodes[i] : null;
 }
 
-/** The start of the top-level child holding `pos` strictly inside it, or null (`$pos.before(1)`). */
+/** The start of the leaf holding `pos` strictly inside it, or null (`leafAt`). */
 function topStartOf(doc: PmNode, pos: number): number | null {
   const i = topIndex(doc, pos);
   if (i < 0) return null;
@@ -210,7 +212,8 @@ function nextRuns(
   layout: PageEditApply,
   flowing: ReadonlyMap<string, number | null>,
   placed: ReadonlySet<string>,
-  synced: boolean,
+  /** A y-sync change's block matching (`remapBlocks`); null for a plain one. */
+  synced: BlockRemap | null,
 ): Map<string, RunSpec[]> {
   const out = new Map<string, RunSpec[]>();
   for (const [prefix, pos] of flowing) {
@@ -224,15 +227,27 @@ function nextRuns(
       if (!model || !node) continue;
       prev = modelRuns(model, prefix, was);
     }
-    // A y-sync replace maps every position deleted: the block moved whole.
-    out.set(
-      prefix,
-      synced
-        ? mapRuns(prev, (p) => p + pos - was)
-        : mapRuns(prev, (p, assoc) => tr.mapping.map(p, assoc)),
-    );
+    out.set(prefix, mapRuns(prev, runMover(tr, synced, was, pos)));
   }
   return out;
+}
+
+/**
+ * How a flowing block's run positions move through `tr`. A y-sync replace
+ * maps every position deleted: a block matched by content moved whole, and
+ * one placed by the change's own range (undo of Enter joins two) maps
+ * through that range, so the runs after the join come back by what was
+ * taken out (Windows fault 1, plan rev 3 R2).
+ */
+function runMover(
+  tr: Transaction,
+  synced: BlockRemap | null,
+  was: number,
+  pos: number,
+): (p: number, assoc: number) => number {
+  if (!synced) return (p, assoc) => tr.mapping.map(p, assoc);
+  const step = synced.byDiff.has(was) ? synced.step : null;
+  return step ? (p, assoc) => step.map(p, assoc) : (p) => p + pos - was;
 }
 
 export function applyTr(
@@ -258,7 +273,7 @@ export function applyTr(
   const middle =
     fast && !synced && !mapped && !meta && !old.mapped ? samePairing(tr, old.layout.applied) : null;
   if (middle) return carried(tr, old, old.layout, middle, spacers);
-  const { move, moveBlock } = movers(tr, synced);
+  const { move, moveBlock, remap } = movers(tr, synced);
   const paired = pairedBlocks(tr.doc, old.layout.applied);
   // A block that pairs is where it pairs now (Enter at its start moves it
   // past the new empty block, which a mapped start would stay on).
@@ -267,7 +282,7 @@ export function applyTr(
     [...old.flowing].map(([p, pos]) => [p, again.get(p) ?? moveBlock(pos) ?? null]),
   );
   const collapsed = old.collapsed.map(move);
-  const runs = nextRuns(tr, old, old.layout, flowing, placedOf(paired), synced);
+  const runs = nextRuns(tr, old, old.layout, flowing, placedOf(paired), remap);
   // A y-sync replace maps every decoration deleted: it is mapped as the
   // change of the blocks between the unchanged ones at each end instead.
   const through = synced ? new Mapping([syncStepMap(tr.before, tr.doc)]) : tr.mapping;
@@ -384,10 +399,13 @@ function carried(
   const collapsed = old.collapsed.map((pos) => across(m, pos, move));
   const placed = placedOf(before);
   if (paired !== before) placedMemo.set(paired, placed);
-  const runs = nextRuns(tr, old, layout, flowing, placed, false);
+  const runs = nextRuns(tr, old, layout, flowing, placed, null);
   const starts = middleStarts(m, tr.doc);
+  // A paired one never reads it (review 23, finding 3).
+  const after = leafAfter(m, tr.doc);
+  if (after !== undefined && !pairedAt(paired, after)) starts.add(after);
   if (flowed) {
-    // Asked only of the few blocks after the middle, up to the next drawn one.
+    // The free blocks after the middle whose column it may give (`columnTail`).
     const drawn = (pos: number) =>
       pairedAt(paired, pos) || (flowingAt.has(pos) && !collapsed.includes(pos));
     for (const pos of columnTail(m, tr.doc, drawn)) starts.add(pos);
@@ -442,7 +460,7 @@ function nextDecos(
     // unmarked cannot wait for the composition to end. The composed block is
     // built too when it lost its own marks (`stillMarked`).
     const head = tr.doc.resolve(tr.selection.head);
-    const own = head.depth > 0 ? head.before(1) : undefined;
+    const own = leafAt(head)?.pos;
     return { decos: incremental(tr, old, through, steps, parts, spacers, own).decos, pages: null };
   }
   if (old.mapped) {
@@ -567,10 +585,11 @@ function applied(
   const flowing = startsOf(doc, layout);
   const collapsed = unsupportedStarts(doc, layout.applied);
   const located = layout.blockPages;
-  const tops = collapsed.map((at) => topIndex(doc, at));
-  const collapsedPages = tops.map((top) => located?.get(top) ?? null);
-  const layoutIndex = new Map(layout.blockMap?.map((editor, i) => [editor, i]) ?? []);
-  const collapsedIds = tops.map((top) => layoutIndex.get(top) ?? null);
+  const leaves = docLeaves(doc);
+  const at = collapsed.map((start) => topIndex(doc, start));
+  // A leaf in a list or quote lies on its top-level block's pages, or fewer.
+  const collapsedPages = at.map((i) => (i < 0 ? null : (located?.get(leaves[i].top) ?? null)));
+  const collapsedIds = at.map((i) => (i < 0 ? null : (layout.leafPaths?.[i] ?? null)));
   const runs = new Map<string, RunSpec[]>();
   const paired = pairedBlocks(doc, layout.applied);
   const re =
@@ -600,6 +619,7 @@ const keysMemo = new WeakMap<
     doc: PmNode;
     paired: readonly PairedBlock[];
     collapsed: readonly (number | null)[];
+    applied: AppliedLayout;
     keys: ReturnType<typeof blockKeys>;
   }
 >();
@@ -613,12 +633,19 @@ function keysOf(
   paired: readonly PairedBlock[],
   flowing: ReadonlyMap<string, number | null>,
   collapsed: (number | null)[],
+  applied: AppliedLayout,
 ): ReturnType<typeof blockKeys> {
   const hit = keysMemo.get(flowing);
-  if (hit && hit.doc === doc && hit.paired === paired && hit.collapsed === collapsed)
+  if (
+    hit &&
+    hit.doc === doc &&
+    hit.paired === paired &&
+    hit.collapsed === collapsed &&
+    hit.applied === applied
+  )
     return hit.keys;
-  const keys = blockKeys(doc, paired, flowing, collapsed);
-  keysMemo.set(flowing, { doc, paired, collapsed, keys });
+  const keys = blockKeys(doc, paired, flowing, collapsed, applied);
+  keysMemo.set(flowing, { doc, paired, collapsed, applied, keys });
   return keys;
 }
 
@@ -631,8 +658,14 @@ function relaidDecos(
   spacers: Spacers,
 ): { decos: DecorationSet; pages: Set<number> } {
   const was = old.layout as PageEditApply;
-  const oldKeys = keysOf(doc, pairedBlocks(doc, was.applied), old.flowing, old.collapsed);
-  const newKeys = keysOf(doc, next.paired, next.flowing, next.collapsed);
+  const oldKeys = keysOf(
+    doc,
+    pairedBlocks(doc, was.applied),
+    old.flowing,
+    old.collapsed,
+    was.applied,
+  );
+  const newKeys = keysOf(doc, next.paired, next.flowing, next.collapsed, layout.applied);
   const changed = new Set<number>();
   const pages = new Set<number>();
   for (const [pos, k] of newKeys) {
@@ -680,8 +713,9 @@ function incremental(
     pairedBlocks(tr.before, layout.applied),
     old.flowing,
     old.collapsed,
+    layout.applied,
   );
-  const newKeys = keysOf(tr.doc, next.paired, next.flowing, next.collapsed);
+  const newKeys = keysOf(tr.doc, next.paired, next.flowing, next.collapsed, layout.applied);
   const changed = changedStarts(tr.doc, through, touchedRanges(through, steps), oldKeys, newKeys);
   const set = old.decos.map(through, tr.doc);
   if (composed !== undefined && stillMarked(set, tr.doc, composed)) changed.starts.delete(composed);
@@ -728,13 +762,14 @@ function isSpacer(d: Decoration): boolean {
 
 /** How a block start (and any other kept start) moves through `tr`. */
 function movers(tr: Transaction, synced: boolean) {
-  const remap = synced ? blockRemap(tr.before, tr.doc) : null;
+  const remap = synced ? remapBlocks(tr.before, tr.doc) : null;
   if (remap) {
-    const move = (pos: number | null) => (pos === null ? null : remap(pos));
-    return { move, moveBlock: move };
+    const move = (pos: number | null) => (pos === null ? null : remap.map(pos));
+    return { move, moveBlock: move, remap };
   }
   return {
     move: (pos: number | null) => mapPos(tr, pos),
     moveBlock: (pos: number | null) => mapBlock(tr, pos),
+    remap: null,
   };
 }

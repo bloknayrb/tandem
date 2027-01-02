@@ -34,15 +34,15 @@ import { blockDescs, keptCheck, LazyBlock } from "./descs.js";
 import { flowSets } from "./flow-sets.js";
 import {
   deletesUndrawn,
-  enterAtTail,
   forwardIntoTail,
   guardSelection,
-  guardTail,
+  guardTailOf,
   hasTail,
   joinsHidden,
   keepsHidden,
   lineEdge,
   onlyCollapsed,
+  pageEnter,
   tailedBlocks,
   verticalTarget,
 } from "./keys.js";
@@ -155,14 +155,12 @@ export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> 
     });
     return (
       guardSelection(state, st.collapsed, remote, old.selection.head) ??
-      (hasTail(st.layout.applied)
-        ? guardTail(
-            state,
-            pairedBlocks(state.doc, st.layout.applied),
-            remote,
-            trs.some((t) => t.docChanged) ? Number.POSITIVE_INFINITY : old.selection.head,
-          )
-        : null)
+      guardTailOf(
+        state,
+        st.layout.applied,
+        remote,
+        trs.some((t) => t.docChanged) ? Number.POSITIVE_INFINITY : old.selection.head,
+      )
     );
   };
   return new Plugin<PageEditState>({
@@ -291,7 +289,7 @@ function plainKey(
   switch (event.key) {
     case "Enter": {
       if (event.shiftKey) return false;
-      const tr = enterAtTail(view.state, pairedBlocks(view.state.doc, st.layout.applied));
+      const tr = pageEnter(view.state, pairedBlocks(view.state.doc, st.layout.applied));
       if (tr) {
         foreign(() => view.dispatch(tr));
         return true;

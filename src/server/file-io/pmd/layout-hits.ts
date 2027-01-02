@@ -85,6 +85,26 @@ export interface BodyPaths {
   kinds: string[];
   /** Each top-level block's heading depth, 0 when it is not a heading (the run matcher's check). */
   levels: number[];
+  /**
+   * Each list, item and quote's children, by the container's path key
+   * (`"3.0"`): their kinds and heading depths, as `kinds` and `levels` are for
+   * the top level (lists-and-quotes plan Rev 3). Empty past `MAX_INNER_KINDS`
+   * children in all, so nothing nested is mapped (fail closed).
+   */
+  inner: [key: string, kinds: string[], levels: number[]][];
+}
+
+/** The most nested children `BodyPaths.inner` describes for one body. */
+export const MAX_INNER_KINDS = 100_000;
+
+/** A nested block's kind: an item is a `listItem`, anything else as at the top level. */
+function innerKind(b: PmdBlock): string {
+  return kindOf(b.node as RootContent);
+}
+
+function levelOf(b: PmdBlock): number {
+  const node = b.node as RootContent;
+  return node.type === "heading" ? node.depth : 0;
 }
 
 /** The editor's name for a top-level block's kind, or "?" (matches any) where the mapping is not one to one. */
@@ -112,18 +132,38 @@ export function bodyPaths(body: string): BodyPaths {
   const entries: { start: number; path: number[] }[] = [];
   const kinds: string[] = [];
   const levels: number[] = [];
+  const inner: BodyPaths["inner"] = [];
+  let innerCount = 0;
+  const describe = (path: number[], kids: string[], depths: number[]) => {
+    innerCount += kids.length;
+    inner.push([path.join("."), kids, depths]);
+  };
   const visit = (blocks: PmdBlock[], prefix: number[]) => {
     if (prefix.length >= MAX_DEPTH) return;
     blocks.forEach((b, k) => {
       const path = [...prefix, k];
       entries.push({ start: b.lines[0]?.abs ?? 0, path });
-      if (b.kind === "quote") visit(b.children, path);
-      else if (b.kind === "list") {
-        b.items.forEach((it, j) => {
-          const item = [...path, j];
-          entries.push({ start: it.lines[0]?.abs ?? 0, path: item });
-          visit(it.children, item);
-        });
+      if (b.kind === "quote") {
+        if (path.length < MAX_DEPTH)
+          describe(path, b.children.map(innerKind), b.children.map(levelOf));
+        visit(b.children, path);
+      } else if (b.kind === "list") {
+        // At the cap the list is one leaf: nothing below it is walked (PR 3027
+        // review 10, finding 6).
+        if (path.length < MAX_DEPTH)
+          describe(
+            path,
+            b.items.map(() => "listItem"),
+            b.items.map(() => 0),
+          );
+        if (path.length < MAX_DEPTH)
+          b.items.forEach((it, j) => {
+            const item = [...path, j];
+            entries.push({ start: it.lines[0]?.abs ?? 0, path: item });
+            if (item.length < MAX_DEPTH)
+              describe(item, it.children.map(innerKind), it.children.map(levelOf));
+            visit(it.children, item);
+          });
       }
     });
   };
@@ -143,6 +183,7 @@ export function bodyPaths(body: string): BodyPaths {
     paths: order.map((i) => entries[i].path),
     kinds,
     levels,
+    inner: innerCount > MAX_INNER_KINDS ? [] : inner,
   };
 }
 

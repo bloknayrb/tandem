@@ -26,6 +26,7 @@ import {
 import { blockMap, fetchPmdPages, type PmdPages } from "../../utils/pmd-pages.js";
 import { loadRuns, type RunsReply } from "../../utils/pmd-runs.js";
 import { type AppliedLayout, collapsesAt, modelsFor, pairedModels } from "./layout-decorations.js";
+import { leafAt, leafLayoutKeys, tooDeep } from "./leaves.js";
 import {
   blockPages,
   joinWindows,
@@ -79,6 +80,8 @@ export type ApplyResult =
         | "not-exact"
         | "too-long"
         | "too-many-words"
+        /** Lists or quotes nested past the depth cap (plan L2b, Round 4): final. */
+        | "too-deep"
         | "stale";
     };
 
@@ -197,6 +200,16 @@ function familiesOf(documentId: string, runs: RunsReply): Map<number, string[]> 
   return families;
 }
 
+/** What stops a layout before anything is fetched, or null. */
+function beforeFetch(editor: Editor): ApplyResult | null {
+  // Nothing fetched or decoded while an input method composes: asked again later.
+  if (editor.view.composing) return { kind: "busy" };
+  // Past the depth cap a container would stand as one leaf, which a remote
+  // edit inside it could unmark over its drawing: the mode refuses the file.
+  if (tooDeep(editor.state.doc)) return { kind: "refused", reason: "too-deep" };
+  return null;
+}
+
 export async function applyPageLayout(
   editor: Editor,
   documentId: string,
@@ -208,8 +221,8 @@ export async function applyPageLayout(
   // (still exact for every block it pairs), and the caller decides whether to
   // ask again or end the mode, which takes the plugin down with everything.
   const refuse = (reason: Reason): ApplyResult => ({ kind: "refused", reason });
-  // Nothing fetched or decoded while an input method composes: asked again later.
-  if (editor.view.composing) return { kind: "busy" };
+  const stop = beforeFetch(editor);
+  if (stop) return stop;
   // The layout is of the text as it is now: a block edited before dispatch
   // would be unpaired and collapsed, hiding what was just typed.
   const fetchedDoc = editor.state.doc;
@@ -268,7 +281,7 @@ export async function applyPageLayout(
       families,
       underlay,
       blockPages: located,
-      blockMap: blockMapOf(fetchedDoc, pages),
+      leafPaths: leafPathsOf(fetchedDoc, pages),
     }) ?? {
       kind: "applied",
       pages,
@@ -277,9 +290,10 @@ export async function applyPageLayout(
   );
 }
 
-/** The layout's block index to the editor's, where the layout has a click map. */
-function blockMapOf(doc: PmNode, pages: PmdPages): readonly number[] | null {
-  return pages.hits ? blockMap(doc, pages.kinds) : null;
+/** Each leaf's laid-out path key, where the layout has a click map. */
+function leafPathsOf(doc: PmNode, pages: PmdPages): readonly (string | null)[] | null {
+  if (!pages.hits) return null;
+  return leafLayoutKeys(doc, blockMap(doc, pages.kinds), pages.inner ?? new Map());
 }
 
 /**
@@ -309,6 +323,9 @@ async function loadWindow(
   located: ReadonlyMap<number, readonly number[]> | null,
 ): Promise<Reason | null> {
   const count = images.count;
+  // The top-level block the caret is in, by its index: `blockPages` keys by
+  // the top-level index, as `state.ts` reads it with `leaves[i].top`
+  // (PR 3027 review 1, finding 1).
   const top = editor.state.selection.$head.index(0);
   const caretPage = located?.get(top)?.[0] ?? 0;
   const caret = pageWindow(caretPage, caretPage, count, 0);
@@ -390,9 +407,8 @@ function caretCollapsing(editor: Editor, applied: AppliedLayout): number | null 
   const st = pmdPageEditKey.getState(editor.state);
   const { selection, doc } = editor.state;
   if (!st?.layout || !editor.view.hasFocus() || !(selection instanceof TextSelection)) return null;
-  const head = selection.$head;
-  if (head.depth < 1) return null;
-  const start = head.before(1);
+  const start = leafAt(selection.$head)?.pos;
+  if (start === undefined) return null;
   if (st.collapsed.includes(start)) return null;
   return collapsesAt(doc, applied, start) ? selection.head : null;
 }

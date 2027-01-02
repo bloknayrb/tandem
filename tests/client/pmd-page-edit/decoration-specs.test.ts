@@ -226,10 +226,10 @@ describe("childRule (PR 4.5)", () => {
   it("names paired and collapsed blocks by what they hold and are not, from checked parts", () => {
     const base = baseSheetText();
     expect(base).toContain(
-      ".pmd-pe-on>:is(:has(.pmd-pe-brk)):not(.pmd-pe-flow,.pmd-pe-free,.ProseMirror-widget){white-space:pre;line-height:0.5}",
+      ":is(.pmd-pe-on,.pmd-pe-on :where(ul,ol,li,blockquote):not(:where(td,th) *))>:is(:has(.pmd-pe-brk)):not(.pmd-pe-flow,.pmd-pe-free,.ProseMirror-widget):not(:where(ul,ol,li,blockquote)){white-space:pre;line-height:0.5}",
     );
     expect(base).toContain(
-      ".pmd-pe-on>:not(.pmd-pe-flow,.pmd-pe-free,.ProseMirror-widget,:has(.pmd-pe-brk)){height:0;",
+      ":is(.pmd-pe-on,.pmd-pe-on :where(ul,ol,li,blockquote):not(:where(td,th) *))>:not(.pmd-pe-flow,.pmd-pe-free,.ProseMirror-widget,:has(.pmd-pe-brk)):not(:where(ul,ol,li,blockquote)){height:0;",
     );
     const decls: [string, string][] = [["line-height", "1"]];
     const bad = { classes: ["a b"], has: [] };
