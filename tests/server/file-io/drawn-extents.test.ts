@@ -208,6 +208,24 @@ describe("drawn extents: grounds", () => {
     expect(drawn.get("0")?.[0][4]).toBe(103000);
   });
 
+  it("a box over a picture or a form field is not sent, nor any where pictures are unread", () => {
+    const sheet = (pictures: { x: number; y: number; w: number; h: number }[] | null) =>
+      new Map(
+        drawnExtents(
+          {
+            faces: [],
+            pages: [
+              { width: 612000, height: 792000, runs: [run(1, 72000, 100000)], marks: [], pictures },
+            ],
+          },
+          PATHS,
+        ),
+      );
+    expect(sheet([{ x: 400000, y: 80000, w: 100000, h: 60000 }]).get("0")).toBeUndefined();
+    expect(sheet(null).get("0")).toBeUndefined();
+    expect(sheet([{ x: 400000, y: 300000, w: 100000, h: 60000 }]).get("0")).toBeDefined();
+  });
+
   it("a block on two pages gets a box on each, and none where marks are unread", () => {
     const sheet = (marks: RecordMark[] | null) => ({
       width: 612000,

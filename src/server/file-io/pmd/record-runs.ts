@@ -102,6 +102,12 @@ export interface RecordPage {
    * page whole, so a bad mark never costs the layout its runs.
    */
   marks: RecordMark[] | null;
+  /**
+   * The page's pictures and form fields (`image` and `field` lines), or null
+   * when one could not be read: boxes a cover must never paint over
+   * (`drawn-extents.ts`). Absent: none read (a page built by hand).
+   */
+  pictures?: RecordBox[] | null;
 }
 
 export interface RecordRuns {
@@ -241,6 +247,7 @@ function readLine(st: ReadState, parts: string[]): void {
   else if (kind === "lang") st.lang = readLang(parts[1]);
   else if (kind === "text") readText(st, parts);
   else if (kind === "rect" || kind === "link" || kind === "comment") readMark(st, kind, parts);
+  else if (kind === "image" || kind === "field") readPicture(st, kind, parts);
   st.afterRect = kind === "rect";
 }
 
@@ -273,6 +280,17 @@ function readMark(st: ReadState, kind: "rect" | "link" | "comment", parts: strin
   } catch (err) {
     if (!(err instanceof RecordRunsError)) throw err;
     page.marks = null;
+  }
+}
+
+function readPicture(st: ReadState, kind: string, parts: string[]): void {
+  const pictures = st.page?.pictures;
+  if (!st.page || !pictures) return;
+  try {
+    pictures.push(readBox(parts, kind));
+  } catch (err) {
+    if (!(err instanceof RecordRunsError)) throw err;
+    st.page.pictures = null;
   }
 }
 
@@ -331,6 +349,7 @@ function readPage(st: ReadState, parts: string[]): void {
     height: int(parts[2], "page height"),
     runs: [],
     marks: [],
+    pictures: [],
   };
   st.pages.push(st.page);
   st.block = 0;

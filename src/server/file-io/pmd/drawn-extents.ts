@@ -9,8 +9,9 @@
  * A box is the block's text, widened by its own rects (its ground, its border,
  * a task item's drawn box), and it carries the colour of the ground it stands
  * on, so a cover makes no hole in a shading. A page gets no box where the
- * ground cannot be told: its marks unread, a translucent ground, or a rect of
- * another kind crossing the box's edge.
+ * ground cannot be told: its marks or pictures unread, a translucent ground,
+ * a rect of another kind crossing the box's edge, or a picture or form field
+ * under any part of it.
  */
 import { pathKey } from "../../../shared/pmd/leaf-walk.js";
 import { type BodyPaths, pathAt } from "./layout-hits.js";
@@ -242,12 +243,15 @@ interface PageFacts {
   held: Set<string>[];
   /** Each block's text box. */
   texts: Map<string, Box>;
+  /** The page's pictures and form fields: a box touching one is not sent. */
+  pictures: Box[];
   /** Each line of the runs no block holds (running heads, footers): one box a line, not one for all. */
   loose: Box[];
 }
 
 function factsOf(p: RecordPage, paths: BodyPaths): PageFacts | null {
-  if (!p.marks) return null;
+  if (!p.marks || p.pictures === null) return null;
+  const pictures = (p.pictures ?? []).map((m) => ({ l: m.x, r: m.x + m.w, t: m.y, b: m.y + m.h }));
   const byKey = runsByKey(p, paths);
   const rects = p.marks.filter((m): m is Rect => m.kind === "rect" && !m.comment);
   const all = p.runs.filter((r) => r.words.length > 0);
@@ -257,7 +261,7 @@ function factsOf(p: RecordPage, paths: BodyPaths): PageFacts | null {
       .map(([k, runs]) => [k, textBox(runs, all, p.width)] as const),
   );
   const loose = (byKey.get("") ?? []).map((r) => textBox([r], all, p.width));
-  return { p, byKey, rects, held: holders(rects, byKey), texts, loose };
+  return { p, byKey, rects, held: holders(rects, byKey), texts, loose, pictures };
 }
 
 /** The own rects' box less the slivers other rects cut into its guessed depth. */
@@ -286,6 +290,9 @@ function placed(page: number, f: PageFacts, key: string): DrawnBox | null {
   if (!widened) return null;
   const found = trimmedOwn(widened, rects);
   const { own, box } = found;
+  // A cover is one flat colour: over a picture or a form field it would make
+  // a hole (PR 3053 review, finding 3).
+  if (f.pictures.some((pic) => overlaps(pic, box))) return null;
   let ground: { box: Box; colour: string | null } = {
     box: { l: 0, r: p.width, t: 0, b: p.height },
     colour: null,

@@ -533,6 +533,19 @@ if (LEG === "msedge") {
         const item = page.locator(`.pmd-pe-on ${sel}`).filter({ hasText: after }).first();
         await item.click();
         await page.keyboard.press("End");
+        // A letter at the line's end moves nothing: nothing is papered over,
+        // not a table whose cells' unseen text lies on its drawing, nor a
+        // block the line above brushes (PR 3053 review, findings 1 and 4).
+        await page.keyboard.type("q");
+        await page.waitForTimeout(200);
+        await expect(page.locator(".pmd-pe-cover")).toHaveCount(0);
+        // Taken out, and laid out again, so Enter meets the block as the file has it.
+        hold = false;
+        await page.keyboard.press("Backspace");
+        await settle(page, 30_000);
+        hold = true;
+        await item.click();
+        await page.keyboard.press("End");
         await page.keyboard.press("Enter");
         await page.keyboard.type("zqa");
         await page.keyboard.press("Enter");

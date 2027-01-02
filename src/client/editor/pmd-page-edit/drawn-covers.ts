@@ -23,6 +23,8 @@ import { layerOf, type PageCover, type UnderlayLayer } from "./underlay.js";
 
 /** How far two boxes must overlap, in viewport px both ways, to count. */
 const OVERLAP_PX = 1;
+/** How deep a text rect must reach into a drawn box, as a share of its own height (`reaches`). */
+const REACH_SHARE = 0.3;
 
 interface OnScreen {
   left: number;
@@ -81,6 +83,18 @@ export function overlapping(a: OnScreen, b: OnScreen): boolean {
   return w > OVERLAP_PX && h > OVERLAP_PX;
 }
 
+/**
+ * A text rect reaching into a drawn box by more than the overhang of a line's
+ * content area past its glyphs: over `OVERLAP_PX` wide, and over
+ * `REACH_SHARE` of the rect's own height deep. A line that did not move can
+ * brush the box below by a pixel or two; a moved line reaches far into it
+ * (PR 3053 review, finding 4).
+ */
+export function reaches(text: OnScreen, box: OnScreen): boolean {
+  const h = Math.min(text.bottom, box.bottom) - Math.max(text.top, box.top);
+  return overlapping(text, box) && h > REACH_SHARE * (text.bottom - text.top);
+}
+
 /** What one layout's collapsed blocks are drawn as, and the edits since. */
 export class DrawnCovers {
   private boxes = new Map<string, DrawnBox[]>();
@@ -112,6 +126,19 @@ export class DrawnCovers {
       if (at.length > 0) this.from = Math.min(...at);
     }
     this.schedule();
+  }
+
+  /**
+   * A collapsed leaf's boxes: its own key's, or, for a leaf keyed by its
+   * top-level block (its inner path unknown), every key inside that block
+   * (PR 3053 review, finding 6).
+   */
+  private boxesOf(id: string): DrawnBox[] {
+    const own = this.boxes.get(id);
+    if (own) return own;
+    const inside: DrawnBox[] = [];
+    for (const [k, b] of this.boxes) if (k.startsWith(`${id}.`)) for (const x of b) inside.push(x);
+    return inside;
   }
 
   stop(): void {
@@ -148,7 +175,7 @@ export class DrawnCovers {
     st.collapsed.forEach((pos, i) => {
       const id = st.collapsedIds[i];
       if (pos === null || pos < from || id === null) return;
-      for (const box of this.boxes.get(id) ?? []) {
+      for (const box of this.boxesOf(id)) {
         const on = onScreen(layer, box);
         // Near the view only: a layout comes long before the reader scrolls far.
         if (on && on.bottom > -reach && on.top < 2 * reach) wanted.push({ box, on, pos });
@@ -160,9 +187,11 @@ export class DrawnCovers {
     const lowest = Math.max(...wanted.map((w) => w.on.bottom));
     const rects = shownRects(this.view, from, highest, lowest, hidden);
     const covers = wanted
-      .filter((w) => rects.some((r) => r.top < w.on.bottom && overlapping(r, w.on)))
+      .filter((w) => rects.some((r) => r.top < w.on.bottom && reaches(r, w.on)))
       .map((w) => coverOf(w.box));
-    if (covers.length > 0) layer.cover(covers);
+    // Tied to the drawings these boxes were sent with: measured after a layout
+    // was applied but before its pass shows it, they wait for it (finding 2).
+    if (covers.length > 0) layer.cover(covers, st.layout?.underlay ?? null);
   }
 }
 
@@ -197,8 +226,10 @@ function shownRects(
   const doc = view.state.doc;
   doc.nodesBetween(from, doc.content.size, (node, pos) => {
     if (done) return false;
-    if (!node.isTextblock) return true;
+    // A collapsed block of any kind (a table too) is passed whole: its cells'
+    // text still lays out, unseen, over its own drawing (PR 3053 review, finding 1).
     if (hidden.has(pos)) return false;
+    if (!node.isTextblock) return true;
     const el = view.nodeDOM(pos);
     if (!(el instanceof HTMLElement)) return false;
     const box = el.getBoundingClientRect();

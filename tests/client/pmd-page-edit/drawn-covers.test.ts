@@ -8,6 +8,7 @@ import {
   coverOf,
   DrawnCovers,
   overlapping,
+  reaches,
 } from "../../../src/client/editor/pmd-page-edit/drawn-covers";
 import { type Underlay, UnderlayLayer } from "../../../src/client/editor/pmd-page-edit/underlay";
 import type { DrawnBox } from "../../../src/client/utils/pmd-runs";
@@ -41,6 +42,14 @@ describe("drawn covers: the rules", () => {
     expect(coverOf([0, 1000, 2000, 1000, 2000, null, 0, 9000, 0, 9000])).not.toHaveProperty(
       "colour",
     );
+  });
+
+  it("counts a text line only when it reaches well into the box", () => {
+    const box = { left: 0, right: 100, top: 100, bottom: 140 };
+    // A line above whose content area brushes the box by 2 px of its 20.
+    expect(reaches({ left: 0, right: 80, top: 82, bottom: 102 }, box)).toBe(false);
+    // A line moved down over it by 13 px.
+    expect(reaches({ left: 0, right: 80, top: 93, bottom: 113 }, box)).toBe(true);
   });
 
   it("counts an overlap of more than a pixel both ways", () => {
