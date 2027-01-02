@@ -485,5 +485,181 @@ if (LEG === "msedge") {
       expect(p.issues, p.issues.join("; ")).toEqual([]);
       expect(p.worstStart, p.worstStartAt).toBeLessThanOrEqual(PMD_EDIT_START_PT);
     });
+
+    // Windows retry of PR 3027 (2027-01-02): a block shown only in the
+    // drawing (the report's note box, the newsletter's struck item) cannot
+    // move before the next layout, and the items Enter moved down were drawn
+    // over it. Until then its drawing is papered over.
+    // The table below a heading: a table is drawn only, and its grid's rules
+    // cross its text (the server takes them as the table's own).
+    const REACHED: Record<string, { file: string; after: string; sel: string }> = {
+      "report.pmd": { file: "pmd/report.pmd", after: "The Atlas launch in Europe.", sel: "li > p" },
+      "2-garden-newsletter.pmd": {
+        file: "pmd-samples/2-garden-newsletter.pmd",
+        after: "Sharpen the shears",
+        sel: "li > p",
+      },
+      "2-garden-newsletter.pmd's table": {
+        file: "pmd-samples/2-garden-newsletter.pmd",
+        after: "Dates",
+        sel: "h2",
+      },
+    };
+    for (const name of [
+      "report.pmd",
+      "2-garden-newsletter.pmd",
+      "2-garden-newsletter.pmd's table",
+    ]) {
+      test(`samples: in ${name}, a drawn-only block the new items reach is papered over until the layout`, async ({
+        page,
+      }) => {
+        test.setTimeout(90_000);
+        const { file, after, sel } = REACHED[name];
+        const copy = path.join(dir, path.basename(file));
+        fs.copyFileSync(path.join(FIXTURES, file), copy);
+        const documentId = await openSample(mcp, copy);
+        await page.goto("/");
+        await enterMode(page);
+        await settle(page, 30_000);
+        // Read before the edit: the layout it judges against is gone once the server lays out the edit.
+        const drawn = await drawnNow(page, documentId);
+        expect(drawn.length, "the runs answer sends drawn boxes").toBeGreaterThan(0);
+        // The next layout is held back while it is judged: it would take the covers away.
+        let hold = true;
+        await page.route("**/api/pmd/runs?*", async (route) => {
+          while (hold) await new Promise((r) => setTimeout(r, 100));
+          await route.continue().catch(() => {}); // the page may have closed meanwhile
+        });
+        // A failed check must not leave held requests polling after the test.
+        page.on("close", () => {
+          hold = false;
+        });
+        const item = page.locator(`.pmd-pe-on ${sel}`).filter({ hasText: after }).first();
+        await item.click();
+        await page.keyboard.press("End");
+        // A letter at the line's end moves nothing: nothing is papered over,
+        // not a table whose cells' unseen text lies on its drawing, nor a
+        // block the line above brushes (PR 3053 review, findings 1 and 4).
+        await page.keyboard.type("q");
+        await page.waitForTimeout(200);
+        await expect(page.locator(".pmd-pe-cover")).toHaveCount(0);
+        // Taken out, and laid out again, so Enter meets the block as the file has it.
+        hold = false;
+        await page.keyboard.press("Backspace");
+        await settle(page, 30_000);
+        hold = true;
+        await item.click();
+        await page.keyboard.press("End");
+        await page.keyboard.press("Enter");
+        await page.keyboard.type("zqa");
+        await page.keyboard.press("Enter");
+        await page.keyboard.type("zqb");
+        await expect(page.locator(".pmd-pe-on p").filter({ hasText: "zqb" })).toHaveCount(1);
+        await page.waitForTimeout(200); // a frame or two for the covers
+        const judged = await coverCheck(page, drawn);
+        hold = false;
+        expect(judged.issues, judged.issues.join("; ")).toEqual([]);
+        // The case is real: the new items do reach a drawn-only block.
+        expect(judged.reached, JSON.stringify(judged)).toBeGreaterThan(0);
+        expect(judged.uncovered, JSON.stringify(judged)).toEqual([]);
+        // The next layout's drawings come without the covers.
+        await settle(page, 30_000);
+        await expect(page.locator(".pmd-pe-cover")).toHaveCount(0);
+      });
+    }
   });
+}
+
+/** The applied layout's drawn boxes for its first pages, as the window was sent them. */
+async function drawnNow(page: import("@playwright/test").Page, documentId: string) {
+  return page.evaluate(async (docId) => {
+    // biome-ignore lint/suspicious/noExplicitAny: modules Vite serves to the page
+    const load = (u: string): Promise<any> => import(/* @vite-ignore */ u);
+    const plugin = await load("/src/client/editor/pmd-page-edit/plugin.ts");
+    const runsMod = await load("/src/client/utils/pmd-runs.ts");
+    // biome-ignore lint/suspicious/noExplicitAny: the Tiptap editor on its own element
+    const ed = (document.querySelector(".ProseMirror") as any)?.editor;
+    const st = ed && plugin.pmdPageEditKey.getState(ed.state);
+    const count = document.querySelectorAll(".pmd-pe-under > [data-pmd-page]").length;
+    if (!st?.layout || count < 1) return [];
+    const runs = await runsMod.loadRuns(
+      docId,
+      st.layout.applied.key,
+      0,
+      Math.min(16, count),
+      fetch,
+      true,
+    );
+    return (runs?.drawn ?? []) as [string, number[][]][];
+  }, documentId);
+}
+
+/**
+ * The collapsed blocks whose drawing the editor's text overlaps, and which of
+ * them no cover spans whole (in viewport px, a pixel's slack).
+ */
+async function coverCheck(page: import("@playwright/test").Page, sent: [string, number[][]][]) {
+  return page.evaluate(async (sent) => {
+    const out = { issues: [] as string[], reached: 0, uncovered: [] as string[] };
+    // biome-ignore lint/suspicious/noExplicitAny: modules Vite serves to the page
+    const load = (u: string): Promise<any> => import(/* @vite-ignore */ u);
+    const plugin = await load("/src/client/editor/pmd-page-edit/plugin.ts");
+    // biome-ignore lint/suspicious/noExplicitAny: the Tiptap editor on its own element
+    const ed = (document.querySelector(".ProseMirror") as any)?.editor;
+    const st = ed && plugin.pmdPageEditKey.getState(ed.state);
+    if (!st?.layout) {
+      out.issues.push("no layout applied");
+      return out;
+    }
+    const boxes = [...document.querySelectorAll<HTMLElement>(".pmd-pe-under > [data-pmd-page]")];
+    const drawn = new Map<string, number[][]>(sent);
+    const text: DOMRect[] = [];
+    const hidden = (st.collapsed as (number | null)[]).map((at) =>
+      at === null ? null : (ed.view.nodeDOM(at) as Node | null),
+    );
+    for (const p of document.querySelectorAll(".pmd-pe-on li > p, .pmd-pe-on > p")) {
+      // Not a collapsed leaf's own text, unseen over its own drawing.
+      if (hidden.some((h) => h?.contains(p))) continue;
+      const walk = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+      const r = document.createRange();
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        if (n.parentElement?.closest(".ProseMirror-widget")) continue;
+        r.selectNodeContents(n);
+        for (const x of r.getClientRects()) if (x.height > 0 && x.width > 0) text.push(x);
+      }
+    }
+    const PX = 96 / 72 / 1000;
+    for (const id of st.collapsedIds as (string | null)[]) {
+      for (const b of (id && drawn.get(id)) || []) {
+        const box = boxes[b[0]];
+        if (!box) continue;
+        const pr = box.getBoundingClientRect();
+        const k = (PX * pr.width) / box.offsetWidth;
+        const on = {
+          l: pr.left + b[1] * k,
+          r: pr.left + b[2] * k,
+          t: pr.top + b[3] * k,
+          b: pr.top + b[4] * k,
+        };
+        const hit = text.some(
+          (x) =>
+            Math.min(x.right, on.r) - Math.max(x.left, on.l) > 1 &&
+            Math.min(x.bottom, on.b) - Math.max(x.top, on.t) > 1,
+        );
+        if (!hit) continue;
+        out.reached++;
+        const spans = [...box.querySelectorAll<HTMLElement>(".pmd-pe-cover")].some((c) => {
+          const cr = c.getBoundingClientRect();
+          return (
+            cr.left <= on.l + 1 &&
+            cr.right >= on.r - 1 &&
+            cr.top <= on.t + 1 &&
+            cr.bottom >= on.b - 1
+          );
+        });
+        if (!spans) out.uncovered.push(`${id} on page ${b[0]}`);
+      }
+    }
+    return out;
+  }, sent);
 }

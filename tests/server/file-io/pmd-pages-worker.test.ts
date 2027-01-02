@@ -135,6 +135,13 @@ describe("pmd pages worker", () => {
     expect(got.ok).toBe(true);
     expect(got.runs.blocks.length).toBeGreaterThan(10);
     expect(got.runs.blocks[0]).not.toHaveProperty("firstWord");
+    // Drawn boxes come for the asked pages only (the drawn-covers follow-up).
+    expect(got.runs.drawn.length).toBeGreaterThan(10);
+    const later = ask({ id: 50, kind: "runs", token: "t1", key: lit.key, from: 1, count: 1 });
+    const pagesOf = (d: [string, number[][]][]) =>
+      new Set(d.flatMap(([, boxes]) => boxes.map((x) => x[0])));
+    expect([...pagesOf(later.runs.drawn)]).toEqual([1]);
+    expect(pagesOf(got.runs.drawn).has(0)).toBe(true);
     // Another token, or the same token for another key, holds nothing.
     expect(runs(6, "t2", lit.key)).toMatchObject({ failure: "gone" });
     expect(runs(7, "t1", "other")).toMatchObject({ failure: "gone" });

@@ -103,6 +103,13 @@ export interface PageCover {
   top: number;
   width: number;
   height: number;
+  /** The ground it stands on, `rrggbb` (`drawn-covers.ts`); the page's paper when absent. */
+  colour?: string;
+}
+
+/** A cover's background: its ground's colour, checked again here, or the page's paper. */
+function ground(colour: string | undefined): string {
+  return colour !== undefined && /^[0-9a-f]{6}$/.test(colour) ? `#${colour}` : PMD_PAGE_PAPER;
 }
 
 /** The layer showing under each editor, for what edits cover on its pages (`moved-markers.ts`). */
@@ -135,6 +142,8 @@ export class UnderlayLayer {
   /** Covers for drawings not shown yet (`cover`), put when they are. */
   private pending: { u: Underlay; boxes: readonly PageCover[] } | null = null;
   private view: EditorView | null = null;
+  /** Counts the drawings shown: a cover measured against older ones is not put (`drawn-covers.ts`). */
+  generation = 0;
 
   /**
    * `onChanged`: a drawing was shown or released (the colour sheet follows
@@ -150,6 +159,7 @@ export class UnderlayLayer {
     if (!parent) throw new Error("editor not mounted");
     if (this.shown !== u) {
       this.remove();
+      this.generation++;
       const el = document.createElement("div");
       el.className = "pmd-pe-under";
       el.setAttribute("aria-hidden", "true");
@@ -228,17 +238,29 @@ export class UnderlayLayer {
       const box = this.boxes[b.page];
       const ok = [b.left, b.top, b.width, b.height].every(Number.isFinite);
       if (!box || !ok || !(b.width > 0) || !(b.height > 0)) continue;
-      const key = `${b.page}:${b.left}:${b.top}:${b.width}:${b.height}`;
+      const key = `${b.page}:${b.left}:${b.top}:${b.width}:${b.height}:${b.colour ?? ""}`;
       if (this.coverKeys.has(key)) continue;
       this.coverKeys.add(key);
       const el = document.createElement("div");
       el.className = "pmd-pe-cover";
       el.style.cssText =
         `position:absolute;left:${b.left}px;top:${b.top}px;width:${b.width}px;` +
-        `height:${b.height}px;background:${PMD_PAGE_PAPER};z-index:1;forced-color-adjust:none`;
+        `height:${b.height}px;background:${ground(b.colour)};z-index:1;forced-color-adjust:none`;
       this.covers.push(el);
       box.append(el);
     }
+  }
+
+  /**
+   * Page `n`'s box in the viewport, and CSS px on screen per px of the page:
+   * what a cover in page px is measured against the editor's text with.
+   */
+  pageOnScreen(n: number): { left: number; top: number; scale: number } | null {
+    const box = this.boxes[n];
+    const width = this.shown?.width ?? 0;
+    if (!box || !(width > 0)) return null;
+    const r = box.getBoundingClientRect();
+    return { left: r.left, top: r.top, scale: r.width / width };
   }
 
   /** Page `n`'s box holds its drawing when it has one, and nothing else. */

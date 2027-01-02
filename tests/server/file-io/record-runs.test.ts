@@ -147,6 +147,19 @@ describe("readRuns", () => {
     expect(early.pages[0].runs).toHaveLength(1);
   });
 
+  it("reads a page's pictures and fields; a bad one, or one before any page, costs them", () => {
+    const ok = readRuns(
+      `${HEAD}image 1 2 3 4 a1\nfield 5 6 7 8 name\npage 1 1 ii\nimage 1 2 -3 4 a1\n`,
+    );
+    expect(ok.pages[0].pictures).toEqual([
+      { x: 1, y: 2, w: 3, h: 4 },
+      { x: 5, y: 6, w: 7, h: 8 },
+    ]);
+    expect(ok.pages[1].pictures).toBeNull();
+    const early = readRuns(`version 1\nimage 1 2 3 4 a1\n${HEAD.slice("version 1\n".length)}`);
+    expect(early.pages[0].pictures).toBeNull();
+  });
+
   it("keeps the font across a page line", () => {
     const runs = readRuns(`${HEAD}font 0 11000 000000\ntext 1 1 a\npage 1 1 ii\ntext 2 1 b\n`);
     expect(runs.pages[1].runs[0].size).toBe(runs.pages[0].runs[0].size);

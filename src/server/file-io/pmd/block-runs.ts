@@ -20,6 +20,7 @@
  * Offsets are `blockOffset`s into `BlockText.text` (an inline leaf counting
  * one), never annotation offsets.
  */
+
 import { type BlockText, headingIdTail, LEAF_CHAR } from "../../../shared/pmd/block-digest.js";
 import { type TopBlock, topBlockMap } from "../../../shared/pmd/block-map.js";
 import {
@@ -31,6 +32,7 @@ import {
   pathKey,
   unitDigest,
 } from "../../../shared/pmd/leaf-walk.js";
+import { type DrawnBox, drawnExtents } from "./drawn-extents.js";
 import { type BodyPaths, pathAt } from "./layout-hits.js";
 import { blockedOwners, DOC_STRIP_BUDGET, StripBudget, type StripPage } from "./page-strip.js";
 import { pushAll } from "./push-all.js";
@@ -134,6 +136,12 @@ export interface LayoutRuns {
    * worker's own and never sent. No word text is kept.
    */
   pages: StripPage[];
+  /**
+   * Where every laid-out block is drawn, by laid-out path key, the blocks the
+   * window never pairs included (`drawn-extents.ts`): for the window to paper
+   * over a block shown only as a picture until the next layout.
+   */
+  drawn: [string, DrawnBox[]][];
 }
 
 function leanPage(p: RecordPage): StripPage {
@@ -217,7 +225,22 @@ export function runsOf(
     faces: read.faces,
     blocks: blocks.filter((b) => !blocked.has(b.ordinal)).sort((a, b) => a.ordinal - b.ordinal),
     pages,
+    drawn: drawnOrNone(read, paths),
   };
+}
+
+/**
+ * The drawn boxes, or none if working them out fails: they only paper over a
+ * drawing until the next layout, and a fault there must not cost the runs
+ * that page editing needs (as-built review, finding 8).
+ */
+function drawnOrNone(read: RecordRuns, paths: BodyPaths): [string, DrawnBox[]][] {
+  try {
+    return drawnExtents(read, paths);
+  } catch (e) {
+    console.error("[pmd] drawn boxes not worked out:", e instanceof Error ? e.name : "");
+    return [];
+  }
 }
 
 /** The heading depth of the laid-out block at `path` (0: not a heading). */

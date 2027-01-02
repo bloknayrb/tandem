@@ -151,6 +151,7 @@ const PAGES_REACHABLE = [
   "src/server/file-io/pmd/comments.ts",
   "src/server/file-io/pmd/container.ts",
   "src/server/file-io/pmd/disk-runs.ts",
+  "src/server/file-io/pmd/drawn-extents.ts",
   "src/server/file-io/pmd/file.ts",
   "src/server/file-io/pmd/font-assets.ts",
   "src/server/file-io/pmd/fonts/cmap.ts",
@@ -248,6 +249,7 @@ describe("pages worker import graph", () => {
     expect(reachable(PAGES_ENTRY).filter((f) => !parse.has(f))).toEqual([
       "src/server/file-io/pmd-pages-worker.ts",
       "src/server/file-io/pmd/block-runs.ts",
+      "src/server/file-io/pmd/drawn-extents.ts",
       "src/server/file-io/pmd/font-assets.ts",
       "src/server/file-io/pmd/fonts/cmap.ts",
       "src/server/file-io/pmd/fonts/glyf.ts",

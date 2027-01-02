@@ -473,7 +473,12 @@ async function loadAllRuns(
     if (!r || JSON.stringify(r.faces) !== JSON.stringify(first.faces)) return null;
     for (const b of r.blocks) if (!blocks.has(b.ordinal)) blocks.set(b.ordinal, b);
   }
-  return { ...first, blocks: [...blocks.values()].sort((a, b) => a.ordinal - b.ordinal) };
+  return {
+    ...first,
+    blocks: [...blocks.values()].sort((a, b) => a.ordinal - b.ordinal),
+    // Each span's boxes are its own pages'.
+    drawn: answers.flatMap((r) => r?.drawn ?? []),
+  };
 }
 
 /** The document's faces loaded for `key`, and the set the families are read from. */

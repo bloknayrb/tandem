@@ -459,11 +459,6 @@ function placeFlows(
 }
 
 /**
- * From block `bi`'s last baseline to the next block's first, when that block
- * is the same kind of element on the same page (so a block typed between
- * them takes its place); null otherwise.
- */
-/**
  * Two leaves of one kind in one container: two items of one list, or two
  * leaves of one quote or of the page; never across two lists, whose gap
  * holds the space between them (merge review of PR 3027).
@@ -477,6 +472,11 @@ function alike(a: Element, b: Element): boolean {
   return !!ca && ca === cb;
 }
 
+/**
+ * From block `bi`'s last baseline to the next block's first, when that block
+ * is the same kind of element on the same page (so a block typed between
+ * them takes its place); null otherwise.
+ */
 function nextGap(
   doc: PmNode,
   blocks: readonly PassBlock[],
