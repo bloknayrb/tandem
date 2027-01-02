@@ -15,6 +15,7 @@
  * checkbox is drawn as rects; the server gives their union as its box.
  */
 import type { Transaction } from "@tiptap/pm/state";
+import { AttrStep } from "@tiptap/pm/transform";
 import type { EditorView } from "@tiptap/pm/view";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import type { RunBlock } from "../../utils/pmd-runs.js";
@@ -38,13 +39,14 @@ export function movedMarkers(
   const first = firstChange(tr);
   if (first === null) return [];
   const [fromBefore, from] = first;
+  const to = attrOnlyEnd(tr);
   const byOrdinal = new Map(applied.blocks.map((b) => [b.ordinal, b]));
-  const paired = pairedMoved(tr, applied, fromBefore, from);
+  const paired = pairedMoved(tr, applied, fromBefore, from, to);
   const moved = paired.moved;
   const editPage = Math.min(paired.editPage, flowingEditPage(tr, applied, flowing, from));
   // A flowing item's marker stays drawn too (PR 3027 review 9, finding 3).
   for (const [prefix, pos] of flowing) {
-    const ordinal = pos !== null && pos >= from ? ordinalOf(applied, prefix) : null;
+    const ordinal = pos !== null && pos >= from && pos < to ? ordinalOf(applied, prefix) : null;
     const pages = ordinal === null ? [] : markersOf(byOrdinal.get(ordinal)).map((x) => x.page);
     if (ordinal !== null && pages.length > 0) moved.set(ordinal, Math.min(...pages));
   }
@@ -92,21 +94,51 @@ function pairedMoved(
   applied: AppliedLayout,
   fromBefore: number,
   from: number,
+  to: number,
 ): { moved: Map<number, number>; editPage: number } {
   const moved = new Map<number, number>();
   let editPage = Infinity;
   for (const b of pairedBlocks(tr.before, applied)) {
     const lines = b.model.lines;
     const end = lines[lines.length - 1]?.page;
-    if (b.pos >= fromBefore) moved.set(b.ordinal, lines[0]?.page ?? Infinity);
+    if (b.pos >= fromBefore && b.pos < to) moved.set(b.ordinal, lines[0]?.page ?? Infinity);
     // Strictly inside: a change starting where a leaf ends (y-sync's first
     // change, after the last unchanged leaf) is in the next one, whose page
     // may be later (PR 3027 review 13, finding 1).
     else if (end !== undefined && fromBefore < b.pos + b.nodeSize) editPage = end;
   }
   for (const b of pairedBlocks(tr.doc, applied))
-    if (b.pos >= from) moved.set(b.ordinal, b.model.lines[0]?.page ?? Infinity);
+    if (b.pos >= from && b.pos < to) moved.set(b.ordinal, b.model.lines[0]?.page ?? Infinity);
   return { moved, editPage };
+}
+
+/**
+ * Where a change of attributes alone ends (a checkbox ticked, a list's start
+ * changed), or Infinity: nothing after it moves, as nothing is added, removed
+ * or retyped (PR 3027 review 23, finding 2). Only the changed nodes' markers
+ * are covered then: a list's start renumbers its own items, no others.
+ */
+function attrOnlyEnd(tr: Transaction): number {
+  if (tr.doc.content.size !== tr.before.content.size) return Infinity;
+  let end = -1;
+  if (tr.getMeta(ySyncPluginKey) !== undefined) {
+    let same = true;
+    syncStepMap(tr.before, tr.doc).forEach((fromA, toA, fromB, toB) => {
+      same &&=
+        toA - fromA === toB - fromB &&
+        tr.before.textBetween(fromA, toA, "\n", "\ufffc") ===
+          tr.doc.textBetween(fromB, toB, "\n", "\ufffc");
+      end = Math.max(end, toB);
+    });
+    return same && end >= 0 ? end : Infinity;
+  }
+  for (const [i, step] of tr.steps.entries()) {
+    if (!(step instanceof AttrStep)) return Infinity;
+    const node = tr.docs[i].nodeAt(step.pos);
+    if (!node) return Infinity;
+    end = Math.max(end, tr.mapping.slice(i).map(step.pos + node.nodeSize));
+  }
+  return end >= 0 ? end : Infinity;
 }
 
 /**

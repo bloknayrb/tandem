@@ -17,6 +17,7 @@ import {
   across,
   columnTail,
   disturbersAcross,
+  leafAfter,
   type Middle,
   middlePages,
   middleStarts,
@@ -400,6 +401,9 @@ function carried(
   if (paired !== before) placedMemo.set(paired, placed);
   const runs = nextRuns(tr, old, layout, flowing, placed, null);
   const starts = middleStarts(m, tr.doc);
+  // A paired one never reads it (review 23, finding 3).
+  const after = leafAfter(m, tr.doc);
+  if (after !== undefined && !pairedAt(paired, after)) starts.add(after);
   if (flowed) {
     // The free blocks after the middle whose column it may give (`columnTail`).
     const drawn = (pos: number) =>

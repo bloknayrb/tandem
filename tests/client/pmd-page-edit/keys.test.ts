@@ -427,6 +427,11 @@ describe("what the reader cannot see", () => {
         expect(tr!.selection.$head.parentOffset).toBe(0);
       }
     });
+    it("takes every line end touching the caret (review 23)", () => {
+      const doc = full.node("doc", null, [para("a\n\nb")]);
+      for (const pos of [2, 3, 4])
+        expect(texts(enterBesideSoft(at(doc, pos))!.doc)).toEqual(["a", "b"]);
+    });
     it("is null away from a line end, in a code block, and in a raw paragraph", () => {
       const doc = full.node("doc", null, [para("one.\ntwo.")]);
       expect(enterBesideSoft(at(doc, 3))).toBeNull();

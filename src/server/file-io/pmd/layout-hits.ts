@@ -156,13 +156,14 @@ export function bodyPaths(body: string): BodyPaths {
             b.items.map(() => "listItem"),
             b.items.map(() => 0),
           );
-        b.items.forEach((it, j) => {
-          const item = [...path, j];
-          entries.push({ start: it.lines[0]?.abs ?? 0, path: item });
-          if (item.length < MAX_DEPTH)
-            describe(item, it.children.map(innerKind), it.children.map(levelOf));
-          visit(it.children, item);
-        });
+        if (path.length < MAX_DEPTH)
+          b.items.forEach((it, j) => {
+            const item = [...path, j];
+            entries.push({ start: it.lines[0]?.abs ?? 0, path: item });
+            if (item.length < MAX_DEPTH)
+              describe(item, it.children.map(innerKind), it.children.map(levelOf));
+            visit(it.children, item);
+          });
       }
     });
   };

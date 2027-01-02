@@ -148,6 +148,11 @@ export function middleStarts(m: Middle, doc: PmNode): Set<number> {
   return out;
 }
 
+/** The leaf just after the middle, whose \`afterFree\` the middle's last leaf decides. */
+export function leafAfter(m: Middle, doc: PmNode): number | undefined {
+  return docLeaves(doc)[m.newEnd]?.pos;
+}
+
 /**
  * The free textblocks after the middle whose column may come from it
  * (`Columns.for`): each takes its column from a drawn leaf before it

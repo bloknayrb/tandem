@@ -349,7 +349,9 @@ export function columnWalk(
     const from = columns.for(leaf);
     const sameKind = from !== null && from.kind === kindOf(leaf.node);
     visit({ leaf, prefixes, lead, column: from?.prefix ?? null, sameKind, afterFree });
-    afterFree = lead === null;
+    // Only a block that took the face and pitch has line boxes a whole pitch
+    // high (review 23, finding 3): an empty one or a heading keeps the editor's.
+    afterFree = lead === null && from !== null && takesFace(leaf.node, sameKind);
   }
 }
 

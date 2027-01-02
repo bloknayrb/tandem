@@ -456,10 +456,15 @@ export function enterBesideSoft(state: EditorState): Transaction | null {
   if (!empty || para.type.name !== "paragraph" || isRaw(para)) return null;
   const softs = paragraphSoftOffsets(para);
   const at = $head.parentOffset;
-  const cut = softs.includes(at) ? at : softs.includes(at - 1) ? at - 1 : -1;
-  if (cut < 0) return null;
+  // Every line end touching the caret, so none is left at either new edge
+  // (review 23, finding 4: `a\n\nb` with the caret between them).
+  let cut = at;
+  let end = at;
+  while (softs.includes(cut - 1)) cut--;
+  while (softs.includes(end)) end++;
+  if (cut === end) return null;
   const from = $head.start() + cut;
-  const tr = state.tr.delete(from, from + 1);
+  const tr = state.tr.delete(from, $head.start() + end);
   const item = $head.depth > 1 ? $head.node(-1) : null;
   if (item?.type.name === "listItem") {
     // As the editor's own Enter in an item: a new item, its attributes kept,
