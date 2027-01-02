@@ -3,6 +3,7 @@ import type { Node as PmNode } from "@tiptap/pm/model";
 import { type EditorState, Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { formatHasMath } from "../../../shared/math/scan";
+import { redraw } from "../read-selection-now";
 import { drawMath, type Katex, loadKatex, type MathDrawing } from "../utils/math-render";
 import { annotationPluginKey } from "./annotation";
 import { authorshipPluginKey } from "./authorship";
@@ -251,7 +252,7 @@ export const MathViewExtension = Extension.create<MathViewOptions>({
         .then((k) => {
           katex = k;
           pass++;
-          if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(mathViewKey, {}));
+          redraw(view, mathViewKey, {});
         })
         // The source stays on screen, which is what the file holds.
         .catch((err: unknown) => {

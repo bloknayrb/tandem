@@ -3,6 +3,7 @@ import type { Node as PmNode } from "@tiptap/pm/model";
 import { type EditorState, Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
+import { redraw } from "../read-selection-now";
 
 /**
  * Heading section collapse (basic scope, issue #650).
@@ -421,8 +422,7 @@ function openAfterUndo(
 export function moveCollapsed(view: EditorView, filePath: string | null): void {
   const state = headingCollapseKey.getState(view.state);
   if (!state || state.filePath === filePath) return;
-  const meta: HeadingCollapseMeta = { type: "move", filePath };
-  view.dispatch(view.state.tr.setMeta(headingCollapseKey, meta));
+  redraw(view, headingCollapseKey, { type: "move", filePath } satisfies HeadingCollapseMeta);
 }
 
 /**
@@ -649,10 +649,9 @@ export const HeadingCollapseExtension = Extension.create<HeadingCollapseOptions>
               const state = headingCollapseKey.getState(editorView.state);
               if (!state || state.headings.length === 0) return;
               rehydrated = true;
-              const tr = editorView.state.tr
-                .setMeta(headingCollapseKey, { type: "rehydrate" } satisfies HeadingCollapseMeta)
-                .setMeta("addToHistory", false);
-              editorView.dispatch(tr);
+              redraw(editorView, headingCollapseKey, {
+                type: "rehydrate",
+              } satisfies HeadingCollapseMeta);
             });
           }
 

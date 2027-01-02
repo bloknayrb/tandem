@@ -6,6 +6,7 @@ import { Y_MAP_ANNOTATIONS } from "../../../shared/constants";
 import type { Annotation } from "../../../shared/types";
 import { loadSettings } from "../../hooks/useTandemSettings";
 import { annotationToPmRange } from "../../positions";
+import { catchUp, redraw } from "../read-selection-now";
 import { afterYjsTransaction } from "./after-yjs-transaction";
 import {
   type DecorationVisibility,
@@ -146,6 +147,8 @@ export const AnnotationPingExtension = Extension.create<{ ydoc: Y.Doc | null }>(
             // Reduced motion: skip the ping entirely (the id is still recorded in
             // seenIds by the observer, so motion-on later won't retro-ping it).
             if (motionOff()) return;
+            // Before the range is worked out: this can bring in text just typed.
+            catchUp(editorView);
             const range = annotationToPmRange(ann, editorView.state.doc, ydoc);
             if (!range) return;
             try {
@@ -160,15 +163,11 @@ export const AnnotationPingExtension = Extension.create<{ ydoc: Y.Doc | null }>(
                 { class: PING_CLASS },
                 { pingId: id },
               );
-              editorView.dispatch(
-                editorView.state.tr.setMeta(annotationPingPluginKey, { type: "add", deco }),
-              );
+              redraw(editorView, annotationPingPluginKey, { type: "add", deco });
               const timer = setTimeout(() => {
                 pingTimers.delete(id);
                 if (destroyed) return;
-                editorView.dispatch(
-                  editorView.state.tr.setMeta(annotationPingPluginKey, { type: "remove", id }),
-                );
+                redraw(editorView, annotationPingPluginKey, { type: "remove", id });
               }, PING_MS);
               pingTimers.set(id, timer);
             } catch (err) {

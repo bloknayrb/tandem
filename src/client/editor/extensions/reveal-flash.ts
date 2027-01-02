@@ -2,6 +2,7 @@ import { Extension } from "@tiptap/core";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { wholeCharacters } from "../../positions";
+import { redraw } from "../read-selection-now";
 
 /**
  * The transient tint a reveal shows in place of a selection — see
@@ -69,8 +70,7 @@ function flashTimers() {
   let hold: ReturnType<typeof setTimeout> | undefined;
   let clear: ReturnType<typeof setTimeout> | undefined;
   let armedFor: number | undefined;
-  const send = (view: EditorView, meta: FlashMeta) =>
-    view.dispatch(view.state.tr.setMeta(revealFlashPluginKey, meta));
+  const send = (view: EditorView, meta: FlashMeta) => redraw(view, revealFlashPluginKey, meta);
   const cancel = () => {
     clearTimeout(hold);
     clearTimeout(clear);

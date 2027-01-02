@@ -25,6 +25,7 @@ import { withBrowser } from "../../../shared/origins";
 import { SKIP_AUTO_DISMISS_META } from "../extensions/annotation-auto-dismiss";
 import { authorshipPluginKey } from "../extensions/authorship";
 import { type EditMark, setEditMarks } from "../extensions/direct-edit-marks";
+import { catchUp } from "../read-selection-now";
 import { type ColorPiece, clearColors, restoreColors } from "./colors";
 import { findItems, type PmRange, pmRangeOf, putBackInto, type ReviewItem } from "./put-back";
 
@@ -111,12 +112,19 @@ export function createDirectEditsReview(
     opts.onChange();
   }
 
+  const refreshLater = (ms: number) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (!editor.isDestroyed) catchUp(editor.view);
+      refresh();
+    }, ms);
+  };
+
   /** Not put off by later changes, so a run of them can't keep the marks away. */
   const refreshSoon = () => {
     if (changePending) return;
     changePending = true;
-    clearTimeout(timer);
-    timer = setTimeout(() => refresh(), CHANGE_MS);
+    refreshLater(CHANGE_MS);
   };
 
   /**
@@ -149,8 +157,7 @@ export function createDirectEditsReview(
     }
     followTwins(transaction);
     if (changePending) return;
-    clearTimeout(timer);
-    timer = setTimeout(() => refresh(), TYPING_MS);
+    refreshLater(TYPING_MS);
   };
 
   function reveal() {
@@ -253,6 +260,9 @@ export function createDirectEditsReview(
 
     putBack(ids) {
       if (!editor.isEditable) return null;
+      // Taking off the colors below draws them again, which must find nothing left to read:
+      // text brought in there would be missing from `tr`.
+      catchUp(editor.view);
       // Looked up again on the press, never taken from the last refresh.
       items = find();
       const { state } = editor;
