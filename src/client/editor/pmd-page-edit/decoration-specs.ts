@@ -21,6 +21,12 @@ import { type ModelBlock, type Piece, pieces } from "../../../shared/pmd/page-mo
  */
 /** A top-level block in browser flow that was never paired (made since the layout). */
 export const PE_FREE = "pmd-pe-free";
+/**
+ * Added to a free block whose leaf before it is free too: its top margin is
+ * then the gap less a whole pitch (\`--pmd-pe-after\`), not less a paired
+ * block's half-size line box (PR 3027 review 22).
+ */
+export const PE_AFTER_FREE = "pmd-pe-free-after";
 /** Added to a once-paired block that now flows the browser's way. */
 export const PE_FLOW = "pmd-pe-flow";
 

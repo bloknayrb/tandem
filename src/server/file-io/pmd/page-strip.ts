@@ -13,7 +13,10 @@
  * is a known decoration of it: an underline inside a `link`'s box (gap rects
  * included: thin, at or below the baseline), or a file comment's highlight. Owners come from every text line
  * on the page, nested and unmatched ones included, so a list item's highlight
- * next to a left-out paragraph is never taken for the paragraph's. Any other
+ * next to a left-out paragraph is never taken for the paragraph's. A list
+ * marker's line (the record's `block -1`) owns nothing, so a link or highlight
+ * on an item's first line is the item's alone; and a thin rect owns a line only
+ * where it reaches its first word, as a tall one does. Any other
  * rect a left-out block owns (a strike-through, a `:mark`), or
  * one it shares with another block, or one near a left-out line that no rule
  * places (neither tall over a baseline nor thin beside one), draws the page
@@ -27,6 +30,8 @@ import type { RecordBox, RecordMark, RecordPage } from "./record-runs.js";
 
 /** What stripping reads of a record page: no word text (`block-runs.ts` keeps only this). */
 export interface StripRun {
+  /** A list item's marker (the record's `block -1`): drawn, never a rect's owner. */
+  marker?: true;
   baseline: number;
   size: number;
   colour: string;
@@ -50,6 +55,8 @@ export interface Stripped {
 }
 
 interface Line {
+  /** A list marker's line: it owns no rect (a link or highlight beside it is its item's). */
+  marker: boolean;
   baseline: number;
   size: number;
   firstX: number;
@@ -120,6 +127,7 @@ function linesOf(runs: StripRun[], left: Map<number, number>): Line[] {
   let w = 0;
   for (const run of runs) {
     out.push({
+      marker: run.marker === true,
       baseline: run.baseline,
       size: run.size,
       firstX: run.words[0].x,
@@ -236,11 +244,15 @@ class Lines {
 function ownersOf(box: RecordBox, lines: Line[]): Set<number> {
   const out = new Set<number>();
   for (const l of lines) {
+    if (l.marker) continue;
     const tall = box.h >= 0.8 * l.size;
     const thin = box.h <= 0.1 * l.size;
     const on = tall
       ? l.baseline >= box.y && l.baseline <= box.y + box.h && l.firstX < box.x + box.w
-      : thin && box.y >= l.baseline - 0.4 * l.size && box.y <= l.baseline + 0.25 * l.size;
+      : thin &&
+        box.x + box.w > l.firstX &&
+        box.y >= l.baseline - 0.4 * l.size &&
+        box.y <= l.baseline + 0.25 * l.size;
     if (on) out.add(l.owner);
   }
   return out;

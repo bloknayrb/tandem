@@ -1,9 +1,11 @@
 import type { EditorView } from "@tiptap/pm/view";
+import { pathKey } from "../../../shared/pmd/leaf-walk.js";
 import { PX_PER_PT } from "../../../shared/pmd/page-model.js";
-import { blockAt, type PmdPageHits } from "../../utils/pmd-pages.js";
+import { blockAt, PAST_LAST_WORD, type PmdPageHits } from "../../utils/pmd-pages.js";
 import { PE_BREAK, PE_FLOW, PE_FREE } from "./decoration-specs.js";
+import { leafElement } from "./leaves.js";
 import { probeScale } from "./probes.js";
-import { pmdPageEditKey } from "./state.js";
+import { type PageEditState, pmdPageEditKey } from "./state.js";
 import type { Underlay } from "./underlay.js";
 
 /**
@@ -20,6 +22,8 @@ import type { Underlay } from "./underlay.js";
 const MILLI_PER_PX = 1000 / PX_PER_PT;
 /** Farther than this from every row's middle, a click is on no block: about a line of 12 pt text. */
 const NEAR_ROW = 18_000;
+/** How far beside a row's words (milli-points, a half inch) a click still counts as near it. */
+const NEAR_SIDE = 36_000;
 /** A row's middle above its baseline, as `blockAt` reckons it. */
 const ROW_MIDDLE = 4_500;
 
@@ -44,7 +48,7 @@ export function clickOnCollapsed(
   const hits = spot && u.images.hits(spot.n);
   const path = hits ? nearBlock(hits, spot.x, spot.y) : null;
   if (!path) return false;
-  const k = st.collapsedIds.indexOf(path[0]);
+  const k = collapsedIndex(st, path);
   // A collapsed block whose start was deleted: the click goes on, as if no block were named.
   const pos = k < 0 ? null : st.collapsed[k];
   if (pos === null) return false;
@@ -52,6 +56,23 @@ export function clickOnCollapsed(
   // In a microtask: ending the mode unregisters the plugin, never inside its own handler.
   queueMicrotask(() => onCollapsed(pos + 1));
   return true;
+}
+
+/**
+ * The collapsed leaf a click map's path names, by index, or -1. The whole
+ * path: a code block in one item must not claim a click on another. Else the
+ * top-level block's, the key of a leaf whose inner path is unknown
+ * (`leafLayoutKeys`; PR 3027 review 8, finding 1), but only for a path no
+ * leaf is known by: a click on an item the layout names is that item's
+ * (PR 3027 review 9, finding 1). Several leaves can share that key; the
+ * first is taken, the block's start, as every click was before inner paths:
+ * the layout names no finer place to open at (review 10, finding 1).
+ */
+function collapsedIndex(st: PageEditState, path: readonly number[]): number {
+  const key = pathKey(path);
+  const exact = st.collapsedIds.indexOf(key);
+  if (exact >= 0 || st.layout?.leafPaths?.includes(key)) return exact;
+  return st.collapsedIds.indexOf(pathKey(path.slice(0, 1)));
 }
 
 /** Where on which page the click fell, in the hits' 1/1000 pt; null off every page. */
@@ -82,12 +103,50 @@ function plainClick(event: MouseEvent): boolean {
   );
 }
 
-/** `blockAt`, but only for a click within about a line of some row. */
+/**
+ * `blockAt`, but only for a click within about a line of some row, above or
+ * below it and beside it: a click level with a line but far out in the margin,
+ * or in another column's gutter, finds nothing (PR 3009 review 4).
+ */
 export function nearBlock(hits: PmdPageHits, x: number, y: number): number[] | null {
-  const near = hits.rows.some(
-    ([baseline, , , path]) => path >= 0 && Math.abs(y - (baseline - ROW_MIDDLE)) <= NEAR_ROW,
-  );
+  const byPath = new Map<number, PmdPageHits["rows"]>();
+  for (const row of hits.rows) {
+    const list = byPath.get(row[3]);
+    if (list) list.push(row);
+    else byPath.set(row[3], [row]);
+  }
+  const near = hits.rows.some((row) => {
+    const [baseline, , , path] = row;
+    if (path < 0 || Math.abs(y - (baseline - ROW_MIDDLE)) > NEAR_ROW) return false;
+    // Words only: the click map has no drawn boxes, so a click right of a
+    // code block's short lines, in its box, finds nothing (PR 3027 review 15,
+    // finding 1, withdrawn in review 17: widening the reach by other lines
+    // let a full-width title stretch it over the gutter).
+    const [left, right] = rowExtent(row, byPath.get(path) ?? []);
+    // `lastX` is a last word's start: on the right, as far as `blockAt`
+    // reaches past it (PR 3027 review 4, finding 2).
+    return x >= left - NEAR_SIDE && x <= right + Math.max(NEAR_SIDE, PAST_LAST_WORD);
+  });
   return near ? blockAt(hits, x, y) : null;
+}
+
+/**
+ * A row's reach beside it: its block's width in its own column, the block's
+ * rows that overlap it or share its line. A table's empty cell is level with
+ * its rows and inside that width (PR 3027 review 5, finding 3); a block
+ * running on into the next column does not span the gutter between them
+ * (PR 3027 review 7, finding 3).
+ */
+function rowExtent(row: PmdPageHits["rows"][number], rows: PmdPageHits["rows"]): [number, number] {
+  const [baseline, firstX, lastX] = row;
+  let left = firstX;
+  let right = lastX;
+  for (const [b, f, l] of rows)
+    if (b === baseline || (f <= lastX && l >= firstX)) {
+      left = Math.min(left, f);
+      right = Math.max(right, l);
+    }
+  return [left, right];
 }
 
 /**
@@ -97,8 +156,7 @@ export function nearBlock(hits: PmdPageHits, x: number, y: number): number[] | n
  * width, beside other columns' blocks): the click map decides for it.
  */
 function onOwnLines(view: EditorView, event: MouseEvent): boolean {
-  let el = event.target instanceof Element ? event.target : null;
-  while (el && el.parentElement !== view.dom) el = el.parentElement;
+  const el = leafElement(event.target instanceof Element ? event.target : null, view.dom);
   if (!el || !(el.classList.contains(PE_FREE) || el.classList.contains(PE_FLOW))) return false;
   const r = el.getBoundingClientRect();
   const spacer = el.querySelector(`:scope > .${PE_BREAK}`);

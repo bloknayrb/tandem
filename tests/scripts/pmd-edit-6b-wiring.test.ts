@@ -155,8 +155,10 @@ describe("pmd-edit-6b proof", () => {
     const samples = read(`${SUITE}/samples.spec.ts`);
     const SAMPLE =
       /^samples: (\S+) (opens in the mode, places its words, and keeps typing in its block)$/;
+    const looped = loopedTitles(spec);
     for (const t of Object.values(LEG_TESTS).flat() as string[]) {
       const m = SAMPLE.exec(t);
+      if (looped.includes(t)) continue;
       if (!m) expect(spec + samples, t).toContain(`test(${JSON.stringify(t)}`);
       else {
         expect(samples, t).toContain(`/${m[1]}", words:`);
@@ -170,6 +172,19 @@ describe("pmd-edit-6b proof", () => {
     expect(files.length).toBeGreaterThan(5);
     const edge = (LEG_TESTS.msedge as string[]).filter((t) => SAMPLE.test(t));
     expect(edge.map((t) => SAMPLE.exec(t)?.[1]).sort()).toEqual([...files].sort());
+  });
+
+  // The other way round (PR 3027 review 22): a test a spec adds is on a leg's
+  // list, or \`judge\` fails the leg that runs it, which the check above misses.
+  it("lists every test the specs define", () => {
+    const spec = read(`${SUITE}/edit-on-page.spec.ts`) + read(`${SUITE}/far-pages.spec.ts`);
+    const samples = read(`${SUITE}/samples.spec.ts`);
+    const literal = [...(spec + samples).matchAll(/\btest\(("(?:[^"\\]|\\.)*")/g)].map(
+      (m) => JSON.parse(m[1]) as string,
+    );
+    const listed = new Set(Object.values(LEG_TESTS).flat() as string[]);
+    for (const t of [...literal, ...loopedTitles(spec)]) expect(listed, t).toContain(t);
+    expect(loopedTitles(spec).length).toBeGreaterThan(0);
   });
 
   it("accepts a full passing report of the leg", () => {
@@ -294,3 +309,17 @@ describe("the harness's engine switch", () => {
     expect(ciText).not.toContain("PMD_EDIT_BROWSER");
   });
 });
+
+/**
+ * The titles of tests a spec makes in a loop over literal strings
+ * (\`for (const at of ["end", "start"]) test(\`… ${at} …\`\`).
+ */
+function loopedTitles(spec: string): string[] {
+  const out: string[] = [];
+  const loop = /for \(const (\w+) of \[([^\]]*)\](?: as const)?\) \{\s*test\(`([^`]*)`/g;
+  for (const m of spec.matchAll(loop)) {
+    const values = [...m[2].matchAll(/"([^"]*)"/g)].map((v) => v[1]);
+    for (const v of values) out.push(m[3].split(`\${${m[1]}}`).join(v));
+  }
+  return out;
+}

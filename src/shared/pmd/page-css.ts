@@ -9,6 +9,7 @@
  * and `content` appear nowhere. Lengths are CSS px, written to 1/64 px or
  * finer so the read-back's snapped values survive serialisation.
  */
+import { CONTAINER_ELEMENTS } from "./containers.js";
 import { PMD_FACE_FAMILY } from "./edit-on-pages.js";
 import type { ModelRun } from "./page-model.js";
 
@@ -59,6 +60,14 @@ export const PE_LEFT_VAR = "--pmd-pe-left";
  */
 export const PE_TOP_VAR = "--pmd-pe-top";
 
+/**
+ * A typed block's top margin (\`-t\`) when it follows another free block, whose
+ * line boxes are a whole pitch high rather than a paired block's half size:
+ * the same gap, less that pitch (PR 3027 review 22), less the \`drop\` that
+ * block already has below it (a margin it adds to, or collapses with).
+ */
+export const PE_AFTER_VAR = "--pmd-pe-after";
+
 export const CSS_ALLOWED: Readonly<Record<CssKind, readonly string[]>> = {
   run: [
     "font-family",
@@ -79,7 +88,7 @@ export const CSS_ALLOWED: Readonly<Record<CssKind, readonly string[]>> = {
   mark: ["display", "width", "height"],
   collapsed: ["height", "overflow", "contain"],
   frame: ["width", "min-height"],
-  flow: [PE_LEFT_VAR, PE_TOP_VAR, "width", "text-indent", "line-height"],
+  flow: [PE_LEFT_VAR, PE_TOP_VAR, PE_AFTER_VAR, "width", "text-indent", "line-height"],
 };
 
 /** Never allowed on any kind: each moves a box without moving its line. */
@@ -98,7 +107,12 @@ const COLOUR = /^[0-9a-f]{6}(?:[0-9a-f]{2})?$/;
 /** An OpenType feature tag. */
 const TAG = /^[a-z0-9]{4}$/;
 
-export function runCss(run: ModelRun, family: string): Declarations {
+/**
+ * A run's face without its weight and style: the family, size and features.
+ * For a block typed after a drawn one (`-t`), whose own bold or italic marks
+ * must still show: there the browser may synthesize them, as in the editor.
+ */
+export function faceCss(run: ModelRun, family: string): Declarations {
   // The face's generated family, checked again here so no other text reaches CSS.
   if (!PMD_FACE_FAMILY.test(family)) throw new RangeError("bad family");
   if (!COLOUR.test(run.colour)) throw new RangeError("bad colour");
@@ -115,6 +129,12 @@ export function runCss(run: ModelRun, family: string): Declarations {
     // `font-variant-ligatures: none` (tiptap-base.css) must not win here.
     ["font-kerning", "normal"],
     ["font-variant-ligatures", "normal"],
+  ];
+}
+
+export function runCss(run: ModelRun, family: string): Declarations {
+  return [
+    ...faceCss(run, family),
     // Each face is loaded at weight 400 and normal style, and its own glyphs
     // are already bold or italic where the file says so. A heading or a
     // bold or italic mark around the run must not make the browser fake it
@@ -200,6 +220,13 @@ export interface FlowBox {
   lineHeight: number;
   /** How far the taller line box pushes line 0's baseline down: the block is lifted by it. */
   lift: number;
+  /**
+   * How far below this block, while it is paired, a block typed after it
+   * (`-t`) starts, so its first line sits where the layout would put the next
+   * line (the Windows hand test of PR 3027: a new list item drew 10 px high,
+   * over the item above, until the next layout).
+   */
+  drop: number;
 }
 
 /** The column alone, for a block made after a flowing or paired one. */
@@ -208,6 +235,20 @@ export function columnCss(f: Pick<FlowBox, "left" | "width">): Declarations {
   return [
     [PE_LEFT_VAR, px(f.left)],
     ["width", px(f.width)],
+  ];
+}
+
+/** The line pitch alone, for a typed block after a flowing or paired one (`-t`). */
+export function textPitchCss(f: Pick<FlowBox, "lineHeight" | "drop" | "lift">): Declarations {
+  if (!(f.lineHeight > 0) || !(f.drop >= 0) || !(f.lift >= 0)) throw new RangeError("bad pitch");
+  // Important, as in flowCss: a box fence's `line-height: 1` outranks this rule.
+  return [
+    ["line-height", `${px(f.lineHeight)} !important`],
+    [PE_TOP_VAR, px(f.drop)],
+    // \`drop\` is the gap less \`lift\` and half the size, and the pitch is
+    // twice \`lift\` plus half the size, so the gap less the pitch is
+    // \`drop - lift\`; the block before has \`drop\` below it already.
+    [PE_AFTER_VAR, px(Math.max(0, f.drop - f.lift) - f.drop)],
   ];
 }
 
@@ -278,20 +319,47 @@ function selectorList(sel: ChildSelector): string {
 }
 
 /**
- * The selector for the direct children of `scope` (the mode's root) that are
- * `is` (any of it) and not `not` (none of it). A paired or collapsed block
- * carries no class of its own (PR 4.5), so its rules name it by what it holds
- * and what it is not. Every class is checked.
+ * The containers the mode walks into (lists, items, quotes), as the editor
+ * draws them: their children are leaves as the root's are (lists-and-quotes
+ * plan L2b). Not inside a table cell, whose contents the page draws.
+ */
+export const CONTAINER_TAGS = Object.values(CONTAINER_ELEMENTS)
+  .map((t) => t.toLowerCase())
+  .join(",");
+
+/**
+ * The elements whose children are leaves: the mode's root, and every
+ * container in it but one in a table cell. `:where` weighs nothing, so a rule
+ * on a leaf weighs what it did when only the root's children were leaves.
+ */
+export function leafParents(scope: string): string {
+  if (!CLASS.test(scope)) throw new RangeError("bad class");
+  return `:is(.${scope},.${scope} :where(${CONTAINER_TAGS}):not(:where(td,th) *))`;
+}
+
+/**
+ * The part of `childSelector` after the `>`: a leaf that is `is` (any of it)
+ * and not `not` (none of it), and never a container, which `:has()` would
+ * otherwise match by the leaf inside it (plan Rev 2 C1). Weighs no more for it.
+ */
+export function leafPart(sel: { is?: ChildSelector; not?: ChildSelector }): string {
+  if (!sel.is && !sel.not) throw new RangeError("a child selector names something");
+  const is = sel.is ? `:is(${selectorList(sel.is)})` : "";
+  const not = sel.not ? `:not(${selectorList(sel.not)})` : "";
+  return `${is}${not}:not(:where(${CONTAINER_TAGS}))`;
+}
+
+/**
+ * The selector for the leaves of `scope` (the mode's root; see `leafParents`)
+ * that are `is` and not `not`. A paired or collapsed block carries no class of
+ * its own (PR 4.5), so its rules name it by what it holds and what it is not.
+ * Every class is checked.
  */
 export function childSelector(
   scope: string,
   sel: { is?: ChildSelector; not?: ChildSelector },
 ): string {
-  if (!CLASS.test(scope)) throw new RangeError("bad class");
-  if (!sel.is && !sel.not) throw new RangeError("a child selector names something");
-  const is = sel.is ? `:is(${selectorList(sel.is)})` : "";
-  const not = sel.not ? `:not(${selectorList(sel.not)})` : "";
-  return `.${scope}>${is}${not}`;
+  return `${leafParents(scope)}>${leafPart(sel)}`;
 }
 
 /** One rule for `childSelector`'s blocks, from declarations each allowed for `kind`. */

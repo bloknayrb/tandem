@@ -11,6 +11,7 @@
  * mapping is the drawing's box.
  */
 import fs from "node:fs";
+import path from "node:path";
 import { type Browser, type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { ZOOM_STEPS } from "../../scripts/pmd-fidelity/constants";
 import { PMD_EDIT_START_PT } from "../../src/shared/pmd/edit-scales";
@@ -405,6 +406,112 @@ if (LEG === "chromium") {
     await page.keyboard.press("ControlOrMeta+z");
     await settle(page, 30_000);
     expectPlaced(await placement(page, documentId));
+  });
+
+  // The fidelity sample has no soft line end: this copy adds one, typed as a
+  // person would (Windows hand test of PR 3027, 2027-01-02: Enter there, then
+  // "Always", gave "lwaysA", and the mode ended).
+  for (const at of ["end", "start"] as const) {
+    test(`Enter at a soft line end's ${at}, then typing, keeps the letters in order`, async ({
+      page,
+    }) => {
+      const soft = path.join(dir, "soft.pmd");
+      const body = fs.readFileSync(file, "utf8");
+      const heading = "## Headings with ids {#headings}";
+      fs.writeFileSync(
+        soft,
+        body.replace(
+          heading,
+          `First soft line ends here.\nSecond soft line follows it.\n\n${heading}`,
+        ),
+      );
+      documentId = await openSample(mcp, soft);
+      await page.goto("/");
+      await enterMode(page);
+      const para = page.locator(DRAWN_P, { hasText: "First soft line" });
+      // Where a person clicks: the right edge of "here." or the left of "Second".
+      const word = para.locator("span.pmd-pe-run", {
+        hasText: at === "end" ? /^here\.$/ : /^Second$/,
+      });
+      const box = await word.first().boundingBox();
+      if (!box) throw new Error("the soft line's word is not drawn");
+      await page.mouse.click(
+        at === "end" ? box.x + box.width - 1 : box.x + 1,
+        box.y + box.height / 2,
+      );
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("Always ");
+      await expect(page.locator(".tiptap")).toContainText("Always Second soft line follows it.");
+      await settle(page, 30_000);
+      expectPlaced(await placement(page, documentId));
+      expect(await page.locator(".tiptap").innerText()).toContain("First soft line ends here.");
+    });
+  }
+
+  // Windows hand test of PR 3027, 2027-01-02: a new item drew 10 px high,
+  // over the item above, until the next layout.
+  test("Enter at a list item's end: the new item is drawn where the layout then puts it", async ({
+    page,
+  }) => {
+    const list = path.join(dir, "list.pmd");
+    const heading = "## Headings with ids {#headings}";
+    const items = "1. Alpha item ends here.\n2. Beta item follows it.\n\n";
+    fs.writeFileSync(list, fs.readFileSync(file, "utf8").replace(heading, items + heading));
+    documentId = await openSample(mcp, list);
+    await page.goto("/");
+    await enterMode(page);
+    const top = (text: string) =>
+      page.evaluate((t) => {
+        const p = [...document.querySelectorAll(".pmd-pe-on li > p")].find((e) =>
+          e.textContent?.includes(t),
+        );
+        if (!p) return null;
+        // Its text's boxes only, never a spacer widget's.
+        const rects: DOMRect[] = [];
+        const walk = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+        const r = document.createRange();
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+          r.selectNodeContents(n);
+          for (const x of r.getClientRects()) if (x.height > 0) rects.push(x);
+        }
+        if (!rects.length) return null;
+        return {
+          top: Math.min(...rects.map((x) => x.top)),
+          bottom: Math.max(...rects.map((x) => x.bottom)),
+        };
+      }, text);
+    const word = page.locator(".pmd-pe-on li > p", { hasText: "Alpha item" });
+    const here = await word
+      .locator("span.pmd-pe-run", { hasText: /^here\.$/ })
+      .first()
+      .boundingBox();
+    if (!here) throw new Error("the item's last word is not drawn");
+    await page.mouse.click(here.x + here.width - 1, here.y + here.height / 2);
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Gamma");
+    // A second one, after the typed one (review 22: its line boxes are a whole pitch high).
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Delta");
+    const alpha = await top("Alpha item");
+    const typed = await top("Gamma");
+    const next = await top("Delta");
+    // The item below them moves down with them (the Windows retry: 14 px, not 24).
+    const below = await top("Beta item");
+    expect(alpha && typed && next && below, "the items drawn").toBeTruthy();
+    expect(below!.top).toBeGreaterThanOrEqual(next!.bottom - 1);
+    // Never over the item above (within a glyph's overhang of a pixel).
+    expect(typed!.top).toBeGreaterThanOrEqual(alpha!.bottom - 1);
+    expect(next!.top).toBeGreaterThanOrEqual(typed!.bottom - 1);
+    await settle(page, 30_000);
+    expectPlaced(await placement(page, documentId));
+    const laid = await top("Gamma");
+    const laidNext = await top("Delta");
+    // Within 2 px of where the layout puts them.
+    expect(Math.abs(typed!.top - laid!.top)).toBeLessThanOrEqual(2);
+    expect(Math.abs(next!.top - laidNext!.top)).toBeLessThanOrEqual(2);
+    const laidBelow = await top("Beta item");
+    // Within a glyph's overhang more: it sits below two typed items.
+    expect(Math.abs(below!.top - laidBelow!.top)).toBeLessThanOrEqual(3);
   });
 
   test("a comment from Claude, then an edit elsewhere: the re-layout places every word", async ({

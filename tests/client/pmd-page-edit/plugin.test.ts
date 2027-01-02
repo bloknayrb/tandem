@@ -98,7 +98,7 @@ function apply(e: Editor, extra: Partial<PageEditApply> = {}) {
       ]),
       underlay: null,
       blockPages: null,
-      blockMap: null,
+      leafPaths: null,
       ...extra,
     },
   };
@@ -455,9 +455,10 @@ describe("pmdPageEditPlugin", () => {
 
   it("lets an empty paragraph flow, and moves a caret out of a block the layout collapsed", () => {
     const { e } = setup("<p>one two</p><p>three four</p><p></p><ul><li><p>x</p></li></ul>");
+    // The list's item paragraph is the leaf (lists-and-quotes plan L2b).
     const list = topBlocks(e.state.doc)[3].pos;
     e.view.dispatch(
-      e.state.tr.setSelection(TextSelection.create(e.state.doc, list + 3)), // selection-ok: test
+      e.state.tr.setSelection(TextSelection.create(e.state.doc, list + 1)), // selection-ok: test
     );
     apply(e);
     const st = pmdPageEditKey.getState(e.state)!;
@@ -555,6 +556,11 @@ describe("pmdPageEditPlugin", () => {
       "text-indent",
       // A soft line end among a gap's zero-width characters draws as a space.
       "white-space",
+      // A list, item or quote adds no bullet, number, italic or strike of its
+      // own: the page draws those (lists-and-quotes plan L2b).
+      "list-style",
+      "font-style",
+      "text-decoration",
     ]);
     const bare = MODE_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
     const found = [...bare.matchAll(/([a-z-]+)\s*:\s*[^;{}]+;/g)].map((m) => m[1]);
@@ -566,10 +572,11 @@ describe("pmdPageEditPlugin", () => {
     for (const [, v] of bare.matchAll(/(?:^|[\s;{])(?:caret-)?color\s*:\s*([^;]+);/g))
       expect(v.trim()).toBe("#000000");
     expect(bare).toMatch(/a\[href\]:not\(\[data-tandem-link-blocked\]\)/);
-    // Generated content only ever taken away (the editor's placeholder), never added.
-    expect(
-      [...bare.matchAll(/(?:^|[\s;{])content\s*:\s*([^;]+);/g)].map((m) => m[1].trim()),
-    ).toEqual(["none !important"]);
+    // Generated content only ever taken away (the editor's placeholder, a
+    // container's marker), never added.
+    const contents = [...bare.matchAll(/(?:^|[\s;{])content\s*:\s*([^;]+);/g)];
+    expect(contents.length).toBeGreaterThan(0);
+    for (const [, v] of contents) expect(v.trim()).toBe("none !important");
     for (const bad of ["transform", "float", "translate"])
       expect(
         found.some((p) => p.includes(bad)),
