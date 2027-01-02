@@ -111,13 +111,11 @@ Click a formula, or move the caret into it, to edit its source; it is drawn agai
 
 In a Markdown file, Tandem draws [Mermaid](https://mermaid.js.org/) diagrams in place: flowcharts, sequence diagrams, timelines, and the other kinds Mermaid has. Write one in a code block whose language is `mermaid`:
 
-````
-```mermaid
-flowchart LR
-    A[Start] --> B{Ready?}
-    B -->|Yes| C[Go]
-```
-````
+    ```mermaid
+    flowchart LR
+        A[Start] --> B{Ready?}
+        B -->|Yes| C[Go]
+    ```
 
 Or pick **Diagram** from the slash menu, which puts in a small one to change. Click a diagram, or move the caret into it, to edit its source, with the drawing under it; it is drawn again when you leave. Diagrams follow the light or dark theme, and one whose source picks a Mermaid theme of its own keeps that theme, on its own background.
 
