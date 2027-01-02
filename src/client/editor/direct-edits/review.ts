@@ -11,7 +11,7 @@
 
 import type { Editor } from "@tiptap/core";
 import type { Transaction } from "@tiptap/pm/state";
-import { ySyncPluginKey, yUndoPluginKey } from "@tiptap/y-tiptap";
+import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import type * as Y from "yjs";
 import { Y_MAP_AUTHORSHIP, Y_MAP_DIRECT_EDITS } from "../../../shared/constants";
 import { anchorsFor, createLocator, surroundings } from "../../../shared/direct-edits/locate";
@@ -26,6 +26,7 @@ import { SKIP_AUTO_DISMISS_META } from "../extensions/annotation-auto-dismiss";
 import { authorshipPluginKey } from "../extensions/authorship";
 import { type EditMark, setEditMarks } from "../extensions/direct-edit-marks";
 import { catchUp } from "../read-selection-now";
+import { undoHistoryOf } from "../text-undo-manager";
 import { type ColorPiece, clearColors, restoreColors } from "./colors";
 import { findItems, type PmRange, pmRangeOf, putBackInto, type ReviewItem } from "./put-back";
 
@@ -70,10 +71,8 @@ export function createDirectEditsReview(
   opts: { onChange: () => void; onReveal?: (item: ReviewItem) => void },
 ): DirectEditsReview | null {
   const ydoc = (ySyncPluginKey.getState(editor.state) as { doc?: Y.Doc } | undefined)?.doc;
-  const undoManager = (
-    yUndoPluginKey.getState(editor.state) as { undoManager?: Y.UndoManager } | undefined
-  )?.undoManager;
-  if (!ydoc || !undoManager) return null;
+  if (!ydoc) return null;
+  const undoManager = undoHistoryOf(ydoc);
 
   const map = ydoc.getMap(Y_MAP_DIRECT_EDITS);
   let items: ReviewItem[] = [];

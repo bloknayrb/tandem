@@ -41,8 +41,8 @@
  * syncs; the server and other tabs still see the old anchor collapsed. So the
  * tab that dismissed keeps each record's pre-deletion relRange and text, and on
  * its own undo re-mints a fresh relRange over the restored span, which every
- * replica can resolve. A reload forgets the memory, so an undo after a reload
- * restores the text but leaves the record dismissed.
+ * replica can resolve. The memory lasts as long as the undo history it serves
+ * (`undoMemoryOf`), which a reload of the page ends.
  */
 
 import { Extension } from "@tiptap/core";
@@ -68,6 +68,7 @@ import {
   pmPosToFlatOffset,
   relRangeToPmPositions,
 } from "../../positions";
+import { undoHistoryOf } from "../text-undo-manager";
 import {
   type AutoDismissStep,
   bounded,
@@ -256,6 +257,39 @@ function writeKeep(
   return old ?? null;
 }
 
+interface UndoMemory {
+  /** What each record whose text was deleted or moved here held. Most recent last. */
+  memory: Map<string, Remembered>;
+  /** Records this tab re-anchored because their block was rebuilt. */
+  rebuilds: Map<string, Rebuilds>;
+  /**
+   * The text a record held when part of it last started changing here: the
+   * start of a Backspace run, so its end can be undone or retyped whole.
+   */
+  seen: Map<string, string>;
+}
+
+const undoMemories = new WeakMap<Y.Doc, UndoMemory>();
+
+/** Per document, like the history: an undo can reach an edit made in an editor since closed. */
+function undoMemoryOf(ydoc: Y.Doc): UndoMemory {
+  const known = undoMemories.get(ydoc);
+  if (known) return known;
+  const made: UndoMemory = { memory: new Map(), rebuilds: new Map(), seen: new Map() };
+  undoMemories.set(ydoc, made);
+  undoHistoryOf(ydoc).whenCleared(() => {
+    for (const part of Object.values(made)) part.clear();
+  });
+  return made;
+}
+
+/**
+ * A copy to keep. The browser makes a piece of a string by pointing into the
+ * whole, so a few remembered words would hold on to that version of the
+ * document's text: 24 MB after 60 edits in a commented 390 KB file.
+ */
+const own = (text: string) => JSON.parse(JSON.stringify(text)) as string;
+
 // ---------------------------------------------------------------------------
 // The extension
 // ---------------------------------------------------------------------------
@@ -271,41 +305,37 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
     const ydoc = this.options.ydoc;
     if (!ydoc) return [];
     const annotations = ydoc.getMap(Y_MAP_ANNOTATIONS);
-    const memory = new Map<string, Remembered>();
-    // Most recent last; the oldest is forgotten past MAX_REMEMBERED.
+    const { memory, rebuilds, seen } = undoMemoryOf(ydoc);
+    // The oldest is forgotten past MAX_REMEMBERED.
     const remember = (id: string, rel: RelativeRange, text: string, alts: string[] = []) => {
-      const next = remembered(memory.get(id), rel, text, alts);
+      const next = remembered(memory.get(id), rel, own(text), alts.map(own));
       bounded(memory, id, next, MAX_REMEMBERED);
     };
-    // Records this tab re-anchored because their block was rebuilt.
-    const rebuilds = new Map<string, Rebuilds>();
     /** What a rebuilt record's present anchor holds. */
     const nowHolds = (id: string, text: string | undefined) => {
       const known = rebuilds.get(id);
-      if (known && text) rebuilds.set(id, { ...known, now: text });
+      if (known && text) rebuilds.set(id, { ...known, now: own(text) });
     };
     /** The record's anchor `prev` was replaced by one on `text`, a copy of its words. */
     const moved = (id: string, prev: RelativeRange, text: string) => {
       remember(id, prev, text);
       nowHolds(id, text);
     };
-    // The text a record held when part of it last started changing here: the
-    // start of a Backspace run, so its end can be undone or retyped whole.
-    const seen = new Map<string, string>();
     const noteSeen = (id: string, text: string) => {
       const prev = seen.get(id);
       // Still inside the same run (each step a piece of where it began).
       if (prev?.includes(text)) return;
-      bounded(seen, id, text, MAX_RETYPED);
+      bounded(seen, id, own(text), MAX_RETYPED);
     };
     // Any other edit at or inside a record ends its Backspace run (typing
     // into it, or beside it), so an older text never becomes an alternate.
     const endRuns = (trs: readonly Transaction[], oldDoc: PmNode, steps: AutoDismissStep[]) => {
       const maps = trs.flatMap((tr) => tr.mapping.maps);
+      const lookup = pmAnchorLookup(ydoc, oldDoc);
       for (const id of [...seen.keys()]) {
         if (steps.some((st) => st.id === id && st.kind !== "rebuilt")) continue;
         const raw = annotations.get(id) as Partial<Annotation> | undefined;
-        const live = raw?.relRange ? relRangeToPmPositions(ydoc, oldDoc, raw.relRange) : null;
+        const live = liveSpan(ydoc, oldDoc, raw?.relRange, lookup);
         if (!live || touchesSpan(maps, live.from, live.to)) seen.delete(id);
       }
     };
@@ -392,7 +422,7 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
     ) => {
       const prev = writeKeep(ydoc, doc, { ...step, anchored: true }, lookup);
       if (!prev) return false;
-      const known = rebuiltFrom(rebuilds.get(step.id), prev, was, step.text);
+      const known = rebuiltFrom(rebuilds.get(step.id), prev, own(was), own(step.text));
       bounded(rebuilds, step.id, known, MAX_REBUILT);
       return true;
     };
@@ -613,9 +643,6 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
               ydoc.off("beforeTransaction", beforeUndo);
               ydoc.off("beforeObserverCalls", onYTransaction);
               view = null;
-              memory.clear();
-              rebuilds.clear();
-              seen.clear();
               tracked.clear();
               retypeLeft.clear();
               cutIds.clear();

@@ -72,7 +72,11 @@ interface Rig {
 }
 
 function open(md: string): Rig {
-  const doc = setupMarkdownDoc(`direct-edits-review-${n++}`, md);
+  return show(setupMarkdownDoc(`direct-edits-review-${n++}`, md));
+}
+
+/** An editor on `doc`, with its review. */
+function show(doc: Y.Doc): Rig {
   const editor = new Editor({
     extensions: [
       ...buildSchemaExtensions(),
@@ -517,6 +521,21 @@ describe("the AI's colour", () => {
     expect(coloured(rig, "user")).toEqual([]);
     rig.editor.commands.undo();
     expect(coloured(rig, "claude")).toEqual(["cart"]);
+  });
+
+  it("returns on an undo in the next editor too, where the edit is listed again", async () => {
+    const rig = open("a cat sat");
+    await edit(rig, "cat", "cart");
+    rig.review.putBack(ids(rig));
+    rig.review.destroy();
+    rig.editor.destroy();
+    const next = show(rig.doc);
+    expect(next.review.items).toEqual([]);
+    next.editor.commands.undo();
+    expect(extractText(next.doc)).toBe("a cart sat");
+    expect(coloured(next, "claude")).toEqual(["cart"]);
+    settle(next);
+    expect(next.review.items).toHaveLength(1);
   });
 
   it("stays on the AI's text beside what was put back", async () => {
