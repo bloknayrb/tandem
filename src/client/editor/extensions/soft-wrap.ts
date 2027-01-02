@@ -9,8 +9,9 @@ import {
 } from "@tiptap/pm/state";
 import { Mapping, StepMap } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { slashCommandPluginKey } from "../slash-menu/extension.js";
 import { isRaw } from "./markdown-html.js";
-import { softBreakOffsets } from "./soft-offsets.js";
+import { paragraphSoftOffsets, softBreakOffsets } from "./soft-offsets.js";
 
 /**
  * Draw a Markdown file's soft line ends as spaces, as every Markdown viewer
@@ -102,10 +103,45 @@ export function keepLineEnd(
   return tr.scrollIntoView();
 }
 
+/**
+ * The selection with the line end beside it, if that one draws as a space. A break
+ * there takes its place: kept, it would be an empty line once the file is read again,
+ * and a `.pmd` could not be saved.
+ */
+export function overLineEnd(
+  { selection }: EditorState,
+  drawnEnds: (block: PmNode) => number[],
+): { from: number; to: number } | null {
+  const { $from, $to, from, to } = selection;
+  if (!$from.sameParent($to) || !$from.parent.isTextblock) return null;
+  if ($from.parent.type.spec.code || isRaw($from.parent)) return null;
+  const ends = drawnEnds($from.parent);
+  if (ends.includes($to.parentOffset)) return { from, to: to + 1 };
+  if (ends.includes($from.parentOffset - 1)) return { from: from - 1, to };
+  return null;
+}
+
 export const SoftWrapExtension = Extension.create<SoftWrapOptions>({
   name: "softWrap",
   addOptions() {
     return { getFormat: () => undefined };
+  },
+  addKeyboardShortcuts() {
+    const breakOverLineEnd = () => {
+      const format = this.options.getFormat();
+      const { state, view } = this.editor;
+      // The keys are the slash menu's while it is open, and this extension is asked first.
+      if (slashCommandPluginKey.getState(state)?.active) return false;
+      let range: ReturnType<typeof overLineEnd> = null;
+      if (format === "pmd") range = overLineEnd(state, paragraphSoftOffsets);
+      // With the setting that shows line ends as they are, one is a line of its own.
+      else if (format === "md" && !view.dom.closest(".show-soft-breaks")) {
+        range = overLineEnd(state, softBreakOffsets);
+      }
+      if (!range) return false;
+      return this.editor.chain().setTextSelection(range).setHardBreak().run(); // selection-ok: the break replaces it
+    };
+    return { "Shift-Enter": breakOverLineEnd, "Mod-Enter": breakOverLineEnd };
   },
   addProseMirrorPlugins() {
     const { getFormat } = this.options;

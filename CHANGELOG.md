@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Undo no longer brings back parts of the old text after a document's whole content was replaced.** After you edited the source, restored a version, or reloaded the file, Undo could put a paragraph you had deleted before that beside the new text. Undo now starts fresh there.
+- **Saving no longer joins two lines when the second starts with an HTML tag, a footnote mark, or a picture.** A line such as `<kbd>Ctrl</kbd>` or `[^1]` inside a paragraph was put at the end of the line above it. The unsaved-edits copy of a `.pmd` file did the same to a line that starts with a form field.
+- **Saving no longer turns a line break into a backslash.** A break made with Shift+Enter came back as `\` in the text when it stood at the end of a paragraph, or before a tag, a footnote mark, or a picture. Pressed at the end of a wrapped line, it also split the paragraph in two, and a `.pmd` file refused to save. It now takes the place of that line end.
 
 ## [1.6.2] - 2027-01-02
 
