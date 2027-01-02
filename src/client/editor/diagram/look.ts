@@ -39,10 +39,12 @@ export function watchLook(changed: () => void): () => void {
   const observer = new MutationObserver(changed);
   observer.observe(document.documentElement, { attributeFilter: ROOT_ATTRS });
   // The system's own colors change no attribute.
-  const forced = window.matchMedia?.("(forced-colors: active)");
-  forced?.addEventListener("change", changed);
+  const system = ["(forced-colors: active)", "(prefers-color-scheme: dark)"].map((query) =>
+    window.matchMedia?.(query),
+  );
+  for (const query of system) query?.addEventListener("change", changed);
   return () => {
     observer.disconnect();
-    forced?.removeEventListener("change", changed);
+    for (const query of system) query?.removeEventListener("change", changed);
   };
 }

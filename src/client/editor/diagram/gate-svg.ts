@@ -14,7 +14,7 @@ const DASHES = /stroke-dasharray\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
  * In a label `<` and `"` are escaped, so these are never a label's words.
  */
 const CSS =
-  /<(?:style|foreignObject)\b|\sstyle="(?!max-width:[\d.]+px;?"|mix-blend-mode:multiply;?")/i;
+  /<(?:style|foreignObject)\b|\sstyle="(?!(?:max-width:[\d.]+px|mix-blend-mode:multiply)?;?")/i;
 const ANIMATION = /<(animate(?:Motion|Transform)?|set)\b[^>]*?(?:\/>|>[\s\S]*?<\/\1\s*>)/gi;
 
 /** Whether one dash and its gap are together at least a pixel long. */
@@ -35,14 +35,15 @@ export function gateSvg(
 ): { svg: string } | { error: string } {
   if (!(width > 0 && height > 0)) return { error: "There is nothing to draw." };
   if (width > MAX_SIDE || height > MAX_SIDE) return { error: TOO_LARGE };
+  // It would run for as long as the document is open. First, so that what is read below is what is drawn.
+  const still = svg.replace(ANIMATION, "");
   // A picture written into the source gets through `stricter`.
-  if (/<image\b/i.test(svg)) return { error: "Tandem does not draw pictures inside a diagram." };
-  if (CSS.test(svg)) return { error: "Tandem does not draw the styles in this diagram." };
-  for (const [, double, single] of svg.matchAll(DASHES)) {
+  if (/<image\b/i.test(still)) return { error: "Tandem does not draw pictures inside a diagram." };
+  if (CSS.test(still)) return { error: "Tandem does not draw the styles in this diagram." };
+  for (const [, double, single] of still.matchAll(DASHES)) {
     if (!longEnough(double ?? single ?? "")) {
       return { error: "The dashes in this diagram are too fine to draw." };
     }
   }
-  // It would run for as long as the document is open.
-  return { svg: svg.replace(ANIMATION, "") };
+  return { svg: still };
 }

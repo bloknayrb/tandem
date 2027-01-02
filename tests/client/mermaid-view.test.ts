@@ -128,10 +128,11 @@ describe("the drawings", () => {
   });
 
   it("are not named for a word that only begins like a title", async () => {
-    const source = "graph TD\n titleBox --> B";
-    const { diagrams, $ } = await open([diagram(source), para("end")]);
-    await diagrams.arrive([source, "A"]);
-    expect($("img")[0].getAttribute("alt")).toBe("Diagram");
+    for (const source of ["graph TD\n titleBox --> B", "graph TD\n title --> B"]) {
+      const { diagrams, $ } = await open([diagram(source), para("end")]);
+      await diagrams.arrive([source, "A"]);
+      expect($("img")[0].getAttribute("alt")).toBe("Diagram");
+    }
   });
 
   it("go under the source while the caret is in it", async () => {
@@ -156,6 +157,16 @@ describe("the drawings", () => {
     expect([drawn(), preview()]).toEqual([[], []]);
     expect($("pre.drawn-error")).toHaveLength(1);
     expect($(".drawn-problem")[0].textContent).toBe("Line 1: no");
+  });
+
+  it("are not shown for a new one that stands where another was", async () => {
+    const { editor, diagrams, drawn } = await open([diagram("a"), diagram("b"), para("end")]);
+    await diagrams.arrive(["a", "A"], ["b", "B"]);
+    const doc = { type: "doc", content: [diagram("b"), diagram("c"), para("end")] };
+    const { tr, schema } = editor.state;
+    editor.view.dispatch(tr.replaceWith(0, tr.doc.content.size, schema.nodeFromJSON(doc).content));
+    await diagrams.arrive();
+    expect(drawn()).toEqual(["B"]);
   });
 
   it("don't cover a changed source when no more can be drawn", async () => {

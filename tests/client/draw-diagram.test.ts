@@ -35,6 +35,26 @@ describe("drawDiagram", () => {
     expect("width" in r && r.width > 0 && r.height > 0).toBe(true);
   });
 
+  // Each kind Mermaid has, and the options that change what it writes: the gate stops none of them.
+  it.each([
+    "flowchart LR\n A --> B",
+    '%%{init: {"flowchart": {"htmlLabels": true, "useMaxWidth": false}}}%%\ngraph TD\n A["`**a** b`"] --> B',
+    "gitGraph\n commit\n branch b\n commit\n checkout main\n merge b",
+    "timeline\n title T\n 2026 : a : b",
+    "journey\n title T\n section S\n  a: 5: Me",
+    "quadrantChart\n x-axis a --> b\n y-axis c --> d\n P: [0.3, 0.6]",
+    "xychart-beta\n x-axis [a, b]\n bar [1, 2]\n line [2, 1]",
+    "requirementDiagram\n requirement r {\n id: 1\n text: t\n risk: high\n verifymethod: test\n }",
+    "block-beta\n columns 2\n a b",
+    "architecture-beta\n group g(cloud)[G]\n service s(server)[S] in g",
+    "kanban\n todo[Todo]\n  a[One]",
+    'packet-beta\n 0-15: "a"\n 16-31: "b"',
+    "radar-beta\n axis a, b, c\n curve x{1,2,3}",
+    'treemap-beta\n "A"\n  "B": 1\n  "C": 2',
+  ])("draws %j", async (source) => {
+    expect(await draw(source)).toMatchObject({ src: expect.stringMatching(/^data:/) });
+  });
+
   it("leaves nothing in the picture that a picture can't show, follow or stop", async () => {
     const svg = await svgOf(
       'graph TD\n A e1@--> B\n e1@{ animate: true }\n click A "https://example.com"',
@@ -122,8 +142,12 @@ describe("gateSvg", () => {
       expect(gate(`<path stroke-dasharray='${dashes}'/>`)).toHaveProperty("error");
     },
   );
+  it("reads what is left once animations are taken out", () => {
+    expect(gate("<sty<set/>le>a{}</style>")).toHaveProperty("error");
+  });
+
   it("refuses CSS, which it can't read, but for the two things Mermaid writes", () => {
-    for (const known of ["max-width:168.5px", "mix-blend-mode:multiply"])
+    for (const known of ["", "max-width:168.5px", "mix-blend-mode:multiply"])
       expect(gate(`<path style="${known}"/>`)).toHaveProperty("svg");
     for (const body of [
       "<style>a{}</style>",

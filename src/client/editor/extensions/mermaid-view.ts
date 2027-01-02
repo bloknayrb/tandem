@@ -43,7 +43,7 @@ export function mermaidItems(doc: PmNode): readonly SourceItem[] {
 
 /** What a screen reader is told the picture is; the source under it stays readable. */
 function altOf(source: string): string {
-  const title = /^\s*(?:accTitle\s*:|title(?:\s*:|\s))\s*(\S.*)$/m.exec(source)?.[1];
+  const title = /^\s*(?:accTitle\s*:|title(?:\s*:|\s+(?![-=.~<&|])))\s*(\S.*)$/m.exec(source)?.[1];
   return title ? `Diagram: ${title}` : "Diagram";
 }
 

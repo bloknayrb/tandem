@@ -65,7 +65,7 @@ async function ownPaper(mermaid: Mermaid, source: string): Promise<string | unde
 }
 
 function reason(err: unknown): string {
-  const { code, shortMessage, message, line } = err as Partial<MermaidError>;
+  const { code, shortMessage, message, line } = (err ?? {}) as Partial<MermaidError>;
   if (code === "LIMIT") return TOO_LARGE;
   if (code === "UNSUPPORTED_DIAGRAM") return "This does not start with a kind of Mermaid diagram.";
   const why = shortMessage || message || String(err);

@@ -99,10 +99,13 @@ class LastPictures {
   start(items: readonly SourceItem[]): void {
     const sources = items.map((it) => it.source);
     const [was, had] = [this.#sources, this.#now];
-    // By place while their number is the same, since a remote edit replaces the whole
-    // document in one step; when one came or went, only by what they say.
-    this.#before =
-      was.length === sources.length ? had : sources.map((source) => had[was.indexOf(source)]);
+    // By what they say; and by place while their number is the same, since a remote edit
+    // replaces the whole document in one step. Not one that stands elsewhere now.
+    const changed = (i: number) => was.length === sources.length && !sources.includes(was[i]);
+    this.#before = sources.map((source, i) => {
+      const same = was[i] === source ? i : was.indexOf(source);
+      return same >= 0 ? had[same] : changed(i) ? had[i] : undefined;
+    });
     this.#now = [];
     this.#sources = sources;
   }
