@@ -2,6 +2,7 @@ import { Extension } from "@tiptap/core";
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { ReplaceStep } from "@tiptap/pm/transform";
+import { RAW_MARKDOWN_MARK } from "../../../shared/constants";
 
 /**
  * Paragraph-level passthrough attributes for the markdown fidelity pipeline.
@@ -94,6 +95,14 @@ export const ORDINARY = Object.fromEntries(RAW_ATTRS.map((k) => [k, null]));
 export function isRaw(node: PmNode | null | undefined): boolean {
   return !!node && node.type.name === "paragraph" && RAW_ATTRS.some((k) => node.attrs[k]);
 }
+
+/** Text whose signs stand for themselves: code, and Markdown kept as written. */
+export const isVerbatim = (node: PmNode): boolean =>
+  node.marks.some((m) => m.type.name === "code" || m.type.name === RAW_MARKDOWN_MARK);
+
+/** Text that `[[` and `[!` in it can be signs in: not verbatim, and not a link's words. */
+export const isPlainRun = (node: PmNode): boolean =>
+  !isVerbatim(node) && !node.marks.some((m) => m.type.name === "link");
 
 /**
  * A step that splits a textblock in two, at any depth (`splitBlock` is depth 1,

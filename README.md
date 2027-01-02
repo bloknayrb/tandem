@@ -102,7 +102,7 @@ Either way, the rest is the same:
 - Find and replace, including across all open tabs.
 - An outline panel for navigating long documents.
 - Paste that keeps its structure: Markdown tables and images arrive as real tables and images, and a URL pasted over selected text becomes a link.
-- LaTeX math, Mermaid diagrams, and the pictures beside a note shown in place, and a note's front matter shown as properties you can edit.
+- LaTeX math, Mermaid diagrams, callouts, `==highlights==`, and the pictures beside a note shown in place, and a note's front matter shown as properties you can edit.
 - Suggestions shown as word-level diffs, so you can see exactly which words change.
 - An optional review of the edits the AI makes in the text by itself: keep each one, or put the earlier words back.
 - Export a document's comments as Markdown, for someone who doesn't use Tandem.

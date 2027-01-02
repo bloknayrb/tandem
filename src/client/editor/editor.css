@@ -340,6 +340,130 @@
 .tandem-editor:where(:not(.pmd-pe-on)) blockquote {
   color: var(--tandem-fg-muted);
 }
+/* A callout (`> [!warning] Title`), drawn by `extensions/callout-view.ts`. The class is in
+   `:where()`, or the edge of the block the AI is at would lose to it. */
+.tandem-editor blockquote:where(.callout) {
+  --callout: var(--tandem-info);
+  --callout-ink: var(--tandem-info-fg-strong);
+  --callout-bg: var(--tandem-info-bg);
+  --callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 13l.7-3L11 2.7a1.2 1.2 0 0 1 1.7 0l.6.6a1.2 1.2 0 0 1 0 1.7L6 12.3z'/%3E%3C/svg%3E");
+  padding: 0.6em 1em;
+  border-left: 3px solid var(--callout);
+  border-radius: var(--tandem-r-2);
+  background: var(--callout-bg);
+  font-style: normal;
+}
+/* Its theme ink only, off the white pages of the page-editing mode. */
+.tandem-editor:where(:not(.pmd-pe-on)) blockquote:where(.callout) {
+  color: var(--tandem-fg);
+}
+/* One ink on every box: the muted one is too faint on some. */
+.tandem-editor blockquote:where(.callout) blockquote {
+  color: inherit;
+}
+.tandem-editor
+  .callout:is([data-callout="abstract"], [data-callout="tip"], [data-callout="important"]) {
+  --callout: var(--tandem-tip);
+  --callout-ink: var(--tandem-tip-fg-strong);
+  --callout-bg: var(--tandem-tip-bg);
+}
+.tandem-editor .callout[data-callout="success"] {
+  --callout: var(--tandem-success);
+  --callout-ink: var(--tandem-success-fg-strong);
+  --callout-bg: var(--tandem-success-bg);
+}
+.tandem-editor .callout:is([data-callout="question"], [data-callout="warning"]) {
+  --callout: var(--tandem-warning);
+  --callout-ink: var(--tandem-warning-fg-strong);
+  --callout-bg: var(--tandem-warning-bg);
+}
+.tandem-editor
+  .callout:is([data-callout="failure"], [data-callout="danger"], [data-callout="bug"]) {
+  --callout: var(--tandem-error);
+  --callout-ink: var(--tandem-error-fg-strong);
+  --callout-bg: var(--tandem-error-bg);
+}
+.tandem-editor .callout[data-callout="example"] {
+  --callout: var(--tandem-suggestion);
+  --callout-ink: var(--tandem-suggestion-fg-strong);
+  --callout-bg: var(--tandem-suggestion-bg);
+}
+.tandem-editor .callout[data-callout="quote"] {
+  --callout: var(--tandem-border-strong);
+  --callout-ink: var(--tandem-fg-muted);
+  --callout-bg: var(--tandem-surface-muted);
+}
+.tandem-editor .callout[data-callout="abstract"] {
+  --callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.5 3H4v11h8V3h-1.5M5.5 2h5v2.5h-5zM6.3 8h3.4M6.3 11h3.4'/%3E%3C/svg%3E");
+}
+.tandem-editor .callout[data-callout="info"] {
+  --callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='6.2'/%3E%3Cpath d='M8 7.3v3.7M8 4.9v.1'/%3E%3C/svg%3E");
+}
+.tandem-editor .callout[data-callout="todo"] {
+  --callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='6.2'/%3E%3Cpath d='M5.4 8.2l1.8 1.8 3.4-3.8'/%3E%3C/svg%3E");
+}
+.tandem-editor .callout[data-callout="tip"] {
+  --callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.2h4M6.6 14.3h2.8M5.9 10.2a4.5 4.5 0 1 1 4.2 0'/%3E%3C/svg%3E");
+}
+.tandem-editor .callout[data-callout="important"] {
+  --callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 2.8h12v8.4H8.4L5.2 14v-2.8H2zM8 4.9v2.4M8 9.2v.1'/%3E%3C/svg%3E");
+}
+.tandem-editor .callout[data-callout="success"] {
+  --callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.8 8.6l3.4 3.4 7-7.6'/%3E%3C/svg%3E");
+}
+.tandem-editor .callout[data-callout="question"] {
+  --callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='6.2'/%3E%3Cpath d='M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.6.3-.8.6-.8 1.2M8 11.3v.1'/%3E%3C/svg%3E");
+}
+.tandem-editor .callout[data-callout="warning"] {
+  --callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2.2l6.3 11.3H1.7zM8 6.6v3.1M8 11.6v.1'/%3E%3C/svg%3E");
+}
+.tandem-editor .callout[data-callout="failure"] {
+  --callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.6 3.6l8.8 8.8M12.4 3.6l-8.8 8.8'/%3E%3C/svg%3E");
+}
+.tandem-editor .callout[data-callout="danger"] {
+  --callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 1.8L3.4 9H8l-1 5.2L12.6 7H8z'/%3E%3C/svg%3E");
+}
+.tandem-editor .callout[data-callout="bug"] {
+  --callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 7a3 3 0 0 1 6 0v3.4a3 3 0 0 1-6 0zM5.7 4.9L4.4 3.3M10.3 4.9l1.3-1.6M5 8.6H2.2M11 8.6h2.8M5.2 11.6l-2.2 1.6M10.8 11.6l2.2 1.6'/%3E%3C/svg%3E");
+}
+.tandem-editor .callout[data-callout="example"] {
+  --callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 4h8M6 8h8M6 12h8M2.6 4v.1M2.6 8v.1M2.6 12v.1'/%3E%3C/svg%3E");
+}
+.tandem-editor .callout[data-callout="quote"] {
+  --callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6.6 4.2C4.3 4.8 3 6.4 3 9v2.6h3.6V8.4H4.8M13.2 4.2c-2.3.6-3.6 2.2-3.6 4.8v2.6h3.6V8.4h-1.8'/%3E%3C/svg%3E");
+}
+/* Their size is the editor's: the brackets they belong to have none while hidden. */
+.tandem-editor .callout-icon::before {
+  content: "";
+  display: inline-block;
+  width: 1.05em;
+  height: 1.05em;
+  margin-right: 0.45em;
+  vertical-align: -0.15em;
+  font-size: var(--tandem-editor-font-size);
+  background: var(--callout-ink);
+  mask: var(--callout-icon) center / contain no-repeat;
+  print-color-adjust: exact;
+}
+.tandem-editor .callout-name::after {
+  content: attr(data-callout-name);
+  font-size: var(--tandem-editor-font-size);
+  letter-spacing: normal;
+}
+.tandem-editor:where(:not(.pmd-pe-on)) .callout-title,
+.tandem-editor:where(:not(.pmd-pe-on)) .callout-name::after {
+  color: var(--callout-ink);
+  font-weight: 700;
+}
+.tandem-editor:where(:not(.pmd-pe-on)) .callout-source {
+  color: var(--tandem-fg-muted);
+}
+@media (forced-colors: active) {
+  .tandem-editor .callout-icon::before {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}
 /* The box's own padding is the gap here, not the last paragraph's margin too. */
 .tandem-editor:where(:not(.pmd-pe-on)) :is(blockquote, td, th) > p:last-child {
   margin-bottom: 0;
@@ -415,6 +539,38 @@
 /* Its theme ink only, off the white pages of the page-editing mode. */
 .ProseMirror:where(:not(.pmd-pe-on)) p.is-empty::before {
   color: var(--tandem-fg-subtle);
+}
+
+/* Words a Markdown file marks with `==`, drawn by `extensions/highlight-view.ts`. One element
+   can have this class and a match's or a comment's, so those rules, further on, win.
+   The line under it tells it from Tandem's own highlight. */
+:where(.tandem-editor) .md-mark {
+  --mark: var(--tandem-mark-yellow);
+  background: var(--mark);
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--mark) 65%, var(--tandem-fg));
+  border-radius: 3px;
+}
+.md-mark[data-mark="red"] {
+  --mark: var(--tandem-mark-red);
+}
+.md-mark[data-mark="orange"] {
+  --mark: var(--tandem-mark-orange);
+}
+.md-mark[data-mark="green"] {
+  --mark: var(--tandem-mark-green);
+}
+.md-mark[data-mark="blue"] {
+  --mark: var(--tandem-mark-blue);
+}
+.md-mark[data-mark="purple"] {
+  --mark: var(--tandem-mark-purple);
+}
+@media (forced-colors: active) {
+  .tandem-editor:where(:not(.pmd-pe-on)) .md-mark {
+    forced-color-adjust: none;
+    background: Mark;
+    color: MarkText;
+  }
 }
 
 /* Find / Replace decorations */
@@ -1292,8 +1448,8 @@ body.tandem-reduce-motion
    is on screen, and `display: none` has no answer. */
 .tandem-editor .drawn-hide,
 .tandem-editor .drawn-hide *,
-.tandem-editor .wikilink-hide,
-.tandem-editor .wikilink-hide * {
+.tandem-editor .ends-hide,
+.tandem-editor .ends-hide * {
   font-size: 0;
   letter-spacing: 0;
   color: transparent;

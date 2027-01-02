@@ -31,6 +31,7 @@ import { AnnotationAutoDismiss } from "./extensions/annotation-auto-dismiss";
 import { AnnotationPingExtension } from "./extensions/annotationPing";
 import { AuthorshipExtension } from "./extensions/authorship";
 import { AwarenessExtension, awarenessPluginKey } from "./extensions/awareness";
+import { CalloutViewExtension } from "./extensions/callout-view";
 import { editorCollaboration } from "./extensions/collaboration";
 import { DirectEditMarksExtension } from "./extensions/direct-edit-marks";
 import { FindReplaceExtension } from "./extensions/find-replace";
@@ -38,6 +39,7 @@ import { FirstSyncGuardExtension } from "./extensions/first-sync-guard";
 import { FrontmatterGuardExtension } from "./extensions/frontmatter-guard";
 import { FrontmatterViewExtension } from "./extensions/frontmatter-view";
 import { HeadingCollapseExtension, moveCollapsed } from "./extensions/heading-collapse";
+import { HighlightViewExtension } from "./extensions/highlight-view";
 import { MathInputExtension } from "./extensions/math-input";
 import { MathViewExtension } from "./extensions/math-view";
 import { MermaidViewExtension } from "./extensions/mermaid-view";
@@ -302,6 +304,9 @@ $effect(() => {
         onFollow: followNote,
         openHref: (href) => void openHref(href),
       }),
+      // Draws its callouts and its ==marked== words.
+      CalloutViewExtension.configure({ getFormat: liveFormat }),
+      HighlightViewExtension.configure({ getFormat: liveFormat }),
       // Joins a Markdown file's hand-wrapped lines on screen; decorations only.
       SoftWrapExtension.configure({ getFormat: liveFormat }),
     ],

@@ -7,9 +7,10 @@ import {
   TextSelection,
   type Transaction,
 } from "@tiptap/pm/state";
-import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { Decoration, type DecorationSet } from "@tiptap/pm/view";
 import { slashCommandPluginKey } from "../slash-menu/extension.js";
-import { updateChangedBlocks } from "./changed-blocks.js";
+import { callouts } from "./callout-items.js";
+import { blockDecorations } from "./changed-blocks.js";
 import { isRaw } from "./markdown-html.js";
 import { paragraphSoftOffsets, softBreakOffsets } from "./soft-offsets.js";
 
@@ -29,20 +30,21 @@ const softWrapKey = new PluginKey<DecorationSet | null>("softWrap");
 
 function collect(doc: PmNode, from: number, to: number): Decoration[] {
   const out: Decoration[] = [];
+  const titleEnds = new Set(callouts(doc).map((c) => c.titleTo));
   doc.nodesBetween(from, to, (node, pos) => {
     if (!node.isTextblock) return;
     // A code block, and a block kept as source, show their lines as they are.
     if (node.type.spec.code || isRaw(node)) return false;
     for (const i of softBreakOffsets(node)) {
       const at = pos + 1 + i;
-      out.push(Decoration.inline(at, at + 1, { class: "tandem-soft-wrap" }));
+      // A callout's title has a line of its own.
+      if (!titleEnds.has(at))
+        out.push(Decoration.inline(at, at + 1, { class: "tandem-soft-wrap" }));
     }
     return false;
   });
   return out;
 }
-
-const build = (doc: PmNode) => DecorationSet.create(doc, collect(doc, 0, doc.content.size));
 
 /** The user's typing, without the browser's swap of a neighbouring `\n` for a space. */
 export function keepLineEnd(
@@ -99,7 +101,11 @@ export const SoftWrapExtension = Extension.create<SoftWrapOptions>({
       if (format === "pmd") range = overLineEnd(state, paragraphSoftOffsets);
       // With the setting that shows line ends as they are, one is a line of its own.
       else if (format === "md" && !view.dom.closest(".show-soft-breaks")) {
-        range = overLineEnd(state, softBreakOffsets);
+        const start = state.selection.$from.start();
+        const titleEnds = callouts(state.doc).map((c) => c.titleTo - start);
+        range = overLineEnd(state, (block) =>
+          softBreakOffsets(block).filter((i) => !titleEnds.includes(i)),
+        );
       }
       if (!range) return false;
       return this.editor.chain().setTextSelection(range).setHardBreak().run(); // selection-ok: the break replaces it
@@ -112,14 +118,7 @@ export const SoftWrapExtension = Extension.create<SoftWrapOptions>({
     return [
       new Plugin<DecorationSet | null>({
         key: softWrapKey,
-        state: {
-          init: (_config, state) => (isMarkdown() ? build(state.doc) : null),
-          apply: (tr, old) => {
-            if (!isMarkdown()) return null;
-            if (!old) return build(tr.doc);
-            return tr.docChanged ? updateChangedBlocks(tr, old, collect) : old;
-          },
-        },
+        state: blockDecorations(isMarkdown, collect),
         props: {
           // Typing beside a line end that draws as a space makes the browser
           // rewrite it to a real space; put the line end back. In a .pmd too.

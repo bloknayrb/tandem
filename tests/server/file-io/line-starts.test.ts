@@ -267,6 +267,60 @@ it("an older version is read as it wrote: with the lines joined", () => {
   expect(reading("now")).toContain("t\\n<i>");
 });
 
+describe("a hard break at the end of a callout's first line", () => {
+  const callout = (...children: PhrasingContent[]): Root => ({
+    type: "root",
+    children: [{ type: "blockquote", children: [{ type: "paragraph", children }] }],
+  });
+
+  it.each([
+    ["> [!note]  \n> Body\n", "> [!note]\n> Body\n"],
+    ["> [!note]\\\n> Body\n", "> [!note]\n> Body\n"],
+    ["> [!tip]- A **b**  \n> Body\\\n> more\n", "> [!tip]- A **b**\n> Body\\\n> more\n"],
+    ["> [!note] **a\\\n> b** c\n", "> [!note] **a\n> b** c\n"],
+    ["> - > [!note]\\\n>   > x\n", "> - > [!note]\n>   > x\n"],
+  ])("is a plain line end: %j", (file, saved) => {
+    expect(save(file)).toBe(saved);
+    expect(extractText(open(saved))).toBe(extractText(open(file)));
+  });
+
+  it.each([
+    "> Note\\\n> Body\n",
+    "> [!note]Body\\\n> x\n",
+    "> [!note] Title\n> a\\\n> b\n",
+    "> `[!note]`\\\n> Body\n",
+    "[!note]\\\nBody\n",
+  ])("stays one in %j", (file) => {
+    expect(save(file)).toBe(file);
+  });
+
+  it("is as long as it was, whatever follows", () => {
+    const after = [
+      [text("# x")],
+      [text("- x")],
+      [source("<kbd>k</kbd>")],
+      [source("<div>")],
+      [BR, text("x")],
+      [text("\nx")],
+      [text("===")],
+    ];
+    for (const rest of after) {
+      const tree = callout(text("[!note] T"), BR, ...rest);
+      const was = structuredClone(tree);
+      const doc = new Y.Doc();
+      mdastToYDoc(doc, tree);
+      const saved = saveMarkdown(doc);
+      expect(extractText(open(saved)), saved).toHaveLength(extractText(doc).length);
+      expect(mdParser.parse(saved).children[0]).toMatchObject({
+        type: "blockquote",
+        children: [{ type: "paragraph" }],
+      });
+      serializeMdast(tree);
+      expect(tree).toEqual(was);
+    }
+  });
+});
+
 describe("random paragraphs", () => {
   let seed = 11;
   const pick = <T>(from: readonly T[]): T => {
@@ -278,14 +332,17 @@ describe("random paragraphs", () => {
 
   it("from a file hold the same after a save", () => {
     const pieces = ["a", "b ", "\n", "\n", "\\\n", "<i>", "</i>", "[^1]", "![p](u)", "**b", ":"];
-    const prefix = ["", "> ", "- "];
+    const prefix = ["", "> ", "- ", "> [!note] "];
     for (let i = 0; i < 500; i++) {
       const lead = pick(prefix);
       const body = `w${some(pieces, 9).join("")}w`.replaceAll("\n", `\n${lead && "  "}`);
       const file = `${lead}${body}\n\n[^1]: n\n`;
       const doc = open(file);
-      // Blanks at a line's start and end are not text in Markdown.
-      expect(held(open(saveMarkdown(doc))), JSON.stringify(file)).toBe(held(doc));
+      const again = open(saveMarkdown(doc));
+      // Blanks at a line's start and end are not text in Markdown. A callout's first break
+      // is a line end after a save.
+      const read = lead.includes("!") ? extractText : held;
+      expect(read(again), JSON.stringify(file)).toBe(read(doc));
     }
   });
 

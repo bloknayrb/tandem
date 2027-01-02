@@ -17,20 +17,18 @@ import { crossesSeam } from "./raw-join-guard";
  *   1. **Shortcuts** (Underline `Mod-u`, Superscript `Mod-.`, Highlight
  *      `Mod-Shift-h`) are consumed, so the key neither toggles the mark nor
  *      falls through to the browser. Subscript has none.
- *   2. **Typed syntax** (`==x==`) is inserted as typed: `handleTextInput` here runs before the marks'
- *      input rules, because this extension's priority is higher.
- *   3. **Anything else** (a paste rule, a menu, a mark carried on pasted
+ *   2. **Anything else** (a paste rule, a menu, a mark carried on pasted
  *      content) is caught after the fact: a local transaction that adds one of
  *      the marks is followed by one that removes them from the document. A
  *      remote change (the server's, through Yjs) does not set this off; the
  *      save writes such a mark as plain text and reports it.
- *   4. **Source shown as text** (a raw block: a table, a directive) saves
+ *   3. **Source shown as text** (a raw block: a table, a directive) saves
  *      as its plain text, so a mark there would lose its delimiters: in one,
  *      text is typed as typed (no input rule takes it, a mark's or a
  *      block's) and any formatting mark or link a local change adds is taken
  *      off again.
  *
- * A paste (HTML, or Markdown text read by `markdownToSlice`) is the third
+ * A paste (HTML, or Markdown text read by `markdownToSlice`) is the second
  * case: `appendTransaction` runs inside the same dispatch, before the view
  * draws, so the formatting is never shown and then lost.
  *
@@ -54,9 +52,6 @@ export const PMD_UNSUPPORTED_MARKS: ReadonlySet<string> = new Set([
 
 /** The marks' own shortcuts, spelled as their extensions spell them. */
 const MARK_SHORTCUTS = ["Mod-u", "Mod-U", "Mod-.", "Mod-Shift-h"];
-
-/** The typed form the Highlight input rule acts on. */
-const TYPED_SYNTAX = [/(?:^|\s)(==(?!\s+==)((?:[^=]+))==(?!\s+==))$/];
 
 /** On a paste into source shown as text, which has no `paste` meta: that would wake Link's paste rule. */
 export const pastedSource = "pmdPastedSource";
@@ -161,19 +156,7 @@ export const PmdMarksExtension = Extension.create<PmdMarksOptions>({
             if (from !== to && crossesSeam($from, view.state.doc.resolve(to))) return false;
             // Source shown as text takes no input rule at all: not a mark's, and
             // not a block's (`[x] ` would tick the item it sits in).
-            const raw: boolean = isRaw($from.parent);
-            if (raw) {
-              view.dispatch(view.state.tr.insertText(text, from, to));
-              return true;
-            }
-            const before =
-              $from.parent.textBetween(
-                Math.max(0, $from.parentOffset - 500),
-                $from.parentOffset,
-                undefined,
-                "￼",
-              ) + text;
-            if (!TYPED_SYNTAX.some((re) => re.test(before))) return false;
+            if (!isRaw($from.parent)) return false;
             view.dispatch(view.state.tr.insertText(text, from, to));
             return true;
           },

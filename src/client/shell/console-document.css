@@ -79,25 +79,27 @@
 /* `.pmd-in` is a paragraph inside a .pmd note box, which has a side of its own.
    The bar is `::after`: `::before` belongs to the AI's focus rail. */
 @media (forced-colors: none) {
-  :root[data-theme="console"] .tandem-editor:where(:not(.pmd-pe-on)) blockquote:not(.pmd-in) {
+  :root[data-theme="console"]
+    .tandem-editor:where(:not(.pmd-pe-on))
+    blockquote:not(.pmd-in, .callout) {
     position: relative;
     font-style: normal;
   }
   :root[data-theme="console"]
     .tandem-editor:where(:not(.pmd-pe-on))
-    blockquote:not(.pmd-in, .tandem-claude-focus) {
+    blockquote:not(.pmd-in, .callout, .tandem-claude-focus) {
     border-left: 0;
     padding-left: calc(var(--console-quote-bar) + 20px);
   }
   /* The rail takes 3px of the same indent, so the text stays where it is. */
   :root[data-theme="console"]
     .tandem-editor:where(:not(.pmd-pe-on))
-    blockquote.tandem-claude-focus:not(.pmd-in) {
+    blockquote.tandem-claude-focus:not(.pmd-in, .callout) {
     padding-left: calc(var(--console-quote-bar) + 17px);
   }
   :root[data-theme="console"]
     .tandem-editor:where(:not(.pmd-pe-on))
-    blockquote:not(.pmd-in)::after {
+    blockquote:not(.pmd-in, .callout)::after {
     content: "";
     position: absolute;
     inset: 0 auto 0 0;

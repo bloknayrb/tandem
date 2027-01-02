@@ -7,11 +7,14 @@
  * hard break it took the line end and left the backslash, as text. A hard break at
  * the end of a paragraph left one too, and so did one before another line end.
  *
- * Both functions change the tree for one `stringify` and give back what undoes it:
+ * And one at the end of a callout's first line, where other apps want no backslash.
+ *
+ * Each function changes the tree for one `stringify` and gives back what undoes it:
  * a reload applies the same tree twice.
  */
 import type { Root } from "mdast";
-import { visit } from "unist-util-visit";
+import { SKIP, visit } from "unist-util-visit";
+import { calloutOf } from "../../shared/callout.js";
 import { htmlBlockStart } from "../../shared/pmd/html.js";
 
 /** The type an `html` node goes by while its line is kept: the library joins only `html`. */
@@ -56,6 +59,20 @@ function mayStartLine(siblings: Inline[], at: number, pmd: boolean): boolean {
   return htmlBlockStart(line, true) === 0 && !/^\[\^[^\]]*\]:/.test(line);
 }
 
+const inTurn =
+  (steps: readonly Undo[]): Undo =>
+  () => {
+    for (const step of steps) step();
+  };
+
+function breakAsText(node: Inline, value: string): Undo {
+  Object.assign(node, { type: "text", value });
+  return () => {
+    node.type = "break";
+    delete node.value;
+  };
+}
+
 /**
  * Write a line end right after a hard break as a break too, which is as long. Written as
  * it stands, it would end the paragraph, and the break's backslash would be text.
@@ -78,9 +95,7 @@ function breakEmptyLines(tree: Root): Undo {
       parent.children = children;
     });
   });
-  return () => {
-    for (const step of undo) step();
-  };
+  return inTurn(undo);
 }
 
 /** How many line ends `node` starts with, in a mark too, and what is left without them. */
@@ -153,11 +168,7 @@ export function spaceLostBreaks(tree: Root, pmd: boolean): Undo {
       if (!lost) return;
       const { type, value = "" } = node;
       if (type === "break") {
-        Object.assign(node, { type: "text", value: " " });
-        undo.push(() => {
-          node.type = type;
-          delete node.value;
-        });
+        undo.push(breakAsText(node, " "));
       } else if (type === "text" && next) {
         node.value = value.replace(/\n$/, " ");
         undo.push(() => {
@@ -166,9 +177,41 @@ export function spaceLostBreaks(tree: Root, pmd: boolean): Undo {
       }
     });
   });
-  return () => {
-    for (const step of undo.reverse()) step();
-  };
+  return inTurn(undo.reverse());
+}
+
+/** The hard break that ends the first line of `nodes`, in a mark too, and the text before it. */
+function firstBreak(nodes: readonly Inline[]): { text: string; end: Inline } | null {
+  let text = "";
+  for (const node of nodes.flatMap(leaves)) {
+    if (node.type === "break") return { text, end: node };
+    text += node.value ?? "";
+    if (text.includes("\n")) return null;
+  }
+  return null;
+}
+
+const leaves = (node: Inline): Inline[] => node.children?.flatMap(leaves) ?? [node];
+
+/**
+ * Write a hard break at the end of a callout's first line as a plain line end, which is
+ * as long: `[!note]\` is an ordinary quote to Obsidian, and a title would show the
+ * backslash. After `spaceLostBreaks`, so that no empty line and no tag follows it.
+ */
+export function plainCalloutLine(tree: Root): Undo {
+  const undo: Undo[] = [];
+  visit(tree, (node) => {
+    if (node.type === "paragraph") return SKIP; // no quote is in one
+    const first = node.type === "blockquote" ? node.children[0] : undefined;
+    if (first?.type !== "paragraph") return;
+    const line = firstBreak(first.children as Inline[]);
+    const marker = first.children[0];
+    if (!line || marker.type !== "text") return;
+    const callout = calloutOf(line.text);
+    if (!callout || callout.bracket >= marker.value.length) return;
+    undo.push(breakAsText(line.end, "\n"));
+  });
+  return inTurn(undo);
 }
 
 /** Keep the line end before source that may start a line. */

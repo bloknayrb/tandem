@@ -1,23 +1,15 @@
 import { Extension } from "@tiptap/core";
 import type { Node as PmNode } from "@tiptap/pm/model";
-import { type EditorState, Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
-import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
+import { TextSelection } from "@tiptap/pm/state";
+import { Decoration, type EditorView } from "@tiptap/pm/view";
 import type { WikilinkSpan } from "../../../shared/wikilink";
 import { readSelectionNow } from "../read-selection-now";
-import { annotationPluginKey } from "./annotation";
-import { updateChangedBlocks } from "./changed-blocks";
-import { findReplaceKey } from "./find-replace";
-import { pmdViewKey } from "./pmd-view";
+import { hiddenEnds } from "./hidden-ends";
 import { isMarkdown, wikilinkAt, wikilinks } from "./wikilink-items";
 
 /**
- * Draws a Markdown document's `[[links]]` as links.
- *
- * Decorations only, as `math-view.ts`: the document keeps the source as text,
- * so the save, comment offsets and what Claude reads do not change. The
- * brackets, and the note's name where other words stand for it, have no size
- * until the caret is in the link. The reveal is `pmd-view.ts`'s state, which
- * exists for every document.
+ * Draws a Markdown document's `[[links]]` as links: without the brackets, and
+ * without the note's name where other words stand for it (`hidden-ends.ts`).
  */
 export interface WikilinkViewOptions {
   getFormat: () => string | undefined;
@@ -27,60 +19,26 @@ export interface WikilinkViewOptions {
   openHref: (href: string) => void;
 }
 
-const wikilinkViewKey = new PluginKey<DecorationSet | null>("wikilinkView");
-
-/** Every link from `from` to `to`, drawn. */
-function collect(doc: PmNode, from: number, to: number): Decoration[] {
-  return wikilinks(doc)
-    .filter((l) => l.from >= from && l.to <= to)
-    .flatMap((l) => [
-      Decoration.inline(l.from, l.shownFrom, HIDDEN),
-      Decoration.inline(l.shownFrom, l.shownTo, {
-        class: "wikilink",
-        role: "link",
-        title: l.target,
-        "data-wikilink": l.target,
-        "data-testid": "wikilink",
-      }),
-      Decoration.inline(l.shownTo, l.to, HIDDEN),
-    ]);
+/** A link as it is drawn, and as its source. */
+function drawn(l: WikilinkSpan): Decoration[] {
+  return [
+    Decoration.inline(l.shownFrom, l.shownTo, {
+      class: "wikilink",
+      role: "link",
+      title: l.target,
+      "data-wikilink": l.target,
+      "data-testid": "wikilink",
+    }),
+  ];
 }
-const HIDDEN = { class: "wikilink-hide", "aria-hidden": "true" };
-
-/** The links that show their source instead: the one the caret is in, and any that would hide what the user was sent to. */
-function shownAsSource(state: EditorState, editable: boolean): WikilinkSpan[] {
-  const spots: { from: number; to: number }[] = [];
-  const fr = findReplaceKey.getState(state);
-  const match = fr?.matches[fr.activeIndex];
-  if (match) spots.push(match);
-  const comments = annotationPluginKey.getState(state);
-  if (comments instanceof DecorationSet) {
-    spots.push(...comments.find(undefined, undefined, (spec) => spec.active));
-  }
-  const hides = (l: WikilinkSpan, { from, to }: { from: number; to: number }) =>
-    from < l.to && to > l.from && (to <= l.shownFrom || from >= l.shownTo);
-  const reveal = pmdViewKey.getState(state)?.reveal ?? state.selection;
-  // A document that can't be edited has no use for the source.
-  const inside = editable ? wikilinkAt(state.doc, reveal) : undefined;
-  if (spots.length === 0) return inside ? [inside] : [];
-  return wikilinks(state.doc).filter((l) => l === inside || spots.some((s) => hides(l, s)));
-}
-
-/** `drawn` with these links as their source. */
-function withSource(doc: PmNode, drawn: DecorationSet, links: WikilinkSpan[]): DecorationSet {
-  let set = drawn;
-  for (const l of links) {
-    // `find` also gives the edges of a link right beside it.
-    const own = set.find(l.from, l.to).filter((d) => d.from >= l.from && d.to <= l.to);
-    set = set.remove(own).add(doc, [
-      Decoration.inline(l.from, l.to, {
-        class: "wikilink wikilink-source",
-        title: l.target,
-        "data-wikilink": l.target,
-      }),
-    ]);
-  }
-  return set;
+function source(l: WikilinkSpan): Decoration[] {
+  return [
+    Decoration.inline(l.from, l.to, {
+      class: "wikilink wikilink-source",
+      title: l.target,
+      "data-wikilink": l.target,
+    }),
+  ];
 }
 
 /** A press on a link, kept until its click: by then the press has moved the caret. */
@@ -150,34 +108,15 @@ export const WikilinkViewExtension = Extension.create<WikilinkViewOptions>({
 
   addProseMirrorPlugins() {
     const { editor, options } = this;
-    const active = () => isMarkdown(options.getFormat());
-    const build = (doc: PmNode) => DecorationSet.create(doc, collect(doc, 0, doc.content.size));
-    let last: { drawn: DecorationSet; links: WikilinkSpan[]; set: DecorationSet } | null = null;
     return [
-      // The links as drawn; which of them show their source is settled at each paint.
-      new Plugin<DecorationSet | null>({
-        key: wikilinkViewKey,
-        drawsSource: (state: EditorState) => active() && wikilinks(state.doc).length > 0,
-        state: {
-          init: (_config, state) => (active() ? build(state.doc) : null),
-          apply: (tr, old) => {
-            if (!active()) return null;
-            if (!old) return build(tr.doc);
-            return tr.docChanged ? updateChangedBlocks(tr, old, collect) : old;
-          },
-        },
+      hiddenEnds({
+        name: "wikilinkView",
+        active: () => isMarkdown(options.getFormat()),
+        editable: () => editor.isEditable,
+        spans: wikilinks,
+        drawn,
+        source,
         props: {
-          decorations(state) {
-            const drawn = wikilinkViewKey.getState(state);
-            if (!drawn || !active()) return null;
-            const links = shownAsSource(state, editor.isEditable);
-            const same =
-              last?.drawn === drawn &&
-              last.links.length === links.length &&
-              links.every((l, i) => l === last?.links[i]);
-            if (!last || !same) last = { drawn, links, set: withSource(state.doc, drawn, links) };
-            return last.set;
-          },
           handleDOMEvents: {
             mousedown(view, e) {
               presses.delete(view);

@@ -46,7 +46,7 @@ import {
   stripBom,
   toLf,
 } from "./line-endings.js";
-import { keepLineStarts, LINE_SOURCE, spaceLostBreaks } from "./line-starts.js";
+import { keepLineStarts, LINE_SOURCE, plainCalloutLine, spaceLostBreaks } from "./line-starts.js";
 import { crossNodeDollars, settleMaybeBlocks, shieldMath } from "./math-save.js";
 import { FRONTMATTER_FLAVOURS, mdParser } from "./md-parser.js";
 import { FRONTMATTER_ATTR, mdastToYDoc, yDocToMdast } from "./mdast-ydoc.js";
@@ -587,7 +587,12 @@ function withAltMath<N extends Image | ImageReference>(
 export function serializeMdast(tree: Root, { math = true, whole = true } = {}): string {
   if (writer === "1.2.1") math = false;
   if (since162() && !pmdMarks) plainNames(tree);
-  const undo = isNow() ? [spaceLostBreaks(tree, pmdMarks)] : [];
+  // Undone in the reverse order.
+  const undo: (() => void)[] = [];
+  if (isNow()) {
+    undo.unshift(spaceLostBreaks(tree, pmdMarks));
+    if (!pmdMarks) undo.unshift(plainCalloutLine(tree));
+  }
   try {
     activeNoise =
       writer === "1.2.1" ? { ...NO_NOISE_CONTEXT, definitions: false } : noiseContext(tree, whole);

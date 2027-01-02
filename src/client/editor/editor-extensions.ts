@@ -12,9 +12,9 @@ import TableHeader from "@tiptap/extension-table-header";
 import TableRow from "@tiptap/extension-table-row";
 import Underline from "@tiptap/extension-underline";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import type { Plugin, Transaction } from "@tiptap/pm/state";
+import type { Plugin } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
-import { ySyncPluginKey } from "@tiptap/y-tiptap";
+import { cameFromSync } from "./extensions/came-from-sync";
 import { CodeBlockFenceMeta } from "./extensions/code-block-meta";
 import { ListItemCheckbox } from "./extensions/list-item-checkbox";
 import { ListSpreadExtension } from "./extensions/list-spread";
@@ -61,11 +61,6 @@ function onlyOwnEdits(plugins: Plugin[]): Plugin[] {
   autolink.spec.appendTransaction = (trs, oldState, newState) =>
     trs.some(cameFromSync) ? null : append.call(autolink, trs, oldState, newState);
   return plugins;
-}
-
-function cameFromSync(tr: Transaction): boolean {
-  const root = (tr.getMeta("appendedTransaction") as Transaction | undefined) ?? tr;
-  return [tr, root].some((t) => t.getMeta(ySyncPluginKey)?.isChangeOrigin === true);
 }
 
 // Link mark that surfaces the destination URL on hover via a native `title`
@@ -359,6 +354,12 @@ const SubscriptWithoutShortcut = Subscript.extend({
 });
 
 /**
+ * Highlight without its typed `==words==`: the rule took the signs out and left a mark
+ * that no file holds, so a save lost both. They stay text, which `highlight-view.ts` draws.
+ */
+const HighlightAsTyped = Highlight.extend({ addInputRules: () => [] });
+
+/**
  * Strikethrough on Ctrl+Shift+X, the chord the toolbar and the shortcut list
  * name. Tiptap 3's Strike binds Mod-Shift-s, which is also Save As: one
  * keystroke struck the selection and opened Save As. Bound here instead of
@@ -408,7 +409,7 @@ export function buildSchemaExtensions(): AnyExtension[] {
     StrikeX,
     Superscript,
     SubscriptWithoutShortcut,
-    Highlight.configure({ multicolor: true }),
+    HighlightAsTyped.configure({ multicolor: true }),
     LinkWithHoverTitle.configure({
       openOnClick: false,
       HTMLAttributes: { rel: "noopener noreferrer", target: "_blank" },
