@@ -57,6 +57,12 @@ const FIRST_READ = 64 * 1024;
 
 const WALK_LIMITS = { entries: 100_000, depth: 32 };
 const SIZES_TIME_MS = 10_000;
+/** How much of that the folder may be gone through in, and how much may have passed before. */
+const LISTING_PART = 0.5;
+const BEFORE_PART = 0.3;
+/** One that took this much of it is kept for so many times as long as it took. */
+const SLOW_PART = 0.05;
+const KEPT_TIMES = 5;
 /** A file kept in the cloud is downloaded by reading it. */
 const BYTES_TIME_MS = 60_000;
 /** Longer than two whole pictures take: a window asks for that many at once. */
@@ -76,10 +82,11 @@ interface Request {
 export async function findPictures(
   request: Request & { targets: readonly PictureTarget[] },
 ): Promise<PictureAnswer[]> {
-  const { targets } = request;
+  const { targets, timeMs = SIZES_TIME_MS } = request;
   // Filled as the job goes, so one that is given up has answered for those it got to.
   const answers: PictureAnswer[] = targets.map(() => ({ reason: "later" }));
   await inTurn(request, SIZES_TIME_MS, async (signal) => {
+    const start = performance.now();
     const place = await placeOf(request);
     if (!place) return void answers.fill({ reason: "unreadable" });
     const named: [number, Steps][] = [];
@@ -90,17 +97,9 @@ export async function findPictures(
       if ("names" in first) named.push([i, first]);
       else answers[i] = first;
     }
-    if (named.length === 0) return;
-    // Last, as it can take all the time there is: one listing for all the names.
-    const listing = { cut: false, unread: false };
-    const files = await listPictures(place, signal, listing);
-    for (const [i, wanted] of named) {
-      if (signal.aborted) return;
-      const answer = await lookUp(place, files, wanted, signal);
-      if (signal.aborted) return;
-      const isCut = listing.cut && "reason" in answer && answer.reason === "missing";
-      answers[i] = isCut ? { reason: "cut" } : answer;
-    }
+    // With little time left they are asked for again, and then without the others.
+    const isLate = performance.now() - start > timeMs * BEFORE_PART;
+    if (named.length > 0) await lookUpAll(place, named, answers, isLate ? 0 : timeMs, signal);
   });
   return [...answers];
 }
@@ -227,21 +226,69 @@ function placesOf(place: Place, { start, up, names }: Steps): string[] | null {
 }
 
 /** The pictures of the notes folder, by their own names, folded. */
-async function listPictures(
-  place: Place,
-  signal: AbortSignal,
-  state: WalkState,
-): Promise<Map<string, string[]>> {
-  const files = new Map<string, string[]>();
-  const folder = { root: place.names, topOnly: place.topOnly };
-  await walkFolder(folder, WALK_LIMITS, signal, state, (at) => {
-    if (!PICTURE_NAME.test(at)) return;
+interface Listing extends WalkState {
+  files: Map<string, string[]>;
+}
+
+/** The last one that took long, so that a large folder on a slow disk is not gone through all the time. */
+let slow: { of: string; listing: Listing; until: number } | null = null;
+
+/** What a listing depends on: the document's own folder, too, as it can be a hidden one. */
+const listingOf = ({ names, topOnly, dir }: Place) => JSON.stringify([names, topOnly, dir]);
+
+const keptListing = (place: Place): Listing | null =>
+  slow?.of === listingOf(place) && performance.now() < slow.until ? slow.listing : null;
+
+async function list(place: Place, timeMs: number, signal: AbortSignal): Promise<Listing> {
+  const listing: Listing = { files: new Map(), cut: false, unread: false };
+  const folder = { root: place.names, topOnly: place.topOnly, own: place.dir };
+  const start = performance.now();
+  const late = AbortSignal.timeout(timeMs * LISTING_PART);
+  await walkFolder(folder, WALK_LIMITS, AbortSignal.any([signal, late]), listing, (at) => {
+    if (!PICTURE_NAME.test(at) || isHidden(place, namesFrom(place, at))) return;
     const name = fold(path.basename(at));
-    const same = files.get(name);
+    const same = listing.files.get(name);
     if (same) same.push(at);
-    else files.set(name, [at]);
+    else listing.files.set(name, [at]);
   });
-  return files;
+  // What it got to is an answer, and the rest would take as long the next time.
+  if (late.aborted) listing.cut = true;
+  const now = performance.now();
+  const took = now - start;
+  // Not one that was given up: a single call hung, and says nothing of the folder.
+  if (!signal.aborted && took > timeMs * SLOW_PART) {
+    slow = { of: listingOf(place), listing, until: now + took * KEPT_TIMES };
+  }
+  return listing;
+}
+
+const namesFrom = ({ paths }: Place, at: string) =>
+  path.relative(paths, at).split(path.sep).filter(Boolean);
+
+/** Whether a file is in a hidden folder, or hidden. The document's own can be: the user opened it there. */
+function isHidden(place: Place, names: string[]): boolean {
+  const own = namesFrom(place, place.dir);
+  const isBeside = own.every((name, i) => name === names[i]);
+  return names.slice(isBeside ? own.length : 0).some(isHiddenName);
+}
+
+/** Fills in `answers` for the names. None are when there is no time to go through the folder. */
+async function lookUpAll(
+  place: Place,
+  named: readonly [number, Steps][],
+  answers: PictureAnswer[],
+  timeMs: number,
+  signal: AbortSignal,
+): Promise<void> {
+  const listing = keptListing(place) ?? (timeMs > 0 ? await list(place, timeMs, signal) : null);
+  if (!listing) return;
+  for (const [i, wanted] of named) {
+    if (signal.aborted) return;
+    const answer = await lookUp(place, listing.files, wanted, signal);
+    if (signal.aborted) return;
+    const isCut = listing.cut && "reason" in answer && answer.reason === "missing";
+    answers[i] = isCut ? { reason: "cut" } : answer;
+  }
 }
 
 /** The likeliest file called that. */
@@ -279,19 +326,17 @@ function describe(place: Place, at: string, signal: AbortSignal): Promise<Pictur
  * folder, by its real path, and on the folder's own disk.
  */
 async function withPicture<T>(
-  { paths: root, dir, pathsTopOnly, device }: Place,
+  place: Place,
   at: string,
   use: (handle: FileHandle, stat: BigIntStats, shown: string) => Promise<T | RefusedPicture>,
 ): Promise<T | RefusedPicture> {
+  const { paths: root, pathsTopOnly, device } = place;
   const walked = await screenedRealPathBelow(at, root);
   if (!walked) return { reason: "missing" };
   if (typeof walked === "string") return { reason: walked };
-  const names = path.relative(root, walked.real).split(path.sep);
+  const names = namesFrom(place, walked.real);
   if (pathsTopOnly && names.length > 1) return { reason: "outside" };
-  // The document's own folder can be hidden: the user opened it there.
-  const own = path.relative(root, dir).split(path.sep).filter(Boolean);
-  const isBeside = own.every((name, i) => name === names[i]);
-  if (names.slice(isBeside ? own.length : 0).some(isHiddenName)) return { reason: "hidden" };
+  if (isHidden(place, names)) return { reason: "hidden" };
   if (await hasShortName(root, names)) return { reason: "outside" };
   const seen = await statOf(walked.real);
   if (!seen?.isFile()) return { reason: "missing" };

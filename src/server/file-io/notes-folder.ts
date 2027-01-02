@@ -25,6 +25,8 @@ const REPOSITORY_MARK = ".git";
 export interface Folder {
   root: string;
   topOnly: boolean;
+  /** One that is looked in although it, or a folder that holds it, is hidden. */
+  own?: string;
 }
 
 export interface NotesFolders {
@@ -138,8 +140,9 @@ export async function walkFolder(
   const visit = async (dir: string, depth: number, below: string[]): Promise<boolean> => {
     for (const entry of await entriesOf(dir, top, seen, state)) {
       if (++entries > limits.entries) return false;
-      if (isHiddenName(entry.name)) continue;
       const at = path.join(dir, entry.name);
+      const isOwn = folder.own !== undefined && pathBelow(at, folder.own) !== null;
+      if (isHiddenName(entry.name) && !isOwn) continue;
       const kind = await kindOf(entry, at);
       if (kind === "file") onFile(at);
       const into = !folder.topOnly && entry.name !== "node_modules";

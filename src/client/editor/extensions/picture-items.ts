@@ -1,5 +1,6 @@
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { RAW_MARKDOWN_MARK } from "../../../shared/constants";
+import { crossBasename } from "../../../shared/cross-basename";
 import type { PictureTarget } from "../../../shared/note-pictures";
 import { unescapeString } from "../../../shared/pmd/entities";
 import { scanRawRun } from "../../../shared/pmd/view";
@@ -15,6 +16,8 @@ import { inPlainText } from "./wikilink-items";
 export interface PictureItem extends SourceItem {
   /** What the server is asked for; or the address leads to the web, or holds the picture itself. */
   target: PictureTarget | "web" | "inside";
+  /** What it is called when it has no words: its file's name, or the web's for it. */
+  name: string;
   alt: string;
   /** The size written beside it, in pixels. */
   w?: number;
@@ -45,6 +48,13 @@ export function targetOf(url: string): PictureItem["target"] {
   return /^\s*(?:(?:https?|ftp):|\/\/)/i.test(url) ? "web" : { form: "path", text: url };
 }
 
+/** What the file at an address is called. Nothing for one that is its own address. */
+export function nameOf(url: string): string {
+  if (targetOf(url) === "inside") return "";
+  const plain = url.trim().split(/[?#]/, 1)[0].replace(/\/+$/, "");
+  return crossBasename(plain);
+}
+
 type Found = Omit<PictureItem, "marks">;
 
 /** The pictures in Markdown kept as written; all of it must be one when `whole`. */
@@ -58,7 +68,14 @@ function inRaw(text: string, whole: boolean): Found[] {
     // Never loaded as text: a picture in its address is a node, or is left out.
     if (target === "inside") continue;
     const words = readWords(unescapeString(text.slice(part.alt.from, part.alt.to)));
-    found.push({ from, to, source: text.slice(from, to), target, ...words });
+    found.push({
+      from,
+      to,
+      source: text.slice(from, to),
+      target,
+      name: nameOf(part.url),
+      ...words,
+    });
   }
   return found;
 }
@@ -93,6 +110,7 @@ function blockPictures(block: PmNode): readonly PictureItem[] {
         to,
         source,
         target: { form: "name", text: target },
+        name: crossBasename(target),
         ...readWords(words, true),
         marks,
       });
@@ -122,6 +140,7 @@ export function pictureItems(doc: PmNode): readonly PictureItem[] {
         source: url,
         isNode: true,
         target,
+        name: nameOf(url),
         ...words,
         marks: [],
       });

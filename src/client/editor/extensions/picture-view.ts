@@ -3,7 +3,6 @@ import Image from "@tiptap/extension-image";
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { PluginKey } from "@tiptap/pm/state";
 import type { Decoration, EditorView } from "@tiptap/pm/view";
-import { crossBasename } from "../../../shared/cross-basename";
 import type { PictureAnswer, PictureRefusal } from "../../../shared/note-pictures";
 import { bytesOf, DataPictures, isDataPicture } from "../pictures/data-pictures";
 import { knownPicture, NotePictures } from "../pictures/note-pictures";
@@ -11,6 +10,7 @@ import { fetchPicture, PictureShelf } from "../pictures/picture-shelf";
 import { type DrawnNode, drawnSource, type Picture, type SourceDrawer } from "./drawn-source";
 import { pictureInputRule } from "./picture-input";
 import {
+  nameOf,
   type PictureItem,
   pictureItems,
   picturesInside,
@@ -99,9 +99,6 @@ function boxOf(
   return box;
 }
 
-const nameOf = (target: PictureItem["target"]) =>
-  typeof target === "string" ? "" : crossBasename(target.text);
-
 const WEB = { reason: "web" } as const;
 
 class PictureDrawer implements SourceDrawer<PictureItem> {
@@ -146,8 +143,8 @@ class PictureDrawer implements SourceDrawer<PictureItem> {
   }
 
   /** The same one for as long as it shows the same. */
-  #picture(answer: PictureAnswer | typeof WEB, { target, alt, w, h }: PictureItem): Picture {
-    const words = { alt: alt || nameOf(target), w, h };
+  #picture(answer: PictureAnswer | typeof WEB, { name, alt, w, h }: PictureItem): Picture {
+    const words = { alt: alt || name, w, h };
     const key = JSON.stringify(words);
     const made = this.#made.get(answer) ?? new Map<string, Picture>();
     this.#made.set(answer, made);
@@ -243,10 +240,10 @@ const drawnIn = (decorations: readonly Decoration[]): Picture | null | undefined
 
 function contentOf(node: PmNode, drawn: Picture | null | undefined): HTMLElement {
   if (drawn) return drawn.make();
-  const target = targetOf(String(node.attrs.src ?? ""));
-  const name = readWords(String(node.attrs.alt ?? "")).alt || nameOf(target);
+  const src = String(node.attrs.src ?? "");
+  const name = readWords(String(node.attrs.alt ?? "")).alt || nameOf(src);
   if (drawn === null) return noteOf(name);
-  return noteOf(name, target === "web" ? "web" : "elsewhere");
+  return noteOf(name, targetOf(src) === "web" ? "web" : "elsewhere");
 }
 
 const pictureNode: NodeViewRenderer = ({ node, decorations }) => {

@@ -209,6 +209,8 @@ describe("what stands for it", () => {
           image(data(small), "D|40"),
           image(data(huge), "H"),
           image("data:image/png;base64,AA*A", "B"),
+          image("data:image/svg+xml;utf8,%3Csvg%3E", "S"),
+          image("https://example.com/a/w.png?x=/y"),
           // Wrapped as a mail program does, where the first part of it would end within four.
           image(data(large).replace(/.{76}/g, "$&\n").replaceAll("+", "%2B"), "L"),
           image(`data:image/png;base64,${data(small).slice(22)}${"A".repeat(42_000_000)}`, "T"),
@@ -224,6 +226,8 @@ describe("what stands for it", () => {
       expect($(".picture-note").map((e) => e.textContent)).toEqual([
         "H: picture too large to show",
         "B: picture can't be read",
+        "S: not a PNG, JPEG, GIF, or WebP picture",
+        "w.png: picture on the web, not loaded",
         "T: picture too large to show",
         ...(format === "md" ? [] : ["A: picture not shown in this kind of document"]),
       ]);

@@ -186,6 +186,12 @@ describe("a picture written as a path", () => {
     await put({ "r/.git/": 0, "r/.github/README.md": "", "r/README.md": "" });
     await put({ "r/.github/a/l.png": 1, "r/.github/.b/l.png": 2 });
     expect(await shown("r/.github/README.md", p("a/l.png"), p(".b/l.png"))).toEqual([1, "hidden"]);
+    await put({ "v/.obsidian/": 0, "v/.d/e/Me.md": "", "v/.d/e/b.png": 6, "v/.d/f/c.png": 7 });
+    expect(await shown("v/.d/e/Me.md", p("b.png"), n("b.png"), n("c.png"))).toEqual([
+      6,
+      6,
+      "missing",
+    ]);
     const named = [p(".github/a/l.png"), n(".github/a/l.png"), n("..\\l.png/.x.png"), n("")];
     expect(await shown("r/README.md", ...named)).toEqual(["hidden", "hidden", "hidden", "missing"]);
   });
@@ -264,6 +270,25 @@ it("a listing that takes too long holds up the names alone", async () => {
   ]);
   go();
   expect(await shown("v/Me.md", ...targets)).toEqual([2, 2, 1, "missing"]);
+});
+
+it("a folder that is large and slow is gone through in part, and not each time", async () => {
+  const more = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`v/b${i}/y${i}.png`, 2]));
+  await put({ "v/.obsidian/": 0, "v/Me.md": "", "v/x.png": 1, ...more });
+  vi.mocked(fsp.readdir).mockImplementation((async (at: string, o: never) => {
+    await new Promise((r) => setTimeout(r, 50));
+    return real.readdir(at, o);
+  }) as never);
+  const filePath = path.join(home, "v/Me.md");
+  const targets = [n("x.png"), n("gone.png")];
+  const listed = () => vi.mocked(fsp.readdir).mock.calls.length;
+  for (let i = 0; i < 2; i++) {
+    const before = listed();
+    const answer = await findPictures({ filePath, targets, home, timeMs: 1_200 });
+    expect(answer).toMatchObject([{ w: 1 }, { reason: "cut" }]);
+    expect(listed() > before).toBe(i === 0);
+  }
+  expect(listed()).toBeLessThan(25);
 });
 
 describe("a link on the way", () => {

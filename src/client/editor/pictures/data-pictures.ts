@@ -35,9 +35,13 @@ function payloadOf(src: string): string {
   return text.replace(/%2[BF]|%3D|%0[AD]|%20/gi, decodeURIComponent).replace(/\s+/g, "");
 }
 
+/** Written out instead, which no picture of bytes is but by a rare program, and an SVG often. */
+const isBase64 = (src: string) => /^[^,]*;\s*base64\s*,/i.test(src);
+
 const isTooLong = (base64: string) => base64.length * 0.75 > MAX_PICTURE_BYTES;
 
 function judgeHead(src: string): ReturnType<typeof judgePicture> {
+  if (!isBase64(src)) return { reason: "format" };
   const base64 = payloadOf(src);
   if (isTooLong(base64)) return { reason: "too-large" };
   for (let length = FIRST_READ; ; length *= 4) {
