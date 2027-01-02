@@ -474,6 +474,11 @@ describe("the free blocks after the middle whose column it may give (PR 3027 rev
     const drawn = new Set([pos("d1"), pos("d2")]);
     const m = { head: 0, oldEnd: 1, newEnd: 1, from: 0, oldTo: 0, delta: 0 };
     expect(columnTail(m, e.state.doc, (p) => drawn.has(p))).toEqual([pos("n1"), pos("t1")]);
+    // Another list's item past the first drawn leaf is not even checked
+    // (PR 3027 review 19, finding 1).
+    const asked: number[] = [];
+    columnTail(m, e.state.doc, (p) => (asked.push(p), drawn.has(p)));
+    expect(asked).not.toContain(pos("n3"));
     e.destroy();
   });
 

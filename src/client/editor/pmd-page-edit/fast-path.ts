@@ -169,6 +169,9 @@ export function columnTail(m: Middle, doc: PmNode, drawn: (pos: number) => boole
   for (let i = m.newEnd; i < leaves.length; i++) {
     const l = leaves[i];
     const nested = l.context.length > 0;
+    // Past the first drawn leaf, another block's nested leaves are never
+    // pushed: no drawn check for them (PR 3027 review 19, finding 1).
+    if (nested && pastDrawn && l.top !== top) continue;
     if (drawn(l.pos)) {
       if (!nested) break;
       pastDrawn = true;
