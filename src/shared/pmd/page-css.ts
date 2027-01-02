@@ -60,6 +60,13 @@ export const PE_LEFT_VAR = "--pmd-pe-left";
  */
 export const PE_TOP_VAR = "--pmd-pe-top";
 
+/**
+ * A typed block's top margin (\`-t\`) when it follows another free block, whose
+ * line boxes are a whole pitch high rather than a paired block's half size:
+ * the same gap, less that pitch (PR 3027 review 22).
+ */
+export const PE_AFTER_VAR = "--pmd-pe-after";
+
 export const CSS_ALLOWED: Readonly<Record<CssKind, readonly string[]>> = {
   run: [
     "font-family",
@@ -80,7 +87,7 @@ export const CSS_ALLOWED: Readonly<Record<CssKind, readonly string[]>> = {
   mark: ["display", "width", "height"],
   collapsed: ["height", "overflow", "contain"],
   frame: ["width", "min-height"],
-  flow: [PE_LEFT_VAR, PE_TOP_VAR, "width", "text-indent", "line-height"],
+  flow: [PE_LEFT_VAR, PE_TOP_VAR, PE_AFTER_VAR, "width", "text-indent", "line-height"],
 };
 
 /** Never allowed on any kind: each moves a box without moving its line. */
@@ -231,12 +238,15 @@ export function columnCss(f: Pick<FlowBox, "left" | "width">): Declarations {
 }
 
 /** The line pitch alone, for a typed block after a flowing or paired one (`-t`). */
-export function textPitchCss(f: Pick<FlowBox, "lineHeight" | "drop">): Declarations {
-  if (!(f.lineHeight > 0) || !(f.drop >= 0)) throw new RangeError("bad pitch");
+export function textPitchCss(f: Pick<FlowBox, "lineHeight" | "drop" | "lift">): Declarations {
+  if (!(f.lineHeight > 0) || !(f.drop >= 0) || !(f.lift >= 0)) throw new RangeError("bad pitch");
   // Important, as in flowCss: a box fence's `line-height: 1` outranks this rule.
   return [
     ["line-height", `${px(f.lineHeight)} !important`],
     [PE_TOP_VAR, px(f.drop)],
+    // \`drop\` is the gap less \`lift\` and half the size, and the pitch is
+    // twice \`lift\` plus half the size, so the gap less the pitch is this.
+    [PE_AFTER_VAR, px(Math.max(0, f.drop - f.lift))],
   ];
 }
 

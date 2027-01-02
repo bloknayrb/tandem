@@ -7,11 +7,12 @@ import {
   CONTAINER_TAGS,
   leafParents,
   leafPart,
+  PE_AFTER_VAR,
   PE_LEFT_VAR,
   PE_TOP_VAR,
 } from "../../../shared/pmd/page-css.js";
 import { PMD_PAGE_INK } from "../../utils/colors.js";
-import { PE_FLOW, PE_FREE } from "./decoration-specs.js";
+import { PE_AFTER_FREE, PE_FLOW, PE_FREE } from "./decoration-specs.js";
 import { DRAWN as DRAWN_SEL, PAIRED as PAIRED_SEL, PE_ON } from "./page-sheet.js";
 
 /** A leaf's part of a child selector (after the `>`). */
@@ -82,6 +83,8 @@ ${LEAVES_OF} > .${PE_FREE} {
   margin-top: var(${PE_TOP_VAR}, 0px) !important; margin-right: 0 !important; margin-bottom: 0 !important;
   padding: 0 !important;
 }
+/* After another free block, whose line boxes are a whole pitch high. */
+${LEAVES_OF} > .${PE_FREE}.${PE_AFTER_FREE} { margin-top: var(${PE_AFTER_VAR}, 0px) !important; }
 ${LEAVES_OF} > :is(.${PE_FLOW}, .${PE_FREE}) { margin-left: var(${PE_LEFT_VAR}, 0px) !important; }
 /* Its first line's lift too (\`-f\`): with no such rule the top margin is 0,
    as a free block's is. Its pitch is forced in the rule itself (flowCss). */

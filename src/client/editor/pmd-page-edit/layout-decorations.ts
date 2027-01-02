@@ -21,6 +21,7 @@ import {
   blockSpecs,
   breakSpec,
   type DecorationSpec,
+  PE_AFTER_FREE,
   PE_FLOW,
   PE_FREE,
 } from "./decoration-specs.js";
@@ -276,7 +277,7 @@ export function layoutSpecs(
     );
     out.push(...flow);
     // Anything else is free, so the caret can go there.
-    if (flow.length === 0) out.push(freeSpec(node, pos, v.column, v.sameKind));
+    if (flow.length === 0) out.push(freeSpec(node, pos, v.column, v.sameKind, v.afterFree));
   });
   return out;
 }
@@ -292,6 +293,8 @@ export interface ColumnVisit {
   /** The column it takes if built free (R18), and whether it takes the face. */
   column: string | null;
   sameKind: boolean;
+  /** Whether the shown leaf before it is neither paired nor flowing (\`PE_AFTER_FREE\`). */
+  afterFree: boolean;
 }
 
 /**
@@ -313,12 +316,22 @@ export function columnWalk(
   const flowsAt = flowStarts(paired, pairedAt, flowing);
   const hidden = new Set(collapsed);
   const columns = new Columns(applied);
+  let afterFree = false;
   for (const leaf of docLeaves(doc)) {
     const b = pairedAt.get(leaf.pos);
     // Paired wins: a stale flowing or collapsed start on a paired block adds nothing.
     if (b) {
       columns.drawn(leaf, b.prefix, b.model);
-      visit({ leaf, paired: b, prefixes: [], lead: null, column: null, sameKind: false });
+      visit({
+        leaf,
+        paired: b,
+        prefixes: [],
+        lead: null,
+        column: null,
+        sameKind: false,
+        afterFree,
+      });
+      afterFree = false;
       continue;
     }
     // A collapsed block carries nothing, even if a flowing start mapped onto it
@@ -326,13 +339,17 @@ export function columnWalk(
     // would show twice (rule 4), and `disturbersOf` counts it as hidden too.
     // The base sheet collapses every top-level block that is neither paired
     // (it holds spacers), flowing nor free.
-    if (hidden.has(leaf.pos)) continue;
+    if (hidden.has(leaf.pos)) {
+      afterFree = false;
+      continue;
+    }
     const prefixes = flowsAt.get(leaf.pos) ?? [];
     const lead = leadOf(applied, prefixes);
     if (lead !== null) columns.drawn(leaf, lead);
     const from = columns.for(leaf);
     const sameKind = from !== null && from.kind === kindOf(leaf.node);
-    visit({ leaf, prefixes, lead, column: from?.prefix ?? null, sameKind });
+    visit({ leaf, prefixes, lead, column: from?.prefix ?? null, sameKind, afterFree });
+    afterFree = lead === null;
   }
 }
 
@@ -434,12 +451,13 @@ function freeSpec(
   pos: number,
   column: string | null,
   sameKind: boolean,
+  afterFree: boolean,
 ): DecorationSpec {
   const classes =
     column === null || !node.isTextblock
       ? [PE_FREE]
       : takesFace(node, sameKind)
-        ? [PE_FREE, columnClass(column), textClass(column)]
+        ? [PE_FREE, columnClass(column), textClass(column), ...(afterFree ? [PE_AFTER_FREE] : [])]
         : [PE_FREE, columnClass(column)];
   return { type: "node", from: pos, to: pos + node.nodeSize, classes, kind: "block" };
 }

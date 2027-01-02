@@ -1,6 +1,6 @@
 import { Editor, getSchema } from "@tiptap/core";
 import { Schema } from "@tiptap/pm/model";
-import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
+import { EditorState, Plugin, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
 import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensions";
 import {
@@ -14,10 +14,12 @@ import {
   keepsHidden,
   lineEdge,
   onlyCollapsed,
+  pageEnter,
   tailedBlocks,
   verticalTarget,
 } from "../../../src/client/editor/pmd-page-edit/keys";
 import { docLeaves } from "../../../src/client/editor/pmd-page-edit/leaves";
+import { slashCommandPluginKey } from "../../../src/client/editor/slash-menu/extension";
 import type { ModelBlock } from "../../../src/shared/pmd/page-model";
 
 const schema = new Schema({
@@ -434,6 +436,26 @@ describe("what the reader cannot see", () => {
         full.node("paragraph", { markdownRaw: "one.\ntwo." }, [full.text("one.\ntwo.")]),
       ]);
       expect(enterBesideSoft(at(raw, 5))).toBeNull();
+      const html = full.node("doc", null, [
+        full.node("paragraph", { markdownHtml: true }, [full.text("<div>\n*x*")]),
+      ]);
+      expect(enterBesideSoft(at(html, 6))).toBeNull();
+    });
+    it("leaves Enter to an open slash menu (review 22)", () => {
+      const doc = full.node("doc", null, [para("one.\ntwo.")]);
+      const open = (active: unknown) =>
+        EditorState.create({
+          doc,
+          selection: TextSelection.create(doc, 5),
+          plugins: [
+            new Plugin({
+              key: slashCommandPluginKey,
+              state: { init: () => ({ active, dismissedKey: null }), apply: (_, v) => v },
+            }),
+          ],
+        });
+      expect(pageEnter(open(null), [])).not.toBeNull();
+      expect(pageEnter(open({ items: [], selectedIndex: 0 }), [])).toBeNull();
     });
     it("in a list item, a new item with the item's attributes, a checkbox one unticked", () => {
       const list = (attrs: Record<string, unknown>) =>

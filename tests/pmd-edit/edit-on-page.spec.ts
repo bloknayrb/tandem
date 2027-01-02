@@ -489,16 +489,23 @@ if (LEG === "chromium") {
     await page.mouse.click(here.x + here.width - 1, here.y + here.height / 2);
     await page.keyboard.press("Enter");
     await page.keyboard.type("Gamma");
+    // A second one, after the typed one (review 22: its line boxes are a whole pitch high).
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Delta");
     const alpha = await top("Alpha item");
     const typed = await top("Gamma");
-    expect(alpha && typed, "both items drawn").toBeTruthy();
+    const next = await top("Delta");
+    expect(alpha && typed && next, "the items drawn").toBeTruthy();
     // Never over the item above (within a glyph's overhang of a pixel).
     expect(typed!.top).toBeGreaterThanOrEqual(alpha!.bottom - 1);
+    expect(next!.top).toBeGreaterThanOrEqual(typed!.bottom - 1);
     await settle(page, 30_000);
     expectPlaced(await placement(page, documentId));
     const laid = await top("Gamma");
-    // Within 2 px of where the layout puts it.
+    const laidNext = await top("Delta");
+    // Within 2 px of where the layout puts them.
     expect(Math.abs(typed!.top - laid!.top)).toBeLessThanOrEqual(2);
+    expect(Math.abs(next!.top - laidNext!.top)).toBeLessThanOrEqual(2);
   });
 
   test("a comment from Claude, then an edit elsewhere: the re-layout places every word", async ({

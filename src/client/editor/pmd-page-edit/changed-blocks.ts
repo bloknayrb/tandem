@@ -70,7 +70,7 @@ export function blockKeys(
     });
   columnWalk(doc, applied, paired, flowing, collapsed, (v) => {
     if (v.paired || v.column === null || flows(v.prefixes)) return;
-    add(v.leaf.pos, `r${v.column};${v.sameKind ? "k;" : ""}`);
+    add(v.leaf.pos, `r${v.column};${v.sameKind ? "k;" : ""}${v.afterFree ? "a;" : ""}`);
   });
   const out = new Map<number, BlockKey>();
   const pending: number[] = [];

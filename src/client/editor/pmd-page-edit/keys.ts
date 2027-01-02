@@ -20,7 +20,9 @@
 import type { Node as PmNode, ResolvedPos } from "@tiptap/pm/model";
 import { type EditorState, Selection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { charEnd, type ModelBlock } from "../../../shared/pmd/page-model.js";
+import { isRaw } from "../extensions/markdown-html.js";
 import { paragraphSoftOffsets } from "../extensions/soft-offsets.js";
+import { slashCommandPluginKey } from "../slash-menu/extension.js";
 import { type AppliedLayout, pairedBlocks } from "./layout-decorations.js";
 import { docLeaves, lastLeafFrom, leafAt, leafDepth } from "./leaves.js";
 
@@ -451,7 +453,7 @@ export function enterAtTail(state: EditorState, blocks: readonly KeyBlock[]): Tr
 export function enterBesideSoft(state: EditorState): Transaction | null {
   const { empty, $head } = state.selection;
   const para = $head.parent;
-  if (!empty || para.type.name !== "paragraph" || para.attrs.markdownRaw) return null;
+  if (!empty || para.type.name !== "paragraph" || isRaw(para)) return null;
   const softs = paragraphSoftOffsets(para);
   const at = $head.parentOffset;
   const cut = softs.includes(at) ? at : softs.includes(at - 1) ? at - 1 : -1;
@@ -473,6 +475,9 @@ export function enterBesideSoft(state: EditorState): Transaction | null {
 
 /** The mode's own Enter: at a heading's hidden id, or beside a soft line end; null for the editor's. */
 export function pageEnter(state: EditorState, blocks: readonly KeyBlock[]): Transaction | null {
+  // An open slash menu's Enter runs its command (PR 3027 review 22): the mode
+  // comes first among the plugins, so it would never see the key.
+  if (slashCommandPluginKey.getState(state)?.active) return null;
   return enterAtTail(state, blocks) ?? enterBesideSoft(state);
 }
 

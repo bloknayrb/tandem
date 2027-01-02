@@ -38,6 +38,9 @@ const EDITING_TESTS = [
   "the caret crosses gaps and follows the engine's lines",
   "at a paired block's start, below its first spacer, the caret and typing stay on the text",
   "typing settles and the block pairs again",
+  "Enter at a soft line end's end, then typing, keeps the letters in order",
+  "Enter at a soft line end's start, then typing, keeps the letters in order",
+  "Enter at a list item's end: the new item is drawn where the layout then puts it",
   "a comment from Claude, then an edit elsewhere: the re-layout places every word",
   "edits from Claude and from another window pair again",
 ];
