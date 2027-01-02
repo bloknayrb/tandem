@@ -124,7 +124,7 @@ describe("what a document draws", () => {
   it("draws formulas and hides their source, without changing the document", async () => {
     const { editor, $ } = await drawnEditor([para("a $x^2$ b"), block("y"), para("end")]);
     expect($(".math-drawn .katex")).toHaveLength(2);
-    expect($(".math-hide").map((e) => e.textContent)).toEqual(["$x^2$", "y"]);
+    expect($(".drawn-hide").map((e) => e.textContent)).toEqual(["$x^2$", "y"]);
     expect(editor.getText()).toContain("a $x^2$ b");
   });
 
@@ -152,16 +152,16 @@ describe("what a document draws", () => {
   it("keeps a block's drawing under its source while it is edited, or says what is wrong", async () => {
     const { editor, $ } = await drawnEditor([block("y"), para("end")]);
     editor.commands.setTextSelection(2);
-    expect($(".math-editing + .math-preview .katex")).toHaveLength(1);
+    expect($(".drawn-editing + .drawn-preview .katex")).toHaveLength(1);
     type(editor, "{");
-    expect($(".math-preview .katex")).toHaveLength(0);
-    expect($(".math-problem")[0].textContent).toMatch(/Expected '}'/);
+    expect($(".drawn-preview .katex")).toHaveLength(0);
+    expect($(".drawn-problem")[0].textContent).toMatch(/Expected '}'/);
   });
 
   it("leaves a formula it cannot draw as its source, with the reason", async () => {
     const { $ } = await drawnEditor([para(String.raw`a $\frac{a$ b`), para("end")]);
     expect($(".math-drawn")).toHaveLength(0);
-    expect($(".math-error")[0].getAttribute("title")).toMatch(/end of input/);
+    expect($(".drawn-error")[0].getAttribute("title")).toMatch(/end of input/);
   });
 
   it("shows the source a find match is in", async () => {
@@ -182,7 +182,7 @@ describe("what a document draws", () => {
 
   it("collapses white space only in a formula that spans lines", async () => {
     const { $ } = await drawnEditor([para("$x$ $a\n+b$"), para("end")]);
-    expect($(".math-hide-lines").map((e) => e.textContent)).toEqual(["$a\n+b$"]);
+    expect($(".drawn-hide-lines").map((e) => e.textContent)).toEqual(["$a\n+b$"]);
   });
 });
 

@@ -84,7 +84,7 @@ If you'd rather not see the popup at all, turn off **Settings → Editor → Sho
 
 ### Slash Menu
 
-Type `/` at the start of a line (or after a space) to open a block menu: Paragraph, Heading 1, Heading 2, Heading 3, Bullet list, Numbered list, Task list, Quote, Code block, Math block, Horizontal rule, a 3×3 Table with a header row, Property, Page break, Box, Figure, Text field, Check box, and Choice. Keep typing to filter by name. The menu also shows each command's short alias (`p`, `h1`, `h2`, `h3`, `ul`, `ol`, `todo`, `q`, `code`, `$$`, `hr`, `3x3`, `prop`, `page`, `box`, `fig`, `field`, `tick`, `pick`) beside it. Most aliases filter too, but `$$` and `3x3` do not: type "math" or "table". Math block and Property are offered in Markdown files only, and the last six in `.pmd` files only (see [Add boxes, page breaks, and form fields](#add-boxes-page-breaks-and-form-fields)).
+Type `/` at the start of a line (or after a space) to open a block menu: Paragraph, Heading 1, Heading 2, Heading 3, Bullet list, Numbered list, Task list, Quote, Code block, Math block, Diagram, Horizontal rule, a 3×3 Table with a header row, Property, Page break, Box, Figure, Text field, Check box, and Choice. Keep typing to filter by name. The menu also shows each command's short alias (`p`, `h1`, `h2`, `h3`, `ul`, `ol`, `todo`, `q`, `code`, `$$`, `mermaid`, `hr`, `3x3`, `prop`, `page`, `box`, `fig`, `field`, `tick`, `pick`) beside it. Most aliases filter too, but `$$` and `3x3` do not: type "math" or "table". Math block, Diagram, and Property are offered in Markdown files only, and the last six in `.pmd` files only (see [Add boxes, page breaks, and form fields](#add-boxes-page-breaks-and-form-fields)).
 
 **Paragraph** is a reset rather than an insert: it turns the current block back into plain body text, lifting it out of a list or a quote. It is first in the list, so `/p` reaches it directly and pressing `Enter` on the unfiltered menu does nothing rather than inserting a heading you didn't ask for.
 
@@ -106,6 +106,25 @@ Click a formula, or move the caret into it, to edit its source; it is drawn agai
 - A formula Tandem can't draw stays as its source with a wavy underline; hover it to see why. Formulas that define their own macros (`\newcommand`, `\def`) are not drawn.
 - The file keeps your LaTeX exactly as you wrote it, so it reads the same on GitHub, in Obsidian and elsewhere. Claude sees and edits the source.
 - `\( … \)` and `\[ … \]` are not read as math, and `.pmd`, `.txt` and `.html` files have none.
+
+### Diagrams
+
+In a Markdown file, Tandem draws [Mermaid](https://mermaid.js.org/) diagrams in place: flowcharts, sequence diagrams, timelines, and the other kinds Mermaid has. Write one in a code block whose language is `mermaid`:
+
+    ```mermaid
+    flowchart LR
+        A[Start] --> B{Ready?}
+        B -->|Yes| C[Go]
+    ```
+
+Or pick **Diagram** from the slash menu, which puts in a small one to change. Click a diagram, or move the caret into it, to edit its source, with the drawing under it; it is drawn again when you leave. Diagrams follow the light or dark theme, and one whose source picks a Mermaid theme of its own keeps that theme, on its own background.
+
+- When the source has a mistake, Tandem shows what is wrong and on which line. While you type, the last drawing that worked stays there, faded.
+- A wide diagram is made smaller to fit, down to half its size. Past that, scroll it sideways.
+- A comment on any part of the source marks the whole drawing.
+- Links and pictures inside a diagram are left out, and a diagram that takes longer than 4 seconds to draw stays as its source.
+- Diagrams are drawn on your computer, and nothing is sent anywhere. The file keeps the source as you wrote it, so it reads the same on GitHub and in Obsidian. Your AI sees and edits the source.
+- `.pmd`, `.txt`, and `.html` files have no diagrams.
 
 ### Properties
 
@@ -417,7 +436,8 @@ beside the original, with a number after its name if that name is taken, and ope
   accepted isn't in the copy.
 - **Pictures** go in from the document's own folder and the folders inside it, if they are PNG or
   JPEG. The window lists each file by its real name. Hidden details such as where a photo was taken
-  are taken out; its color profile stays, so the colors look right. A picture on the web becomes a
+  are taken out; its color profile stays, so the colors look right. A PNG that moves stays still in
+  the copy. A picture on the web becomes a
   link, because Tandem doesn't download it. A document in your home folder gets no pictures.
 - **What a `.pmd` can't hold is changed to the nearest thing it can**, and the window lists each kind
   with a count. Footnotes become a numbered list at the end, formulas are shown as you typed them,
