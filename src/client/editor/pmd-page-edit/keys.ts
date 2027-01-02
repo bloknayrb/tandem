@@ -474,7 +474,9 @@ export function enterBesideSoft(state: EditorState): Transaction | null {
     // the editor's Enter never carries over either.
     const checkbox = item.attrs.checked != null;
     const unticked = checkbox ? { ...item.attrs, checked: false } : { ...item.attrs };
-    const atStart = cut === 0;
+    // The item's start, not only its paragraph's (a later paragraph's split
+    // leaves the item above holding its text: merge review of PR 3027).
+    const atStart = cut === 0 && $head.index(-1) === 0;
     const itemPos = $head.before($head.depth - 1);
     tr.split(from, 2, [
       { type: item.type, attrs: atStart ? { ...item.attrs } : unticked },

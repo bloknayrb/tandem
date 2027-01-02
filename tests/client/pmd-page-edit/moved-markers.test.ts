@@ -153,6 +153,40 @@ describe("the markers a new item moves", () => {
     for (const c of covers) expect(c.page).toBe(1);
   });
 
+  it("cover only the ticked item's marker, the edit local or from y-sync (merge review of PR 3027)", () => {
+    const task = (checked: boolean[]) =>
+      schema.node("doc", null, [
+        schema.node(
+          "bulletList",
+          null,
+          ["one", "two", "three"].map((t, i) =>
+            schema.node("listItem", { checked: checked[i] }, [
+              schema.node("paragraph", null, [schema.text(t)]),
+            ]),
+          ),
+        ),
+      ]);
+    const before = task([false, false, false]);
+    const a = layout(before);
+    let item = -1;
+    before.descendants((n, p) => {
+      if (n.type.name === "listItem" && n.textContent === "two") item = p;
+    });
+    const state = EditorState.create({ doc: before });
+    // As the checkbox click does (list-item-checkbox.ts): the item's markup replaced.
+    const local = state.tr.setNodeMarkup(item, undefined, {
+      ...before.nodeAt(item)!.attrs,
+      checked: true,
+    });
+    expect(movedMarkers(local, a)).toHaveLength(1);
+    // A collaborator's tick, or an undone one: y-sync replaces the whole document.
+    const after = task([false, true, false]);
+    const remote = state.tr
+      .replaceWith(0, before.content.size, after.content)
+      .setMeta(ySyncPluginKey, {});
+    expect(movedMarkers(remote, a)).toHaveLength(1);
+  });
+
   it("are none on a later page than a flowing leaf's edit (PR 3027 review 14, finding 2)", () => {
     const d = parse(
       "<ul><li><p>one</p></li><li><p>two</p></li></ul><ol><li><p>other</p></li></ol>",

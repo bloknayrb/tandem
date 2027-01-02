@@ -116,6 +116,22 @@ function pairedMoved(
 }
 
 /**
+ * Where a transaction that changes attributes alone (a task ticked, by the
+ * checkbox or a collaborator, or an undone tick) changes the document, from
+ * the first node that differs to the last; null when it adds, removes or
+ * retypes anything.
+ */
+function attrSpan(tr: Transaction): [number, number] | null {
+  const start = tr.before.content.findDiffStart(tr.doc.content);
+  const end = tr.before.content.findDiffEnd(tr.doc.content);
+  if (start == null || !end || end.a !== end.b || end.a <= start) return null;
+  const same =
+    tr.before.textBetween(start, end.a, "\n", "\ufffc") ===
+    tr.doc.textBetween(start, end.b, "\n", "\ufffc");
+  return same ? [start, end.b] : null;
+}
+
+/**
  * Where a change of attributes alone ends (a checkbox ticked, a list's start
  * changed), or Infinity: nothing after it moves, as nothing is added, removed
  * or retyped (PR 3027 review 23, finding 2). Only the changed nodes' markers
@@ -123,6 +139,10 @@ function pairedMoved(
  */
 function attrOnlyEnd(tr: Transaction): number {
   if (tr.doc.content.size !== tr.before.content.size) return Infinity;
+  // Local or from y-sync: the checkbox's own click replaces the item's
+  // markup (a ReplaceAroundStep), not only an AttrStep.
+  const span = attrSpan(tr);
+  if (span) return span[1];
   let end = -1;
   if (tr.getMeta(ySyncPluginKey) !== undefined) {
     let same = true;
@@ -151,6 +171,11 @@ function attrOnlyEnd(tr: Transaction): number {
  */
 function firstChange(tr: Transaction): [number, number] | null {
   if (tr.getMeta(ySyncPluginKey) !== undefined) {
+    // A change of attributes alone leaves every leaf alike, so `syncStepMap`
+    // puts it past the last leaf (merge review of PR 3027): read it from
+    // the nodes themselves.
+    const span = attrSpan(tr);
+    if (span) return [span[0], span[0]];
     let out: [number, number] | null = null;
     syncStepMap(tr.before, tr.doc).forEach((fromA, _toA, fromB) => {
       out ??= [fromA, fromB];

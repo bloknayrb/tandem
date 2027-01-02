@@ -476,6 +476,19 @@ describe("what the reader cannot see", () => {
       expect(tr!.selection.$head.parent.textContent).toBe("two.");
       expect(tr!.selection.$head.parentOffset).toBe(0);
     });
+    it("at a ticked item's later paragraph's start, the tick stays with the item's text (merge review)", () => {
+      const doc = full.node("doc", null, [
+        full.node("bulletList", null, [
+          full.node("listItem", { checked: true }, [para("task"), para("\nmore")]),
+        ]),
+      ]);
+      // list 0, item 1, "task" 2..8, the second paragraph's line end at 9.
+      const items = enterBesideSoft(at(doc, 10))!.doc.child(0);
+      expect(items.child(0).attrs.checked).toBe(true);
+      expect(items.child(0).firstChild?.textContent).toBe("task");
+      expect(items.child(1).attrs.checked).toBe(false);
+      expect(items.child(1).textContent).toBe("more");
+    });
     it("at a ticked item's start, the text keeps its tick and the empty item above is unticked (merge review)", () => {
       const doc = full.node("doc", null, [
         full.node("bulletList", null, [
