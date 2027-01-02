@@ -24,7 +24,7 @@ const OWN: Record<string, [count: number, why: string]> = {
   "src/client/editor/read-selection-now.ts": [1, "redrawPlugin itself"],
   "src/client/editor/direct-edits/review.ts": [
     2,
-    "refresh, whose timers catch up before the places are worked out, and the editor closing",
+    "refresh, whose timers and first run catch up before the places are worked out, and the editor closing",
   ],
   "src/client/editor/extensions/heading-collapse.ts": [
     2,

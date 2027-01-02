@@ -212,6 +212,8 @@ export function createDirectEditsReview(
     refreshSoon();
   };
 
+  // The first look comes on its own as well, as the document opens.
+  catchUp(editor.view);
   map.observe(refreshSoon);
   editor.on("update", onUpdate);
   undoManager.on("stack-item-popped", onPopped);
