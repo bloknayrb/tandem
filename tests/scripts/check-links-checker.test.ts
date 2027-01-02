@@ -78,7 +78,9 @@ describe("headingSlugs", () => {
   });
 
   it("reads on after a line that opens with code in the line", () => {
-    expect([...headingSlugs("```npm test``` runs them\n\n## After")]).toEqual(["after"]);
+    const doc = "```npm test``` runs them\n\n## After\n\n[a](b.md)\n\n```\n[c](d.md)\n```\n";
+    expect([...headingSlugs(doc)]).toEqual(["after"]);
+    expect(JSON.stringify(extractLinks(doc))).toMatch(/^(?!.*d\.md).*b\.md/);
   });
 
   it("reads on after a fence that holds a shorter one", () => {

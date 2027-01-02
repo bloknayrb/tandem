@@ -48,6 +48,7 @@ const WHY: Record<Why, string> = {
   "no-folder": "save this document to show its pictures",
   later: "picture not loaded yet",
   changed: "picture not loaded yet",
+  "too-many": "picture not shown, as this document has too many",
   web: "picture on the web, not loaded",
   elsewhere: "picture not shown in this kind of document",
 };

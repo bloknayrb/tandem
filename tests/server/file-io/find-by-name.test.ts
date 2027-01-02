@@ -111,6 +111,9 @@ describe("which folder is searched", () => {
     }) as unknown as typeof fsp.lstat);
     expect(await found("drive/Me.md", "Note")).toMatchObject({ matches: [], topOnly: true });
     expect(await shown("drive/Me.md", "Beside")).toEqual(["Beside.md"]);
+    // Nor does a repository make it one to search.
+    await put("drive/.git/");
+    expect(await found("drive/Me.md", "Note")).toMatchObject({ matches: [], topOnly: true });
     await put("drive/.obsidian/");
     expect(await shown("drive/Me.md", "Note")).toEqual(["sub/Note.md"]);
     // From above it, the drive is somewhere else.

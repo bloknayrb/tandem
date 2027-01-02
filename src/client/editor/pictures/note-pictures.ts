@@ -32,7 +32,7 @@ const LATE_RETRY_MS = [60_000, 300_000] as const;
 const FOCUS_MS = 5_000;
 /** The server takes a body of 100 KB. */
 const MAX_BODY = 90_000;
-/** The rest of a document's pictures stay as they are written. */
+/** The rest of a document's pictures are not asked about, and say so. */
 export const MAX_PICTURES = 1_000;
 /** Documents whose answers are kept, so that coming back to a tab moves nothing. */
 const MAX_REMEMBERED = 20;
@@ -106,15 +106,27 @@ export class NotePictures {
   want(targets: readonly PictureTarget[]): void {
     const isFirst = this.#wants.size === 0;
     const wants = new Map<string, PictureTarget>();
+    let isNews = false;
     for (const t of targets) {
-      if (wants.size >= MAX_PICTURES) break;
-      if (t.text.length <= MAX_PICTURE_ADDRESS) wants.set(keyOf(t), t);
+      const key = keyOf(t);
+      const isLong = t.text.length > MAX_PICTURE_ADDRESS;
+      if (wants.has(key) || (!isLong && wants.size < MAX_PICTURES)) wants.set(key, t);
+      // No disk has a path that long.
+      else isNews = this.#leaveOut(key, isLong ? "missing" : "too-many") || isNews;
     }
     const fresh = [...wants.keys()].filter((k) => !this.#wants.has(k));
     this.#wants = wants;
+    if (isNews) this.onChange();
     if (fresh.length === 0) return;
     for (const k of fresh) this.#due.add(k);
     this.#askAfter(isFirst ? 0 : PAUSE_MS);
+  }
+
+  /** Answers for one that is not asked about, unless an answer is there already. */
+  #leaveOut(key: string, reason: PictureRefusal): boolean {
+    if (this.#answers.has(key)) return false;
+    this.#answers.set(key, { reason });
+    return true;
   }
 
   /** Asks about all of them again: a file may have come, gone or changed. */

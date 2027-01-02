@@ -32,8 +32,10 @@ export interface NotesFolders {
   names: string;
   /** What a written path may not lead out of. A repository's top, when no notes folder is above. */
   paths: string;
-  /** Only what is directly in it: it is the home folder, or a whole drive. */
+  /** A name is looked for only directly in it: it is the home folder, or a whole drive. */
   topOnly: boolean;
+  /** So is what a written path leads to, but in a drive that is a repository. */
+  pathsTopOnly: boolean;
   /** Whether Obsidian uses it. */
   obsidian: boolean;
 }
@@ -66,6 +68,7 @@ const only = (root: string, topOnly = false): NotesFolders => ({
   names: root,
   paths: root,
   topOnly,
+  pathsTopOnly: topOnly,
   obsidian: false,
 });
 
@@ -95,8 +98,8 @@ async function foldersAbove(
       return { ...only(at), obsidian: true };
     }
     repository ??= (await isRepository(at)) ? at : null;
-    // A whole drive, unless it is a folder of notes or a repository of its own.
-    if (isMount && at === dir && repository === null) return only(dir, true);
+    // A whole drive, and no folder of notes. A container mounts a repository as one.
+    if (isMount && at === dir) return { ...only(dir, true), pathsTopOnly: repository === null };
     if (isMount) break;
     if (holdsHome(above, next)) break;
     at = above;

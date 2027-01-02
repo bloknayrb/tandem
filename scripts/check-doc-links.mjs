@@ -244,7 +244,7 @@ export function headingSlugs(markdown) {
  */
 export function stripCode(markdown) {
   return markdown
-    .replace(/^\s*(`{3,}|~{3,})[\s\S]*?^\s*\1[`~]*\s*$/gm, "")
+    .replace(/^\s*(`{3,}(?!.*`)|~{3,})[\s\S]*?^\s*\1[`~]*\s*$/gm, "")
     .replace(/`[^`\n]*`/g, "");
 }
 

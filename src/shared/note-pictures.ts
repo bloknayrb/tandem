@@ -48,7 +48,9 @@ export type PictureRefusal =
   /** Not known yet: the disk is slow, or others are asking. Worth asking again. */
   | "later"
   /** The file is no longer the one that was asked for. Worth asking what it is. */
-  | "changed";
+  | "changed"
+  /** Past as many as are asked about. The editor's own answer, never the server's. */
+  | "too-many";
 
 export interface RefusedPicture {
   reason: PictureRefusal;

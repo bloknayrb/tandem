@@ -66,7 +66,7 @@ function imageOf(drawn: DrawnDiagram, source: string): HTMLImageElement {
   return el;
 }
 
-/** One editor's drawer. */
+/** Under a diagram's source while it is edited. */
 function diagramPreviewBox(): HTMLElement {
   const box = document.createElement("div");
   box.className = "diagram-drawn";
@@ -74,6 +74,7 @@ function diagramPreviewBox(): HTMLElement {
   return box;
 }
 
+/** One editor's drawer. */
 class MermaidDrawer implements SourceDrawer<SourceItem> {
   readonly active: () => boolean;
   readonly #open: (onDrawn: () => void) => DiagramDesk;

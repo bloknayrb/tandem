@@ -279,7 +279,7 @@ function describe(place: Place, at: string, signal: AbortSignal): Promise<Pictur
  * folder, by its real path, and on the folder's own disk.
  */
 async function withPicture<T>(
-  { paths: root, dir, topOnly, device }: Place,
+  { paths: root, dir, pathsTopOnly, device }: Place,
   at: string,
   use: (handle: FileHandle, stat: BigIntStats, shown: string) => Promise<T | RefusedPicture>,
 ): Promise<T | RefusedPicture> {
@@ -287,7 +287,7 @@ async function withPicture<T>(
   if (!walked) return { reason: "missing" };
   if (typeof walked === "string") return { reason: walked };
   const names = path.relative(root, walked.real).split(path.sep);
-  if (topOnly && names.length > 1) return { reason: "outside" };
+  if (pathsTopOnly && names.length > 1) return { reason: "outside" };
   // The document's own folder can be hidden: the user opened it there.
   const own = path.relative(root, dir).split(path.sep).filter(Boolean);
   const isBeside = own.every((name, i) => name === names[i]);

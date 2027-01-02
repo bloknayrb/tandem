@@ -144,10 +144,17 @@ it("remembers the answers of a document that was open before", async () => {
 });
 
 it("splits a long document's question into ones that fit", async () => {
-  const { pictures } = open();
+  const { pictures, known, onChange } = open();
   const long = Array.from({ length: 150 }, (_, i) => path(`${i}`.padEnd(1_000, "é")));
   const short = Array.from({ length: 1_500 }, (_, i) => path(`s${i}`));
   pictures.want([path("x".repeat(1_025)), ...long, ...short]);
+  // Those that are left out say so at once.
+  expect(onChange).toHaveBeenCalledTimes(1);
+  expect([known("x".repeat(1_025)), known("s849"), known("s850")]).toEqual([
+    { reason: "missing" },
+    undefined,
+    { reason: "too-many" },
+  ]);
   await vi.advanceTimersByTimeAsync(0);
   expect(asked.flat()).toHaveLength(1_000);
   for (const q of asked) {

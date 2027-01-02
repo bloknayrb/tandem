@@ -119,6 +119,8 @@ describe("a picture written as a path", () => {
     await put({ "r/.git/": 0 });
     expect(await shown("r/Me.md", p("img/x.png"))).toEqual([1]);
     expect(await shown("r/docs/Me.md", p("../img/x.png"))).toEqual([1]);
+    // A name is still not looked for in all of it.
+    expect(await shown("r/Me.md", n("x.png"))).toEqual(["missing"]);
   });
 
   it("can name a file anywhere in a repository, which a name can't be looked for in", async () => {

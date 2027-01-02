@@ -368,7 +368,7 @@ bounds that:
   document never becomes an image's own, so the browser can't ask Tandem or the web for it. Only pictures
   near what is on screen are loaded, two at a time, those on screen first, and the farthest are let go past
   300 MB or 400 million pixels (`src/client/editor/pictures/`). The first 1,000 pictures of a document are
-  looked up. A picture that is in its own address (`data:`) is held to the same types and limits, in every
+  looked up, and the rest say that they are not. A picture that is in its own address (`data:`) is held to the same types and limits, in every
   kind of document.
 
 Known and left as it is: a document can make another picture from the same folder appear inside it, seen by
