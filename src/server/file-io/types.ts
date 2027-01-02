@@ -2,11 +2,10 @@ import type * as Y from "yjs";
 import type { MarkdownRoot } from "./markdown.js";
 
 /**
- * Issue surfaced during `FormatAdapter.parse` or `apply` — a partial-load
- * signal that lets the caller decide whether to surface a user-visible
- * notification (ADR-036). Adapters push issues into `Prepared.issues`
- * (from `parse`) or into the return value of `apply` rather than swallowing
- * failures inside their own catch.
+ * Issue surfaced during `FormatAdapter.parse` — a partial-load signal that lets
+ * the caller decide whether to surface a user-visible notification (ADR-036).
+ * Adapters push issues into `Prepared.issues` rather than swallowing failures
+ * inside their own catch.
  */
 export type LoadIssue = { message: string };
 
@@ -31,11 +30,7 @@ export type Prepared =
        * rather than parse on the main thread.
        */
       tree: MarkdownRoot | null;
-      /**
-       * Always empty from `parse` — the md adapter's only warning today is the
-       * `[[wikilink]]` notice (#1753), which is raised from `apply` because
-       * only `ApplyContext` carries the file name to put in the message.
-       */
+      /** Always empty: nothing in a Markdown file needs a warning today. */
       issues: LoadIssue[];
     }
   | {
@@ -65,8 +60,7 @@ export type Prepared =
  *      format-specific helpers; parse-time failures land as `LoadIssue`
  *      entries rather than throwing.
  *   2. `apply(doc, prepared)` — SYNC; runs inside the caller's transact so
- *      the populate is one atomic Y.Doc update (#609). Returns additional
- *      `LoadIssue[]` for apply-time problems.
+ *      the populate is one atomic Y.Doc update (#609).
  *
  * **An adapter's methods say what it CAN do, not what policy ALLOWS.** The
  * presence of `save` is not permission: `.html` routes to `plaintextAdapter`
@@ -75,24 +69,12 @@ export type Prepared =
  * `SAVEABLE_FORMATS`/`canSaveToDisk` whether a format may be written; ask the
  * adapter only how.
  */
-/**
- * Optional apply-time context. Adapters that need source metadata (e.g. the
- * md adapter names the file in its wikilink notice) read it here.
- */
-export interface ApplyContext {
-  fileName?: string;
-}
-
 export interface FormatAdapter {
   /** Async pre-parse — no doc dependency. */
   parse(content: string | Buffer): Promise<Prepared>;
 
-  /**
-   * Sync apply — must be called inside the caller's origin-tagged transact.
-   * Returns `LoadIssue`s discovered during apply; combine with
-   * `prepared.issues` for the full set.
-   */
-  apply(doc: Y.Doc, prepared: Prepared, ctx?: ApplyContext): LoadIssue[];
+  /** Sync apply — must be called inside the caller's origin-tagged transact. */
+  apply(doc: Y.Doc, prepared: Prepared): void;
 
   /**
    * Serialize a Y.Doc back to text file content. Optional — formats that

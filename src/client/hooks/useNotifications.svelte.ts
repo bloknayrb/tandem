@@ -314,6 +314,7 @@ export function createNotifications(opts: CreateOpts = {}): NotificationsState {
     coalesceActivity(notification);
     const shouldPop = notification.severity !== "info" || popInfo;
     if (shouldPop) pushTransient(notification, action);
+    return shouldPop;
   };
 
   // ---- public API ----
@@ -343,15 +344,22 @@ export function createNotifications(opts: CreateOpts = {}): NotificationsState {
   }
 
   // A failed save is announced on the stream and answered to the window that
-  // asked for it, under one id, in either order: the second one is dropped.
+  // asked for it, under one id, in either order: the second one is dropped. So
+  // is a restore, whose notice on the stream is quiet: the window's own toast
+  // still pops then, and only its row in the tray is dropped.
   // Only ids that came FROM the stream count here, since client notices reuse
   // fixed ids on purpose ("save-inflight").
-  const fromStream = new Set<string>();
+  const fromStream = new Map<string, { popped: boolean }>();
 
   // Client-originated: info pops (it's a message to the user). An optional
   // action button is client-only (off the wire / off the persisted tray).
   const push = (notification: TandemNotification, action?: ToastAction) => {
-    if (fromStream.has(notification.id)) return;
+    const streamed = fromStream.get(notification.id);
+    if (streamed) {
+      if (!streamed.popped) pushTransient(notification, action);
+      streamed.popped = true;
+      return;
+    }
     seenStreamIds.add(notification.id);
     ingest(notification, true, action);
   };
@@ -378,8 +386,8 @@ export function createNotifications(opts: CreateOpts = {}): NotificationsState {
     }
     if (seenStreamIds.has(notification.id)) return;
     seenStreamIds.add(notification.id);
-    fromStream.add(notification.id);
-    ingest(notification, notification.type === "made-editable");
+    const popped = ingest(notification, notification.type === "made-editable");
+    fromStream.set(notification.id, { popped });
     try {
       opts.onStreamNotice?.(notification);
     } catch (err) {

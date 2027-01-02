@@ -87,6 +87,9 @@ export const MarkdownHtmlExtension = Extension.create({
 
 export const RAW_ATTRS = ["markdownHtml", "markdownRaw", "markdownFrontmatter"] as const;
 
+/** The raw attributes, all cleared. */
+export const ORDINARY = Object.fromEntries(RAW_ATTRS.map((k) => [k, null]));
+
 /** A paragraph that holds Markdown source as text (an HTML block, a raw `.pmd` block, frontmatter). */
 export function isRaw(node: PmNode | null | undefined): boolean {
   return !!node && node.type.name === "paragraph" && RAW_ATTRS.some((k) => node.attrs[k]);
@@ -153,9 +156,7 @@ export function clearRawOnSplit(
     const target =
       first.node.content.size === 0 ? first : second.node.content.size === 0 ? second : null;
     if (!target) continue;
-    const attrs = { ...target.node.attrs };
-    for (const k of RAW_ATTRS) attrs[k] = null;
-    tr.setNodeMarkup(target.at, undefined, attrs);
+    tr.setNodeMarkup(target.at, undefined, { ...target.node.attrs, ...ORDINARY });
   }
   return tr.docChanged ? tr : null;
 }

@@ -1,9 +1,9 @@
 import {
-  acknowledgeVersion,
+  acknowledgeUpdate,
   askForKnownUpdate,
-  getAcknowledgedFor,
-  getAvailableVersion,
-  readDismissed,
+  getKnownUpdate,
+  isUnacknowledged,
+  type KnownUpdate,
   subscribeToUpdaterChannel,
   UPDATE_AVAILABLE_EVENT,
 } from "@client/hooks/useUpdaterChannel.svelte.js";
@@ -12,8 +12,8 @@ import {
 export { UPDATE_AVAILABLE_EVENT };
 
 export interface UpdaterBannerState {
-  /** Latest version reported by the updater, or `null` if none / dismissed. */
-  readonly availableVersion: string | null;
+  /** What the shell last said, or `null` if nothing. */
+  readonly update: KnownUpdate | null;
   /** Whether install is currently in flight (CTA disabled). */
   readonly installing: boolean;
   /** True iff the banner should render right now. */
@@ -71,8 +71,8 @@ export function createUpdaterBanner(): UpdaterBannerState {
   });
 
   async function install(): Promise<void> {
-    const v = getAvailableVersion();
-    if (!v || installing) return;
+    const update = getKnownUpdate();
+    if (!update || installing) return;
     installing = true;
     // Arm the watchdog *before* awaiting so we cover both the dynamic-import
     // and the invoke() round-trip. If `app.restart()` succeeds, the WebView
@@ -82,7 +82,7 @@ export function createUpdaterBanner(): UpdaterBannerState {
       watchdogId = null;
       installing = false;
       console.warn(
-        `[useUpdaterBanner] install_update did not tear down WebView within ${INSTALL_WATCHDOG_MS}ms; re-arming CTA`,
+        `[useUpdaterBanner] the update did not tear down WebView within ${INSTALL_WATCHDOG_MS}ms; re-arming CTA`,
       );
     }, INSTALL_WATCHDOG_MS);
     try {
@@ -90,13 +90,14 @@ export function createUpdaterBanner(): UpdaterBannerState {
       // Fire-and-forget from the JS side: on success Rust calls app.restart(),
       // which tears down the WebView; awaiting here is fine because the
       // promise simply never resolves in that case.
-      await invoke("install_update");
+      if (update.kind === "replaced") await invoke("restart_to_finish");
+      else await invoke("install_update");
       // If we reach this line, install resolved without a restart — clear
       // the watchdog and re-arm the CTA so the user can retry.
       clearWatchdog();
       installing = false;
     } catch (err) {
-      console.warn("[useUpdaterBanner] install_update failed:", err);
+      console.warn("[useUpdaterBanner] the update failed:", err);
       clearWatchdog();
       installing = false;
       // It may have been withdrawn: then the shell has said so, and the bar goes.
@@ -105,22 +106,16 @@ export function createUpdaterBanner(): UpdaterBannerState {
   }
 
   return {
-    get availableVersion() {
-      return getAvailableVersion();
+    get update() {
+      return getKnownUpdate();
     },
     get installing() {
       return installing;
     },
     get showBanner() {
-      const v = getAvailableVersion();
-      if (!v) return false;
-      if (getAcknowledgedFor() === v) return false;
-      if (readDismissed(v)) return false;
-      return true;
+      return isUnacknowledged();
     },
-    dismiss() {
-      acknowledgeVersion(getAvailableVersion());
-    },
+    dismiss: acknowledgeUpdate,
     install,
   };
 }

@@ -268,6 +268,8 @@ export interface RestoreBackupResult {
   unsavedEditsKept?: KeptBackup;
   /** What the user still has to do, a sentence already in `message`; the editor's own toast adds it. */
   note?: string;
+  /** The id of the notice that says so. The editor's own toast takes it, or one restore counts twice. */
+  noticeId?: string;
 }
 
 /**
@@ -366,6 +368,7 @@ export async function restoreDocumentFromBackup(
 
   const note = restoreNoteFor(existing.format, formAnswers);
   const pmdRestoreNote = note ? ` ${note}` : "";
+  let noticeId: string | undefined;
   if (unsavedEditsKept && actor === "claude") {
     // The kept-edits notice replaces the plain one: it says the same thing and
     // where the discarded edits went.
@@ -378,8 +381,9 @@ export async function restoreDocumentFromBackup(
       pmdRestoreNote,
     );
   } else {
+    noticeId = generateNotificationId();
     pushNotification({
-      id: generateNotificationId(),
+      id: noticeId,
       type: "file-reloaded",
       severity: "info",
       message:
@@ -400,6 +404,7 @@ export async function restoreDocumentFromBackup(
     filePath: existing.filePath,
     ...(unsavedEditsKept ? { unsavedEditsKept } : {}),
     ...(note ? { note } : {}),
+    ...(noticeId ? { noticeId } : {}),
   };
 }
 

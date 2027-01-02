@@ -324,6 +324,45 @@ export function readNumberRules(css: string): NumberRule[] {
   return rules;
 }
 
+/**
+ * What can give a box an edge or a fill: all that the page engine takes. With any
+ * other property (`border-left`, `background`, `box-shadow`) the file has no pages.
+ */
+const DRAWS = new Set([
+  "border",
+  "border-top",
+  "border-bottom",
+  "border-inline-start",
+  "border-inline-end",
+  "background-color",
+]);
+
+/** Takes one declaration into what is `drawn`, as the cascade would. */
+function readDrawn(decl: string, drawn: Set<string>): void {
+  const colon = decl.indexOf(":");
+  const prop = decl.slice(0, colon).trim();
+  if (!DRAWS.has(prop)) return;
+  // `none`, `transparent`, or `0pt solid #000`.
+  if (!/^(?:none|transparent|0(?:\.0+)?[a-z]+)(?:\s|$)/.test(decl.slice(colon + 1).trim())) {
+    drawn.add(prop);
+  } else if (prop !== "border") drawn.delete(prop);
+  else for (const edge of [...drawn]) if (edge.startsWith(prop)) drawn.delete(edge);
+}
+
+/** Whether the rules for `note` itself leave it a border or a background. */
+export function drawsNote(css: string): boolean {
+  const drawn = new Set<string>();
+  eachRule(css, (head, block) => {
+    if (parseSelectors(head).some((chain) => chain.length === 1 && isNote(chain[0]))) {
+      for (const decl of splitDecls(block)) readDrawn(decl, drawn);
+    }
+    return true;
+  });
+  return drawn.size > 0;
+}
+
+const isNote = (c: Compound) => c.type === "note" && c.id === undefined && c.classes.length === 0;
+
 /** `key: value` lines (SPEC 2.1, 2.3), first entry of a name kept, even an empty one. */
 function entries(lines: readonly string[], max: number): Map<string, string> {
   const out = new Map<string, string>();
@@ -344,6 +383,7 @@ export function pmdViewData(c: PmdContainer): PmdViewData {
     breaks: readBreakRules(style),
     numbers: readNumberRules(style),
     form: Object.fromEntries(form),
+    ...(drawsNote(style) ? {} : { plainNote: true }),
     ...(lang !== undefined && LANG_TAG.test(lang) ? { lang } : {}),
   };
 }

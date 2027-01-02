@@ -362,6 +362,8 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   `comments-export-resolved`, `comments-export-preview`, `comments-export-empty`,
   `comments-export-nothing-selected`, `comments-export-copy`, `comments-export-save`,
   `comments-export-status`, `comments-export-live` (Export comments)
+- `wikilink` (a drawn `[[link]]` in a Markdown document), `note-choice-modal`, `note-choice-close`,
+  `note-choice-why`, `note-choice-item` (which note a link means)
 - `pmd-copy-modal`, `pmd-copy-close`, `pmd-copy-conflict`, `pmd-copy-size-{letter,a4}`,
   `pmd-copy-pictures`, `pmd-copy-making`, `pmd-copy-report`, `pmd-copy-pictures-{in,out}`,
   `pmd-copy-changes`, `pmd-copy-failure`, `pmd-copy-status`, `pmd-copy-again`, `pmd-copy-cancel`,

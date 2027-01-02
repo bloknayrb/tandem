@@ -275,11 +275,13 @@ describe("the held reveal", () => {
     expect(removed).toEqual(expect.arrayContaining(["mouseup", "dragend", "blur"]));
   });
 
-  it("keeps a composition held through a mouseup, and lets blur end it", () => {
+  it("keeps a composition held through a mouseup, and lets blur end it", async () => {
     const editor = makeEditor([para(txt("ab "), raw(":mark[hi]"))]);
     editor.view.dispatch(editor.state.tr.setMeta(pmdViewKey, { ime: true }));
     editor.view.dom.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
     window.dispatchEvent(new MouseEvent("mouseup"));
+    // The press itself lets go after its click.
+    await new Promise((r) => setTimeout(r, 0));
     expect(pmdViewKey.getState(editor.state)?.held).toBe(true);
     editor.view.dom.dispatchEvent(new FocusEvent("blur"));
     expect(pmdViewKey.getState(editor.state)?.held).toBe(false);
@@ -310,6 +312,28 @@ describe("a construct that fills its line", () => {
     expect(dom.querySelectorAll("p")[1].querySelector(".pmd-hide")?.textContent).toBe(
       ":field{name=a",
     );
+  });
+});
+
+describe("a construct that ends its line after other text", () => {
+  it.each([
+    [":field{name=a}", "}"],
+    [":mark[hi]", "]"],
+    [":span[hi]{.big}", "}"],
+  ])("leaves the last character of %s there, so the End key goes past it", (source, last) => {
+    const editor = makeEditor([para(txt("x")), para(txt("Name: "), raw(source))]);
+    expect(editor.view.dom.querySelector(".pmd-anchor")?.textContent).toBe(last);
+  });
+
+  it("does so before a line break within the paragraph", () => {
+    const line = [txt("Name: "), raw(":field{name=a}"), { type: "hardBreak" }, txt("next")];
+    const editor = makeEditor([para(txt("x")), para(...line)]);
+    expect(editor.view.dom.querySelector(".pmd-anchor")?.textContent).toBe("}");
+  });
+
+  it("hides all of it where text follows", () => {
+    const editor = makeEditor([para(txt("x")), para(raw(":field{name=a}"), txt(" here"))]);
+    expect(editor.view.dom.querySelector(".pmd-anchor")).toBeNull();
   });
 });
 

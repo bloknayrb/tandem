@@ -93,7 +93,7 @@ async function conflicted(name: string, opts: { readOnly?: boolean } = {}) {
   const doc = getOrCreateDocument(id);
   const adapter = getAdapter("md");
   const prepared = await adapter.parse("my unsaved words\n");
-  withMcp(doc, () => adapter.apply(doc, prepared, { fileName: name }));
+  withMcp(doc, () => adapter.apply(doc, prepared));
   markDirty(id);
   await fs.writeFile(filePath, "the external version\n");
   const detectedAt = Date.now();

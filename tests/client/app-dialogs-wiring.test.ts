@@ -119,6 +119,7 @@ describe("AppDialogs hands each dialog its own values", () => {
       "HelpModal",
       "CompareModal",
       "CommentsExportModal",
+      "NoteChoiceModal",
       "PmdCopyModal",
       "VersionHistoryModal",
       "IntegrationWizardModal",
@@ -173,8 +174,10 @@ describe("AppDialogs hands each dialog its own values", () => {
     }
   });
 
-  it("the only blocks are the .pmd copy's, the wizard's, the model window's and the file-open dialog's", () => {
+  it("the only blocks are the note choice's, the .pmd copy's, the wizard's, the model window's and the file-open dialog's", () => {
     expect(MARKUP.match(/\{[#:/][^}]*\}/g)).toEqual([
+      "{#if docModals.noteChoice}",
+      "{/if}",
       "{#if docModals.pmdCopyTab}",
       "{/if}",
       "{#if wizardLifecycle.show}",
@@ -226,11 +229,11 @@ describe("AppDialogs hands each dialog its own values", () => {
         "fileName={docModals.fileName}",
         "canCompare={docModals.canCompare}",
         "onClose={docModals.close}",
-        "onRestored={(editsKept, note) => {",
+        "onRestored={(editsKept, note, noticeId) => {",
         "bumpBackupsRevision();",
         "const docId = docModals.versionHistoryDocId;",
         "notifications.push({",
-        "id: generateNotificationId(),",
+        "id: noticeId ?? generateNotificationId(),",
         'type: "file-reloaded",',
         'severity: "info",',
         "message:",

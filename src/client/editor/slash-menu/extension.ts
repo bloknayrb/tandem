@@ -111,7 +111,7 @@ function resolveActiveSlashCommand(
 
   const from = $from.start() + match.fromOffset;
   const to = $from.pos;
-  const items = filterSlashCommands(match.query, format);
+  const items = filterSlashCommands(match.query, format, state);
   if (items.length === 0) return null;
 
   return {
@@ -299,6 +299,12 @@ function executeSlashCommand(editor: TiptapEditor, active: ActiveSlashCommand) {
   return true;
 }
 
+declare module "@tiptap/core" {
+  interface Storage {
+    slashCommand: { getFormat: () => string | undefined };
+  }
+}
+
 export const SlashCommandExtension = Extension.create<SlashCommandOptions>({
   name: "slashCommand",
 
@@ -307,6 +313,11 @@ export const SlashCommandExtension = Extension.create<SlashCommandOptions>({
       onOpenChange: undefined,
       getFormat: undefined,
     };
+  },
+
+  addStorage() {
+    // Read by the Insert menu, which sits outside the editor.
+    return { getFormat: () => this.options.getFormat?.() };
   },
 
   addProseMirrorPlugins() {

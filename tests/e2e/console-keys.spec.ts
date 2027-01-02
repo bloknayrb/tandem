@@ -1,6 +1,8 @@
+import fs from "node:fs";
 import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { INSERT_KEY_HEIGHT } from "../../src/client/shell/key-column";
 import { PANEL_WIDTH_KEYS } from "../../src/shared/constants";
 import {
   cleanupAllOpenDocuments,
@@ -267,6 +269,41 @@ test("menus open beside their key, on screen, and hand focus back", async ({ pag
   await page.setViewportSize({ width: 1440, height: 700 });
   await expect(column(page)).toHaveCount(0);
   expect(await reachable(".dm-menu")).toBe(true);
+});
+
+test("a .pmd has the Insert key too, with its menu beside it", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await boot(page);
+  await page.addStyleTag({ content: "[data-testid='banner-stack'] { display: none }" });
+  const pmd = path.join(dir, "report.pmd");
+  fs.copyFileSync(path.join(import.meta.dirname, "../fixtures/pmd/report.pmd"), pmd);
+  await mcp.callTool("tandem_open", { filePath: pmd });
+  const trigger = page.getByTestId("insert-menu-trigger");
+  await expect(trigger).toBeVisible();
+  for (const [width, height] of [
+    [1440, 900],
+    [1101, 744 + INSERT_KEY_HEIGHT],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect(column(page)).toHaveCount(1);
+    await expect.poll(() => brokenKeys(page), `${width}x${height}`).toEqual([]);
+    const [bar, last] = await page
+      .locator("[data-testid='formatting-bar-wrap'], .fmtbar-hide")
+      .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().bottom));
+    expect(last).toBeLessThanOrEqual(bar + 0.5);
+    await trigger.click();
+    const menu = page.getByTestId("insert-menu");
+    expect(await ownsItsPixels(menu)).toBe(true);
+    const box = await menu.boundingBox();
+    const key = await trigger.boundingBox();
+    expect(box!.x + box!.width).toBeLessThan(key!.x);
+    expect(box!.y).toBeGreaterThanOrEqual(0);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(height);
+    await page.keyboard.press("Escape");
+  }
+  // Too short for one key more, though not for a Markdown file's.
+  await page.setViewportSize({ width: 1101, height: 744 });
+  await expect(column(page)).toHaveCount(0);
 });
 
 test("short columns, notices and hiding leave the frame whole", async ({ page }) => {

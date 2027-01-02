@@ -605,6 +605,25 @@ describe("PMD save, third review round", () => {
     expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\nfoo\\\nbar");
   });
 
+  it("saves a break that took the place of a line end, as Shift+Enter there leaves it", () => {
+    for (const [one, two] of [
+      ["One", "two."],
+      [":field{name=a type=text}", ":field{name=b type=text}"],
+    ]) {
+      const text = file(`${one}\n${two}\n\nAfter.`);
+      const tree = editorTree(text);
+      const paragraph = tree.children[0] as Paragraph;
+      paragraph.children = paragraph.children.flatMap((node): PhrasingContent[] => {
+        if (node.type !== "text" || !node.value.includes("\n")) return [node];
+        const [before, after] = node.value.split("\n");
+        const words = (value: string): PhrasingContent[] =>
+          value ? [{ type: "text", value }] : [];
+        return [...words(before), { type: "break" }, ...words(after)];
+      });
+      expect(bodyOf(savePmd(text, tree).text)).toBe(`${one}\\\n${two}\n\nAfter.`);
+    }
+  });
+
   it("saves text typed after a heading's attribute block, reshaped", () => {
     const text = file("# Title {#intro}");
     const tree = editorTree(text);
@@ -755,14 +774,14 @@ describe("PMD save, fifth review round", () => {
   const para = (value: string) =>
     ({ type: "paragraph", children: [{ type: "text", value }] }) as RootContent;
 
-  it("keeps a directive that now touches a letter as text, and says so", () => {
+  it("keeps a directive that now touches a letter", () => {
     const text = file("Fill :field{name=x} here");
     const tree = editorTree(text);
     const p = tree.children[0] as { children: PhrasingContent[] };
     p.children[0] = { type: "text", value: "Fill" };
     const saved = savePmd(text, tree);
-    expect(bodyOf(saved.text)).toBe("Fill:field{name=x} here");
-    expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
+    expect(bodyOf(saved.text)).toBe("Fil&#x6C;:field{name=x} here");
+    expect(saved.notices).toEqual([]);
   });
 
   it("escapes a { typed right after an inline directive", () => {

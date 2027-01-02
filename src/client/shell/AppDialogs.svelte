@@ -1,7 +1,7 @@
 <script lang="ts">
 /**
  * The windows and overlays App.svelte mounts after the shell: Settings, the
- * context menu, Help, the four document modals, the setup wizard, the
+ * context menu, Help, the five document modals, the setup wizard, the
  * first-run model window, the file-open dialog, the command palette, toasts
  * and the activity tray. There is no wrapper element, so each one is still a
  * child of App's root in the same place. Source order here is layer order:
@@ -29,6 +29,7 @@ import FileOpenDialog from "../components/FileOpenDialog.svelte";
 import FirstRunModelPickerModal from "../components/FirstRunModelPickerModal.svelte";
 import HelpModal from "../components/HelpModal.svelte";
 import IntegrationWizardModal from "../components/IntegrationWizardModal.svelte";
+import NoteChoiceModal from "../components/NoteChoiceModal.svelte";
 import PmdCopyModal from "../components/PmdCopyModal.svelte";
 import SettingsModal from "../components/SettingsModal.svelte";
 import ToastContainer from "../components/ToastContainer.svelte";
@@ -102,6 +103,8 @@ let {
     | "versionHistoryDocId"
     | "commentsExport"
     | "pmdCopyTab"
+    | "noteChoice"
+    | "chooseNote"
     | "fileName"
     | "canCompare"
     | "close"
@@ -197,6 +200,15 @@ const sayCopy = (severity: "info" | "warning", message: string) =>
   onClose={docModals.close}
 />
 
+{#if docModals.noteChoice}
+  <NoteChoiceModal
+    target={docModals.noteChoice.target}
+    found={docModals.noteChoice.found}
+    onChoose={docModals.chooseNote}
+    onClose={docModals.close}
+  />
+{/if}
+
 {#if docModals.pmdCopyTab}
   {@const tab = docModals.pmdCopyTab}
   <PmdCopyModal
@@ -215,20 +227,20 @@ const sayCopy = (severity: "info" | "warning", message: string) =>
   />
 {/if}
 
-<!-- The server's own "Restored … from backup" notice (same dedupKey)
-     coalesces with this toast in the tray. -->
+<!-- The server's own "Restored … from backup" notice has this toast's id, so
+     the tray counts one restore once. -->
 <VersionHistoryModal
   documentId={docModals.versionHistoryDocId}
   fileName={docModals.fileName}
   canCompare={docModals.canCompare}
   onClose={docModals.close}
-  onRestored={(editsKept, note) => {
+  onRestored={(editsKept, note, noticeId) => {
     // The server's notice also re-reads the banner, but not while the
     // stream is down; a second read is coalesced by the banner's sequence.
     bumpBackupsRevision();
     const docId = docModals.versionHistoryDocId;
     notifications.push({
-      id: generateNotificationId(),
+      id: noticeId ?? generateNotificationId(),
       type: "file-reloaded",
       severity: "info",
       message:

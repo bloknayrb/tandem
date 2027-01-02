@@ -4,7 +4,7 @@
  * makes everything else inert and takes the focus out of the editor. Mounted
  * outside the error boundary, so a crashed editor does not lose it.
  */
-import { isUpdateInstalling } from "./update-lock.svelte.js";
+import { isRestartOnly, isUpdateInstalling } from "./update-lock.svelte.js";
 
 let dialog = $state<HTMLDialogElement | null>(null);
 
@@ -36,9 +36,13 @@ function reopen(): void {
     onclose={reopen}
   >
     <!-- svelte-ignore a11y_autofocus -->
-    <h2 id="update-lock-title" tabindex="-1" autofocus>Installing the update</h2>
+    <h2 id="update-lock-title" tabindex="-1" autofocus>
+      {isRestartOnly() ? "Restarting Tandem" : "Installing the update"}
+    </h2>
     <p id="update-lock-text">
-      Tandem restarts by itself when it is done. Your computer may ask for your password.
+      {isRestartOnly()
+        ? "Tandem opens again by itself."
+        : "Tandem restarts by itself when it is done. Your computer may ask for your password."}
     </p>
   </dialog>
 {/if}

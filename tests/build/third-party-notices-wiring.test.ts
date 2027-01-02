@@ -109,8 +109,11 @@ describe("bundle traces", () => {
 
   it("the Vite client build carries the trace plugin, writing after the files land", () => {
     const vite = read("vite.config.ts");
-    expect(vite).toMatch(/plugins:\s*\[[^\]]*\bthirdPartyTrace\(\)/);
+    expect(vite).toMatch(/const trace = thirdPartyTrace\(\)/);
+    expect(vite).toMatch(/^ {2}plugins:\s*\[[^\]]*\btrace\.main\b/m);
     expect(vite).toMatch(/writeBundle\(/);
+    // A web worker is bundled apart, and its packages would go unlisted.
+    expect(vite).toMatch(/worker:\s*\{\s*plugins:[^}]*\btrace\.worker\(\)/);
   });
 });
 

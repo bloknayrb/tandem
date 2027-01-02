@@ -31,6 +31,7 @@ const BY_NAME: Record<string, string> = {
   "components/SettingsModal.svelte": ".settings-modal",
   "shell/DecorationsMenu.svelte": ".menu-wrap .menu",
   "shell/DisplayMenu.svelte": ".dm-menu",
+  "shell/InsertMenu.svelte": ".dm-menu",
   "shell/TitleBar.svelte": ".brand-menu",
   "tabs/NewTabMenu.svelte": ".nt-morph",
 };

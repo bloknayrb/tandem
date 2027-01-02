@@ -29,8 +29,8 @@ let uninstall = () => {};
 let ydoc: Y.Doc;
 let acknowledge = () => {};
 
-const stopping = (attempt: number) =>
-  handlers.get("tandem://update-stopping")?.({ payload: attempt });
+const stopping = (attempt: number, restartOnly = false) =>
+  handlers.get("tandem://update-stopping")?.({ payload: { attempt, restartOnly } });
 /** The same, with nobody typing: the grace is over and the keys are stopped. */
 async function stopped(attempt: number) {
   stopping(attempt);
@@ -205,6 +205,20 @@ describe("update lock", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(isUpdateInstalling()).toBe(true);
     hidden.mockRestore();
+  });
+
+  it("says nothing of installing when the update is in place already", async () => {
+    const { container, unmount } = render(UpdateLock);
+    for (const [attempt, restartOnly, title] of [
+      [17, true, "Restarting Tandem"],
+      [18, false, "Installing the update"],
+    ] as const) {
+      stopping(attempt, restartOnly);
+      await vi.advanceTimersByTimeAsync(600);
+      expect(container.querySelector("h2")?.textContent?.trim()).toBe(title);
+      failed();
+    }
+    unmount();
   });
 
   it("does not lock when the install failed before the pause", async () => {

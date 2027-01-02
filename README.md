@@ -91,7 +91,7 @@ Either way, the rest is the same:
 
 ## What you get
 
-- Multiple documents open in tabs, with `.md`, `.markdown`, `.txt`, `.html` and [Portable Markdown](https://portablemarkdown.com/) `.pmd` support (HTML opens read-only, for reading and annotating; a `.pmd` saves only when you press Save or ask Claude to, keeping the file's styles, images, comments and signatures). Markdown means CommonMark plus GitHub Flavored Markdown; `[[wikilinks]]` and `![[embeds]]` are plain text to Tandem, not links, and a save may put a backslash before one, so Obsidian, Logseq and Foam vaults are not a supported input for this release.
+- Multiple documents open in tabs, with `.md`, `.markdown`, `.txt`, `.html` and [Portable Markdown](https://portablemarkdown.com/) `.pmd` support (HTML opens read-only, for reading and annotating; a `.pmd` saves only when you press Save or ask Claude to, keeping the file's styles, images, comments and signatures). Markdown means CommonMark plus GitHub Flavored Markdown; a `[[wikilink]]` opens the note it names, while an `![[embed]]` is shown as plain text.
 - A `.pmd` can show its real pages beside the text, and save them as a PDF.
 - Tandem snapshots a file before its first write, so you can restore the original from inside the app.
 - When another program changes a file you're editing, you can compare the two versions side by side and choose which to keep.
@@ -102,7 +102,7 @@ Either way, the rest is the same:
 - Find and replace, including across all open tabs.
 - An outline panel for navigating long documents.
 - Paste that keeps its structure: Markdown tables and images arrive as real tables and images, and a URL pasted over selected text becomes a link.
-- LaTeX math drawn in place, and a note's front matter shown as properties you can edit.
+- LaTeX math and Mermaid diagrams drawn in place, and a note's front matter shown as properties you can edit.
 - Suggestions shown as word-level diffs, so you can see exactly which words change.
 - An optional review of the edits the AI makes in the text by itself: keep each one, or put the earlier words back.
 - Export a document's comments as Markdown, for someone who doesn't use Tandem.

@@ -196,6 +196,7 @@
     "markdown-it": "^15.0.3",
     "mdast-util-from-markdown": "2.1.0",
     "mdast-util-to-markdown": "2.1.2",
+    "mermaid": "13.0.0",
     "micromark-util-types": "2.0.2",
     "postcss": "^8.5.23",
     "prosemirror-markdown": "^1.14.1",

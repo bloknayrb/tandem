@@ -168,6 +168,8 @@ it("every worker thread is started with a watched heap", () => {
     ["src/server/mcp/search-worker.ts", 1],
   ]);
   const allowed = new Map([...EXEMPT, ["src/server/file-io/bounded-worker.ts", 1]]);
+  // The browser's own kind, in the window: no Node heap to set. It has a time limit.
+  const IN_THE_WINDOW = new Map([["src/client/editor/diagram/diagrams.ts", 1]]);
   const found = new Map<string, number>();
   const importers = new Set<string>();
   for (const [file, text] of SRC_FILES) {
@@ -175,7 +177,7 @@ it("every worker thread is started with a watched heap", () => {
     if (starts > 0) found.set(file, starts);
     if (canImportWorker(text)) importers.add(file);
   }
-  expect(found).toEqual(allowed);
+  expect(found).toEqual(new Map([...IN_THE_WINDOW, ...allowed]));
   // Under another name `new` would not show it, so the import is counted too.
   expect(importers).toEqual(new Set(allowed.keys()));
 });

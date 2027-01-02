@@ -12,7 +12,7 @@
  *
  * Nothing here is logged: the addresses are the user's.
  */
-import { type BigIntStats, constants as fsConstants, lstatSync } from "node:fs";
+import { constants as fsConstants, lstatSync } from "node:fs";
 import fs from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -24,6 +24,7 @@ import { MAX_IMAGES, MAX_TOTAL_PIXELS } from "./pmd/assets.js";
 import type { CopyPicture } from "./pmd/new-file/write.js";
 import { cleanPicture } from "./pmd/picture-bytes.js";
 import { readAll } from "./regular-file.js";
+import { isSameFile } from "./same-file.js";
 import { screenedRealPath } from "./screened-real-path.js";
 import { expandShortNames } from "./short-names.js";
 
@@ -152,10 +153,6 @@ async function readPlainFile(
     await handle?.close().catch(() => {});
   }
 }
-
-/** The device by its low half: Windows can answer the two calls with a short and a long serial. */
-const isSameFile = (a: BigIntStats, b: BigIntStats) =>
-  a.ino === b.ino && BigInt.asUintN(32, a.dev) === BigInt.asUintN(32, b.dev);
 
 /**
  * The document's folder with its links resolved, or null where no picture may

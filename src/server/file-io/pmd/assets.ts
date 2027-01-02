@@ -9,9 +9,10 @@
  *    is a document that can run script);
  *  - its content is strict base64 (standard alphabet, padded; line breaks
  *    ignored, nothing else);
- *  - its first bytes are that type's signature, and its header names a size
- *    within `MAX_IMAGE_SIDE` and `MAX_IMAGE_PIXELS`, read from the header
- *    alone (no decode), so the editor can reserve the box before it loads;
+ *  - its first bytes are that type's signature, and the size a browser will
+ *    draw is within `MAX_IMAGE_SIDE` and `MAX_IMAGE_PIXELS`, read without a
+ *    decode, so the editor can reserve the box before it loads. A GIF's comes
+ *    from its first frame too (`gifSize`);
  *  - it is whole: every PNG chunk complete with an IDAT and an IEND, a GIF's
  *    blocks walked to its trailer, a JPEG's end-of-image marker after its
  *    scan, a WebP's full RIFF size (bytes after the end are allowed). A browser
@@ -22,6 +23,7 @@
  * Anything else is left out and the editor shows the image's alternative text.
  * The first asset of a repeated id wins (a repeat makes the file invalid).
  * GIF and WebP frame counts are not read: an animation draws like any other.
+ * An animated PNG may not claim more frames than it holds (`pngComplete`).
  * Only a JPEG's EXIF orientation is applied to its size; a PNG or WebP that
  * carries one (rare) gets the stored size, and CSS's `height: auto` keeps the
  * drawn image's own proportions once it loads.
@@ -91,24 +93,61 @@ function pngSize(b: Uint8Array): Size {
 /**
  * Every chunk whole, at least one IDAT, and an IEND: a browser draws a PNG
  * cut short as an empty box and fires no `error`, so a cut one never reaches
- * it. (CRCs are the decoder's business.)
+ * it. (CRCs are the decoder's business.) An animation's frame count (acTL) is
+ * held to the frames that are there (fcTL): WebKit sets memory aside for the
+ * count before it has read one.
  */
 function pngComplete(b: Uint8Array): boolean {
   let idat = false;
+  let claimed = 0;
+  let frames = 0;
   for (let i = 8; i + 12 <= b.length; ) {
     const next = i + 12 + be32(b, i);
     if (next > b.length) return false;
     if (ascii(b, i + 4, "IDAT")) idat = true;
-    if (ascii(b, i + 4, "IEND")) return idat;
+    if (ascii(b, i + 4, "acTL")) claimed = Math.max(claimed, be32(b, i + 8));
+    if (ascii(b, i + 4, "fcTL")) frames++;
+    if (ascii(b, i + 4, "IEND")) return idat && claimed <= frames;
     i = next;
   }
   return false;
 }
 
+/**
+ * The size a browser draws: the screen in the header, grown to the FIRST
+ * frame's right and bottom edges. Chromium's size exactly; WebKitGTK's is
+ * that or smaller. Null for a GIF cut short, which draws as an empty box (as
+ * for a PNG's IEND). Blocks are walked to the trailer (0x3B), with at least
+ * one frame; bytes after it are allowed, as browsers allow them.
+ *
+ * Both tried browsers clip a later frame to that size. One reaching past the
+ * limits is refused all the same: no real GIF has one, and Apple's decoder
+ * (the macOS app) was not tried.
+ */
 function gifSize(b: Uint8Array): Size {
   if (b.length < 13 || !(ascii(b, 0, "GIF87a") || ascii(b, 0, "GIF89a"))) return null;
-  // As for a PNG's IEND: a GIF cut short draws as an empty box.
-  return gifComplete(b) ? { w: le16(b, 6), h: le16(b, 8) } : null;
+  const table = (flags: number) => (flags & 0x80 ? 3 << ((flags & 7) + 1) : 0);
+  const grown = (s: { w: number; h: number }, at: number) => ({
+    w: Math.max(s.w, le16(b, at + 1) + le16(b, at + 5)),
+    h: Math.max(s.h, le16(b, at + 3) + le16(b, at + 7)),
+  });
+  const screen = { w: le16(b, 6), h: le16(b, 8) };
+  let size: Size = null;
+  let i = 13 + table(b[10]);
+  while (i < b.length) {
+    const block = b[i];
+    if (block === 0x3b) return size;
+    if (block === 0x21) {
+      if (!gifExtensionOk(b, i)) return null;
+      i = gifSubBlocks(b, i + 2);
+    } else if (block === 0x2c && i + 10 <= b.length) {
+      if (!size) size = grown(screen, i);
+      else if (sizeOk(size) && !sizeOk(grown(size, i))) return null;
+      // Descriptor, its local colour table, the LZW minimum code size, then the data.
+      i = gifSubBlocks(b, i + 10 + table(b[i + 9]) + 1);
+    } else return null;
+  }
+  return null;
 }
 
 /** Past a run of GIF data sub-blocks starting at `i` (each a length byte, then that many). */
@@ -118,24 +157,18 @@ function gifSubBlocks(b: Uint8Array, i: number): number {
 }
 
 /**
- * The block structure walked to its trailer (0x3B), with at least one image:
- * bytes after the trailer are allowed, as browsers allow them.
+ * Whether the extension at `i` has the lengths WebKit takes for granted: it
+ * reads 4 bytes of a graphic control block and 3 of a loop block's sub-blocks
+ * even when they declare fewer, and so finds its next block, and its first
+ * frame, where this walk doesn't look.
  */
-function gifComplete(b: Uint8Array): boolean {
-  const table = (flags: number) => (flags & 0x80 ? 3 << ((flags & 7) + 1) : 0);
-  let i = 13 + table(b[10]);
-  let image = false;
-  while (i < b.length) {
-    const block = b[i];
-    if (block === 0x3b) return image;
-    if (block === 0x21) i = gifSubBlocks(b, i + 2);
-    else if (block === 0x2c && i + 10 <= b.length) {
-      // Descriptor, its local colour table, the LZW minimum code size, then the data.
-      i = gifSubBlocks(b, i + 10 + table(b[i + 9]) + 1);
-      image = true;
-    } else return false;
+function gifExtensionOk(b: Uint8Array, i: number): boolean {
+  if (b[i + 1] === 0xf9) return b[i + 2] === 4;
+  if (!ascii(b, i + 3, "NETSCAPE2.0") && !ascii(b, i + 3, "ANIMEXTS1.0")) return true;
+  for (let k = i + 2 + b[i + 2] + 1; k < b.length && b[k] !== 0; k += b[k] + 1) {
+    if (b[k] < 3) return false;
   }
-  return false;
+  return true;
 }
 
 /** Start-of-frame markers: C0–CF less DHT (C4), JPG (C8) and DAC (CC). */

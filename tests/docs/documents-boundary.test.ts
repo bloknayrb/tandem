@@ -433,6 +433,10 @@ const FAN_IN = [
   "server/mcp/routes/document-raw.ts -> server/documents/registry.ts (value) x1",
   "server/mcp/routes/document-reload.ts -> server/documents/registry.ts (value) x1",
   "server/mcp/routes/external-conflict.ts -> server/documents/registry.ts (value) x1",
+  // A `[[link]]` is looked up for an open document named by id, and never for
+  // one in Tandem's own folders, whose neighbors aren't the user's notes.
+  "server/mcp/routes/find-note.ts -> server/documents/editable-tier.ts (value) x1",
+  "server/mcp/routes/find-note.ts -> server/documents/registry.ts (value) x1",
   "server/mcp/routes/make-editable.ts -> server/documents/make-editable.ts (value) x1",
   "server/mcp/routes/read-only-file.ts -> server/documents/read-only-file.ts (value) x1",
   "server/mcp/routes/read-only-file.ts -> server/documents/registry.ts (value) x1",
@@ -443,6 +447,9 @@ const FAN_IN = [
   "server/mcp/routes/pmd-source.ts -> server/documents/markdown-source.ts (value) x1",
   "server/mcp/routes/pmd-source.ts -> server/documents/pmd-source.ts (value) x1",
   "server/mcp/routes/pmd-source.ts -> server/documents/registry.ts (value) x1",
+  // The names of form answers waiting for a field to come back, so that a new
+  // field does not take one of them.
+  "server/mcp/routes/pmd-view.ts -> server/documents/pmd-kept-answers.ts (value) x1",
   "server/mcp/routes/pmd-view.ts -> server/documents/registry.ts (value) x1",
   // Replay tutorial opens welcome.md the way `POST /api/open` does (#2605).
   "server/mcp/routes/replay-tutorial.ts -> server/documents/open.ts (value) x1",

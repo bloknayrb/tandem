@@ -3,7 +3,6 @@ import { HocuspocusProvider } from "@hocuspocus/provider";
 import { Editor as TiptapEditor } from "@tiptap/core";
 import CollaborationCursor from "@tiptap/extension-collaboration-cursor";
 import Typography from "@tiptap/extension-typography";
-import { yUndoPluginKey } from "@tiptap/y-tiptap";
 import { untrack } from "svelte";
 import * as Y from "yjs";
 import {
@@ -41,8 +40,10 @@ import { FrontmatterViewExtension } from "./extensions/frontmatter-view";
 import { HeadingCollapseExtension, moveCollapsed } from "./extensions/heading-collapse";
 import { MathInputExtension } from "./extensions/math-input";
 import { MathViewExtension } from "./extensions/math-view";
+import { MermaidViewExtension } from "./extensions/mermaid-view";
 import { PlaintextBreaksExtension } from "./extensions/plaintext-breaks";
 import { PmdMarksExtension } from "./extensions/pmd-marks";
+import { PmdPairsExtension } from "./extensions/pmd-pairs";
 import {
   EMPTY_VIEW_DATA,
   NO_IMAGES,
@@ -55,12 +56,13 @@ import { SelectionDecorationExtension } from "./extensions/selection-decoration"
 import { SizeGuardExtension } from "./extensions/size-guard";
 import { SoftWrapExtension } from "./extensions/soft-wrap";
 import { UpdateFreezeExtension } from "./extensions/update-freeze";
+import { WikilinkViewExtension, wikilinkClicked } from "./extensions/wikilink-view";
 import { handFocusToEditor, takeHandedFocus } from "./focus-handover";
 import PropertiesPanel from "./properties/PropertiesPanel.svelte";
 import { readSelectionNow } from "./read-selection-now";
 import { SlashCommandExtension } from "./slash-menu";
 import { restoreHeldCaret, setLiveEditor, startsAtTop } from "./swap-caret";
-import { clearUndoOnReplace } from "./text-undo-manager";
+import { undoHistoryOf } from "./text-undo-manager";
 import { applyLink, getInitialLinkHref } from "./toolbar/handlers";
 import { canClearRange, highlightRange } from "./toolbar/highlight-range";
 import type { RemoveHighlights } from "./toolbar/highlight-toggle";
@@ -106,6 +108,8 @@ interface Props {
    * duplicate the SSE subscription and the tray.
    */
   onNotify?: (n: TandemNotification) => void;
+  /** A `[[link]]` was followed, in this document. */
+  onFollowNote?: (documentId: string, target: string) => void;
   /** The tab's highlight remover, as both toolbars take it (null with no tab). */
   removeHighlights?: RemoveHighlights | null;
   /** #2167: the document's published owner fields; Claude's focus marker shows only from its holder. */
@@ -126,6 +130,7 @@ const {
   onFocusChat,
   onComposeAnnotation,
   onNotify,
+  onFollowNote,
   removeHighlights = null,
   claudeFocusOwner,
 }: Props = $props();
@@ -268,6 +273,7 @@ $effect(() => {
       // Marks a .pmd body cannot hold (underline, sup/sub, highlight):
       // the same live getter, for the same reason.
       PmdMarksExtension.configure({ getFormat: liveFormat }),
+      PmdPairsExtension.configure({ getFormat: liveFormat }),
       // Nothing changes the text once an update is installing.
       UpdateFreezeExtension,
       // An edit at a note's front matter leaves it front matter, or removes it whole.
@@ -280,6 +286,14 @@ $effect(() => {
       // The same for a Markdown document's LaTeX formulas, and what typing one needs.
       MathViewExtension.configure({ getFormat: liveFormat }),
       MathInputExtension.configure({ getFormat: liveFormat }),
+      // Its Mermaid diagrams, likewise.
+      MermaidViewExtension.configure({ getFormat: liveFormat }),
+      // Draws its [[links]], and follows any link at the caret with Alt+Enter.
+      WikilinkViewExtension.configure({
+        getFormat: liveFormat,
+        onFollow: followNote,
+        openHref: (href) => void openHref(href),
+      }),
       // Joins a Markdown file's hand-wrapped lines on screen; decorations only.
       SoftWrapExtension.configure({ getFormat: liveFormat }),
     ],
@@ -394,17 +408,8 @@ $effect(() => {
   });
 });
 
-// A plain text file can't hold a line break inside a paragraph, a heading or a
-// list, and Undo could put one back that Save As took out.
 $effect(() => {
-  if (editor && isPlaintextFormat(format ?? undefined)) {
-    yUndoPluginKey.getState(editor.state)?.undoManager.clear();
-  }
-});
-
-$effect(() => {
-  const ed = editor;
-  if (ed) return clearUndoOnReplace(ydoc, () => yUndoPluginKey.getState(ed.state)?.undoManager);
+  if (format) undoHistoryOf(ydoc).setPlainText(isPlaintextFormat(format));
 });
 
 // #2167: a change of holder can change whether Claude's focus marker shows,
@@ -543,12 +548,15 @@ function notifyLinkProblem(message: string, severity: "warning" | "error", dedup
   });
 }
 
+const followNote = (target: string) => onFollowNote?.(provider.configuration.name, target);
+
 // Open a link href the same way for both the click intercept and the context
 // menu's "Open Link" item (issue #923): safe external schemes go to the system
 // browser, relative paths open as Tandem tabs, unrecognised schemes are
 // dropped. The allowlist (`isSafeExternalHref`) is the single trust gate — both
 // callers funnel through here so neither can drift. No-ops on empty/fragment.
 async function openHref(href: string) {
+  if (href.startsWith("#")) goToPmdBlock(href);
   if (!href || href.startsWith("#")) return;
 
   if (isSafeExternalHref(href)) {
@@ -618,9 +626,14 @@ function handleEditorAuxClick(e: MouseEvent) {
 // hidden source text, so the browser's own fragment scroll finds nothing; the
 // view layer marks the block with `data-pmd-id` instead.
 function followPmdFragment(e: MouseEvent): boolean {
-  if (format !== "pmd" || !editorRoot || !(e.target instanceof Element)) return false;
-  const href = e.target.closest("a[href]")?.getAttribute("href");
-  if (!href?.startsWith("#") || href.length < 2) return false;
+  const href = e.target instanceof Element && e.target.closest("a[href]")?.getAttribute("href");
+  if (!href || !goToPmdBlock(href)) return false;
+  e.preventDefault();
+  return true;
+}
+
+function goToPmdBlock(href: string): boolean {
+  if (format !== "pmd" || !editorRoot || !href.startsWith("#") || href.length < 2) return false;
   let frag: string;
   try {
     frag = decodeURIComponent(href.slice(1));
@@ -629,7 +642,6 @@ function followPmdFragment(e: MouseEvent): boolean {
   }
   const target = editorRoot.querySelector(`[data-pmd-id="${CSS.escape(frag)}"]`);
   if (!target) return false;
-  e.preventDefault();
   // Tandem's own Reduce motion setting, or the OS one (as SidePanel does).
   const reduce =
     settingsState.settings.reduceMotion ||
@@ -648,6 +660,8 @@ function handleEditorClick(e: MouseEvent) {
   // and the button/modifier matrix is a security invariant worth unit-testing.
   if (followPmdFragment(e)) return;
   if (interceptAnchorGesture(e, openHref)) return;
+  const note = editor && !editor.isDestroyed ? wikilinkClicked(editor.view, e) : null;
+  if (note !== null) return followNote(note);
 
   // --- Annotation click ----------------------------------------------------
   // #768 Bug 2: when annotations overlap (e.g. a highlight inside a Claude
