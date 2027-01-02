@@ -472,6 +472,56 @@ describe("undo gives back what was there", () => {
     expect(fold()?.collapsed.has(hash)).toBe(false);
   });
 
+  /** `editor` with the sections named folded, and the cursor put in front of `word`. */
+  function folded(editor: Editor, sections: string[], word: string) {
+    const { headings } = headingCollapseKey.getState(editor.state) ?? { headings: [] };
+    const textOf = (pos: number) => editor.state.doc.nodeAt(pos)?.textContent ?? "";
+    for (const { hash } of headings.filter((h) => sections.includes(textOf(h.pos)))) {
+      editor.view.dispatch(editor.state.tr.setMeta(headingCollapseKey, { type: "toggle", hash }));
+    }
+    editor.commands.setTextSelection(at(editor, word));
+  }
+  const shut = (editor: Editor) => {
+    const fold = headingCollapseKey.getState(editor.state);
+    return (fold?.headings ?? [])
+      .filter((h) => fold?.collapsed.has(h.hash))
+      .map((h) => editor.state.doc.nodeAt(h.pos)?.textContent);
+  };
+
+  it("also from a cursor that another folded section hid, which stays shut", () => {
+    const { editor } = open("# One\n\nInside.\n\n# Two\n\nOther.");
+    editor.commands.setTextSelection(at(editor, "Inside"));
+    editor.commands.insertContent("zq");
+    folded(editor, ["One", "Two"], "Other");
+    editor.commands.undo();
+    expect(cursor(editor)).toBe(at(editor, "Inside"));
+    expect(shut(editor)).toEqual(["Two"]);
+  });
+
+  it("and with it the section around both, which would still hide it", () => {
+    const { editor } = open("# All\n\n## One\n\nInside.\n\n## Two\n\nOther.");
+    editor.commands.setTextSelection(at(editor, "Inside"));
+    editor.commands.insertContent("zq");
+    folded(editor, ["All", "One", "Two"], "Other");
+    editor.commands.undo();
+    expect(cursor(editor)).toBe(at(editor, "Inside"));
+    expect(shut(editor)).toEqual(["Two"]);
+  });
+
+  it("but no section the cursor stays in, not even when its heading changes too", () => {
+    const { editor } = open("# Foo one\n\nFoo two.\n\n# Last");
+    editor.commands.setTextSelection(at(editor, "two"));
+    const places = [at(editor, "Foo two"), at(editor, "Foo one")];
+    const { tr } = editor.state;
+    for (const from of places) tr.insertText("Bar", from, from + 3);
+    editor.view.dispatch(tr);
+    folded(editor, ["Bar one"], "two");
+    editor.commands.undo();
+    expect(blocks(editor)).toEqual(["Foo one", "Foo two.", "Last"]);
+    expect(cursor(editor)).toBe(at(editor, "two"));
+    expect(shut(editor)).toEqual(["Foo one"]);
+  });
+
   it("but keeps what the AI wrote in a paragraph the undo takes away", () => {
     const { editor, server, ydoc } = open("One two three.");
     editor.chain().setTextSelection(at(editor, "three")).splitBlock().run();
@@ -1073,6 +1123,23 @@ describe("the next editor of the same document", () => {
     expect(history.undoStack).toHaveLength(0);
     expect(history.redoStack).toHaveLength(1);
   });
+});
+
+it("the redo key undoes nothing when there is nothing to redo, with Caps Lock on too", () => {
+  const { editor } = open("One.");
+  editor.commands.insertContent("zq");
+  const typed = blocks(editor);
+  const press = (init: KeyboardEventInit) =>
+    editor.view.dom.dispatchEvent(
+      new KeyboardEvent("keydown", { ctrlKey: true, bubbles: true, cancelable: true, ...init }),
+    );
+  const redo = { key: "z", shiftKey: true, keyCode: 90 };
+  press(redo);
+  expect(blocks(editor)).toEqual(typed);
+  press({ key: "z", keyCode: 90 });
+  expect(blocks(editor)).toEqual(["One."]);
+  press(redo);
+  expect(blocks(editor)).toEqual(typed);
 });
 
 it("nothing else in the client sets up Collaboration or an undo manager", () => {

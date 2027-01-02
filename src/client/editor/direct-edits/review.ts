@@ -26,7 +26,7 @@ import { SKIP_AUTO_DISMISS_META } from "../extensions/annotation-auto-dismiss";
 import { authorshipPluginKey } from "../extensions/authorship";
 import { type EditMark, setEditMarks } from "../extensions/direct-edit-marks";
 import { catchUp } from "../read-selection-now";
-import { undoHistoryOf } from "../text-undo-manager";
+import { type PoppedStep, undoHistoryOf } from "../text-undo-manager";
 import { type ColorPiece, clearColors, restoreColors } from "./colors";
 import { findItems, type PmRange, pmRangeOf, putBackInto, type ReviewItem } from "./put-back";
 
@@ -197,16 +197,12 @@ export function createDirectEditsReview(
     });
   }
 
-  const onPopped = (event: {
-    stackItem: { meta: Map<unknown, unknown> };
-    type: "undo" | "redo";
-  }) => {
-    const undoables = event.stackItem.meta.get(UNDO_META) as Undoable[] | undefined;
+  const onPopped = ({ stackItem, type, opposite }: PoppedStep) => {
+    const undoables = stackItem.meta.get(UNDO_META) as Undoable[] | undefined;
     if (!undoables) return;
-    // Undoing made the matching redo step, and the other way round: it carries them on.
-    const other = event.type === "undo" ? undoManager.redoStack : undoManager.undoStack;
-    other.at(-1)?.meta.set(UNDO_META, undoables);
-    if (event.type === "undo") relist(undoables);
+    // The step for the way back carries them on.
+    opposite?.meta.set(UNDO_META, undoables);
+    if (type === "undo") relist(undoables);
     else unlist(undoables);
     refreshSoon();
   };
@@ -318,10 +314,11 @@ export function createDirectEditsReview(
           if (destroyed || undoStep?.meta.get(UNDO_META) !== undoables) return false;
           if (undoManager.undoStack.at(-1) !== undoStep) return false;
           currentId = undoables[0].record.id;
-          undoManager.undo();
+          // Nothing of it is left when its paragraph was deleted elsewhere since.
+          const undone = undoManager.undoOnly(undoStep) !== null;
           refresh();
           reveal();
-          return true;
+          return undone;
         },
       };
     },

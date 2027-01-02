@@ -64,7 +64,9 @@ function commented(markdown: string, ...words: string[]) {
     const relRange = anchorFlatRange(ydoc, range.from, range.to);
     if (from < 0 || !relRange) throw new Error(`no anchor on "${word}"`);
     // As the browser makes them: without the words, which only the server adds.
-    map.set(word, makeAnnotation({ id: word, author: "user", range, relRange }));
+    withBrowser(ydoc, () =>
+      map.set(word, makeAnnotation({ id: word, author: "user", range, relRange })),
+    );
   }
   const session = {
     ydoc,
