@@ -218,36 +218,45 @@ function previewWidget<T extends SourceItem>(
   });
 }
 
-/** Decorates one piece; `drawing` is null while there is none to show yet. */
-function decorate<T extends SourceItem>(
+/** A piece whose source shows: it is being edited, or can't be drawn. */
+function showSource<T extends SourceItem>(
   drawer: SourceDrawer<T>,
   item: T,
   shown: boolean,
   drawing: Drawing | null,
+  out: Decoration[],
+): void {
+  if (item.block !== undefined) {
+    const cls = shown ? "drawn-editing" : "drawn-error";
+    out.push(Decoration.node(item.block, item.to + 1, { class: cls }));
+    if (drawing) out.push(previewWidget(drawer, item, drawing));
+    return;
+  }
+  const cls = drawer.inlineClass ?? "";
+  const attrs: Attrs = shown
+    ? { class: cls }
+    : { class: `${cls} drawn-error`, title: drawing?.error ?? "" };
+  out.push(Decoration.inline(item.from, item.to, attrs));
+}
+
+/** A piece under its picture. */
+function coverSource<T extends SourceItem>(
+  drawer: SourceDrawer<T>,
+  item: T,
+  picture: Picture,
   covers: readonly DecorationSet[],
   out: Decoration[],
 ): void {
-  const inline = (attrs: Attrs) => out.push(Decoration.inline(item.from, item.to, attrs));
-  const node = (cls: string) => {
-    if (item.block !== undefined)
-      out.push(Decoration.node(item.block, item.to + 1, { class: cls }));
-  };
-  if (shown || drawing?.error !== undefined) {
-    if (item.block !== undefined) {
-      node(shown ? "drawn-editing" : "drawn-error");
-      if (drawing) out.push(previewWidget(drawer, item, drawing));
-    } else if (shown) inline({ class: drawer.inlineClass ?? "" });
-    else if (drawing?.error !== undefined)
-      inline({ class: `${drawer.inlineClass ?? ""} drawn-error`, title: drawing.error });
-  } else if (drawing?.picture) {
-    node("drawn-block");
-    const under = coverAttrs(covers, item.from, item.to);
-    out.push(drawnWidget(drawer, item, drawing.picture, under));
-    inline({
+  if (item.block !== undefined) {
+    out.push(Decoration.node(item.block, item.to + 1, { class: "drawn-block" }));
+  }
+  out.push(drawnWidget(drawer, item, picture, coverAttrs(covers, item.from, item.to)));
+  out.push(
+    Decoration.inline(item.from, item.to, {
       class: item.source.includes("\n") ? "drawn-hide drawn-hide-lines" : "drawn-hide",
       ...(drawer.hideSource ? { "aria-hidden": "true" } : {}),
-    });
-  }
+    }),
+  );
 }
 
 function build<T extends SourceItem>(
@@ -268,7 +277,8 @@ function build<T extends SourceItem>(
       const needed = !shown || item.block !== undefined;
       const fresh = needed ? drawer.draw(item) : null;
       const drawing = drawer.keepLast ? last.over(fresh, index, shown) : fresh;
-      decorate(drawer, item, shown, drawing, covers, out);
+      if (shown || drawing?.error !== undefined) showSource(drawer, item, shown, drawing, out);
+      else if (drawing?.picture) coverSource(drawer, item, drawing.picture, covers, out);
     } else if (item.block !== undefined && !shown) {
       out.push(Decoration.node(item.block, item.to + 1, { class: drawer.emptyClass }));
     }
@@ -319,11 +329,12 @@ export function drawnSource<T extends SourceItem>(key: PluginKey, drawer: Source
   /** What is read stays where it is on screen while a block opens, closes or is drawn. */
   const holdPlace = (now: ReturnType<typeof inputsOf<T>>) => {
     const old = last?.inputs;
-    const block = old?.inside?.block !== undefined || now.inside?.block !== undefined;
-    const moved = old?.pass !== now.pass || (block && old?.inside !== now.inside);
-    if (!live || putBack || !moved || old?.doc !== now.doc) return;
+    if (!live || putBack || old?.doc !== now.doc) return;
+    const turned = old.inside !== now.inside;
+    const block = (old.inside?.block ?? now.inside?.block) !== undefined;
+    if (old.pass === now.pass && !(turned && block)) return;
     const scroller = live.dom.closest('[data-testid="editor-scroll-container"]');
-    const opened = old?.inside !== now.inside ? now.inside?.block : undefined;
+    const opened = turned ? now.inside?.block : undefined;
     putBack = opened === undefined ? takeTypingPlace(scroller) : takeTop(live, opened, scroller);
   };
 
