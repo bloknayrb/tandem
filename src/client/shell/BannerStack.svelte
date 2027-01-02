@@ -33,7 +33,7 @@ let {
   pendingUpdateBanner: Pick<PendingUpdateBannerState, "showBanner" | "check" | "dismiss">;
   updaterBanner: Pick<
     UpdaterBannerState,
-    "showBanner" | "availableVersion" | "installing" | "install" | "dismiss"
+    "showBanner" | "update" | "installing" | "install" | "dismiss"
   >;
   connectionBanner: Pick<ConnectionBannerState, "showBanner" | "dismiss">;
   tutorial: Pick<
@@ -86,7 +86,7 @@ let {
        region it was never meant to be. -->
   <UpdaterBanner
     visible={isTauriRuntime() && updaterBanner.showBanner}
-    version={updaterBanner.availableVersion}
+    update={updaterBanner.update}
     installing={updaterBanner.installing}
     onInstall={() => { updaterBanner.install(); }}
     onDismiss={updaterBanner.dismiss}

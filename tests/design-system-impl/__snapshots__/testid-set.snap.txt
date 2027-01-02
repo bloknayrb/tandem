@@ -303,7 +303,7 @@ formatting-bar-wrap
 harness-acknowledge
 harness-banner-dismiss
 harness-banner-install
-harness-banner-version
+harness-banner-update
 harness-version
 heading-chevron
 help-modal
@@ -793,7 +793,9 @@ unsaved-dot
 unsaved-indicator-{*}
 update-lock
 updater-banner
+updater-banner-command
 updater-banner-dismiss
+updater-banner-download
 updater-banner-install
 updater-banner-live
 updater-banner-visible

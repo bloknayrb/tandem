@@ -1076,6 +1076,9 @@ Auto-check → tandem://update-available banner → "Restart to install"
   (the version is kept in available_update.rs as well, because Tauri drops an event
    nobody listens to: the window asks for it with get_available_update once it listens)
   (manual/tray check instead shows a native Ok/Cancel dialog)
+  (Linux, a package manager looks after this copy: the banner and the dialog give the
+   command, and claim_install refuses. Its files were replaced while it runs: both offer
+   update_window::restart_to_finish, which locks the window as below, then restarts)
     → ShuttingDownGuard::try_acquire() — a second concurrent install is refused
       with a native "Update In Progress" dialog, never a bare return: the
       banner's 30s watchdog re-arms the CTA, and useUpdaterBanner's catch only
@@ -1333,6 +1336,8 @@ Detailed file-level listing for navigating the codebase. For architectural conte
 - `src/native_theme.rs` -- Native theme application and the app-mode decisions behind it (Unit 11c)
 - `src/open_candidate.rs` -- `ScreenedOpenPath` and the shared validator for argv and macOS `RunEvent::Opened` (#1415)
 - `src/available_update.rs` -- The update the last check found, kept so that a window that missed `tandem://update-available`, or was reloaded since, can ask for it (`get_available_update`). Forgotten when a check finds nothing for this device, not when a check fails. "Restart to install" for an update that is gone says so in a dialog, and the window asks again and drops its bar
+- `src/available_update/replaced.rs` -- Whether a package manager replaced Tandem's files while it runs (Linux: `/proc/self/exe` names a deleted file, and another is in its place, at two looks 30 seconds apart). Goes before any version found, and needs no update check
+- `src/available_update/package_manager.rs` -- Whether a package manager looks after this copy on Linux: Tandem's own apt, dnf or zypper source is set up and switched on (found by its address, whatever the file is called), or the package carries a `package-manager` file in its resource folder (AUR, Nix). The bar and the tray's dialog then say how to update, and `update_window::claim_install` refuses to install
 - `src/pending_update.rs` -- The post-update marker and its hint surface (#1118, Unit 11a)
 - `src/os_floor.rs` -- The updater's macOS floor guard (#2687): reads `minimum_macos` from the update manifest, compares it with the running macOS, and refuses (fail closed) in both `check_for_update` and `install_update` before anything is downloaded
 - `src/health_body.rs` -- Reads the sidecar's `/health` answer: its `pid`, whether it is an older Tandem's, and a size cap

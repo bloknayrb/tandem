@@ -46,6 +46,7 @@ import {
   stripBom,
   toLf,
 } from "./line-endings.js";
+import { keepLineStarts, LINE_SOURCE, spaceLostBreaks } from "./line-starts.js";
 import { crossNodeDollars, settleMaybeBlocks, shieldMath } from "./math-save.js";
 import { FRONTMATTER_FLAVOURS, mdParser } from "./md-parser.js";
 import { FRONTMATTER_ATTR, mdastToYDoc, yDocToMdast } from "./mdast-ydoc.js";
@@ -127,7 +128,7 @@ export function loadMarkdownTree(
   stripAndRecordBom(doc, normalizeAndRecordLineEnding(doc, markdown));
   try {
     writer = as;
-    if (as === "now") plainNames(tree);
+    if (since162()) plainNames(tree);
     fileRefDefs = as === "1.2.1" ? NO_LABELS : treeRefDefs(tree);
     mdastToYDoc(doc, tree);
   } finally {
@@ -218,13 +219,17 @@ let fileRefDefs = NO_LABELS;
  * Whose rules to write by. The older ones only read a file as such a version did:
  * - `1.2.1`: that version and those before it. No math, and no rule added since.
  * - `1.6.0`: 1.3 to 1.6.0. `[[Note]]` and `==marked==` could get a backslash.
- * - `1.6.1`: that version. `[[a@b.example]]` held a link, and the rules asking `isNow()` are newer.
+ * - `1.6.1`: that version. `[[a@b.example]]` held a link.
+ * - `1.6.2`: that version. A line starting with source was joined to the one above, and the
+ *   rules asking `isNow()` are newer.
  */
-export type Writer = "now" | "1.6.1" | "1.6.0" | "1.2.1";
+export type Writer = "now" | "1.6.2" | "1.6.1" | "1.6.0" | "1.2.1";
 let writer: Writer = "now";
 const isNow = (): boolean => writer === "now";
+/** 1.6.2 or later: the rules that came with document model 10. */
+const since162 = (): boolean => writer === "now" || writer === "1.6.2";
 /** 1.6.1 or later: the rules that came with document model 9. */
-const since161 = (): boolean => writer === "now" || writer === "1.6.1";
+const since161 = (): boolean => since162() || writer === "1.6.1";
 /** Escape what a `.pmd` reads as a mark of its own, set and safe on the same terms. */
 let pmdMarks = false;
 /** Dollars to escape in that tree, set and safe on the same terms (`math-save.ts`). */
@@ -251,6 +256,7 @@ const RAW_REF_DEF_16 = /\[([^\\[\]\n]{1,999})\]:/g;
 const RAW_REF_DEF_12 = /^ {0,3}\[([^\\[\]\n]{1,999})\]:/gm;
 const RAW_REF_DEFS: Record<Writer, RegExp> = {
   now: RAW_REF_DEF,
+  "1.6.2": RAW_REF_DEF,
   "1.6.1": RAW_REF_DEF,
   "1.6.0": RAW_REF_DEF_16,
   "1.2.1": RAW_REF_DEF_12,
@@ -289,6 +295,18 @@ const gfmTable = gfmHandler("table");
 const gfmInlineCode = gfmHandler("inlineCode");
 
 /**
+ * Source kept as it stood, a picture's or a tag's. One written outside a table has its
+ * bars bare, and in a cell each of those would start another column.
+ */
+const writeSource = Object.assign(
+  (node: Html, _: unknown, state: State) =>
+    state.stack.includes("tableCell")
+      ? node.value.replace(/\\[\s\S]|\|/g, (m) => (m === "|" ? "\\|" : m))
+      : node.value,
+  { peek: () => "<" },
+);
+
+/**
  * The project's configured markdown stringifier, frozen once (mirrors the
  * `mdParser` pattern). The custom `text` handler reads `activeRefDefs` at call
  * time, so the same frozen processor serves every tree.
@@ -311,25 +329,19 @@ const mdStringifier = unified()
       },
       table(node, parent, state, info) {
         const table = gfmTable(node, parent, state, info);
-        return isNow() ? withSeparator(table, node) : table;
+        return since162() ? withSeparator(table, node) : table;
       },
       // A line feed in code is a space, and in a cell it would end the row.
       inlineCode(node, parent, state, info) {
         const value =
-          isNow() && state.stack.includes("tableCell")
+          since162() && state.stack.includes("tableCell")
             ? node.value.replace(/\r\n?|\n/g, " ")
             : node.value;
         return gfmInlineCode({ ...node, value }, parent, state, info);
       },
-      // Source kept as it stood, a picture's or a tag's. One written outside a table
-      // has its bars bare, and in a cell each of those would start another column.
-      html: Object.assign(
-        (node: Html, _: unknown, state: State) =>
-          state.stack.includes("tableCell")
-            ? node.value.replace(/\\[\s\S]|\|/g, (m) => (m === "|" ? "\\|" : m))
-            : node.value,
-        { peek: () => "<" },
-      ),
+      html: writeSource,
+      // No type mdast knows, so none the options' type allows.
+      ...({ [LINE_SOURCE]: writeSource } as object),
       link: Object.assign(
         (node: Link, parent: Parents | undefined, state: State, info: Info) => {
           const form = linkForm(node, parent, state);
@@ -484,7 +496,7 @@ const mdStringifier = unified()
         //    parser level; the point is to strip escape noise only where it is
         //    unambiguously safe.)
         //    A pair at a time: in `\\@` the backslash is text.
-        s = s.replace(isNow() ? /\\[\s\S]/g : /\\@/g, (match, offset) =>
+        s = s.replace(since162() ? /\\[\s\S]/g : /\\@/g, (match, offset) =>
           match !== "\\@" || HOST_AFTER_AT.test(s.slice(offset + match.length)) ? match : "@",
         );
 
@@ -498,9 +510,9 @@ const mdStringifier = unified()
             // In a table cell the bar is escaped for the table, not for the label.
             return isDefined(source) || isDefined(source.replaceAll("\\|", "|"));
           };
-          s = freeDoubleBrackets(s, node, state, info, activeNoise, defined, !isNow());
+          s = freeDoubleBrackets(s, node, state, info, activeNoise, defined, !since162());
           // 8. `[[logo@2x.png]]`: `bracket-names.ts`.
-          if (isNow()) s = freeNames(s, math.restore, defined);
+          if (since162()) s = freeNames(s, math.restore, defined);
         }
 
         if (pmdMarks) s = escapePmdMarks(s, info.before, state.stack.includes("headingAtx"));
@@ -520,7 +532,7 @@ const mdStringifier = unified()
 /** `freeTildes`, but to a `.pmd` reader `~x~` is struck text, so there they all stay. */
 function looseTildes(s: string, node: Text, info: Info): string {
   if (pmdMarks) return s;
-  return freeTildes(s, info, isNow() && activeNoise.facts.get(node)?.strikes === true);
+  return freeTildes(s, info, since162() && activeNoise.facts.get(node)?.strikes === true);
 }
 
 /** A link that `<...>` cannot hold, as `looseAddress` says to write it. */
@@ -529,7 +541,7 @@ function linkForm(
   parent: Parents | undefined,
   state: State,
 ): "bare" | "full" | undefined {
-  if (!isNow()) return undefined;
+  if (!since162()) return undefined;
   // Nothing can be escaped in `<...>`, so a bare bar there would end a table's cell.
   if (state.stack.includes("tableCell") && /(?<!\\)\|/.test(node.url)) return "full";
   return looseAddress(node, parent);
@@ -546,7 +558,7 @@ function withAltMath<N extends Image | ImageReference>(
 ) {
   const handle = (node: N, parent: Parents | undefined, state: State, info: Info): string => {
     // A `.pmd` has no formulas.
-    if (!isNow() || pmdMarks || !node.alt) return write(node, parent, state, info);
+    if (!since162() || pmdMarks || !node.alt) return write(node, parent, state, info);
     const inCell = state.stack.includes("tableCell");
     const place = { inCell, startsBlock: false, startsLine: false, endsLine: false };
     const beside = "url" in node ? `${node.url}${node.title}` : `${node.label}`;
@@ -566,13 +578,20 @@ function withAltMath<N extends Image | ImageReference>(
  */
 export function serializeMdast(tree: Root, { math = true, whole = true } = {}): string {
   if (writer === "1.2.1") math = false;
-  if (isNow() && !pmdMarks) plainNames(tree);
-  activeNoise =
-    writer === "1.2.1" ? { ...NO_NOISE_CONTEXT, definitions: false } : noiseContext(tree, whole);
-  activeRefDefs = treeRefDefs(tree);
-  activeDollars = math ? crossNodeDollars(tree) : new Map();
-  shield = math ? shieldMath : (text) => ({ text, restore: (s) => s });
-  return settleMaybeBlocks(mdStringifier.stringify(tree));
+  if (since162() && !pmdMarks) plainNames(tree);
+  const undo = isNow() ? [spaceLostBreaks(tree, pmdMarks)] : [];
+  try {
+    activeNoise =
+      writer === "1.2.1" ? { ...NO_NOISE_CONTEXT, definitions: false } : noiseContext(tree, whole);
+    activeRefDefs = treeRefDefs(tree);
+    activeDollars = math ? crossNodeDollars(tree) : new Map();
+    shield = math ? shieldMath : (text) => ({ text, restore: (s) => s });
+    // Last: what reads the tree above looks for `html` nodes.
+    if (isNow()) undo.unshift(keepLineStarts(tree, pmdMarks));
+    return settleMaybeBlocks(mdStringifier.stringify(tree));
+  } finally {
+    for (const step of undo) step();
+  }
 }
 
 /** Is this label, as it stands in the source, defined in the tree or the file being loaded? */
