@@ -181,6 +181,56 @@ test("a long diagram opens and closes without losing the reader's place", async 
   expect(Math.abs(((await after.boundingBox())?.y ?? 0) - was)).toBeLessThan(3);
 });
 
+for (const [name, block] of [
+  ["diagram", fence("flowchart TD\n    A --> B\n    B --> C\n    C --> D")],
+  ["formula", "$$\n\\begin{aligned}\na &= b \\\\\nc &= d\n\\end{aligned}\n$$\n"],
+]) {
+  test(`Down goes into a drawn ${name} at its first line, and Up at its last`, async ({ page }) => {
+    fs.writeFileSync(filePath, `Words above it.\n\n${block}\n${block}\nWords below it.\n`);
+    await mcp.callTool("tandem_open", { filePath });
+    await page.goto("/");
+    await expect(page.locator(".drawn-block")).toHaveCount(2, { timeout: 20_000 });
+    // Which block the caret is in, the line in it, and whether it kept off the line's start.
+    const caret = () =>
+      page.evaluate(() => {
+        const dom = document.querySelector(".tandem-editor") as Element & {
+          editor: import("@tiptap/core").Editor;
+        };
+        const { $head } = dom.editor.state.selection;
+        const lines = $head.parent.textBetween(0, $head.parentOffset).split("\n");
+        return [$head.index(0), lines.length, (lines.at(-1) ?? "").length > 0];
+      });
+    const last = 4;
+    const click = async (text: string, block: number) => {
+      await page.getByText(text).click({ position: { x: 40, y: 10 } });
+      await expect.poll(caret).toEqual([block, 1, true]);
+    };
+    await click("Words above it.", 0);
+    const seen = [];
+    for (let i = 0; i <= last; i++) {
+      await page.keyboard.press("ArrowDown");
+      await nextFrames(page);
+      seen.push((await caret()).slice(0, 2));
+    }
+    expect(seen).toEqual([...Array.from({ length: last }, (_, i) => [1, i + 1]), [2, 1]]);
+    await click("Words below it.", 3);
+    await page.keyboard.press("ArrowUp");
+    await nextFrames(page);
+    expect(await caret()).toEqual([2, last, true]);
+    await page.keyboard.press("ArrowDown");
+    await expect.poll(async () => (await caret())[0]).toBe(3);
+  });
+}
+
+test("a diagram as wide as the text needs no scroll bar in the Console theme", async ({ page }) => {
+  const wide = Array.from({ length: 6 }, (_, i) => `    S${i}[Step ${i}] --> S${i + 1}[Step]`);
+  await openDoc(page, `Start.\n\n${fence(`flowchart LR\n${wide.join("\n")}`)}\nEnd.\n`);
+  await page.evaluate(() => document.documentElement.setAttribute("data-theme", "console"));
+  await expect(picture(page)).toHaveCSS("border-left-width", "2px");
+  const [scroll, client] = await drawn(page).evaluate((e) => [e.scrollWidth, e.clientWidth]);
+  expect(scroll).toBe(client);
+});
+
 test("follows the theme, without showing the source in between", async ({ page }) => {
   await openDoc(
     page,

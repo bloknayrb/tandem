@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vitest";
-import {
-  imageSize,
-  MAX_IMAGES,
-  readImageAssets,
-  strictBase64,
-} from "../../src/server/file-io/pmd/assets";
+import { MAX_IMAGES, readImageAssets, strictBase64 } from "../../src/server/file-io/pmd/assets";
 import type { PmdContainer, PmdSection } from "../../src/server/file-io/pmd/container";
+import { imageSize } from "../../src/shared/pmd/image-size";
 
 /**
  * pmd-render PR C: which of a `.pmd`'s assets the editor may draw. Each is a

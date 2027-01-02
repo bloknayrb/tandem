@@ -117,7 +117,7 @@ export type RawPart =
       fieldName?: string;
       value?: string;
     }
-  | { kind: "image"; at: Span; alt: Span; assetId?: string }
+  | { kind: "image"; at: Span; alt: Span; url: string; assetId?: string }
   | { kind: "attrs"; at: Span; id?: string; classes?: string[] };
 
 const NAME = /[a-z][a-z0-9-]*/y;
@@ -177,6 +177,7 @@ function imageAt(s: string, i: number): RawPart | null {
     kind: "image",
     at: { from: i, to: target.end },
     alt: { from: i + 2, to: close },
+    url: target.url,
     assetId: PMD_ASSET_ID.test(id) ? id : undefined,
   };
 }

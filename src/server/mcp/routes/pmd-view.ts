@@ -14,6 +14,7 @@ import type { PmdViewPayload } from "../../file-io/md-parse-worker.js";
 import { decodePmd } from "../../file-io/pmd-adapter.js";
 import { readWithin } from "../../file-io/regular-file.js";
 import { getDocument } from "../../yjs/provider.js";
+import { setStrangersBytesHeaders } from "./strangers-bytes.js";
 
 /**
  * GET /api/pmd/view?documentId= — what the editor draws from an open `.pmd`'s
@@ -190,12 +191,7 @@ export async function handleGetPmdView(req: Request, res: Response): Promise<voi
  * true when the request may go on.
  */
 function assetGuard(req: Request, res: Response): boolean {
-  // The bytes are a stranger's: never sniffed into another type, never a
-  // document of their own, never embedded by another site's page.
-  res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
-  res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox; frame-ancestors 'none'");
-  res.setHeader("X-Frame-Options", "DENY");
+  setStrangersBytesHeaders(res);
   // The editor's own fetch is CORS mode (or same-origin). An `<img>` on any
   // other page, another loopback port included, is a no-cors request from
   // another origin: refused before any work. (A CORS fetch from a localhost

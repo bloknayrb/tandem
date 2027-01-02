@@ -81,6 +81,16 @@ const ROUTE_GATES: RouteGate[] = [
     why: "looks up the notes a `[[link]]` names for Tandem's own window; opens and writes nothing",
   },
   {
+    constant: "API_DOCUMENT_PICTURES",
+    gate: "open",
+    why: "says which pictures an open Markdown document names, for Tandem's own window; writes nothing",
+  },
+  {
+    constant: "API_DOCUMENT_PICTURE",
+    gate: "open",
+    why: "the bytes of one of those pictures, for Tandem's own window; writes nothing",
+  },
+  {
     constant: "API_PMD_SOURCE_CHECK",
     gate: "open",
     why: "says what would stop a `.pmd`'s pages from being laid out; changes nothing",

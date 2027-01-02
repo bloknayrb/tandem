@@ -66,6 +66,18 @@ describe("FirstSyncGuard", () => {
     expect(editor.getText()).toBe("Late. The file.");
   });
 
+  it("does not scroll to the caret when the content arrives, and does after", () => {
+    open();
+    let asked = 0;
+    const isHeld = () =>
+      editor.view.someProp("handleScrollToSelection", (fn) => (asked++, fn(editor.view))) === true;
+    expect(isHeld()).toBe(true);
+    arrive("The file.");
+    synced({ state: true });
+    expect(isHeld()).toBe(false);
+    expect(asked).toBe(2);
+  });
+
   it("lets what plugins add to the arriving content through", () => {
     open();
     arrive("The file.");

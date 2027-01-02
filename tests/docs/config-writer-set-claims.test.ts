@@ -406,8 +406,8 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // the bounded read of the original's. Never a Claude config, so the accepted
   // #1599 scope is unchanged.
   "src/server/file-io/new-file-beside.ts": 4,
-  // The pictures a document names, for such a copy: one bounded READ.
-  "src/server/file-io/document-pictures.ts": 1,
+  // A picture a document names, for such a copy or for the editor: one bounded READ.
+  "src/server/file-io/plain-file.ts": 1,
   // pmd-render PR A: `GET /api/pmd/view`'s bounded READ of an open `.pmd`, the
   // same `fs.open(O_RDONLY | O_NONBLOCK)` idiom as compare above. It writes
   // nothing, and never a Claude config, so the accepted #1599 scope is unchanged.

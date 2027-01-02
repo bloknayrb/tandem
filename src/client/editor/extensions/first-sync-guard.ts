@@ -61,6 +61,9 @@ export const FirstSyncGuardExtension = Extension.create<{ ydoc: Y.Doc | null }>(
           return false;
         },
         props: {
+          // The content arrives around a caret that is on screen, and y-tiptap follows
+          // the caret. The document opens at its top, not where its first text is.
+          handleScrollToSelection: () => awaitsFirstSync(ydoc),
           handleTextInput(view, _from, _to, text) {
             if (!holding()) return false;
             // An input method reports the whole word again at each stage of it.

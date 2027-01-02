@@ -12,18 +12,19 @@
  *
  * Nothing here is logged: the addresses are the user's.
  */
-import { constants as fsConstants, lstatSync } from "node:fs";
-import fs from "node:fs/promises";
+import { lstatSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import type { PictureReason } from "../../shared/pmd/copy.js";
 import { validateRenameFilename } from "./filename-safety.js";
+import { isHiddenName, readAddress } from "./note-names.js";
 import { pathBelow } from "./path-below.js";
+import { withPlainFile } from "./plain-file.js";
 import { MAX_IMAGES, MAX_TOTAL_PIXELS } from "./pmd/assets.js";
 import type { CopyPicture } from "./pmd/new-file/write.js";
 import { cleanPicture } from "./pmd/picture-bytes.js";
-import { readAll } from "./regular-file.js";
+import { readUpTo } from "./regular-file.js";
 import { isSameFile } from "./same-file.js";
 import { screenedRealPath } from "./screened-real-path.js";
 import { expandShortNames } from "./short-names.js";
@@ -110,7 +111,7 @@ async function readOne(folder: string, url: string, budget: Budget): Promise<Ans
   // A short name (`GIT~1`) could stand for a hidden folder's.
   const { path: long, failed } = expandShortNames(real);
   if (failed || !isVisiblyBelow(folder, long)) return { reason: "outside" };
-  const bytes = await readPlainFile(real, budget.chars);
+  const bytes = await readPlainFile(real, folder, budget.chars);
   if (!Buffer.isBuffer(bytes)) return bytes;
   const picture = cleanPicture(bytes);
   if ("reason" in picture) return picture;
@@ -125,33 +126,15 @@ async function readOne(folder: string, url: string, budget: Budget): Promise<Ans
   return { type: picture.type, base64, file };
 }
 
-/**
- * The file's bytes, if `real` is still the plain file the walk found: opened
- * without following a last link, and compared with what the path names now, so
- * a link put in its place meanwhile is refused.
- */
-async function readPlainFile(
+/** The file's bytes, if `real` is still the plain file the walk found. */
+function readPlainFile(
   real: string,
+  folder: string,
   maxBytes: number,
 ): Promise<Buffer | { reason: PictureReason }> {
-  // Neither flag exists on Windows, where the comparison below stands alone.
-  const flags =
-    fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0);
-  let handle: fs.FileHandle | null = null;
-  try {
-    handle = await fs.open(real, flags);
-    const opened = await handle.stat({ bigint: true });
-    if (!opened.isFile()) return { reason: "unreadable" };
-    if (screenedRealPath(real) !== real) return { reason: "outside" };
-    const named = await fs.lstat(real, { bigint: true });
-    if (!isSameFile(named, opened)) return { reason: "outside" };
-    if (opened.size > BigInt(maxBytes)) return { reason: "too-large" };
-    return (await readAll(handle, { mtimeMs: 0, size: Number(opened.size) })).bytes;
-  } catch (err) {
-    return { reason: (err as NodeJS.ErrnoException).code === "ENOENT" ? "missing" : "unreadable" };
-  } finally {
-    await handle?.close().catch(() => {});
-  }
+  return withPlainFile(real, folder, async (handle, { size }) =>
+    size > BigInt(maxBytes) ? { reason: "too-large" } : readUpTo(handle, Number(size)),
+  );
 }
 
 /**
@@ -189,7 +172,7 @@ function holds(folder: string, p: string): boolean {
 /** Whether `p` is a file below `folder`, with no hidden folder or file on the way. */
 function isVisiblyBelow(folder: string, p: string): boolean {
   const down = pathBelow(folder, p);
-  return !!down && !down.split(path.sep).some((n) => n.startsWith("."));
+  return !!down && !down.split(path.sep).some(isHiddenName);
 }
 
 /**
@@ -197,25 +180,9 @@ function isVisiblyBelow(folder: string, p: string): boolean {
  * or why there are none. Text alone, and the same answer on every platform.
  */
 export function picturePlace(url: string): { names: string[] } | { reason: PictureReason } {
-  const address = url.split(/[?#]/, 1)[0];
-  // An encoded separator or control character would be one only after the checks.
-  if (/%(?:2f|5c|[01][0-9a-f]|7f)/i.test(address)) return { reason: "outside" };
-  const decoded = decode(address);
-  // A `:` is a drive letter, another scheme, or a second stream of a Windows file.
-  if (/^[\\/]|:/.test(decoded)) return { reason: "outside" };
-  const names = decoded.split(/[\\/]/).filter((n) => n !== "" && n !== ".");
-  if (names.some((n) => n.startsWith("."))) return { reason: "outside" };
-  if (names.length === 0 || names.some((n) => !validateRenameFilename(n).ok)) {
-    return { reason: "missing" };
-  }
-  return { names };
-}
-
-/** Percent-decoded once, or as it stands when it isn't percent-encoded text. */
-function decode(address: string): string {
-  try {
-    return decodeURIComponent(address);
-  } catch {
-    return address;
-  }
+  const place = readAddress(url);
+  if ("reason" in place) return { reason: place.reason === "missing" ? "missing" : "outside" };
+  if (!place.names.every((n) => validateRenameFilename(n).ok)) return { reason: "missing" };
+  // Only what is in the document's own folder or below it goes along.
+  return place.start === "/" || place.up > 0 ? { reason: "outside" } : { names: place.names };
 }

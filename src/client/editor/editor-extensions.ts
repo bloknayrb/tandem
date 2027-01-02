@@ -1,6 +1,5 @@
 import { type AnyExtension, mergeAttributes, PasteRule, type RawCommands } from "@tiptap/core";
 import Highlight from "@tiptap/extension-highlight";
-import Image from "@tiptap/extension-image";
 import Link from "@tiptap/extension-link";
 import Paragraph from "@tiptap/extension-paragraph";
 import Placeholder from "@tiptap/extension-placeholder";
@@ -20,6 +19,7 @@ import { CodeBlockFenceMeta } from "./extensions/code-block-meta";
 import { ListItemCheckbox } from "./extensions/list-item-checkbox";
 import { ListSpreadExtension } from "./extensions/list-spread";
 import { isRaw, MarkdownHtmlExtension } from "./extensions/markdown-html";
+import { NoteImage } from "./extensions/picture-view";
 import { RawJoinGuardExtension } from "./extensions/raw-join-guard";
 import { RawMarkdownMark } from "./extensions/raw-markdown";
 import { runColumnCommandWithReindex } from "./extensions/table-align-commands";
@@ -514,7 +514,7 @@ export function buildSchemaExtensions(): AnyExtension[] {
     // (round-tripped through mdast-ydoc) and pasted or embedded base64 data-URI images.
     // allowBase64 is required so those
     // data-URI sources parse and render rather than being stripped.
-    Image.configure({ allowBase64: true }),
+    NoteImage,
     Placeholder.configure({
       placeholder: ({ editor, pos }) =>
         pos === 0 && isBlankDoc(editor.state.doc) ? "Start typing…" : "",

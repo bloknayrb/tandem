@@ -46,8 +46,8 @@ import { posix as posixPath, resolve, win32 as win32Path } from "node:path";
 import { isAppTranslocatedPath } from "../../shared/integrations/app-translocation.js";
 import { isValidNodeBinary } from "../../shared/integrations/node-binary-name.js";
 import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
+import { pathFlavour } from "../file-io/path-below.js";
 import {
-  pathFlavour,
   screenedRealPath,
   type WalkDeps,
   WIN_EXTENDED_DRIVE_RE,

@@ -1,8 +1,17 @@
 import type { Mark, Node as PmNode } from "@tiptap/pm/model";
-import { type EditorState, Plugin, type PluginKey, TextSelection } from "@tiptap/pm/state";
+import {
+  type EditorState,
+  Plugin,
+  type PluginKey,
+  Selection,
+  TextSelection,
+} from "@tiptap/pm/state";
+import { isInTable } from "@tiptap/pm/tables";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { redrawPlugin } from "../read-selection-now";
 import { takeTypingPlace } from "../reading-place";
+import { slashCommandPluginKey } from "../slash-menu/extension";
+import { startOf } from "../swap-caret";
 import { annotationPluginKey } from "./annotation";
 import { authorshipPluginKey } from "./authorship";
 import { findReplaceKey } from "./find-replace";
@@ -32,7 +41,14 @@ export interface SourceItem {
   source: string;
   /** Set for a block of its own: the block node's position. */
   block?: number;
+  /** It is a node without text, and its node view draws what the decoration's spec says ({@link DrawnNode}). */
+  isNode?: boolean;
   marks: readonly Mark[];
+}
+
+export interface DrawnNode {
+  /** Null while there is nothing to show yet. */
+  drawn: Picture | null;
 }
 
 export interface Picture {
@@ -65,10 +81,13 @@ export interface SourceDrawer<T extends SourceItem> {
   deferred?: boolean;
   /** The box a drawing stands in, with its class and test id. */
   box(item: T): HTMLElement;
-  /** The box under a block being edited, likewise. */
-  previewBox(): HTMLElement;
-  /** What an empty block is marked with. */
-  emptyClass: string;
+  /** Set when some are blocks of their own. */
+  blocks?: {
+    /** The box under one being edited, likewise. */
+    previewBox(): HTMLElement;
+    /** What an empty one is marked with. */
+    emptyClass: string;
+  };
   /** Class of a piece inside a line that shows its source. */
   inlineClass?: string;
   /** Whether a screen reader is spared the source under a drawing. */
@@ -191,13 +210,13 @@ function drawnWidget<T extends SourceItem>(
  * After the block, not in it: a box behind the last line hides a line just opened
  * with Enter, and the End key lands behind the box.
  */
-function previewWidget<T extends SourceItem>(
-  drawer: SourceDrawer<T>,
-  item: T,
+function previewWidget(
+  previewBox: () => HTMLElement,
+  item: SourceItem,
   drawing: Drawing,
 ): Decoration {
   const make = (): HTMLElement => {
-    const root = drawer.previewBox();
+    const root = previewBox();
     root.contentEditable = "false";
     root.classList.add("drawn-preview");
     if (drawing.picture) {
@@ -229,10 +248,11 @@ function showSource<T extends SourceItem>(
   drawing: Drawing | null,
   out: Decoration[],
 ): void {
-  if (item.block !== undefined) {
+  const { blocks } = drawer;
+  if (blocks && item.block !== undefined) {
     const cls = shown ? "drawn-editing" : "drawn-error";
     out.push(Decoration.node(item.block, item.to + 1, { class: cls }));
-    if (drawing) out.push(previewWidget(drawer, item, drawing));
+    if (drawing) out.push(previewWidget(() => blocks.previewBox(), item, drawing));
     return;
   }
   const cls = drawer.inlineClass ?? "";
@@ -262,6 +282,19 @@ function coverSource<T extends SourceItem>(
   );
 }
 
+function drawingOf<T extends SourceItem>(
+  drawer: SourceDrawer<T>,
+  last: LastPictures,
+  item: T,
+  index: number,
+  shown: boolean,
+): Drawing | null {
+  // A piece in a line is not drawn while its source shows; a block is, under it.
+  const needed = !shown || item.block !== undefined;
+  const fresh = needed ? drawer.draw(item) : null;
+  return drawer.keepLast ? last.over(fresh, index, shown) : fresh;
+}
+
 function build<T extends SourceItem>(
   drawer: SourceDrawer<T>,
   last: LastPictures,
@@ -274,26 +307,40 @@ function build<T extends SourceItem>(
   drawer.start?.();
   last.start(items);
   items.forEach((item, index) => {
-    const shown = isShown(item);
-    if (item.source.trim() !== "") {
-      // A piece in a line is not drawn while its source shows; a block is, under it.
-      const needed = !shown || item.block !== undefined;
-      const fresh = needed ? drawer.draw(item) : null;
-      const drawing = drawer.keepLast ? last.over(fresh, index, shown) : fresh;
-      if (shown || drawing?.error !== undefined) showSource(drawer, item, shown, drawing, out);
-      else if (drawing?.picture) coverSource(drawer, item, drawing.picture, covers, out);
-    } else if (item.block !== undefined && !shown) {
-      out.push(Decoration.node(item.block, item.to + 1, { class: drawer.emptyClass }));
+    if (item.isNode) {
+      const spec: DrawnNode = { drawn: drawer.draw(item)?.picture ?? null };
+      out.push(Decoration.node(item.from, item.to, {}, spec));
+      return;
     }
+    const shown = isShown(item);
+    if (item.source.trim() === "") {
+      if (drawer.blocks && item.block !== undefined && !shown) {
+        const { emptyClass } = drawer.blocks;
+        out.push(Decoration.node(item.block, item.to + 1, { class: emptyClass }));
+      }
+      return;
+    }
+    const drawing = drawingOf(drawer, last, item, index, shown);
+    if (shown || drawing?.error !== undefined) showSource(drawer, item, shown, drawing, out);
+    else if (drawing?.picture) coverSource(drawer, item, drawing.picture, covers, out);
   });
   drawer.finish?.();
   return out.length > 0 ? DecorationSet.create(doc, out) : DecorationSet.empty;
 }
 
 /** What a build reads, compared to tell whether the last one still stands. */
-function inputsOf<T extends SourceItem>(state: EditorState, items: readonly T[], pass: number) {
+function inputsOf<T extends SourceItem>(
+  state: EditorState,
+  items: readonly T[],
+  pass: number,
+  isFresh: boolean,
+) {
   const reveal = pmdViewKey.getState(state)?.reveal ?? state.selection;
-  const inside = items.find((it) => reveal.from >= it.from && reveal.to <= it.to);
+  const isIn = (it: T) => !it.isNode && reveal.from >= it.from && reveal.to <= it.to;
+  // The caret a new editor starts with was put there by no one.
+  const start = isFresh && startOf(state.doc).from;
+  const isStart = reveal.from === start && reveal.to === start;
+  const inside = isStart ? undefined : items.find(isIn);
   const ann = annotationPluginKey.getState(state);
   const auth = authorshipPluginKey.getState(state)?.decorations;
   const fr = findReplaceKey.getState(state);
@@ -321,24 +368,74 @@ function takeTop(view: EditorView, pos: number, scroller: Element | null): (() =
   };
 }
 
+const isPlainArrow = (e: KeyboardEvent): boolean =>
+  (e.key === "ArrowDown" || e.key === "ArrowUp") &&
+  !(e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.isComposing);
+
+/** The drawn block that Down or Up goes into from the caret's line, if that is what comes next. */
+function nextDrawn(
+  view: EditorView,
+  items: readonly SourceItem[],
+  down: boolean,
+): SourceItem | null {
+  const { selection } = view.state;
+  if (!(selection instanceof TextSelection) || !selection.empty) return null;
+  const { $head } = selection;
+  // In a table the line below is not what comes next in the document.
+  if (isInTable(view.state)) return null;
+  const beside = $head.doc.resolve(down ? $head.after() : $head.before());
+  const next = Selection.findFrom(beside, down ? 1 : -1);
+  const item = items.find((it) => it.block !== undefined && it.from === next?.$head.start());
+  if (!item || !view.endOfTextblock(down ? "down" : "up")) return null;
+  const dom = view.nodeDOM(item.block as number);
+  // Open already when it can't be drawn: then the browser knows its lines.
+  const covered = dom instanceof Element && dom.matches(".drawn-block");
+  return covered && dom.getClientRects().length > 0 ? item : null;
+}
+
+/**
+ * Down goes to the first line of a drawn block's source, and Up to its last, at the
+ * place the caret had in its own line. Left to the browser it lands on any line, as
+ * they all stand in one place under the drawing.
+ */
+function goInto(view: EditorView, item: SourceItem, down: boolean): void {
+  const { left } = view.coordsAtPos(view.state.selection.head);
+  const text = view.state.doc.textBetween(item.from, item.to);
+  const from = item.from + (down ? 0 : text.lastIndexOf("\n") + 1);
+  const go = (pos: number) =>
+    view.dispatch(
+      // selection-ok: a collapsed caret, on the user's key
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, pos)).scrollIntoView(),
+    );
+  go(from);
+  // Its lines have places now that it is open.
+  const line = view.coordsAtPos(from);
+  const at = view.posAtCoords({ left, top: (line.top + line.bottom) / 2 })?.pos;
+  if (at !== undefined && at > from && at <= item.to) go(at);
+}
+
 export function drawnSource<T extends SourceItem>(key: PluginKey, drawer: SourceDrawer<T>): Plugin {
   const pictures = new LastPictures();
   let pass = 0;
   let last: { inputs: ReturnType<typeof inputsOf<T>>; set: DecorationSet } | null = null;
   let live: EditorView | null = null;
   let putBack: (() => void) | null = null;
+  /** The user has not touched it yet: what is drawn above the caret then belongs on screen. */
+  let isFresh = true;
   const buildAgain = laterBuild(key, () => pass++);
 
-  /** What is read stays where it is on screen while a block opens, closes or is drawn. */
+  /** What is read stays where it is on screen while a piece opens, closes or is drawn. */
   const holdPlace = (now: ReturnType<typeof inputsOf<T>>) => {
     const old = last?.inputs;
     if (!live || putBack || old?.doc !== now.doc) return;
     const turned = old.inside !== now.inside;
-    const block = (old.inside?.block ?? now.inside?.block) !== undefined;
-    if (old.pass === now.pass && !(turned && block)) return;
+    if (old.pass === now.pass && !turned) return;
     const scroller = live.dom.closest('[data-testid="editor-scroll-container"]');
-    const opened = turned ? now.inside?.block : undefined;
-    putBack = opened === undefined ? takeTypingPlace(scroller) : takeTop(live, opened, scroller);
+    if (isFresh && !scroller?.scrollTop) return;
+    const opened = turned ? now.inside : null;
+    putBack = opened
+      ? takeTop(live, opened.block ?? now.doc.resolve(opened.from).before(), scroller)
+      : takeTypingPlace(scroller);
   };
 
   const spec: DrawsSource & ConstructorParameters<typeof Plugin>[0] = {
@@ -346,6 +443,9 @@ export function drawnSource<T extends SourceItem>(key: PluginKey, drawer: Source
     drawsSource: (state) => drawer.active() && drawer.items(state.doc).length > 0,
     view: (view) => {
       live = view;
+      for (const touch of ["keydown", "pointerdown"]) {
+        view.dom.addEventListener(touch, () => (isFresh = false), { once: true });
+      }
       let waiting = false;
       let frame = 0;
       // What arrives together is shown together, and nothing under a held mouse
@@ -377,9 +477,18 @@ export function drawnSource<T extends SourceItem>(key: PluginKey, drawer: Source
       };
     },
     props: {
+      handleKeyDown(view, e) {
+        const down = e.key === "ArrowDown";
+        if (!drawer.blocks || !drawer.active() || !isPlainArrow(e)) return false;
+        // The keys are the slash menu's while it is open, and this may be asked first.
+        if (slashCommandPluginKey.getState(view.state)?.active) return false;
+        const item = nextDrawn(view, drawer.items(view.state.doc), down);
+        if (item) goInto(view, item, down);
+        return item !== null;
+      },
       decorations(state) {
         if (!drawer.active() || !drawer.ready()) return null;
-        const inputs = inputsOf(state, drawer.items(state.doc), pass);
+        const inputs = inputsOf(state, drawer.items(state.doc), pass, isFresh);
         const old = last?.inputs;
         if (last && old && Object.entries(inputs).every(([k, v]) => old[k as "doc"] === v)) {
           return last.set;

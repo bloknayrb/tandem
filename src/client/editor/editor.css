@@ -277,7 +277,17 @@
   margin: 1em 0;
   border-radius: var(--tandem-r-2);
 }
-.tandem-editor img.ProseMirror-selectednode {
+/* A picture of its own: the space around it, and the mark that it is selected, are the
+   box's, which is as wide as what it holds. */
+.tandem-editor .picture-block {
+  width: fit-content;
+  max-width: 100%;
+  margin: 1em 0;
+}
+.tandem-editor .picture-block > * {
+  margin: 0;
+}
+.tandem-editor .picture-block.ProseMirror-selectednode {
   outline: 2px solid var(--tandem-accent-border);
   outline-offset: 2px;
 }
@@ -1318,7 +1328,7 @@ body.tandem-reduce-motion
   white-space: normal;
 }
 /* A comment's mark covers the drawing, gaps between glyphs included: it is what a click finds. */
-.tandem-editor .math-drawn [data-annotation-id] {
+.tandem-editor :is(.math-drawn, .picture-drawn) [data-annotation-id] {
   display: inline-block;
   max-width: 100%;
 }
@@ -1347,7 +1357,7 @@ body.tandem-reduce-motion
   line-height: 1.6;
   white-space: normal;
 }
-.tandem-editor .math-source {
+.tandem-editor :is(.math-source, .picture-source) {
   font-family: var(--tandem-font-mono);
   font-size: 0.92em;
 }
@@ -1392,6 +1402,60 @@ body.tandem-reduce-motion
 .tandem-editor:where(:not(.pmd-pe-on)) :is(.math-empty, .mermaid-empty)::before {
   color: var(--tandem-fg-subtle);
 }
+/* A picture from the user's folder. The box has its size before the bytes are there. */
+.tandem-editor .note-picture {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: text-bottom;
+  background: var(--tandem-surface-sunk);
+  border-radius: var(--tandem-r-2);
+}
+.tandem-editor .note-picture:has(> img[src]) {
+  background: none;
+}
+.tandem-editor .note-picture > img {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+/* Empty, a browser would write its words into the box or draw a broken picture. Not
+   hidden: a screen reader still says them. */
+.tandem-editor .note-picture > img:not([src]) {
+  opacity: 0;
+}
+.tandem-editor .note-picture:has(> img[data-full]:not([src])) {
+  position: relative;
+}
+.tandem-editor .note-picture:has(> img[data-full]:not([src]))::after {
+  content: "Not loaded: too many large pictures on screen";
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  padding: 0 var(--tandem-space-2);
+  color: var(--tandem-fg-muted);
+  font-family: var(--tandem-editor-font-family);
+  font-size: 0.85em;
+}
+.tandem-editor .picture-drawn {
+  cursor: pointer;
+}
+.tandem-editor .picture-note {
+  padding: 0 var(--tandem-space-2);
+  border: 1px dashed var(--tandem-border-strong);
+  border-radius: var(--tandem-radius-sm);
+  color: var(--tandem-fg-muted);
+  font-family: var(--tandem-editor-font-family);
+  font-size: 0.85em;
+}
+/* A picture is no raw Markdown while it is drawn, nor while its source is edited. */
+.hide-raw-md .tandem-editor .tandem-raw-md:has(.picture-source) {
+  display: inline;
+}
+.hide-raw-md .tandem-editor [data-markdown-raw]:has(.picture-drawn, .picture-source) {
+  display: block;
+}
 .tandem-editor .diagram-drawn {
   display: block;
   overflow-x: auto;
@@ -1405,7 +1469,8 @@ body.tandem-reduce-motion
    could no longer be read: past that the box scrolls. */
 .tandem-editor .diagram-picture {
   display: block;
-  box-sizing: content-box;
+  /* The Console theme's frame is part of its width, or the box scrolls for it. */
+  box-sizing: border-box;
   width: var(--diagram-width);
   max-width: max(100%, calc(var(--diagram-width) * 0.5));
   height: auto;
@@ -1413,7 +1478,6 @@ body.tandem-reduce-motion
 }
 /* Its source picked a theme, so it brings that theme's paper. */
 .tandem-editor .diagram-paper {
-  box-sizing: border-box;
   padding: var(--tandem-space-2);
   border-radius: var(--tandem-radius-sm);
 }

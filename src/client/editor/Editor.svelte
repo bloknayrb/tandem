@@ -41,6 +41,7 @@ import { HeadingCollapseExtension, moveCollapsed } from "./extensions/heading-co
 import { MathInputExtension } from "./extensions/math-input";
 import { MathViewExtension } from "./extensions/math-view";
 import { MermaidViewExtension } from "./extensions/mermaid-view";
+import { PictureViewExtension } from "./extensions/picture-view";
 import { PlaintextBreaksExtension } from "./extensions/plaintext-breaks";
 import { PmdMarksExtension } from "./extensions/pmd-marks";
 import { PmdPairsExtension } from "./extensions/pmd-pairs";
@@ -58,10 +59,11 @@ import { SoftWrapExtension } from "./extensions/soft-wrap";
 import { UpdateFreezeExtension } from "./extensions/update-freeze";
 import { WikilinkViewExtension, wikilinkClicked } from "./extensions/wikilink-view";
 import { handFocusToEditor, takeHandedFocus } from "./focus-handover";
+import { recheckPictures } from "./pictures/note-pictures";
 import PropertiesPanel from "./properties/PropertiesPanel.svelte";
 import { readSelectionNow, redrawPlugin } from "./read-selection-now";
 import { SlashCommandExtension } from "./slash-menu";
-import { restoreHeldCaret, setLiveEditor, startsAtTop } from "./swap-caret";
+import { focusStart, restoreHeldCaret, setLiveEditor, startsAtTop } from "./swap-caret";
 import { undoHistoryOf } from "./text-undo-manager";
 import { applyLink, getInitialLinkHref } from "./toolbar/handlers";
 import { canClearRange, highlightRange } from "./toolbar/highlight-range";
@@ -195,6 +197,7 @@ $effect(() => {
 
   if (!editorRoot) return;
 
+  const atTop = untrack(() => !readOnly) && startsAtTop(provider.configuration.name);
   const next = new TiptapEditor({
     element: editorRoot,
     injectCSS: false, // blocked in the desktop app; see tiptap-base.css
@@ -288,6 +291,11 @@ $effect(() => {
       MathInputExtension.configure({ getFormat: liveFormat }),
       // Its Mermaid diagrams, likewise.
       MermaidViewExtension.configure({ getFormat: liveFormat }),
+      // The pictures it names, from the user's own folder.
+      PictureViewExtension.configure({
+        getFormat: liveFormat,
+        documentId: provider.configuration.name,
+      }),
       // Draws its [[links]], and follows any link at the caret with Alt+Enter.
       WikilinkViewExtension.configure({
         getFormat: liveFormat,
@@ -303,7 +311,9 @@ $effect(() => {
       liveFormat,
     ),
     editable: untrack(() => !readOnly),
-    autofocus: untrack(() => !readOnly) && startsAtTop(provider.configuration.name),
+    onCreate: ({ editor: created }) => {
+      if (atTop) focusStart(created);
+    },
   });
   restoreHeldCaret(provider.configuration.name, next.view);
   const offScreen = setLiveEditor(provider.configuration.name, next.view);
@@ -402,6 +412,7 @@ $effect(() => {
   if (!same) return handFocusToEditor(null); // It was for the editor before.
   untrack(() => {
     moveCollapsed(ed.view, path);
+    recheckPictures(provider.configuration.name); // Found from the document's folder.
     if (ro || !takeHandedFocus(provider.configuration.name)) return;
     // Not from another control the user went to meanwhile.
     if (document.activeElement === document.body) ed.view.focus();

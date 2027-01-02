@@ -77,6 +77,12 @@ describe("headingSlugs", () => {
     expect([...slugs]).toEqual(["notes", "notes-1", "notes-2"]);
   });
 
+  it("reads on after a fence that holds a shorter one", () => {
+    const doc = "````\n```mermaid\n# Not one\n```\n````\n\n# After\n\n![a](b.png) and [c](d.md)\n";
+    expect([...headingSlugs(doc)]).toEqual(["after"]);
+    expect(JSON.stringify(extractLinks(doc))).toMatch(/(?=.*b\.png).*d\.md/);
+  });
+
   it("ignores headings inside fences and front matter, reads setext and explicit ids", () => {
     const md = [
       "---",

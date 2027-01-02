@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { imageSize } from "../../../src/server/file-io/pmd/assets.js";
 import { cleanPicture } from "../../../src/server/file-io/pmd/picture-bytes.js";
+import { imageSize } from "../../../src/shared/pmd/image-size.js";
 
 /**
  * A picture that goes into a file the user will share holds the picture and

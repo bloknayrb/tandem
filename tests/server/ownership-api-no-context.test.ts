@@ -117,6 +117,10 @@ const EXCLUDED: Record<string, string> = {
     "Tandem's own window and an open .pmd only; driven in pmd-comments-save.test.ts",
   "post API_DOCUMENT_FIND_NOTE":
     "Tandem's own window only, and it changes nothing; driven in find-note-route.test.ts",
+  "post API_DOCUMENT_PICTURES":
+    "Tandem's own window only, and it changes nothing; driven in note-pictures-route.test.ts",
+  "post API_DOCUMENT_PICTURE":
+    "Tandem's own window only, and it changes nothing; driven in note-pictures-route.test.ts",
   "post API_PMD_COPY":
     "Tandem's own window and an open Markdown document only; driven in pmd-copy-route.test.ts",
   "post API_PMD_COPY_SAVE":

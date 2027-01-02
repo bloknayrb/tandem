@@ -515,6 +515,9 @@ pending-update-banner
 pending-update-banner-check
 pending-update-banner-dismiss
 pending-update-banner-live
+picture-block
+picture-drawn
+picture-note
 pmd-comments-banner
 pmd-comments-in-btn
 pmd-comments-later-btn

@@ -6,19 +6,21 @@
  * hidden thumbnail never go along with a document the user shares.
  */
 import type { PictureReason } from "../../../shared/pmd/copy.js";
-import { exifOrientation, imageSize, jpegMarker, sizeOk } from "./assets.js";
+import {
+  exifOrientation,
+  imageSize,
+  imageTypeOf,
+  jpegMarker,
+  sizeOk,
+} from "../../../shared/pmd/image-size.js";
 
 export type CleanPicture =
   | { type: "image/png" | "image/jpeg"; bytes: Buffer; pixels: number }
   | { reason: PictureReason };
 
 export function cleanPicture(b: Buffer): CleanPicture {
-  const type = startsWith(b, PNG_START)
-    ? "image/png"
-    : startsWith(b, JPEG_START)
-      ? "image/jpeg"
-      : null;
-  if (!type) return { reason: "format" };
+  const type = imageTypeOf(b);
+  if (type !== "image/png" && type !== "image/jpeg") return { reason: "format" };
   const size = imageSize(type, b);
   if (!size) return { reason: "unreadable" };
   if (!sizeOk(size)) return { reason: "too-large" };
@@ -27,11 +29,6 @@ export function cleanPicture(b: Buffer): CleanPicture {
   if (parts === "turned") return { reason: "turned" };
   return { type, bytes: Buffer.concat(parts), pixels: size.w * size.h };
 }
-
-const PNG_START = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-const JPEG_START = [0xff, 0xd8, 0xff];
-
-const startsWith = (b: Buffer, start: readonly number[]) => start.every((v, i) => b[i] === v);
 
 /** What a clean picture is made of, or why it has nothing to be made of. */
 type Parts = Uint8Array[] | "turned" | null;

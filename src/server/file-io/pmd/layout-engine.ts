@@ -23,8 +23,9 @@
  */
 
 import { createHash } from "node:crypto";
+import { imageSize } from "../../../shared/pmd/image-size.js";
 import type { PmdImageType } from "../../../shared/pmd/view-data.js";
-import { imageSize, readImageAssets, strictBase64 } from "./assets.js";
+import { readImageAssets, strictBase64 } from "./assets.js";
 import {
   layoutSpan,
   type PmdContainer,

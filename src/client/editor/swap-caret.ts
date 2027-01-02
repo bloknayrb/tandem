@@ -1,5 +1,6 @@
+import type { Editor } from "@tiptap/core";
 import type { Node as PmNode } from "@tiptap/pm/model";
-import { type Selection, TextSelection } from "@tiptap/pm/state";
+import { Selection, TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 
 /**
@@ -50,6 +51,21 @@ export function withCaretHeld(swap: () => void): void {
 /** Whether a new editor for `documentId` should take the focus and start at the top. */
 export function startsAtTop(documentId: string): boolean {
   return held === null || (held.focused && held.documentId !== documentId);
+}
+
+/** Where the caret is in a new editor: at the first text there is. */
+export const startOf = (doc: PmNode): Selection =>
+  Selection.findFrom(doc.resolve(0), 1, true) ?? Selection.atStart(doc);
+
+/**
+ * The caret and the focus to where a new editor starts. Not Tiptap's `autofocus`,
+ * which selects the picture a document starts with, as a click on it does, and
+ * scrolls down to its end.
+ */
+export function focusStart(editor: Editor): void {
+  const { doc, tr } = editor.state;
+  editor.view.dispatch(tr.setSelection(startOf(doc))); // selection-ok: where a new editor starts
+  editor.commands.focus(null, { scrollIntoView: false });
 }
 
 /** Put the caret, and the focus if the old editor had it, into its replacement. */
