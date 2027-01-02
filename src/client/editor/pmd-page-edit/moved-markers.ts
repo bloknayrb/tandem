@@ -14,6 +14,7 @@
  * of a point on the page); a box of another shape is skipped. A task item's
  * checkbox is drawn as rects; the server gives their union as its box.
  */
+import type { Node as PmNode } from "@tiptap/pm/model";
 import type { Transaction } from "@tiptap/pm/state";
 import { AttrStep } from "@tiptap/pm/transform";
 import type { EditorView } from "@tiptap/pm/view";
@@ -128,7 +129,20 @@ function attrSpan(tr: Transaction): [number, number] | null {
   const same =
     tr.before.textBetween(start, end.a, "\n", "\ufffc") ===
     tr.doc.textBetween(start, end.b, "\n", "\ufffc");
-  return same ? [start, end.b] : null;
+  // A paragraph made a heading, or a heading's level changed, keeps size and
+  // text but changes height: a retype, not attributes (merge review of PR 3027).
+  return same && kinds(tr.before, start, end.a) === kinds(tr.doc, start, end.b)
+    ? [start, end.b]
+    : null;
+}
+
+/** The kinds of the nodes from `from` to `to`, with a heading's level. */
+function kinds(doc: PmNode, from: number, to: number): string {
+  const out: string[] = [];
+  doc.nodesBetween(from, to, (n) => {
+    out.push(n.type.name === "heading" ? `heading${n.attrs.level}` : n.type.name);
+  });
+  return out.join(",");
 }
 
 /**

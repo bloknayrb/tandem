@@ -187,6 +187,21 @@ describe("the markers a new item moves", () => {
     expect(movedMarkers(remote, a)).toHaveLength(1);
   });
 
+  it("cover the items below a paragraph made a heading, which changes height (merge review of PR 3027)", () => {
+    const d = parse("<ul><li><p>one</p></li><li><p>two</p></li><li><p>three</p></li></ul>");
+    let para = -1;
+    d.descendants((n, p) => {
+      if (para < 0 && n.type.name === "paragraph") para = p;
+    });
+    const tr = EditorState.create({ doc: d }).tr.setBlockType(
+      para + 1,
+      para + 1,
+      schema.nodes.heading,
+      { level: 2 },
+    );
+    expect(movedMarkers(tr, layout(d)).length).toBeGreaterThan(1);
+  });
+
   it("are none on a later page than a flowing leaf's edit (PR 3027 review 14, finding 2)", () => {
     const d = parse(
       "<ul><li><p>one</p></li><li><p>two</p></li></ul><ol><li><p>other</p></li></ol>",

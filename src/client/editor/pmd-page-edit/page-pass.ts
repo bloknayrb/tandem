@@ -463,6 +463,20 @@ function placeFlows(
  * is the same kind of element on the same page (so a block typed between
  * them takes its place); null otherwise.
  */
+/**
+ * Two leaves of one kind in one container: two items of one list, or two
+ * leaves of one quote or of the page; never across two lists, whose gap
+ * holds the space between them (merge review of PR 3027).
+ */
+function alike(a: Element, b: Element): boolean {
+  if (a.tagName !== b.tagName || a.parentElement?.tagName !== b.parentElement?.tagName)
+    return false;
+  const inItem = a.parentElement?.tagName === "LI";
+  const ca = inItem ? a.parentElement?.parentElement : a.parentElement;
+  const cb = inItem ? b.parentElement?.parentElement : b.parentElement;
+  return !!ca && ca === cb;
+}
+
 function nextGap(
   doc: PmNode,
   blocks: readonly PassBlock[],
@@ -473,8 +487,7 @@ function nextGap(
   const first = blocks[bi + 1]?.model.lines[0];
   const [a, b] = [elOf(bi), elOf(bi + 1)];
   if (!last || !first || first.page !== last.page || !(a instanceof Element)) return null;
-  if (!(b instanceof Element) || a.tagName !== b.tagName) return null;
-  if (a.parentElement?.tagName !== b.parentElement?.tagName) return null;
+  if (!(b instanceof Element) || !alike(a, b)) return null;
   // Next in the document too: no leaf (a collapsed table, a picture) between
   // them, whose height the gap would hold (PR 3027 review 20, finding 3).
   if (leafBetween(doc, blocks[bi].pos + doc.nodeAt(blocks[bi].pos)!.nodeSize, blocks[bi + 1].pos))
