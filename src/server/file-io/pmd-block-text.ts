@@ -1,7 +1,7 @@
 /**
- * The editor's top-level blocks as the run matcher needs them (ADR-063 rule
- * 3): each block's kind and emptiness, and for paragraphs and headings their
- * text and digest (`shared/pmd/block-digest.ts`). Read from the server's
+ * The editor's blocks as the run matcher needs them (ADR-063 rule 3), top
+ * level and inside lists and quotes: each block's kind and emptiness, and for
+ * paragraphs and headings their text and digest (`shared/pmd/block-digest.ts`). Read from the server's
  * Y.Doc in the same synchronous step as the live merge's `yDocToMdast`, so
  * the runs are matched against the text that was laid out.
  *
@@ -14,7 +14,8 @@ import {
   type NeutralBlock,
   type NeutralPart,
 } from "../../shared/pmd/block-digest.js";
-import type { EditorBlocks } from "./pmd/block-runs.js";
+import { CONTAINERS, MAX_LEAF_DEPTH } from "../../shared/pmd/leaf-walk.js";
+import type { EditorBlocks, EditorNode } from "./pmd/block-runs.js";
 
 /**
  * `el`'s neutral form, or null when its inline content is not text and leaves
@@ -38,19 +39,39 @@ export function neutralOf(el: Y.XmlElement): NeutralBlock | null {
   return { type: el.nodeName, attrs: el.getAttributes(), parts };
 }
 
-/** The document's top-level blocks, read now. */
+/** The document's top-level blocks, read now, with lists, items and quotes walked into. */
 export function editorBlocks(doc: Y.Doc): EditorBlocks {
-  const top: EditorBlocks["top"] = [];
-  const texts: EditorBlocks["texts"] = [];
-  for (const child of doc.getXmlFragment("default").toArray()) {
-    if (!(child instanceof Y.XmlElement)) {
-      top.push({ type: "?", empty: false });
-      texts.push(null);
-      continue;
-    }
-    const neutral = neutralOf(child);
-    top.push({ type: child.nodeName, empty: neutral !== null && isEmptyBlock(neutral) });
-    texts.push(neutral ? blockText(neutral) : null);
+  const nodes = doc
+    .getXmlFragment("default")
+    .toArray()
+    .map((child, i) => editorNode(child, [i]));
+  return {
+    top: nodes.map(({ type, empty }) => ({ type, empty })),
+    texts: nodes.map((n) => n.text),
+    nodes,
+  };
+}
+
+/**
+ * One block as the run matcher reads it: a container's element children (the
+ * walk stops at `MAX_LEAF_DEPTH`, as `leaf-walk.ts` does), a leaf's text.
+ */
+function editorNode(child: Y.XmlElement | Y.XmlText | Y.XmlHook, path: number[]): EditorNode {
+  if (!(child instanceof Y.XmlElement)) return { type: "?", empty: false, text: null };
+  if (CONTAINERS.has(child.nodeName)) {
+    const kids =
+      path.length >= MAX_LEAF_DEPTH
+        ? []
+        : child
+            .toArray()
+            .filter((c): c is Y.XmlElement => c instanceof Y.XmlElement)
+            .map((c, j) => editorNode(c, [...path, j]));
+    return { type: child.nodeName, empty: false, text: null, kids };
   }
-  return { top, texts };
+  const neutral = neutralOf(child);
+  return {
+    type: child.nodeName,
+    empty: neutral !== null && isEmptyBlock(neutral),
+    text: neutral ? blockText(neutral) : null,
+  };
 }

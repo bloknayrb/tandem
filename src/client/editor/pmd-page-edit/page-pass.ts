@@ -18,6 +18,7 @@
  *  3. the gaps by the shared read-back loop (`page-readback.ts`).
  * A throw is the caller's to catch: it leaves the document in the Text view.
  */
+import type { Node as PmNode } from "@tiptap/pm/model";
 import type { EditorView } from "@tiptap/pm/view";
 import { correctGap, gapStyle, snap64 } from "../../../shared/pmd/page-gaps.js";
 import type { ModelBlock } from "../../../shared/pmd/page-model.js";
@@ -30,8 +31,10 @@ import {
   columnOf,
   type FlowColumn,
   flowLengths,
+  nestedBlock,
 } from "./flow-lengths.js";
-import { type BlockLengths, pageSheetText } from "./page-sheet.js";
+import { leafBetween } from "./leaves.js";
+import { type BlockLengths, mainRun, pageSheetText } from "./page-sheet.js";
 import { probeScale, probeWholePixel, WholePixelAdvances } from "./probes.js";
 import {
   type Disturber,
@@ -425,19 +428,72 @@ function placeFlows(
   const rights = blocks.map((b, bi) =>
     fresh[bi] ? b.model.lines.map((l, li) => right(bi, li, l.words.length - 1)) : null,
   );
+  const els = blocks.map((b, bi) => (rights[bi] ? (b.desc?.el ?? view.nodeDOM(b.pos)) : null));
   blocks.forEach((b, bi) => {
     const own = rights[bi];
-    if (own) lengths[bi].column = columnOf(b.model, own);
+    if (own) lengths[bi].column = columnOf(b.model, own, nestedBlock(els[bi]));
   });
   const columns = lengths.flatMap((l) => (l.column ? [l.column] : []));
   blocks.forEach((b, bi) => {
     const own = rights[bi];
     if (!own) return;
-    const centred = centredBlock(b.desc?.el ?? view.nodeDOM(b.pos));
-    const flow = flowLengths(b.model, own, bodyLeft, pageWidth, centred, columns);
+    const el = els[bi];
+    const flow = flowLengths(
+      b.model,
+      own,
+      bodyLeft,
+      pageWidth,
+      centredBlock(el),
+      columns,
+      nestedBlock(el),
+      nextGap(
+        view.state.doc,
+        blocks,
+        (i) => (blocks[i] ? (els[i] ?? blocks[i].desc?.el ?? view.nodeDOM(blocks[i].pos)) : null),
+        bi,
+      ),
+    );
     if (flow) lengths[bi].flow = flow;
   });
   return rights.some(Boolean);
+}
+
+/**
+ * From block `bi`'s last baseline to the next block's first, when that block
+ * is the same kind of element on the same page (so a block typed between
+ * them takes its place); null otherwise.
+ */
+/**
+ * Two leaves of one kind in one container: two items of one list, or two
+ * leaves of one quote or of the page; never across two lists, whose gap
+ * holds the space between them (merge review of PR 3027).
+ */
+function alike(a: Element, b: Element): boolean {
+  if (a.tagName !== b.tagName || a.parentElement?.tagName !== b.parentElement?.tagName)
+    return false;
+  const inItem = a.parentElement?.tagName === "LI";
+  const ca = inItem ? a.parentElement?.parentElement : a.parentElement;
+  const cb = inItem ? b.parentElement?.parentElement : b.parentElement;
+  return !!ca && ca === cb;
+}
+
+function nextGap(
+  doc: PmNode,
+  blocks: readonly PassBlock[],
+  elOf: (i: number) => Node | null | undefined,
+  bi: number,
+): number | null {
+  const last = blocks[bi].model.lines.at(-1);
+  const first = blocks[bi + 1]?.model.lines[0];
+  const [a, b] = [elOf(bi), elOf(bi + 1)];
+  if (!last || !first || first.page !== last.page || !(a instanceof Element)) return null;
+  if (!(b instanceof Element) || !alike(a, b)) return null;
+  // Next in the document too: no leaf (a collapsed table, a picture) between
+  // them, whose height the gap would hold (PR 3027 review 20, finding 3).
+  if (leafBetween(doc, blocks[bi].pos + doc.nodeAt(blocks[bi].pos)!.nodeSize, blocks[bi + 1].pos))
+    return null;
+  const gap = first.baseline - last.baseline;
+  return gap > 0 ? gap : null;
 }
 
 /** Each block's lengths to start from: its kept ones, or fresh ones for its DOM as it stands. */
@@ -546,6 +602,7 @@ function initialLengths(b: PassBlock): Lengths {
     prefix: b.prefix,
     runs: b.model.runs,
     families: b.families,
+    main: mainRun(b.model),
     gaps,
     margins,
     breaks,

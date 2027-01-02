@@ -1,6 +1,7 @@
 import { TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { PE_BREAK, PE_MARK } from "./decoration-specs.js";
+import { leafElementAt, nextLeafElement } from "./leaves.js";
 import { pmdPageEditKey } from "./state.js";
 import { foreign } from "./work.js";
 
@@ -54,14 +55,14 @@ export function clickOnLine(view: EditorView, event: MouseEvent): boolean {
 }
 
 /**
- * The paired block a click lands in: the top-level child holding its target,
- * or the one after it when the click is inside that one's box (WebKit can
+ * The paired block a click lands in: the leaf holding its target (`leafElement`),
+ * or the leaf after it (`nextLeafElement`) when the click is inside that one's box (WebKit can
  * target the block above when a line's glyphs reach over its spacer).
  */
 function clickedBlock(view: EditorView, event: MouseEvent): Element | null {
-  let block = event.target instanceof Element ? event.target : null;
-  while (block && block.parentElement !== view.dom) block = block.parentElement;
-  for (const el of [block, block?.nextElementSibling]) {
+  const target = event.target instanceof Element ? event.target : null;
+  const block = leafElementAt(target, view.dom, event.clientY);
+  for (const el of [block, block && nextLeafElement(block, view.dom)]) {
     if (!el?.querySelector(`:scope > .${PE_BREAK}`)) continue;
     const r = el.getBoundingClientRect();
     if (event.clientY >= r.top && event.clientY < r.bottom) return el;

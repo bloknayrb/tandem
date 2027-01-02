@@ -15,14 +15,17 @@
 
 import type { Node as PmNode } from "@tiptap/pm/model";
 import type { Mapping, Step } from "@tiptap/pm/transform";
-import type { PairedBlock } from "./layout-decorations.js";
+import { ordinalOf } from "./block-ids.js";
+import { type AppliedLayout, columnWalk, type PairedBlock } from "./layout-decorations.js";
+import { docLeaves } from "./leaves.js";
 
 /** A top-level block's decoration state and the pages it lies on. */
 export interface BlockKey {
   /**
    * `p<prefix>;` paired, `f<prefix>;` flowing, `c;` collapsed, joined when
-   * several apply (`layoutSpecs` emits each); a free block `r<key>;`, the
-   * key of the drawn block whose column it takes, or "" with none before it.
+   * several apply (`layoutSpecs` emits each); then, for a shown leaf that
+   * is not paired, `r<prefix>;` naming the column it would take free
+   * (`columnWalk`) and `k;` when it takes that leaf's face, or "" with none.
    */
   key: string;
   /**
@@ -33,15 +36,16 @@ export interface BlockKey {
   pages: readonly number[];
 }
 
-/** Each top-level block's start with its decoration state and pages. */
+/** Each leaf's (`leaves.ts`) start with its decoration state and pages. */
 export function blockKeys(
   doc: PmNode,
   paired: readonly PairedBlock[],
   flowing: ReadonlyMap<string, number | null>,
   collapsed: readonly (number | null)[],
+  applied: AppliedLayout,
 ): Map<number, BlockKey> {
   const keys = new Map<number, string>();
-  doc.forEach((_node, pos) => keys.set(pos, ""));
+  for (const { pos } of docLeaves(doc)) keys.set(pos, "");
   const add = (pos: number | null, key: string) => {
     if (pos === null) return;
     const was = keys.get(pos);
@@ -56,7 +60,18 @@ export function blockKeys(
   }
   for (const [prefix, pos] of flowing) if (!placed.has(prefix)) add(pos, `f${prefix};`);
   for (const pos of collapsed) add(pos, "c;");
-  keyColumns(keys);
+  // A shown leaf's column (`columnWalk`), so it is built again when that changes.
+  // A flowing leaf's specs (a prefix with a model) never read it (PR 3027
+  // review 17, finding 4), as `layoutSpecs` builds them.
+  const flows = (prefixes: readonly string[]) =>
+    prefixes.some((p) => {
+      const o = ordinalOf(applied, p);
+      return o !== null && !!applied.models.get(o);
+    });
+  columnWalk(doc, applied, paired, flowing, collapsed, (v) => {
+    if (v.paired || v.column === null || flows(v.prefixes)) return;
+    add(v.leaf.pos, `r${v.column};${v.sameKind ? "k;" : ""}${v.afterFree ? "a;" : ""}`);
+  });
   const out = new Map<number, BlockKey>();
   const pending: number[] = [];
   let last: number | null = null;
@@ -73,19 +88,6 @@ export function blockKeys(
   }
   for (const at of pending) out.set(at, { key: keys.get(at) ?? "", pages: [0] });
   return out;
-}
-
-/**
- * A free block's column comes from the drawn block before it (`layoutSpecs`):
- * its key names that block's, so it is built again when that one changes.
- */
-function keyColumns(keys: Map<number, string>): void {
-  let source = "";
-  for (const [pos, key] of keys) {
-    if (key === "") keys.set(pos, source === "" ? "" : `r${source};`);
-    // Paired wins over a stale collapsed start, as in `layoutSpecs`.
-    else if (key.startsWith("p") || !key.includes("c;")) source = key;
-  }
 }
 
 /** A model's lines' pages, in order, once per model (models never change). */
@@ -195,7 +197,7 @@ export function changedStarts(
     from.set(r.pos, was !== undefined ? null : key);
   }
   const starts = new Set<number>();
-  doc.forEach((node, pos) => {
+  for (const { node, pos } of docLeaves(doc)) {
     const end = pos + node.nodeSize;
     const was = from.get(pos);
     const now = newKeys.get(pos);
@@ -209,7 +211,7 @@ export function changedStarts(
       addPages(was);
       addPages(now);
     }
-  });
+  }
   return { starts, pages };
 }
 

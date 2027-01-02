@@ -16,10 +16,15 @@
  * Pure over the editor state: the plugin hands in the paired blocks and the
  * collapsed starts.
  */
-import type { Node as PmNode } from "@tiptap/pm/model";
+
+import type { Node as PmNode, ResolvedPos } from "@tiptap/pm/model";
 import { type EditorState, Selection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { charEnd, type ModelBlock } from "../../../shared/pmd/page-model.js";
+import { isRaw } from "../extensions/markdown-html.js";
+import { paragraphSoftOffsets } from "../extensions/soft-offsets.js";
+import { slashCommandPluginKey } from "../slash-menu/extension.js";
 import { type AppliedLayout, pairedBlocks } from "./layout-decorations.js";
+import { docLeaves, lastLeafFrom, leafAt, leafDepth } from "./leaves.js";
 
 export interface KeyBlock {
   pos: number;
@@ -47,13 +52,11 @@ export function lineEdge(blocks: readonly KeyBlock[], head: number, end: boolean
 
 /** The collapsed block (start and end) that `pos` lies inside, if any. */
 function inside(doc: PmNode, collapsed: readonly (number | null)[], pos: number) {
-  // Collapsed blocks are top-level: the one `pos` is inside, if any, is the
-  // top-level block around it (one resolve, not a lookup per collapsed block).
+  // Collapsed blocks are leaves: the one `pos` is inside, if any, is the
+  // leaf around it (one resolve, not a lookup per collapsed block).
   if (pos < 0 || pos > doc.content.size) return null;
-  const $p = doc.resolve(pos);
-  if ($p.depth < 1) return null;
-  const at = $p.before(1);
-  return collapsed.includes(at) ? { at, end: $p.after(1) } : null;
+  const leaf = leafAt(doc.resolve(pos));
+  return leaf && collapsed.includes(leaf.pos) ? { at: leaf.pos, end: leaf.end } : null;
 }
 
 /** The first text position past every collapsed block in a row from `hit`, one way. */
@@ -73,31 +76,48 @@ function outOf(
   return null;
 }
 
-/** Whether the block boundary just before (`back`) or after `head` is a collapsed block's. */
+/**
+ * Whether the block just before (`back`) or after the caret's leaf, in the
+ * same parent, is a collapsed one the key would join or select.
+ *
+ * Only a sibling: past a list, item or quote's edge the editor's key moves
+ * blocks into or out of it (measured 2027-01-01: a code block or table next
+ * door is wrapped in whole, a paragraph moves into the item or quote before
+ * it, Backspace at an item's first leaf lifts it), and where it would instead
+ * run a collapsed leaf's text into another (Delete at an item's end before an
+ * item starting with a code block), `keepsHidden` refuses the change, so
+ * nothing happens either way (PR 3027 review 13, finding 2; reviews 2, 4 and
+ * 11 guarded those edges here and swallowed the moves too).
+ */
 export function joinsHidden(
   state: EditorState,
   collapsed: readonly (number | null)[],
   back: boolean,
 ): boolean {
   const { $head, empty } = state.selection;
-  if (!empty || $head.depth < 1) return false;
-  // An empty top-level block is only removed, which leaves its neighbour as it is.
-  if ($head.depth === 1 && $head.parent.content.size === 0) return false;
-  // At the edge of the top-level block, not only of a nested one (a list
-  // item's paragraph joins inside its list).
-  const atEdge = back ? $head.parentOffset === 0 : $head.parentOffset === $head.parent.content.size;
-  if (!atEdge) return false;
-  for (let d = 1; d < $head.depth; d++) {
-    const last = $head.node(d).childCount - 1;
-    if ($head.index(d) !== (back ? 0 : last)) return false;
-  }
-  const boundary = back ? $head.before(1) : $head.after(1);
+  const leaf = leafDepth($head);
+  if (!empty || !joinsAtEdge($head, leaf, back)) return false;
+  const boundary = back ? $head.before(leaf) : $head.after(leaf);
   const neighbour = back
     ? state.doc.resolve(boundary).nodeBefore
     : state.doc.resolve(boundary).nodeAfter;
   if (!neighbour) return false;
-  const at = back ? boundary - neighbour.nodeSize : boundary;
-  return collapsed.includes(at);
+  return collapsed.includes(back ? boundary - neighbour.nodeSize : boundary);
+}
+
+/** Whether Backspace (`back`) or Delete at `$head` is at the edge of its leaf (at `leaf`). */
+function joinsAtEdge($head: ResolvedPos, leaf: number, back: boolean): boolean {
+  if (leaf === 0) return false;
+  // An empty leaf is only removed, which leaves its neighbour as it is.
+  if ($head.depth === leaf && $head.parent.content.size === 0) return false;
+  // At the edge of the leaf, not only of a block nested in it.
+  const atEdge = back ? $head.parentOffset === 0 : $head.parentOffset === $head.parent.content.size;
+  if (!atEdge) return false;
+  for (let d = leaf; d < $head.depth; d++) {
+    const last = $head.node(d).childCount - 1;
+    if ($head.index(d) !== (back ? 0 : last)) return false;
+  }
+  return true;
 }
 
 /**
@@ -236,10 +256,17 @@ export function onlyCollapsed(
   from: number,
   to: number,
 ): boolean {
-  for (let pos = from; pos < to; ) {
-    const node = doc.nodeAt(pos);
-    if (!node || !collapsed.includes(pos)) return false;
-    pos += node.nodeSize;
+  // Every leaf between the two is collapsed, whole: only containers' own
+  // edges lie between them (lists-and-quotes plan, C5). None at all counts:
+  // two neighbours, or two items with only their containers' edges between
+  // (`verticalTarget` reads that as adjacent; PR 3027 review 2, finding 1).
+  const leaves = docLeaves(doc);
+  for (let i = Math.max(0, lastLeafFrom(leaves, from)); i < leaves.length; i++) {
+    const { pos, node } = leaves[i];
+    const end = pos + node.nodeSize;
+    if (end <= from) continue;
+    if (pos >= to) break;
+    if (pos < from || end > to || !collapsed.includes(pos)) return false;
   }
   return true;
 }
@@ -302,11 +329,9 @@ export function keepsHidden(
   );
 }
 
-/** The top-level blocks by start (one walk; `nodeAt` scans the children for each). */
+/** The leaves by start (one walk; `nodeAt` scans the children for each). */
 function blockStarts(doc: PmNode): Map<number, PmNode> {
-  const out = new Map<number, PmNode>();
-  doc.forEach((node, pos) => out.set(pos, node));
-  return out;
+  return new Map(docLeaves(doc).map((l) => [l.pos, l.node]));
 }
 
 /**
@@ -398,7 +423,78 @@ export function enterAtTail(state: EditorState, blocks: readonly KeyBlock[]): Tr
   if (!b || !node || !para) return null;
   const after = b.pos + node.nodeSize;
   const tr = state.tr.insert(after, para.create());
+  // In a list item, a new item holding the paragraph and what followed the
+  // heading, as the editor's own Enter there splits it (PR 3027 review 17,
+  // finding 1).
+  const $b = state.doc.resolve(b.pos);
+  const item = $b.depth > 0 ? $b.parent : null;
+  if (item?.type.name === "listItem") {
+    // A checkbox item's new item is an unticked one (`ListItemCheckbox`'s
+    // Enter; PR 3027 review 18, finding 1).
+    // Its other attributes kept, as the editor's own split keeps `spread`
+    // (PR 3027 review 20, finding 1).
+    const attrs =
+      item.attrs.checked == null ? { ...item.attrs } : { ...item.attrs, checked: false };
+    tr.split(after, 1, [{ type: item.type, attrs }]);
+    return tr.setSelection(TextSelection.near(tr.doc.resolve(after + 3))).scrollIntoView(); // selection-ok: a collapsed caret, after the user's Enter
+  }
   return tr.setSelection(TextSelection.create(tr.doc, after + 1)).scrollIntoView(); // selection-ok: a collapsed caret, after the user's Enter
+}
+
+/**
+ * Enter beside a soft line end (a paragraph's `\n` the page draws as a
+ * space): the line end goes, and the paragraph splits where it was, as a
+ * line end becomes a paragraph end. Left in, it would stand at a block's
+ * edge, where the browser collapses it: typed letters then came out of order
+ * ("Always" as "lwaysA", Windows hand test of PR 3027, 2027-01-02) and the
+ * block could not pair. One transaction, the user's own (PR 3027 review 21).
+ * Null anywhere else.
+ */
+export function enterBesideSoft(state: EditorState): Transaction | null {
+  const { empty, $head } = state.selection;
+  const para = $head.parent;
+  if (!empty || para.type.name !== "paragraph" || isRaw(para)) return null;
+  const softs = paragraphSoftOffsets(para);
+  const at = $head.parentOffset;
+  // Every line end touching the caret, so none is left at either new edge
+  // (review 23, finding 4: `a\n\nb` with the caret between them).
+  let cut = at;
+  let end = at;
+  while (softs.includes(cut - 1)) cut--;
+  while (softs.includes(end)) end++;
+  if (cut === end) return null;
+  const from = $head.start() + cut;
+  const tr = state.tr.delete(from, $head.start() + end);
+  const item = $head.depth > 1 ? $head.node(-1) : null;
+  if (item?.type.name === "listItem") {
+    // As the editor's own Enter in an item (`splitListItem`): a new item, its
+    // attributes kept, a checkbox one unticked; at the item's start the new
+    // empty item is the one above, so the text keeps its tick (merge review
+    // of PR 3027). A paragraph's attributes are all raw-source ones, which
+    // the editor's Enter never carries over either.
+    const checkbox = item.attrs.checked != null;
+    const unticked = checkbox ? { ...item.attrs, checked: false } : { ...item.attrs };
+    // The item's start, not only its paragraph's (a later paragraph's split
+    // leaves the item above holding its text: merge review of PR 3027).
+    const atStart = cut === 0 && $head.index(-1) === 0;
+    const itemPos = $head.before($head.depth - 1);
+    tr.split(from, 2, [
+      { type: item.type, attrs: atStart ? { ...item.attrs } : unticked },
+      { type: para.type },
+    ]);
+    if (atStart && checkbox) tr.setNodeMarkup(tr.mapping.map(itemPos), undefined, unticked);
+    return tr.setSelection(TextSelection.create(tr.doc, from + 4)).scrollIntoView(); // selection-ok: a collapsed caret, after the user's Enter
+  }
+  tr.split(from);
+  return tr.setSelection(TextSelection.create(tr.doc, from + 2)).scrollIntoView(); // selection-ok: a collapsed caret, after the user's Enter
+}
+
+/** The mode's own Enter: at a heading's hidden id, or beside a soft line end; null for the editor's. */
+export function pageEnter(state: EditorState, blocks: readonly KeyBlock[]): Transaction | null {
+  // An open slash menu's Enter runs its command (PR 3027 review 22): the mode
+  // comes first among the plugins, so it would never see the key.
+  if (slashCommandPluginKey.getState(state)?.active) return null;
+  return enterAtTail(state, blocks) ?? enterBesideSoft(state);
 }
 
 /** The end of a model's last drawn word (its drawn end when it has none). */
@@ -411,6 +507,18 @@ function lastWordEnd(model: ModelBlock): number {
 export function hasTail(applied: AppliedLayout): boolean {
   for (const m of applied.models.values()) if (m && m.drawn < m.length) return true;
   return false;
+}
+
+/** `guardTail` over the layout's paired blocks, when any has a hidden tail. */
+export function guardTailOf(
+  state: EditorState,
+  applied: AppliedLayout,
+  remote: boolean,
+  oldHead: number,
+): Transaction | null {
+  return hasTail(applied)
+    ? guardTail(state, pairedBlocks(state.doc, applied), remote, oldHead)
+    : null;
 }
 
 /** Whether a forward delete from the caret would take a character of a hidden `{#id}`. */

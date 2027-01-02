@@ -9,6 +9,7 @@ import * as Y from "yjs";
 import { mdastToYDoc } from "../../../src/server/file-io/mdast-ydoc.js";
 import {
   type EditorBlocks,
+  type EditorNode,
   type RunsCause,
   runsOf,
   WORD_HYPHEN,
@@ -24,6 +25,7 @@ import { bodyPaths } from "../../../src/server/file-io/pmd/layout-hits.js";
 import { readRuns } from "../../../src/server/file-io/pmd/record-runs.js";
 import { editorBlocks } from "../../../src/server/file-io/pmd-block-text.js";
 import { blockText, type NeutralPart } from "../../../src/shared/pmd/block-digest.js";
+import { MAX_LEAF_DEPTH, unitDigest } from "../../../src/shared/pmd/leaf-walk.js";
 
 const HEAD = "version 1\nface f\npage 595000 842000 1\nfont 0 11000 000000\n";
 
@@ -193,7 +195,8 @@ describe("runsOf", () => {
     expect(why).not.toHaveProperty("cause");
   });
 
-  it("leaves out blocks inside a container and running heads", () => {
+  it("leaves out running heads, and a list the editor names no children for", () => {
+    // Without `nodes` only the top level is walked (lists and quotes: below).
     const paths = bodyPaths("- item\n\nplain");
     const editor: EditorBlocks = {
       top: [
@@ -205,6 +208,20 @@ describe("runsOf", () => {
     const rec = `${HEAD}text 1 1 Head\nblock 1\ntext 2 1 item\nblock 3\ntext 3 1 plain\n`;
     const out = runsOf(rec, paths, editor);
     expect(out?.blocks.map((b) => b.digest)).toEqual([editor.texts[1]?.digest]);
+  });
+
+  it("flags a list marker's run for the strip check, and only it", () => {
+    const paths = bodyPaths("- item\n\nplain");
+    const editor: EditorBlocks = {
+      top: [
+        { type: "bulletList", empty: false },
+        { type: "paragraph", empty: false },
+      ],
+      texts: [null, para("plain")],
+    };
+    const rec = `${HEAD}text 1 1 Head\nmarker 1\ntext 2 1 1.\nblock 1\ntext 2 5 item\nblock 3\ntext 3 1 plain\n`;
+    const runs = runsOf(rec, paths, editor)?.pages[0].runs;
+    expect(runs?.map((r) => r.marker === true)).toEqual([false, true, false, false]);
   });
 });
 
@@ -243,5 +260,174 @@ describe("runsOf on a laid-out sample", () => {
         }
     }
     expect(checked).toBeGreaterThan(100);
+  });
+});
+
+describe("runsOf in lists and quotes (lists-and-quotes plan, L1)", () => {
+  const p = (t: string): EditorNode => ({ type: "paragraph", empty: t === "", text: para(t) });
+  const box = (type: string, kids: EditorNode[]): EditorNode => ({
+    type,
+    empty: false,
+    text: null,
+    kids,
+  });
+  const li = (...kids: EditorNode[]) => box("listItem", kids);
+  const editorOf = (nodes: EditorNode[]): EditorBlocks => ({
+    top: nodes.map(({ type, empty }) => ({ type, empty })),
+    texts: nodes.map((n) => n.text),
+    nodes,
+  });
+  /** One word per line: `[line, word]`, all at x 1000 on their own baseline. */
+  const rec = (lines: [number, string][], head = "") =>
+    `${HEAD}${head}${lines.map(([l, w], i) => `block ${l}\ntext ${100000 + i * 14000} 1000 ${w}\n`).join("")}`;
+  const digestsOf = (out: ReturnType<typeof runsOf>) => out?.blocks.map((b) => b.digest) ?? [];
+
+  it("gives each item's paragraph its runs, under a digest that carries its containers", () => {
+    const body = "- alpha\n- beta\n\nplain";
+    const editor = editorOf([box("bulletList", [li(p("alpha")), li(p("beta"))]), p("plain")]);
+    const out = runsOf(
+      rec([
+        [1, "alpha"],
+        [2, "beta"],
+        [4, "plain"],
+      ]),
+      bodyPaths(body),
+      editor,
+    );
+    const ctx = ["bulletList", "listItem"];
+    expect(digestsOf(out)).toEqual([
+      unitDigest(para("alpha")!.digest, ctx),
+      unitDigest(para("beta")!.digest, ctx),
+      para("plain")!.digest,
+    ]);
+    // A top-level block keeps its text digest, so a window pairing the top level alone is unchanged.
+    expect(unitDigest(para("alpha")!.digest, ctx)).not.toBe(para("alpha")!.digest);
+  });
+
+  it("walks three levels of lists and a quote in a quote", () => {
+    const body = "1. one\n   - two\n     - three\n\n> > deep";
+    const editor = editorOf([
+      box("orderedList", [
+        li(p("one"), box("bulletList", [li(p("two"), box("bulletList", [li(p("three"))]))])),
+      ]),
+      box("blockquote", [box("blockquote", [p("deep")])]),
+    ]);
+    const out = runsOf(
+      rec([
+        [1, "one"],
+        [2, "two"],
+        [3, "three"],
+        [5, "deep"],
+      ]),
+      bodyPaths(body),
+      editor,
+    );
+    expect(out?.blocks.map((b) => b.runs[0].words.length)).toEqual([1, 1, 1, 1]);
+    expect(digestsOf(out)[3]).toBe(unitDigest(para("deep")!.digest, ["blockquote", "blockquote"]));
+  });
+
+  it("counts copies over every leaf, so the same words in two items are two copies", () => {
+    const body = "- same\n- same";
+    const editor = editorOf([box("bulletList", [li(p("same")), li(p("same"))])]);
+    const out = runsOf(
+      rec([
+        [1, "same"],
+        [2, "same"],
+      ]),
+      bodyPaths(body),
+      editor,
+    );
+    expect(out?.blocks.map((b) => [b.copies, b.copy])).toEqual([
+      [2, 0],
+      [2, 1],
+    ]);
+  });
+
+  it("fails closed for a container whose children are not the ones laid out", () => {
+    const body = "> a\n>\n> b";
+    const editor = editorOf([box("blockquote", [p("a"), box("bulletList", [li(p("x"))]), p("b")])]);
+    expect(
+      digestsOf(
+        runsOf(
+          rec([
+            [1, "a"],
+            [3, "b"],
+          ]),
+          bodyPaths(body),
+          editor,
+        ),
+      ),
+    ).toEqual([]);
+    const right = editorOf([box("blockquote", [p("a"), p("b")])]);
+    const kept = runsOf(
+      rec([
+        [1, "a"],
+        [3, "b"],
+      ]),
+      bodyPaths(body),
+      right,
+    );
+    expect(kept?.blocks).toHaveLength(2);
+  });
+
+  it("still pairs a quote's text when the editor holds an empty paragraph the save drops", () => {
+    // Enter at a quote paragraph's end: `[a, ""]` in the editor, `> a` laid out.
+    const editor = editorOf([box("blockquote", [p("a"), p("")])]);
+    const out = runsOf(rec([[1, "a"]]), bodyPaths("> a"), editor);
+    expect(digestsOf(out)).toEqual([unitDigest(para("a")!.digest, ["blockquote"])]);
+  });
+
+  it("checks a heading's depth inside an item", () => {
+    const body = "- ## Title";
+    const h = (level: number): EditorNode => ({
+      type: "heading",
+      empty: false,
+      text: blockText({ type: "heading", attrs: { level }, parts: [{ text: "Title", marks: [] }] }),
+    });
+    const at = (level: number) =>
+      runsOf(rec([[1, "Title"]]), bodyPaths(body), editorOf([box("bulletList", [li(h(level))])]));
+    expect(at(2)?.blocks).toHaveLength(1);
+    expect(at(3)?.blocks).toHaveLength(0);
+  });
+
+  it("drops every leaf of a top-level block when a run names a line that starts no block", () => {
+    const body = "- alpha\n  beta\n- gamma";
+    const editor = editorOf([box("bulletList", [li(p("alpha beta")), li(p("gamma"))])]);
+    // Line 2 continues item 1's paragraph: the record never names it, so this is made up.
+    const out = runsOf(
+      rec([
+        [1, "alpha"],
+        [2, "beta"],
+        [3, "gamma"],
+      ]),
+      bodyPaths(body),
+      editor,
+    );
+    expect(digestsOf(out)).toEqual([]);
+    // Named only by the lines that start blocks, the same list pairs.
+    const kept = runsOf(
+      rec([
+        [1, "alpha"],
+        [1, "beta"],
+        [3, "gamma"],
+      ]),
+      bodyPaths(body),
+      editor,
+    );
+    expect(kept?.blocks).toHaveLength(2);
+  });
+
+  it("leaves a container at the depth cap to the drawing", () => {
+    const nest = (depth: number) => {
+      let node: EditorNode = p("deep");
+      let body = "deep";
+      for (let d = 0; d < depth; d++) {
+        node = box("blockquote", [node]);
+        body = `> ${body}`;
+      }
+      return runsOf(rec([[1, "deep"]]), bodyPaths(body), editorOf([node]))?.blocks ?? [];
+    };
+    expect(nest(MAX_LEAF_DEPTH)).toEqual([]);
+    expect(nest(MAX_LEAF_DEPTH - 1)).toHaveLength(1);
   });
 });

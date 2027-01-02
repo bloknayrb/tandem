@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MAX_DEPTH } from "../../src/server/file-io/pmd/block-parse.js";
 import {
   bodyPaths,
   MAX_ROWS_PER_PAGE,
@@ -64,6 +65,14 @@ describe("bodyPaths", () => {
     expect(paths.paths[pathAt(paths, 6)]).toEqual([2, 1, 0]);
     expect(paths.paths[pathAt(paths, 8)]).toEqual([2, 1, 1]);
     expect(paths.paths[pathAt(paths, 10)]).toEqual([3, 0]);
+  });
+
+  it("describes no container at the depth cap, which is one leaf (PR 3027 review 10, finding 6)", () => {
+    // A quote, then lists nested in it: a list sits at every even path length.
+    const lines = Array.from({ length: 20 }, (_, k) => `> ${"  ".repeat(k)}- level ${k}`);
+    const { inner } = bodyPaths(lines.join("\n"));
+    const depths = inner.map(([key]) => key.split(".").length);
+    expect(Math.max(...depths)).toBe(MAX_DEPTH - 1);
   });
 
   it("joins rows to paths, and a line before every block to none", () => {

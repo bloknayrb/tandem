@@ -21,10 +21,12 @@ import {
   blockSpecs,
   breakSpec,
   type DecorationSpec,
+  PE_AFTER_FREE,
   PE_FLOW,
   PE_FREE,
 } from "./decoration-specs.js";
-import { columnClass, flowClass } from "./page-sheet.js";
+import { type DocLeaf, docLeaves, leafDigest } from "./leaves.js";
+import { columnClass, flowClass, kindOf, textClass } from "./page-sheet.js";
 import type { Spacers } from "./spacers.js";
 
 export { PE_FLOW };
@@ -52,10 +54,7 @@ export function modelsFor(
   strutReach: (pos: number) => number = () => Number.NaN,
 ): Map<number, ModelBlock | null> {
   const top = topBlocks(doc);
-  const pairs = pairRuns(
-    top.map((t) => textOfNode(t.node as unknown as PmNodeLike)?.digest ?? null),
-    blocks,
-  );
+  const pairs = pairRuns(digestsOf(top), blocks);
   const out = new Map<number, ModelBlock | null>();
   let before: ModelBlock | null = null;
   for (const [index, rb] of [...pairs].sort(([a], [b]) => a - b)) {
@@ -98,10 +97,18 @@ export function reachable(before: ModelBlock, next: ModelBlock, reach: () => num
   return !(Number.isFinite(own) && own > 0 && gap < own);
 }
 
-export function topBlocks(doc: PmNode): { node: PmNode; pos: number }[] {
-  const out: { node: PmNode; pos: number }[] = [];
-  doc.forEach((node, pos) => out.push({ node, pos }));
-  return out;
+/**
+ * The blocks the mode pairs, places and collapses: `docLeaves` (the top-level
+ * blocks while the window walks no containers, lists-and-quotes plan L2a).
+ */
+export const topBlocks = docLeaves;
+
+/** Each leaf's unit digest, as the server's `RunBlock.digest` names it; null: no text. */
+function digestsOf(leaves: readonly DocLeaf[]): (string | null)[] {
+  return leaves.map((l) => {
+    const d = textOfNode(l.node as unknown as PmNodeLike)?.digest;
+    return d === undefined ? null : leafDigest(d, l);
+  });
 }
 
 export interface PairedBlock {
@@ -143,10 +150,7 @@ export function seedPaired(
 /** Each answer block's start in `doc` as the layout pairs it (no prefixes: `block-ids.ts` uses it). */
 export function pairedStarts(doc: PmNode, applied: AppliedLayout): Map<number, number> {
   const top = topBlocks(doc);
-  const pairs = pairRuns(
-    top.map((t) => textOfNode(t.node as unknown as PmNodeLike)?.digest ?? null),
-    applied.blocks,
-  );
+  const pairs = pairRuns(digestsOf(top), applied.blocks);
   return new Map([...pairs].map(([index, rb]) => [rb.ordinal, top[index].pos]));
 }
 
@@ -180,10 +184,7 @@ export function collapsesAt(doc: PmNode, applied: AppliedLayout, start: number):
 
 function pairedAnew(doc: PmNode, applied: AppliedLayout): PairedBlock[] {
   const top = topBlocks(doc);
-  const pairs = pairRuns(
-    top.map((t) => textOfNode(t.node as unknown as PmNodeLike)?.digest ?? null),
-    applied.blocks,
-  );
+  const pairs = pairRuns(digestsOf(top), applied.blocks);
   const out: PairedBlock[] = [];
   for (const [index, rb] of pairs) {
     const model = applied.models.get(rb.ordinal);
@@ -264,43 +265,159 @@ export function layoutSpecs(
   only?: ReadonlySet<number>,
 ): DecorationSpec[] {
   const out: DecorationSpec[] = [];
-  const placed = new Set(paired.map((b) => b.prefix));
+  columnWalk(doc, applied, paired, flowing, collapsed, (v) => {
+    const { node, pos } = v.leaf;
+    if (!wantedAt(only, pos)) return;
+    if (v.paired) {
+      out.push(...blockSpecs(v.paired.model, v.paired.prefix, v.paired.pos));
+      return;
+    }
+    const flow = v.prefixes.flatMap((prefix) =>
+      flowingSpecs(applied, prefix, pos, node, runs, prefix === v.lead),
+    );
+    out.push(...flow);
+    // Anything else is free, so the caret can go there.
+    if (flow.length === 0) out.push(freeSpec(node, pos, v.column, v.sameKind, v.afterFree));
+  });
+  return out;
+}
+
+/** A leaf `columnWalk` visits, with what `layoutSpecs` builds it from. */
+export interface ColumnVisit {
+  leaf: DocLeaf;
+  /** Its pairing; the rest then says nothing. */
+  paired?: PairedBlock;
+  /** The prefixes flowing at it, and the one that places it (`leadOf`). */
+  prefixes: readonly string[];
+  lead: string | null;
+  /** The column it takes if built free (R18), and whether it takes the face. */
+  column: string | null;
+  sameKind: boolean;
+  /** Whether the shown leaf before it is neither paired nor flowing (\`PE_AFTER_FREE\`). */
+  afterFree: boolean;
+}
+
+/**
+ * Every leaf that is paired or shown (not collapsed), in order, with the
+ * column each would take free: one walk for `layoutSpecs` and `blockKeys`,
+ * so a free leaf's key names the very column its decoration is built with
+ * (PR 3025 review 1, finding 3). The drawn leaf before is kept whether or
+ * not a caller wants a leaf, so a rebuilt one finds the same.
+ */
+export function columnWalk(
+  doc: PmNode,
+  applied: AppliedLayout,
+  paired: readonly PairedBlock[],
+  flowing: ReadonlyMap<string, number | null>,
+  collapsed: readonly (number | null)[],
+  visit: (v: ColumnVisit) => void,
+): void {
   const pairedAt = new Map(paired.map((b) => [b.pos, b]));
-  const flowsAt = new Map<number, string[]>();
-  for (const [prefix, pos] of flowing) {
-    if (placed.has(prefix) || pos === null || pairedAt.has(pos)) continue;
-    flowsAt.set(pos, [...(flowsAt.get(pos) ?? []), prefix]);
-  }
+  const flowsAt = flowStarts(paired, pairedAt, flowing);
   const hidden = new Set(collapsed);
-  // The drawn block before, whose column a new textblock takes (R18): kept
-  // whether or not `only` wants a block, so a rebuilt one finds the same.
-  let column: string | null = null;
-  doc.forEach((node, pos) => {
-    const b = pairedAt.get(pos);
+  const columns = new Columns(applied);
+  let afterFree = false;
+  for (const leaf of docLeaves(doc)) {
+    const b = pairedAt.get(leaf.pos);
     // Paired wins: a stale flowing or collapsed start on a paired block adds nothing.
     if (b) {
-      column = b.prefix;
-      if (wantedAt(only, pos)) out.push(...blockSpecs(b.model, b.prefix, b.pos));
-      return;
+      columns.drawn(leaf, b.prefix, b.model);
+      visit({
+        leaf,
+        paired: b,
+        prefixes: [],
+        lead: null,
+        column: null,
+        sameKind: false,
+        afterFree,
+      });
+      afterFree = false;
+      continue;
     }
     // A collapsed block carries nothing, even if a flowing start mapped onto it
     // (a remote join into it): the drawing shows its text, so drawn again it
     // would show twice (rule 4), and `disturbersOf` counts it as hidden too.
     // The base sheet collapses every top-level block that is neither paired
     // (it holds spacers), flowing nor free.
-    if (hidden.has(pos)) return;
-    const prefixes = flowsAt.get(pos) ?? [];
+    if (hidden.has(leaf.pos)) {
+      afterFree = false;
+      continue;
+    }
+    const prefixes = flowsAt.get(leaf.pos) ?? [];
     const lead = leadOf(applied, prefixes);
-    if (lead !== null) column = lead;
-    if (!wantedAt(only, pos)) return;
-    const flow = prefixes.flatMap((prefix) =>
-      flowingSpecs(applied, prefix, pos, node, runs, prefix === lead),
-    );
-    out.push(...flow);
-    // Anything else is free, so the caret can go there.
-    if (flow.length === 0) out.push(freeSpec(node, pos, column));
-  });
-  return out;
+    if (lead !== null) columns.drawn(leaf, lead);
+    const from = columns.for(leaf);
+    const sameKind = from !== null && from.kind === kindOf(leaf.node);
+    visit({ leaf, prefixes, lead, column: from?.prefix ?? null, sameKind, afterFree });
+    // Only a block that took the face and pitch has line boxes a whole pitch
+    // high (review 23, finding 3): an empty one or a heading keeps the editor's.
+    afterFree = lead === null && from !== null && takesFace(leaf.node, sameKind);
+  }
+}
+
+/**
+ * The column a new textblock takes (R18): the drawn leaf's before it, unless
+ * a drawn leaf in the same containers comes earlier in the same list or quote
+ * and on the same page, whose column it takes instead (plan L2b, Rev 3: an
+ * item Shift+Tab made lines up with its new level's items, not the deeper
+ * item above it).
+ */
+class Columns {
+  private last: { prefix: string; page: number | null; kind: string } | null = null;
+  private readonly byContext = new Map<
+    string,
+    { prefix: string; top: number; page: number | null; kind: string }
+  >();
+  constructor(private readonly applied: AppliedLayout) {}
+
+  drawn(leaf: DocLeaf, prefix: string, model?: ModelBlock): void {
+    const page = lastPage(model ?? this.modelOf(prefix));
+    const kind = kindOf(leaf.node);
+    this.last = { prefix, page, kind };
+    this.byContext.set(leaf.context.join("/"), { prefix, top: leaf.top, page, kind });
+  }
+
+  /**
+   * The drawn leaf whose column `leaf` takes, with its kind: a free leaf
+   * takes the face only from the very leaf it takes the column from (PR 3027
+   * review 1, finding 6).
+   */
+  for(leaf: DocLeaf): { prefix: string; kind: string } | null {
+    if (!this.last) return null;
+    const same = this.byContext.get(leaf.context.join("/"));
+    // A top-level leaf takes the last drawn top-level leaf's column, never a
+    // list item's (measured from the item's text), or the body's when there
+    // is none (PR 3027 review 5, finding 2), or when that leaf ends on
+    // another page than the last drawn one (review 15, finding 2).
+    if (leaf.context.length === 0) return same && same.page === this.last.page ? same : null;
+    const near = same && same.top === leaf.top && same.page === this.last.page;
+    return near ? same : this.last;
+  }
+
+  private modelOf(prefix: string): ModelBlock | undefined {
+    const ordinal = ordinalOf(this.applied, prefix);
+    return ordinal === null ? undefined : (this.applied.models.get(ordinal) ?? undefined);
+  }
+}
+
+function lastPage(model: ModelBlock | undefined): number | null {
+  const lines = model?.lines;
+  return lines && lines.length > 0 ? lines[lines.length - 1].page : null;
+}
+
+/** The flowing prefixes by the start they are on, leaving out those paired now or gone. */
+function flowStarts(
+  paired: readonly PairedBlock[],
+  pairedAt: ReadonlyMap<number, PairedBlock>,
+  flowing: ReadonlyMap<string, number | null>,
+): Map<number, string[]> {
+  const placed = new Set(paired.map((b) => b.prefix));
+  const flowsAt = new Map<number, string[]>();
+  for (const [prefix, pos] of flowing) {
+    if (placed.has(prefix) || pos === null || pairedAt.has(pos)) continue;
+    flowsAt.set(pos, [...(flowsAt.get(pos) ?? []), prefix]);
+  }
+  return flowsAt;
 }
 
 /**
@@ -326,10 +443,36 @@ function wantedAt(only: ReadonlySet<number> | undefined, pos: number): boolean {
   return !only || only.has(pos);
 }
 
-/** A free block; a textblock also takes the column of the drawn block before it (R18). */
-function freeSpec(node: PmNode, pos: number, column: string | null): DecorationSpec {
-  const classes = column !== null && node.isTextblock ? [PE_FREE, columnClass(column)] : [PE_FREE];
+/**
+ * A free block; a textblock also takes the column of the drawn block before
+ * it (R18), and one with text of the same kind (a paragraph after a
+ * paragraph, not after a heading) that block's face and pitch (`textClass`).
+ */
+function freeSpec(
+  node: PmNode,
+  pos: number,
+  column: string | null,
+  sameKind: boolean,
+  afterFree: boolean,
+): DecorationSpec {
+  const classes =
+    column === null || !node.isTextblock
+      ? [PE_FREE]
+      : takesFace(node, sameKind)
+        ? [PE_FREE, columnClass(column), textClass(column), ...(afterFree ? [PE_AFTER_FREE] : [])]
+        : [PE_FREE, columnClass(column)];
   return { type: "node", from: pos, to: pos + node.nodeSize, classes, kind: "block" };
+}
+
+/**
+ * Whether a free textblock takes the drawn block's face and pitch (`-t`): a
+ * paragraph with text, of the drawn block's kind. Not a heading: the face's
+ * glyphs are already bold, and `-t` lets the browser synthesize (so a bold
+ * mark shows in a paragraph), which would fake the heading's weight on top
+ * (PR 3025 review 2, finding 2).
+ */
+function takesFace(node: PmNode, sameKind: boolean): boolean {
+  return sameKind && node.type.name === "paragraph" && node.content.size > 0;
 }
 
 /** A once-paired block's specs while it flows (none if its node or model is gone). */

@@ -1,5 +1,6 @@
 /**
- * The top-level blocks' ProseMirror view descs, found in one walk (PR 4.7,
+ * The leaves' ProseMirror view descs (top-level blocks, and list items' and
+ * quotes' paragraphs), found in one walk (PR 4.7,
  * plan pr47 R6 and Rev 5 I1). `view.domAtPos` and `view.nodeDOM` each walk
  * the root's children from the first, which for a word rect per word over
  * 2,380 blocks was 3 of a re-layout's 9.7 s. A desc resolves a position
@@ -14,7 +15,9 @@
  */
 import type { Node as PmNode } from "@tiptap/pm/model";
 import type { EditorView } from "@tiptap/pm/view";
+import { MAX_LEAF_DEPTH } from "../../../shared/pmd/leaf-walk.js";
 import type { ModelBlock } from "../../../shared/pmd/page-model.js";
+import { WINDOW_CONTAINERS } from "./leaves.js";
 
 /** What a block's desc offers us. */
 export interface BlockDesc {
@@ -45,10 +48,11 @@ interface RawDesc {
   innerDeco?: unknown;
   domFromPos?: (pos: number, side: number) => { node: Node; offset: number };
   matchesNode?: (node: PmNode, outer: unknown, inner: unknown) => boolean;
+  children?: RawDesc[];
 }
 
 /**
- * The top-level blocks' descs by start, found in one walk that allocates
+ * The leaves' descs by start, found in one walk that allocates
  * nothing per block: a `BlockDesc` is made only for a block asked for (a
  * keystroke's pass asks for few; PR 4.7's bench found a desc object per block
  * costing a fifth of the 8 ms).
@@ -120,34 +124,66 @@ function descOf(d: RawDesc): BlockDesc | null {
   };
 }
 
-/** Each top-level block's desc by its start, in one walk (null if the view has none we can use). */
+/**
+ * Each leaf's desc by its start, in one walk (null if the view has none we
+ * can use): a top-level block's, and inside a list or quote each item's
+ * paragraph's (the leaves of `docLeaves`), so a new list item leaves the
+ * other items' lengths kept (L2b: without them, Enter in a 300-item list
+ * measured every item again, 0.68 s).
+ */
 export function blockDescs(view: EditorView): BlockDescs | null {
   const children = (view as unknown as { docView?: { children?: RawDesc[] } }).docView?.children;
   if (!Array.isArray(children)) return null;
-  const doc = view.state.doc;
   const starts: number[] = [];
   const raw: RawDesc[] = [];
-  let pos = 0;
+  return fileDescs(children, view.state.doc, 0, 1, starts, raw)
+    ? new BlockDescs(starts, raw)
+    : null;
+}
+
+/**
+ * Files the leaf descs among `children`, the descs of `parent`'s content
+ * starting at `pos`, at `depth` (a top-level block's is 1, as `leavesOf`'s
+ * path length); false when a desc is of a shape we cannot walk.
+ */
+function fileDescs(
+  children: readonly RawDesc[],
+  parent: PmNode,
+  pos: number,
+  depth: number,
+  starts: number[],
+  raw: RawDesc[],
+): boolean {
   let index = 0;
   for (const d of children) {
-    // A top-level widget's desc has no node (and may have no size).
+    // A widget's desc has no node (and may have no size).
     if (!d.node) continue;
-    if (typeof d.size !== "number") return null;
-    if (index >= doc.childCount) return null;
-    const child = doc.child(index);
-    // Only a desc for the document's own child is filed; the start moves by
-    // that child's size either way, so a stale desc shifts no later start.
+    if (typeof d.size !== "number") return false;
+    if (index >= parent.childCount) return false;
+    const child = parent.child(index);
+    // Only a desc for the node's own child is filed; the start moves by that
+    // child's size either way, so a stale desc shifts no later start.
     // ProseMirror keeps a desc for an equal node without updating its
     // reference (`findNodeMatch`), as after each y-sync transaction, which
     // makes every top-level node anew.
     if ((child === d.node || child.eq(d.node)) && d.nodeDOM) {
-      starts.push(pos);
-      raw.push(d);
+      // A container below the depth cap is walked into, as `leavesOf` does;
+      // a text node inside one is not a leaf (`ACCESS` walks elements only).
+      if (WINDOW_CONTAINERS.has(child.type.name) && depth < MAX_LEAF_DEPTH) {
+        // A container's desc shape it can't walk fails closed, as the top
+        // level does (PR 3027 review 11, finding 3).
+        const inner = d.children;
+        if (!Array.isArray(inner) || !fileDescs(inner, child, pos + 1, depth + 1, starts, raw))
+          return false;
+      } else if (!child.isText) {
+        starts.push(pos);
+        raw.push(d);
+      }
     }
     index++;
     pos += child.nodeSize;
   }
-  return new BlockDescs(starts, raw);
+  return true;
 }
 
 /**

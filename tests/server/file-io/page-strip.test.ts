@@ -525,3 +525,80 @@ describe("blockedOwners: the blocks a page can't be drawn without, known before 
     }
   });
 });
+
+describe("a list marker owns no rect, and a thin rect left of a line is not its", () => {
+  /** A numbered item: its marker at 60 pt, its text at 70 pt, on one baseline; a paragraph below. */
+  function item(marks: RecordPage["marks"], extra: string[] = []) {
+    const page: RecordPage = {
+      width: 595276,
+      height: 841890,
+      runs: [run(-1, 100000, [60000]), run(1, 100000, [70000]), run(3, 115000, [70000])],
+      marks,
+    };
+    // What `runsOf` gives the strip check for a `block -1` run.
+    Object.assign(page.runs[0], { marker: true });
+    const svg = [
+      ...HEAD,
+      ...extra,
+      glyph(60000, 100000),
+      glyph(70000, 100000),
+      glyph(70000, 115000),
+      "</svg>",
+      "",
+    ].join("\n");
+    return { page, svg };
+  }
+  // The item's text is word 1 (the marker is word 0), the paragraph word 2.
+  const left = new Map([
+    [1, 5],
+    [2, 6],
+  ]);
+
+  it("keeps an item editable with a link on its first line, and strips the underline with it", () => {
+    const box = { x: 70000, y: 89000, w: 40000, h: 14000 };
+    const under = { x: 70000, y: 101050, w: 15000, h: 525 };
+    const { page, svg } = item(
+      [
+        { kind: "link", ...box },
+        { kind: "rect", ...under, colour: "000000", comment: false },
+      ],
+      [rect(under.x, under.y, under.w, under.h, "000000")],
+    );
+    expect([...blockedOwners(page, left)]).toEqual([]);
+    const out = stripPage(svg, page, left);
+    expect(out.removed).toEqual([5, 6]);
+    expect(rectLines(out.svg)).toEqual([]);
+    expect(glyphLines(out.svg)).toEqual([glyph(60000, 100000)]);
+  });
+
+  it("keeps an item editable with a file comment's highlight on its first line", () => {
+    const hl = { x: 69000, y: 91000, w: 20000, h: 11000 };
+    const { page } = item([{ kind: "rect", ...hl, colour: "ffe98a", comment: true }]);
+    expect([...blockedOwners(page, left)]).toEqual([]);
+  });
+
+  it("still names an item for a strike-through on its own text", () => {
+    const strike = { x: 70000, y: 96619, w: 20000, h: 525 };
+    const { page } = item([{ kind: "rect", ...strike, colour: "000000", comment: false }]);
+    expect([...blockedOwners(page, left)]).toEqual([5]);
+  });
+
+  it("keeps a thin rect wholly left of a line's first word out of its owners", () => {
+    // A box's bottom edge beside the paragraph (a checkbox drawn in rects), not under its text.
+    const edge = { x: 40000, y: 115500, w: 20000, h: 525 };
+    const { page, svg } = item(
+      [{ kind: "rect", ...edge, colour: "000000", comment: false }],
+      [rect(edge.x, edge.y, edge.w, edge.h, "000000")],
+    );
+    expect([...blockedOwners(page, left)]).toEqual([]);
+    const out = stripPage(svg, page, left);
+    expect(out.removed).toEqual([5, 6]);
+    expect(rectLines(out.svg)).toEqual([rect(edge.x, edge.y, edge.w, edge.h, "000000")]);
+  });
+
+  it("still names a block for a thin rect that reaches under its first word", () => {
+    const under = { x: 65000, y: 115500, w: 10000, h: 525 };
+    const { page } = item([{ kind: "rect", ...under, colour: "000000", comment: false }]);
+    expect([...blockedOwners(page, left)]).toEqual([6]);
+  });
+});

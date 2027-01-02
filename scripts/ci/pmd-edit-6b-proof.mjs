@@ -38,6 +38,9 @@ const EDITING_TESTS = [
   "the caret crosses gaps and follows the engine's lines",
   "at a paired block's start, below its first spacer, the caret and typing stay on the text",
   "typing settles and the block pairs again",
+  "Enter at a soft line end's end, then typing, keeps the letters in order",
+  "Enter at a soft line end's start, then typing, keeps the letters in order",
+  "Enter at a list item's end: the new item is drawn where the layout then puts it",
   "a comment from Claude, then an edit elsewhere: the re-layout places every word",
   "edits from Claude and from another window pair again",
 ];
@@ -70,8 +73,10 @@ const SAMPLE_TESTS = [
   .map((f) => `samples: ${f} opens in the mode, places its words, and keeps typing in its block`)
   .concat(
     "samples: a typed caption stays centred, and a first-column paragraph in its column",
-    "samples: a click on a list opens the Text view with the caret in that list",
-    "samples: a paragraph turned into a list opens the Text view with the caret in it",
+    "samples: a click on a table opens the Text view with the caret in that table",
+    "samples: a paragraph turned into a list stays on the page and lays out again",
+    "samples: lists and quotes are edited on the page, item by item",
+    "samples: undo of Enter keeps the joined paragraph in place, and Enter's paragraph in the page's face",
   );
 
 /** What each leg must run, by test title. */

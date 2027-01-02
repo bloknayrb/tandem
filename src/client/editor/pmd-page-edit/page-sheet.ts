@@ -17,12 +17,14 @@ import {
   collapsedCss,
   columnCss,
   cssRule,
+  faceCss,
   flowCss,
   gapCss,
   marginCss,
   markCss,
   runColourCss,
   runCss,
+  textPitchCss,
   zeroCss,
 } from "../../../shared/pmd/page-css.js";
 import type { ModelRun } from "../../../shared/pmd/page-model.js";
@@ -79,6 +81,43 @@ export interface BlockLengths {
   margins: ReadonlyMap<string, number>;
   /** Where it goes once it flows (`-f`), and a new block after it (`-c`). */
   flow?: FlowLengths;
+  /** Its main run (`mainRun`): the face a typed block after it takes (`-t`). 0 when unset. */
+  main?: number;
+}
+
+/**
+ * The first run of the face holding most of a block's characters, by its
+ * words; the first such face on a tie. A block typed after it shows in that
+ * face until the next layout: the most common one, so seldom a bold or
+ * italic one. Counted by face (face, size, features), not by run: each wire
+ * run is one line, so a plain face over several lines is several runs
+ * (PR 3025 review 2, finding 1).
+ */
+export function mainRun(model: {
+  runs: readonly Pick<ModelRun, "face" | "size" | "features">[];
+  lines: readonly { words: readonly { from: number; to: number; run: number }[] }[];
+}): number {
+  const count = new Map<string, { n: number; first: number }>();
+  for (const l of model.lines)
+    for (const w of l.words) {
+      // A word whose run the model lacks names no face (PR 3025 review 6).
+      const r = model.runs[w.run];
+      if (!r) continue;
+      const key = `${r.face}|${r.size}|${JSON.stringify(r.features)}`;
+      const c = count.get(key);
+      if (c) {
+        c.n += w.to - w.from;
+        c.first = Math.min(c.first, w.run);
+      } else count.set(key, { n: w.to - w.from, first: w.run });
+    }
+  let best = 0;
+  let most = -1;
+  for (const { n, first } of [...count.values()].sort((a, z) => a.first - z.first))
+    if (n > most) {
+      best = first;
+      most = n;
+    }
+  return best;
 }
 
 /** A flowing block's class (`flowCss`): on the block that gives it its spacer. */
@@ -89,6 +128,25 @@ export function flowClass(prefix: string): string {
 /** The column class a free textblock takes from the drawn block before it (`columnCss`). */
 export function columnClass(prefix: string): string {
   return `${prefix}-c`;
+}
+
+/**
+ * The face and line pitch a free textblock with text takes from the drawn
+ * block before it (Windows fault 2, 2027-01-01): a paragraph made by Enter
+ * shows in the page's face, not the editor's, until the next layout. Never
+ * on an empty one, whose height at apply must stay the editor's.
+ */
+export function textClass(prefix: string): string {
+  return `${prefix}-t`;
+}
+
+/**
+ * A block's kind for `textClass`: its node type, and a heading's level. A
+ * free block takes the face only from a drawn block of its own kind, and
+ * `blockKeys` keys it by that, so it is built again when the kind changes.
+ */
+export function kindOf(node: { type: { name: string }; attrs: Record<string, unknown> }): string {
+  return `${node.type.name}:${node.attrs.level ?? ""}`;
 }
 
 /** The class on the editor's root in the mode (`plugin.ts` sets it), scoping every rule. */
@@ -107,6 +165,13 @@ export function pageSheetText(blocks: readonly BlockLengths[]): string {
     if (b.flow) {
       out.push(cssRule("flow", flowClass(b.prefix), flowCss(b.flow), PE_ON));
       out.push(cssRule("flow", columnClass(b.prefix), columnCss(b.flow), PE_ON));
+      const main = b.main ?? 0;
+      if (main < b.runs.length) {
+        out.push(
+          cssRule("run", textClass(b.prefix), faceCss(b.runs[main], b.families[main]), PE_ON),
+        );
+        out.push(cssRule("flow", textClass(b.prefix), textPitchCss(b.flow), PE_ON));
+      }
     }
   }
   return out.join("\n");

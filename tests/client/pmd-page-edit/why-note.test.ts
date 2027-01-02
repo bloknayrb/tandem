@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { MAX_EDIT_PAGES } from "../../../src/client/editor/pmd-page-edit/apply-layout";
-import { editWhyNot, waitClears } from "../../../src/client/editor/pmd-page-edit/mode";
+import {
+  editWhyNot,
+  takesWhileEditing,
+  waitClears,
+} from "../../../src/client/editor/pmd-page-edit/mode";
 import {
   CONFLICT_NOTE,
   editEndNote,
@@ -10,6 +14,7 @@ import {
   NOT_AVAILABLE_NOTE,
   NOT_EXACT_NOTE,
   NOT_LIVE_NOTE,
+  PROBLEM_NOTE,
   SLOW_NOTE,
   TOO_LONG_NOTE,
   WINDOW_NOTE,
@@ -78,11 +83,37 @@ describe("editWhyNote", () => {
     );
   });
 
+  // Lists-and-quotes plan L0 (owed by PR 3005's reviews).
+  it("says a reopened document's missing hits are the conflict's, under one", () => {
+    const why = editWhyNot({ ...base, hits: false }, "msedge", 1, true, true);
+    expect(why).toBe("conflict");
+    expect(editWhyNote(why!)).toBe(CONFLICT_NOTE);
+    expect(editWhyNot({ ...base, hits: false }, "msedge", 1, true, false)).toBe("no-hits");
+  });
+
+  // PR 3027 review 1, finding 7: no button for a mode that ends at once.
+  it("offers no editing for text nested too deeply, with the note the mode would end on", () => {
+    const why = editWhyNot(base, "msedge", 1, true, false, true);
+    expect(why).toBe("too-deep");
+    expect(editWhyNote(why!)).toBe(editEndNote({ kind: "refused", reason: "too-deep" }));
+    expect(editWhyNot(base, "msedge", 1, true, false, false)).toBeNull();
+  });
+
+  it("names the file's problem when no pages are because of one", () => {
+    const why = editWhyNot({ ...base, pages: 0 }, "msedge", 1);
+    expect(editWhyNote(why!, true)).toBe(PROBLEM_NOTE);
+    // Else the note the mode ends with when there are no pages (PR 3005 review 8).
+    expect(editWhyNote(why!, false)).toBe(editEndNote({ kind: "refused", reason: "no-pages" }));
+    // Only the empty layout: a long one's limit is its own.
+    expect(editWhyNote(`pages ${MAX_EDIT_PAGES + 1}`, true)).toBe(TOO_LONG_NOTE);
+  });
+
   it("lets the mode wait out only the reasons that pass", () => {
     for (const why of ["not-live", "no-hits", "pages 0"] as const)
       expect(waitClears(why)).toBe(true);
     for (const why of [
       "unmerged",
+      "conflict",
       "pages 80",
       "slow 1200 ms",
       "scale 1.5",
@@ -90,6 +121,14 @@ describe("editWhyNote", () => {
       "not-offered",
     ] as const)
       expect(waitClears(why)).toBe(false);
+  });
+
+  it("keeps the last good answer for no hits under a conflict while editing", () => {
+    // PR 3027 review 7, finding 1: the mode ends itself, after a composition.
+    expect(editWhyNot({ ...base, hits: false }, "msedge", 1, false, true)).toBe("conflict");
+    expect(takesWhileEditing({ ...base, hits: false }, "msedge", 1)).toBe(false);
+    expect(takesWhileEditing({ ...base, unmerged: true }, "msedge", 1)).toBe(true);
+    expect(takesWhileEditing(base, "msedge", 1)).toBe(true);
   });
 
   it("blames the window, not the document, for a window that can't run the mode", () => {

@@ -11,6 +11,7 @@ import {
   columnCss,
   cssRule,
   type Declarations,
+  faceCss,
   flowCss,
   frameCss,
   gapCss,
@@ -18,6 +19,7 @@ import {
   markCss,
   runColourCss,
   runCss,
+  textPitchCss,
   zeroCss,
 } from "../../src/shared/pmd/page-css.js";
 
@@ -33,6 +35,7 @@ const run = {
 const built: Record<CssKind, Declarations[]> = {
   run: [
     runCss(run, family),
+    faceCss(run, family),
     runCss({ ...run, features: [], colour: "11223344" }, family),
     runColourCss(run, true),
     runColourCss({ ...run, colour: "11223344" }, false),
@@ -46,12 +49,27 @@ const built: Record<CssKind, Declarations[]> = {
   collapsed: [collapsedCss()],
   frame: [frameCss(816, 2160)],
   flow: [
-    flowCss({ left: 96, width: 625, indent: 24, lineHeight: 20, lift: 2.5 }),
+    flowCss({ left: 96, width: 625, indent: 24, lineHeight: 20, lift: 2.5, drop: 0 }),
     columnCss({ left: 96, width: 625 }),
+    textPitchCss({ lineHeight: 20, drop: 7.5, lift: 2.5 }),
   ],
 };
 
 describe("page CSS (ADR-063 rule 9)", () => {
+  it("a typed block after another free one starts the gap less a pitch down (review 22)", () => {
+    // Pitch 20 at size 10: lift 7.5. Gap 30: drop 30 - 7.5 - 5 = 17.5, after
+    // 30 - 20 = 10, less the 17.5 the block before has below it.
+    expect(textPitchCss({ lineHeight: 20, drop: 17.5, lift: 7.5 })).toContainEqual([
+      "--pmd-pe-after",
+      "-7.5px",
+    ]);
+    // A gap under a pitch never pulls it above the block before.
+    expect(textPitchCss({ lineHeight: 20, drop: 5, lift: 7.5 })).toContainEqual([
+      "--pmd-pe-after",
+      "-5px",
+    ]);
+  });
+
   it("every kind sets only its allowed properties", () => {
     for (const [kind, sets] of Object.entries(built) as [CssKind, Declarations[]][])
       for (const decls of sets)
