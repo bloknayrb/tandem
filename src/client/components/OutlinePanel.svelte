@@ -402,7 +402,7 @@ function handleKeyDown(e: KeyboardEvent) {
               onmouseenter={(e) => {
                 if (!isActive)
                   (e.currentTarget as HTMLButtonElement).style.background =
-                    "var(--tandem-surface-hover, var(--tandem-surface-muted))";
+                    "var(--tandem-surface-muted)";
               }}
               onmouseleave={(e) => {
                 if (!isActive) (e.currentTarget as HTMLButtonElement).style.background = "none";

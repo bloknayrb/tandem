@@ -16,6 +16,8 @@ import {
   API_DOCUMENT_COMPARE,
   API_DOCUMENT_FIND_NOTE,
   API_DOCUMENT_MAKE_EDITABLE,
+  API_DOCUMENT_PICTURE,
+  API_DOCUMENT_PICTURES,
   API_DOCUMENT_RAW,
   API_DOCUMENT_RELOAD,
   API_EXTERNAL_CONFLICT_RESOLVE,
@@ -90,6 +92,11 @@ import {
 } from "./routes/make-editable.js";
 import { handleMode } from "./routes/mode.js";
 import { handleModeRelease } from "./routes/mode-release.js";
+import {
+  makeFindPicturesHandler,
+  makeReadPictureHandler,
+  PICTURES_OWN_WINDOW_MESSAGE,
+} from "./routes/note-pictures.js";
 import { handleNotifyStream } from "./routes/notify-stream.js";
 import { handleOpen } from "./routes/open.js";
 import {
@@ -542,6 +549,12 @@ export function registerApiRoutes(
     smallBody,
     makeFindNoteHandler(ownWindow),
   );
+  // The pictures a Markdown document names, for Tandem's own window to show.
+  const picturesGate = ownWindowGate(ownWindow, PICTURES_OWN_WINDOW_MESSAGE);
+  app.options(API_DOCUMENT_PICTURES, mw);
+  app.post(API_DOCUMENT_PICTURES, mw, picturesGate, smallBody, makeFindPicturesHandler(ownWindow));
+  app.options(API_DOCUMENT_PICTURE, mw);
+  app.post(API_DOCUMENT_PICTURE, mw, picturesGate, smallBody, makeReadPictureHandler(ownWindow));
   app.options(API_DOCUMENT_RELOAD, mw);
   app.post(API_DOCUMENT_RELOAD, mw, reloadBody, handleReloadFromMarkdown);
   // What a window still held when the server restarted (#2837). Same gates, in the handler.

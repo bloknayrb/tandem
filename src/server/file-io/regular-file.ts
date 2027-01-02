@@ -7,22 +7,35 @@ import { MAX_FILE_SIZE } from "../../shared/constants.js";
  * device or a huge file must neither hang the reader nor fill the heap.
  */
 
+const READ_STEP = 1024 * 1024;
+
+/** The first `length` bytes, or as many as there are. Nothing more is asked for once `signal` aborts. */
+export async function readUpTo(
+  handle: fs.FileHandle,
+  length: number,
+  signal?: AbortSignal,
+): Promise<Buffer> {
+  const bytes = Buffer.alloc(length);
+  let n = 0;
+  // One read may return short (network filesystems, interrupted reads).
+  while (n < length) {
+    signal?.throwIfAborted();
+    const { bytesRead } = await handle.read(bytes, n, Math.min(READ_STEP, length - n), n);
+    if (bytesRead === 0) break;
+    n += bytesRead;
+  }
+  return bytes.subarray(0, n);
+}
+
 /** The whole file through the open handle, sized from its stat. */
 export async function readAll(
   handle: fs.FileHandle,
   stat: { mtimeMs: number; size: number },
 ): Promise<{ bytes: Buffer; stat: { mtimeMs: number; size: number } }> {
-  const bytes = Buffer.alloc(stat.size);
-  let n = 0;
-  // One read may return short (network filesystems, interrupted reads).
-  while (n < bytes.length) {
-    const r = await handle.read(bytes, n, bytes.length - n, n);
-    if (r.bytesRead === 0) break;
-    n += r.bytesRead;
-  }
+  const bytes = await readUpTo(handle, stat.size);
   // Short: the file shrank after the stat. Answer what was read, but never cache it.
-  const key = n < bytes.length ? { mtimeMs: Number.NaN, size: -1 } : stat;
-  return { bytes: bytes.subarray(0, n), stat: key };
+  const key = bytes.length < stat.size ? { mtimeMs: Number.NaN, size: -1 } : stat;
+  return { bytes, stat: key };
 }
 
 /** `hit`'s answer for the opened file's stat, else its bytes read within the cap. */

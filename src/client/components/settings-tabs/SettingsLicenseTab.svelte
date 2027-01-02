@@ -486,7 +486,7 @@ async function confirmRemove(): Promise<void> {
   padding: var(--tandem-space-1) var(--tandem-space-3);
   font-size: var(--tandem-text-sm);
   color: var(--tandem-fg);
-  background: var(--tandem-surface-sunken, var(--tandem-surface));
+  background: var(--tandem-surface);
   border: 1px solid var(--tandem-border);
   border-radius: var(--tandem-r-pill);
 }

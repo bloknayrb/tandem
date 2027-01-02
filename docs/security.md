@@ -311,7 +311,7 @@ Following a `[[link]]` in a Markdown document makes Tandem list folders to find 
 be a stranger's or a model's. What bounds that:
 
 - **Only the user's click or key press asks, from Tandem's own window** by its exact origin (the test
-  and its limits are #2410's below). Opening a document looks nothing up, and no MCP tool can ask,
+  and its limits are #2410's below). Opening a document looks no link up, and no MCP tool can ask,
   so this adds nothing to what an agent steered by a document can find (#2387, #2811, #2839).
   Something that passes that test without being the window could learn which names exist below the
   folder of an open Markdown document.
@@ -323,14 +323,60 @@ be a stranger's or a model's. What bounds that:
   inside them; a drive with `.obsidian` at its top is searched. Hidden folders, `node_modules`, links
   (junctions included), and other disks mounted inside are left out. Someone who can write above the
   document could put an `.obsidian` there and widen the search to that folder, never to a home folder.
-- **It ends.** 5 seconds, 100,000 entries, 32 folders deep, 20 notes, and two searches at once. A folder
-  on a dead network drive can hold one of the threads that read disks until the system gives up,
-  which is why there are never more than two.
+- **It ends.** 5 seconds, 100,000 entries, 32 folders deep, 20 notes, and two searches at once, or one
+  while a note's pictures are read. A folder on a dead network drive can hold one of the threads that
+  read disks until the system gives up, which is why the two together never hold more than two.
 - **Nothing is logged**: the names are the user's.
 
 Known and left as it is: listing a folder kept in the cloud may make its provider fetch the listing,
 and a program already running as the user can swap a folder for a link between the check and the
 listing, which shows names it could have read itself.
+
+### A picture a Markdown document names
+
+`POST /api/document/pictures` and `/api/document/picture` (`src/server/file-io/note-pictures.ts`) find the
+pictures an open Markdown document names and hand their bytes to the editor. The document may be a
+stranger's or a model's, and **no click is needed**: the window asks as it shows the document. What
+bounds that:
+
+- **Only Tandem's own window asks**, by its exact origin (the test and its limits are #2410's below).
+  No MCP tool can, no event is sent, and nothing goes into the shared document. An agent that writes
+  `![[x.png]]` into an open document causes a lookup and learns nothing from it (#1666, #2387, #2811,
+  #2839).
+- **The address is judged as text first.** No drive, scheme, `//`, backslash at the start, colon,
+  encoded separator, or `..` after a name.
+- **Nothing outside the folder is asked about, not even whether it exists.** Each link on the way is read
+  and its target compared with the folder before any call on that target (`screenedRealPathBelow`). A link
+  in a cloned repository therefore can't reach a share, or a place that is mounted when something looks
+  at it. The user's own links above the document's folder are resolved first, screened as anywhere (#1417).
+- **The folder is the one a `[[link]]` is looked up in.** A path written out (`../img/x.png`) may also lead
+  anywhere in the repository the document is in: up to the nearest `.git`, which must be a folder or a file
+  and not a link. In a home folder, a folder that holds one, or the top of a drive that is neither a
+  repository nor an Obsidian folder, only files right beside the document show, by their real place.
+  Hidden files and folders are left out, but for the folder the document itself is in. So are other disks mounted inside, and names Windows made up (`GIT~1`). Someone
+  who can write above the document could put a mark there and widen it to that folder, never to a home
+  folder.
+- **Only PNG, JPEG, GIF, and WebP**, by the file's own bytes and not its name, up to 30 MB, 100 million
+  pixels, and 16,384 pixels on a side. SVG, which can hold script, is not among them. The answer has one of those four types, `nosniff`,
+  and a policy under which it can do nothing as a page.
+- **What was checked is what is read.** The file is opened and its path walked again, and both must be the
+  same file. The second request names the version the first one saw.
+- **It ends.** One job at a time, 10 seconds for finding and 60 for a picture's bytes, 200 pictures a
+  question, 32 questions waiting, each 130 seconds at most. It never holds more than one of the threads that read disks.
+- **Nothing is logged**: the names are the user's.
+- **The window shows the bytes as an `<img>` and nothing else**, from memory (`blob:`). An address in the
+  document never becomes an image's own, so the browser can't ask Tandem or the web for it. Only pictures
+  near what is on screen are loaded, two at a time, those on screen first, and the farthest are let go past
+  300 MB or 400 million pixels (`src/client/editor/pictures/`). The first 1,000 pictures of a document are
+  looked up, and the rest say that they are not. A picture that is in its own address (`data:`) is held to the same types and limits, in every
+  kind of document.
+
+Known and left as it is: a document can make another picture from the same folder appear inside it, seen by
+the user and whoever sees the screen, and not by the document. A picture kept only in the cloud is
+downloaded when a document that names it is shown.
+
+Look at this again if SVG or any type with script is to be shown, a tool or event could ask, or the answer
+is used for anything but an `<img>`.
 
 ### A diagram drawn from a document
 

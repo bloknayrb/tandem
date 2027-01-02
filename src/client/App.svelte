@@ -1233,18 +1233,17 @@ $effect(() => {
   if (nextId === undefined) return;
 
   const saved = scrollMemory.get(nextId) ?? 0;
+  // At once, before anything in the new document scrolls to its own place. A `.pmd`'s page
+  // is as tall as before while its text is on the way, so the browser leaves it scrolled.
+  if (el.scrollTop > saved) el.scrollTop = saved;
 
-  // Content height isn't final synchronously after the `{#key}` content swap,
-  // so re-apply the saved offset across frames until the container can
-  // actually hold it (the browser clamps scrollTop to scrollHeight -
-  // clientHeight otherwise). The loop does NOT exit on the first stick:
-  // post-mount work (editor autofocus scrolls the fresh top-of-doc selection
-  // into view — v3's focus command appends an explicit scrollIntoView where
-  // v2 focused without scrolling) can move scrollTop again within ~100ms, so
-  // it keeps asserting until the position holds for a few consecutive frames.
-  // Bounded (30 frames) so a now-shorter document can't loop, and torn down
-  // by the effect cleanup on the next switch — which is also what stops it
-  // yanking back a deliberate user scroll made mid-window.
+  // Content height isn't final synchronously after the `{#key}` content swap, and the
+  // browser clamps scrollTop to it, so re-apply the saved offset across frames. The loop
+  // does NOT exit on the first stick: a drawing above the caret that arrives, holding the
+  // caret's place, can move scrollTop again within ~100ms, so it keeps asserting until the
+  // position holds for a few consecutive frames. Bounded (30 frames) so a now-shorter
+  // document can't loop, and torn down by the effect cleanup on the next switch, which is
+  // also what stops it yanking back a deliberate user scroll made mid-window.
   let frame = 0;
   let stableFrames = 0;
   let cancelled = false;

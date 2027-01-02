@@ -53,6 +53,34 @@ export function scanWikilinks(text: string): WikilinkSpan[] {
   return found;
 }
 
+export interface PictureEmbed {
+  from: number;
+  to: number;
+  /** Where the name ends. */
+  targetTo: number;
+  target: string;
+  /** What is after the first `|`: a width, other words, or both. */
+  words: string;
+}
+
+/** What a picture's file is called. What it is, its bytes say. */
+export const PICTURE_NAME = /\.(?:png|jpe?g|gif|webp)$/i;
+
+/** The pictures in `text`, as Obsidian writes them: `![[pic.png]]`, `![[pic.png|300]]`. */
+export function scanPictureEmbeds(text: string): PictureEmbed[] {
+  if (!text.includes("![[")) return [];
+  const found: PictureEmbed[] = [];
+  for (const m of text.matchAll(LINK)) {
+    const [whole, bang, target, words = ""] = m;
+    const name = target.trim();
+    if (!bang || target.length > MAX_LINK_TARGET || !PICTURE_NAME.test(name)) continue;
+    const from = m.index;
+    const targetTo = from + 3 + target.length;
+    found.push({ from, to: from + whole.length, targetTo, target: name, words });
+  }
+  return found;
+}
+
 /** The note a target names: what comes before a `#heading` or `#^block`. */
 export function noteName(target: string): string {
   return target.split("#", 1)[0].trim();

@@ -190,15 +190,21 @@ export function anchorIndex(markdown) {
   const headings = new Set();
   const ids = new Set();
   const lines = markdown.split(/\r?\n/);
-  let inFence = false;
+  /** The mark that opened the fence; one as long or longer, alone on its line, closes it. */
+  let fence = "";
   // YAML front matter renders as a table, not a heading.
   for (let i = frontMatterEnd(lines); i < lines.length; i++) {
     const line = lines[i];
-    if (/^\s*(```|~~~)/.test(line)) {
-      inFence = !inFence;
+    // Backticks that close on their own line are code in a line, not a fence.
+    const mark = /^\s*(`{3,}(?!.*`)|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      if (mark?.[1].startsWith(fence) && mark[2].trim() === "") fence = "";
       continue;
     }
-    if (inFence) continue;
+    if (mark) {
+      fence = mark[1];
+      continue;
+    }
     const prose = line.replace(CODE_SPAN_RE, "");
     for (const m of prose.matchAll(/\b(?:id|name)\s*=\s*["']([^"']+)["']/g)) ids.add(m[1]);
     const atx = /^ {0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/.exec(line);
@@ -237,7 +243,9 @@ export function headingSlugs(markdown) {
  * links produces noise that trains you to ignore the checker.
  */
 export function stripCode(markdown) {
-  return markdown.replace(/^\s*(```|~~~)[\s\S]*?^\s*\1\s*$/gm, "").replace(/`[^`\n]*`/g, "");
+  return markdown
+    .replace(/^\s*(`{3,}(?!.*`)|~{3,})[\s\S]*?^\s*\1[`~]*\s*$/gm, "")
+    .replace(/`[^`\n]*`/g, "");
 }
 
 const DEST = String.raw`\(\s*(<[^>\n]*>|[^)\s]+)(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)`;

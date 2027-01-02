@@ -1,10 +1,9 @@
 import type { Request, Response } from "express";
 import { type FindNoteRefusal, MAX_LINK_TARGET } from "../../../shared/wikilink.js";
-import { isInTandemFolder } from "../../documents/editable-tier.js";
-import { getOpenDocs } from "../../documents/registry.js";
 import { findByName } from "../../file-io/find-by-name.js";
-import { assertLoopbackForMutation } from "../../integrations/api-routes.js";
-import { type OwnWindowPolicy, refuseNotOwnWindow } from "../../models/own-window.js";
+import type { OwnWindowPolicy } from "../../models/own-window.js";
+import { askingDocument, goneSignal } from "./asking-document.js";
+import { refusedToOthers } from "./refused-to-others.js";
 
 /**
  * POST /api/document/find-note `{ documentId, target }`: the notes a `[[link]]`
@@ -25,26 +24,20 @@ const refuse = (res: Response, reason: FindNoteRefusal) =>
 
 export function makeFindNoteHandler(policy: OwnWindowPolicy | undefined) {
   return async (req: Request, res: Response): Promise<void> => {
-    res.setHeader("Cache-Control", "no-store");
-    if (!policy || policy.classify(req) === null) {
-      refuseNotOwnWindow(res, FIND_NOTE_OWN_WINDOW_MESSAGE);
-      return;
-    }
-    if (assertLoopbackForMutation(req, res)) return;
-    const { documentId, target } = (req.body ?? {}) as Record<string, unknown>;
-    const open = typeof documentId === "string" ? getOpenDocs().get(documentId) : undefined;
-    if (open?.format !== "md" || typeof target !== "string" || target.length > MAX_LINK_TARGET) {
+    if (refusedToOthers(req, res, policy, FIND_NOTE_OWN_WINDOW_MESSAGE)) return;
+    const { target } = (req.body ?? {}) as Record<string, unknown>;
+    const asking = askingDocument(req);
+    if (!asking || typeof target !== "string" || target.length > MAX_LINK_TARGET) {
       res.status(400).json({
         error: "BAD_REQUEST",
         message: "documentId must name an open Markdown document, and target be a string.",
       });
       return;
     }
-    if (open.source !== "file" || isInTandemFolder(open.filePath)) return refuse(res, "no-folder");
-    const gone = new AbortController();
-    res.on("close", () => gone.abort());
-    const found = await findByName({ filePath: open.filePath, target, signal: gone.signal });
-    if (gone.signal.aborted) return;
+    if (!asking.filePath) return refuse(res, "no-folder");
+    const signal = goneSignal(res);
+    const found = await findByName({ filePath: asking.filePath, target, signal });
+    if (signal.aborted) return;
     if (typeof found === "string") refuse(res, found);
     else res.json({ data: found });
   };

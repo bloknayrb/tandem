@@ -647,7 +647,7 @@ async function copyToClipboard(): Promise<void> {
   }
 
   .source-view :global(.source-view-btn:hover:not(:disabled)) {
-    background: var(--tandem-surface-hover);
+    background: var(--tandem-surface-muted);
   }
 
   .source-view :global(.source-view-btn:focus-visible) {

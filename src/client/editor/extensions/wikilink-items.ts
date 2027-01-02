@@ -7,13 +7,14 @@ import { inlineItems } from "./math-items";
 
 export const isMarkdown = (format: string | undefined) => format === "md";
 
-const NONE: readonly WikilinkSpan[] = [];
-const blockCache = new WeakMap<PmNode, readonly WikilinkSpan[]>();
-
-/** The links in one textblock, positions counted from its content's start. */
-function blockLinks(block: PmNode): readonly WikilinkSpan[] {
-  const cached = blockCache.get(block);
-  if (cached) return cached;
+/**
+ * What `scan` finds in one textblock's text, positions counted from its
+ * content's start. Not in code, a link, a formula, or Markdown kept as written.
+ */
+export function inPlainText<S extends { from: number; to: number; targetTo: number }>(
+  block: PmNode,
+  scan: (text: string) => S[],
+): S[] {
   const runs: { from: number; to: number; plain: boolean }[] = [];
   let text = "";
   block.forEach((child, offset) => {
@@ -24,17 +25,27 @@ function blockLinks(block: PmNode): readonly WikilinkSpan[] {
     );
     runs.push({ from: offset, to: offset + child.nodeSize, plain });
   });
-  let links = text.includes("[[") ? scanWikilinks(text) : NONE;
-  if (links.length > 0) {
-    const formulas = inlineItems(block);
-    links = links.filter(
-      (l) =>
-        runs.every((r) => r.plain || r.to <= l.from || r.from >= l.to) &&
-        // `[[_Index_]]` names `_Index_`, which its text in italics no longer says.
-        runs.some((r) => r.from <= l.from && r.to >= l.targetTo) &&
-        !formulas.some((f) => f.from < l.to && f.to > l.from),
-    );
-  }
+  const found = scan(text);
+  if (found.length === 0) return found;
+  const formulas = inlineItems(block);
+  return found.filter(
+    (l) =>
+      runs.every((r) => r.plain || r.to <= l.from || r.from >= l.to) &&
+      // `[[_Index_]]` names `_Index_`, which its text in italics no longer says.
+      runs.some((r) => r.from <= l.from && r.to >= l.targetTo) &&
+      !formulas.some((f) => f.from < l.to && f.to > l.from),
+  );
+}
+
+const NONE: readonly WikilinkSpan[] = [];
+const blockCache = new WeakMap<PmNode, readonly WikilinkSpan[]>();
+
+/** The links in one textblock. */
+function blockLinks(block: PmNode): readonly WikilinkSpan[] {
+  const cached = blockCache.get(block);
+  if (cached) return cached;
+  const found = inPlainText(block, scanWikilinks);
+  const links = found.length > 0 ? found : NONE;
   blockCache.set(block, links);
   return links;
 }

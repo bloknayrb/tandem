@@ -16,6 +16,7 @@ import { lstatSync, readlinkSync } from "node:fs";
 import { lstat, readlink } from "node:fs/promises";
 import { posix as posixPath, win32 as win32Path } from "node:path";
 import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
+import { pathBelow, pathFlavour } from "./path-below.js";
 
 /**
  * Windows extended-length prefix, DRIVE form only (`\\?\C:\…`).
@@ -48,10 +49,6 @@ export interface WalkDeps {
   readlink?: (p: string) => string;
 }
 
-export function pathFlavour(platform: NodeJS.Platform): typeof posixPath {
-  return platform === "win32" ? win32Path : posixPath;
-}
-
 /** A path's root and the names below it, or null when it has no root or is a UNC or device path. */
 function split(q: string, P: typeof posixPath): { root: string; rest: string[] } | null {
   if (rejectUnsafeWindowsPrefix(q) !== null || !P.isAbsolute(q)) return null;
@@ -72,6 +69,10 @@ const DRIVE_RELATIVE_RE = /^[a-z]:(?![\\/])/i;
 /** A drive with no letter, on this computer. Nothing here can spell a path on it but the link's own. */
 const VOLUME_RE = /^\\(?:\\\?|\?\?)\\Volume\{/i;
 
+/** Whether `p` is `folder`, below it, or one of the folders that hold it. */
+const isOnTheWay = (p: string, folder: string): boolean =>
+  pathBelow(folder, p) !== null || pathBelow(p, folder) !== null;
+
 type Target = { path: string } | "refused" | "volume";
 
 /** Where a link in the folder `dir` points. */
@@ -88,8 +89,11 @@ function targetOf(raw: string, dir: string, platform: NodeJS.Platform): Target {
   return { path: P.isAbsolute(target) ? target : P.join(dir, target) };
 }
 
-/** `refused`: a link leads away, or can't be shown not to. Otherwise the rest of the path can't be spelled out. */
-type Walked = { real: string } | { refused: boolean };
+/**
+ * `refused`: a link leads away, or can't be shown not to. Otherwise the rest of the path
+ * can't be spelled out; `closed` when it may be there, and the user may not look.
+ */
+type Walked = { real: string } | { refused: boolean; closed?: boolean };
 interface Ask {
   call: "lstat" | "readlink";
   at: string;
@@ -98,6 +102,8 @@ type Answer = { value: unknown } | { err: unknown };
 
 const isMissing = (err: unknown): boolean =>
   ["ENOENT", "ENOTDIR"].includes((err as NodeJS.ErrnoException)?.code ?? "");
+const isClosed = (err: unknown): boolean =>
+  ["EACCES", "EPERM"].includes((err as NodeJS.ErrnoException)?.code ?? "");
 
 /**
  * Walks component by component with `lstat`, reads each link with `readlink`,
@@ -119,7 +125,9 @@ function* walk(
   while (pending.length > 0) {
     const next = P.join(current, pending.shift() as string);
     const seen = yield { call: "lstat", at: next };
-    if ("err" in seen && (exact || isMissing(seen.err))) return { refused: false };
+    if ("err" in seen && (exact || isMissing(seen.err))) {
+      return { refused: false, closed: isClosed(seen.err) };
+    }
     if ("err" in seen || !(seen.value as LinkStat).isSymbolicLink()) {
       current = next;
       continue;
@@ -186,7 +194,11 @@ const refuses = (walked: Walked): boolean => "refused" in walked && walked.refus
 export const linkLeadsAway = (p: string, deps: WalkDeps = {}): boolean =>
   refuses(walkSync(p, deps, false));
 
-async function walkAsync(p: string, exact: boolean): Promise<Walked> {
+/**
+ * `within` stops it before a call on anything outside that folder: even `lstat`
+ * on a place that is mounted when it is asked for reaches the network.
+ */
+async function walkAsync(p: string, exact: boolean, within?: string): Promise<Walked> {
   const calls = { lstat: (q: string) => lstat(q), readlink: (q: string) => readlink(q) };
   const answer = ({ call, at }: Ask): Promise<Answer> =>
     calls[call](at).then(
@@ -195,7 +207,10 @@ async function walkAsync(p: string, exact: boolean): Promise<Walked> {
     );
   const steps = walk(p, HOST, exact);
   let step = steps.next();
-  while (!step.done) step = steps.next(await answer(step.value));
+  while (!step.done) {
+    if (within !== undefined && !isOnTheWay(step.value.at, within)) return { refused: true };
+    step = steps.next(await answer(step.value));
+  }
   return step.value;
 }
 
@@ -203,6 +218,20 @@ async function walkAsync(p: string, exact: boolean): Promise<Walked> {
 export async function screenedRealPathAsync(p: string): Promise<string | null> {
   const walked = await walkAsync(p, true);
   return "real" in walked ? walked.real : null;
+}
+
+/**
+ * {@link screenedRealPathAsync} that asks about nothing outside `folder`, whose
+ * own links are resolved. `"outside"` when a link leads out of it, `"unreadable"` when
+ * the user may not look there, and null when nothing is there.
+ */
+export async function screenedRealPathBelow(
+  p: string,
+  folder: string,
+): Promise<{ real: string } | "outside" | "unreadable" | null> {
+  const walked = await walkAsync(p, true, folder);
+  if ("refused" in walked) return walked.refused ? "outside" : walked.closed ? "unreadable" : null;
+  return pathBelow(folder, walked.real) ? walked : "outside";
 }
 
 /** {@link linkLeadsAway} for a caller that must not block on a drive that has gone. */

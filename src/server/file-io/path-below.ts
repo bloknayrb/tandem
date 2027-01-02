@@ -1,4 +1,8 @@
-import { pathFlavour } from "./screened-real-path.js";
+import { posix, win32 } from "node:path";
+
+export function pathFlavour(platform: NodeJS.Platform): typeof posix {
+  return platform === "win32" ? win32 : posix;
+}
 
 /**
  * Where `p` is below `folder` ("" for the folder itself), or null when it is

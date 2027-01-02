@@ -66,6 +66,14 @@ function imageOf(drawn: DrawnDiagram, source: string): HTMLImageElement {
   return el;
 }
 
+/** Under a diagram's source while it is edited. */
+function diagramPreviewBox(): HTMLElement {
+  const box = document.createElement("div");
+  box.className = "diagram-drawn";
+  box.dataset.testid = "mermaid-preview";
+  return box;
+}
+
 /** One editor's drawer. */
 class MermaidDrawer implements SourceDrawer<SourceItem> {
   readonly active: () => boolean;
@@ -73,7 +81,7 @@ class MermaidDrawer implements SourceDrawer<SourceItem> {
   #desk: DiagramDesk | null = null;
   #look: Look | null = null;
   #wants: DrawRequest[] = [];
-  readonly emptyClass = "mermaid-empty";
+  readonly blocks = { previewBox: diagramPreviewBox, emptyClass: "mermaid-empty" };
   readonly hideSource = false;
   readonly items = mermaidItems;
 
@@ -112,13 +120,6 @@ class MermaidDrawer implements SourceDrawer<SourceItem> {
     const box = document.createElement("span");
     box.className = "diagram-drawn";
     box.dataset.testid = "mermaid-drawn";
-    return box;
-  }
-
-  previewBox(): HTMLElement {
-    const box = document.createElement("div");
-    box.className = "diagram-drawn";
-    box.dataset.testid = "mermaid-preview";
     return box;
   }
 

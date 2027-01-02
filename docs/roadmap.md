@@ -33,9 +33,9 @@ to them. Several items reach a bound in [security.md](security.md#open-findings)
 read that entry and decide it again before building.
 
 - **1.7, notes look right:** `[[links]]` that open, by finding a note from its name alone (built, not
-  released), and Mermaid diagrams drawn in place (built, not released). Then pictures from the user's own disk, callouts, and `==highlights==`.
-  The pictures need a security entry of their own: a document would name files for the server to read,
-  so a network path or one outside the folder must be refused before anything touches it.
+  released), Mermaid diagrams drawn in place (built, not released), and pictures from the note's own
+  folder (built, not released; its bounds are in
+  [security.md](security.md#a-picture-a-markdown-document-names)). Then callouts and `==highlights==`.
 - **1.8, the rest of the formatting:** footnotes, `%%comments%%`, tags, extra task marks, colors in code
   blocks, and callouts that fold and nest.
 - **1.9, links between notes:** a chosen notes folder, suggestions after `[[`, embedded notes, link

@@ -114,8 +114,7 @@ export const MathViewExtension = Extension.create<MathViewOptions>({
           return cache.deferred;
         },
         box: mathBox,
-        previewBox: mathPreviewBox,
-        emptyClass: "math-empty",
+        blocks: { previewBox: mathPreviewBox, emptyClass: "math-empty" },
         inlineClass: "math-source",
         // KaTeX's MathML says it better.
         hideSource: true,
