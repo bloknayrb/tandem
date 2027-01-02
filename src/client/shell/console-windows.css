@@ -177,6 +177,7 @@
 :root[data-theme="console"]
   :is(.console-window, .console-menu, .console-bar)
   button:not(.console-bare):focus-visible,
+:root[data-theme="console"] .note-choice li button:focus,
 :root[data-theme="console"] .chip-bar .chip:focus-visible,
 :root[data-theme="console"] .ctx-menu button:focus {
   outline: 2px solid var(--tandem-lcars-ink);
@@ -205,7 +206,8 @@
   text-align: left;
 }
 /* These rows name sessions and files. */
-:root[data-theme="console"] .console-menu button:is(.owner-row, .message-owner-choice) {
+:root[data-theme="console"] .console-menu button:is(.owner-row, .message-owner-choice),
+:root[data-theme="console"] .note-choice li button:not(.console-bare) {
   text-transform: none;
 }
 :root[data-theme="console"] .console-menu :is(.ctx-separator, .menu-div) {

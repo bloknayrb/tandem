@@ -425,6 +425,8 @@ margin-line-reach-{*}-btn
 margin-pin-btn-{*}
 math-drawn
 math-preview
+mermaid-drawn
+mermaid-preview
 mode-solo-btn
 mode-tandem-btn
 mode-toggle

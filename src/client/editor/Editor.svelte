@@ -41,6 +41,7 @@ import { FrontmatterViewExtension } from "./extensions/frontmatter-view";
 import { HeadingCollapseExtension, moveCollapsed } from "./extensions/heading-collapse";
 import { MathInputExtension } from "./extensions/math-input";
 import { MathViewExtension } from "./extensions/math-view";
+import { MermaidViewExtension } from "./extensions/mermaid-view";
 import { PlaintextBreaksExtension } from "./extensions/plaintext-breaks";
 import { PmdMarksExtension } from "./extensions/pmd-marks";
 import { PmdPairsExtension } from "./extensions/pmd-pairs";
@@ -286,6 +287,8 @@ $effect(() => {
       // The same for a Markdown document's LaTeX formulas, and what typing one needs.
       MathViewExtension.configure({ getFormat: liveFormat }),
       MathInputExtension.configure({ getFormat: liveFormat }),
+      // Its Mermaid diagrams, likewise.
+      MermaidViewExtension.configure({ getFormat: liveFormat }),
       // Draws its [[links]], and follows any link at the caret with Alt+Enter.
       WikilinkViewExtension.configure({
         getFormat: liveFormat,

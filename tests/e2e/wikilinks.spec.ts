@@ -84,7 +84,11 @@ test("asks which note when two have the name, and says so when none has", async 
   await openEditor(page);
   await link(page, "Twin").click();
   const choice = page.getByTestId("note-choice-modal");
-  await expect(choice.getByTestId("note-choice-item")).toHaveCount(2);
+  const items = choice.getByTestId("note-choice-item");
+  await expect(items).toHaveCount(2);
+  // The one Enter takes is marked, though a click opened the window.
+  const border = (n: number) => items.nth(n).evaluate((b) => getComputedStyle(b).borderTopColor);
+  await expect.poll(async () => (await border(0)) !== (await border(1))).toBe(true);
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await expect(choice).toHaveCount(0);

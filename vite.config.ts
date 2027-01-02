@@ -2,7 +2,7 @@ import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { createHash } from "crypto";
 import { mkdirSync, writeFileSync } from "fs";
 import path from "path";
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, type Plugin, type Rolldown } from "vite";
 
 /**
  * Records which modules each emitted chunk actually contains, for
@@ -15,11 +15,37 @@ import { defineConfig, type Plugin } from "vite";
  * SHA-256 so the generator can refuse a trace that does not describe the
  * files it sits next to. Keyed by the outDir's basename, so the perf harness
  * build (`--outDir dist/perf-client`) cannot overwrite the release client's.
+ *
+ * A web worker is bundled in a pass of its own, which reaches the main one as a
+ * finished file. `worker` goes into that pass and notes what it bundled. It has no
+ * `writeBundle` there, so `main` writes both.
  */
-function thirdPartyTrace(): Plugin {
+function thirdPartyTrace(): { main: Plugin; worker: () => Plugin } {
   let root = "";
   let outDir = "";
-  return {
+  const chunks: Record<string, { sha256: string; modules: string[] }> = {};
+  const note = (bundle: Rolldown.OutputBundle) => {
+    for (const [fileName, output] of Object.entries(bundle)) {
+      if (output.type !== "chunk") continue;
+      // Zero-length modules are dropped, except under node_modules: a CSS
+      // import's JS stub renders to nothing while its styles ship in a CSS
+      // asset, and over-listing a package is harmless where missing one is not.
+      const modules = Object.entries(output.modules)
+        .filter(([id, info]) => info.renderedLength > 0 || id.includes("/node_modules/"))
+        .map(([id]) => {
+          const bare = id.split("?")[0];
+          // Virtual modules (`\0vite/...`) keep their id; real files go repo-relative
+          // so the trace carries no machine-specific path.
+          return bare.startsWith("\0") ? bare : path.relative(root, bare).split(path.sep).join("/");
+        })
+        .sort();
+      chunks[fileName] = {
+        sha256: createHash("sha256").update(output.code).digest("hex"),
+        modules: [...new Set(modules)],
+      };
+    }
+  };
+  const main: Plugin = {
     name: "tandem-third-party-trace",
     apply: "build",
     configResolved(config) {
@@ -27,36 +53,22 @@ function thirdPartyTrace(): Plugin {
       outDir = path.resolve(config.root, config.build.outDir);
     },
     writeBundle(_options, bundle) {
-      const chunks: Record<string, { sha256: string; modules: string[] }> = {};
-      for (const [fileName, output] of Object.entries(bundle)) {
-        if (output.type !== "chunk") continue;
-        // Zero-length modules are dropped, except under node_modules: a CSS
-        // import's JS stub renders to nothing while its styles ship in a CSS
-        // asset, and over-listing a package is harmless where missing one is not.
-        const modules = Object.entries(output.modules)
-          .filter(([id, info]) => info.renderedLength > 0 || id.includes("/node_modules/"))
-          .map(([id]) => {
-            const bare = id.split("?")[0];
-            // Virtual modules (`\0vite/...`) keep their id; real files go repo-relative
-            // so the trace carries no machine-specific path.
-            return bare.startsWith("\0")
-              ? bare
-              : path.relative(root, bare).split(path.sep).join("/");
-          })
-          .sort();
-        chunks[fileName] = {
-          sha256: createHash("sha256").update(output.code).digest("hex"),
-          modules: [...new Set(modules)],
-        };
-      }
+      note(bundle);
       const traceDir = path.join(path.dirname(outDir), ".third-party");
       mkdirSync(traceDir, { recursive: true });
       writeFileSync(
         path.join(traceDir, `${path.basename(outDir)}.json`),
-        `${JSON.stringify({ chunks }, null, 2)}\n`,
+        // Only what this build wrote: a watching build would still hold the last one's files.
+        `${JSON.stringify({ chunks: Object.fromEntries(Object.entries(chunks).filter(([name]) => name in bundle)) }, null, 2)}\n`,
       );
     },
   };
+  const worker = (): Plugin => ({
+    name: "tandem-third-party-trace-worker",
+    apply: "build",
+    generateBundle: (_options, bundle) => note(bundle),
+  });
+  return { main, worker };
 }
 
 /**
@@ -82,8 +94,11 @@ function katexWoff2Only(): Plugin {
   };
 }
 
+const trace = thirdPartyTrace();
+
 export default defineConfig({
-  plugins: [svelte(), katexWoff2Only(), thirdPartyTrace()],
+  plugins: [svelte(), katexWoff2Only(), trace.main],
+  worker: { plugins: () => [trace.worker()] },
   root: ".",
   resolve: {
     alias: {

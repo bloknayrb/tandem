@@ -60,21 +60,21 @@ test("draws inline and block formulas, and leaves prices and broken formulas as 
   await openEditor(page);
   await expect(drawn(page)).toHaveCount(2);
   await expect(page.locator(".tandem-editor")).toContainText("it costs $5 to $10.");
-  await expect(page.locator(".math-error")).toHaveCount(2);
-  await expect(page.locator(".math-error").nth(1)).toHaveAttribute("title", /define macros/);
+  await expect(page.locator(".drawn-error")).toHaveCount(2);
+  await expect(page.locator(".drawn-error").nth(1)).toHaveAttribute("title", /define macros/);
   // KaTeX's own fonts, not a fallback.
   await page.evaluate(() => document.fonts.ready);
   expect(await page.evaluate(() => document.fonts.check("16px KaTeX_Main"))).toBe(true);
   // The hidden source takes no room: the block is about as tall as its drawing.
-  const block = await page.locator(".math-block-drawn").boundingBox();
-  const drawing = await page.locator(".math-block-drawn [data-testid=math-drawn]").boundingBox();
+  const block = await page.locator(".drawn-block").boundingBox();
+  const drawing = await page.locator(".drawn-block [data-testid=math-drawn]").boundingBox();
   expect(block && drawing && block.height - drawing.height).toBeLessThan(60);
 });
 
 test("a click shows the source to edit, and leaving draws it again", async ({ page }) => {
   await openEditor(page);
   await drawn(page).first().click();
-  const source = page.locator(".math-source:not(.math-error)");
+  const source = page.locator(".math-source:not(.drawn-error)");
   await expect(source).toHaveText(String.raw`$\{x \in \mathbb{R}\}$`);
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.type("^2");
@@ -91,7 +91,7 @@ test("a click shows the source to edit, and leaving draws it again", async ({ pa
 test("a block keeps its drawing under the source while it is edited", async ({ page }) => {
   await openEditor(page);
   await drawn(page).nth(1).click();
-  await expect(page.locator(".math-editing")).toContainText(String.raw`\begin{pmatrix}`);
+  await expect(page.locator(".drawn-editing")).toContainText(String.raw`\begin{pmatrix}`);
   await expect(page.getByTestId("math-preview").locator(".katex")).toHaveCount(1);
   await page.keyboard.type("}");
   await expect(page.getByTestId("math-preview")).toBeVisible();
@@ -206,7 +206,7 @@ test("a formula that fits has nothing to scroll", async ({ page }) => {
 test("Enter at the end of a block shows the new line at once", async ({ page }) => {
   await openEditor(page);
   await drawn(page).last().click();
-  const source = page.locator(".math-editing");
+  const source = page.locator(".drawn-editing");
   const height = async () => (await source.boundingBox())?.height ?? 0;
   const before = await height();
   await page.keyboard.press("End");

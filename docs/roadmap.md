@@ -33,7 +33,7 @@ to them. Several items reach a bound in [security.md](security.md#open-findings)
 read that entry and decide it again before building.
 
 - **1.7, notes look right:** `[[links]]` that open, by finding a note from its name alone (built, not
-  released). Then Mermaid diagrams, pictures from the user's own disk, callouts, and `==highlights==`.
+  released), and Mermaid diagrams drawn in place (built, not released). Then pictures from the user's own disk, callouts, and `==highlights==`.
   The pictures need a security entry of their own: a document would name files for the server to read,
   so a network path or one outside the folder must be refused before anything touches it.
 - **1.8, the rest of the formatting:** footnotes, `%%comments%%`, tags, extra task marks, colors in code
