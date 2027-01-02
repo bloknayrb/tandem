@@ -130,7 +130,8 @@ The end.
   await expect.poll(() => widths(page)).toEqual([[33, 33]]);
   put("notes/gone.png", png(44, 10));
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect.poll(() => widths(page)).toEqual([[44, 44]]);
+  // Asked about at most every 5 seconds, which is as long as a poll waits by itself.
+  await expect.poll(() => widths(page), { timeout: 15_000 }).toEqual([[44, 44]]);
   await expect(notes(page)).toHaveCount(3);
 });
 
