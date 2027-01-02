@@ -448,6 +448,59 @@ if (LEG === "chromium") {
     });
   }
 
+  // Windows hand test of PR 3027, 2027-01-02: a new item drew 10 px high,
+  // over the item above, until the next layout.
+  test("Enter at a list item's end: the new item is drawn where the layout then puts it", async ({
+    page,
+  }) => {
+    const list = path.join(dir, "list.pmd");
+    const heading = "## Headings with ids {#headings}";
+    const items = "1. Alpha item ends here.\n2. Beta item follows it.\n\n";
+    fs.writeFileSync(list, fs.readFileSync(file, "utf8").replace(heading, items + heading));
+    documentId = await openSample(mcp, list);
+    await page.goto("/");
+    await enterMode(page);
+    const top = (text: string) =>
+      page.evaluate((t) => {
+        const p = [...document.querySelectorAll(".pmd-pe-on li > p")].find((e) =>
+          e.textContent?.includes(t),
+        );
+        if (!p) return null;
+        // Its text's boxes only, never a spacer widget's.
+        const rects: DOMRect[] = [];
+        const walk = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+        const r = document.createRange();
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+          r.selectNodeContents(n);
+          for (const x of r.getClientRects()) if (x.height > 0) rects.push(x);
+        }
+        if (!rects.length) return null;
+        return {
+          top: Math.min(...rects.map((x) => x.top)),
+          bottom: Math.max(...rects.map((x) => x.bottom)),
+        };
+      }, text);
+    const word = page.locator(".pmd-pe-on li > p", { hasText: "Alpha item" });
+    const here = await word
+      .locator("span.pmd-pe-run", { hasText: /^here\.$/ })
+      .first()
+      .boundingBox();
+    if (!here) throw new Error("the item's last word is not drawn");
+    await page.mouse.click(here.x + here.width - 1, here.y + here.height / 2);
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Gamma");
+    const alpha = await top("Alpha item");
+    const typed = await top("Gamma");
+    expect(alpha && typed, "both items drawn").toBeTruthy();
+    // Never over the item above (within a glyph's overhang of a pixel).
+    expect(typed!.top).toBeGreaterThanOrEqual(alpha!.bottom - 1);
+    await settle(page, 30_000);
+    expectPlaced(await placement(page, documentId));
+    const laid = await top("Gamma");
+    // Within 2 px of where the layout puts it.
+    expect(Math.abs(typed!.top - laid!.top)).toBeLessThanOrEqual(2);
+  });
+
   test("a comment from Claude, then an edit elsewhere: the re-layout places every word", async ({
     page,
   }) => {

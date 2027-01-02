@@ -79,7 +79,7 @@ ${LEAVES_OF} > ${PAIRED} { margin-left: 0 !important; }
    (\`-f\`, \`-c\`, flow-lengths.ts) as ${PE_LEFT_VAR}, forced so no editor
    rule moves them; with no such class they start at the page's left, as before. */
 ${LEAVES_OF} > .${PE_FREE} {
-  margin-top: 0 !important; margin-right: 0 !important; margin-bottom: 0 !important;
+  margin-top: var(${PE_TOP_VAR}, 0px) !important; margin-right: 0 !important; margin-bottom: 0 !important;
   padding: 0 !important;
 }
 ${LEAVES_OF} > :is(.${PE_FLOW}, .${PE_FREE}) { margin-left: var(${PE_LEFT_VAR}, 0px) !important; }

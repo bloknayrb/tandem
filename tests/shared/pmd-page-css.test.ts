@@ -49,9 +49,9 @@ const built: Record<CssKind, Declarations[]> = {
   collapsed: [collapsedCss()],
   frame: [frameCss(816, 2160)],
   flow: [
-    flowCss({ left: 96, width: 625, indent: 24, lineHeight: 20, lift: 2.5 }),
+    flowCss({ left: 96, width: 625, indent: 24, lineHeight: 20, lift: 2.5, drop: 0 }),
     columnCss({ left: 96, width: 625 }),
-    textPitchCss({ lineHeight: 20 }),
+    textPitchCss({ lineHeight: 20, drop: 7.5 }),
   ],
 };
 

@@ -83,6 +83,7 @@ export function flowLengths(
   centred: boolean,
   columns: readonly FlowColumn[] = [],
   nested = false,
+  gap: number | null = null,
 ): FlowLengths | null {
   const lines = model.lines;
   const first = lines[0]?.words[0];
@@ -95,6 +96,7 @@ export function flowLengths(
   const size = (model.runs[first.run]?.size ?? 0) * PX_PER_PT;
   if (!(size > 0)) return null;
   const lineHeight = pitchOf(model) ?? size * ONE_LINE_PITCH;
+  const lift = Math.max(0, (lineHeight - 0.5 * size) / 2);
   return {
     left,
     width,
@@ -102,7 +104,11 @@ export function flowLengths(
     lineHeight,
     // A paired line box is 0.5 of the run's size high; the baseline sits
     // half the extra height lower in a taller one, whatever the face.
-    lift: Math.max(0, (lineHeight - 0.5 * size) / 2),
+    lift,
+    // From this block's last baseline, the next line comes `gap` lower (the
+    // same kind's next block, or one pitch): below its paired line box's
+    // half, the typed block's own half line box, at the same face's middle.
+    drop: Math.max(0, (gap ?? lineHeight) - lift - 0.5 * size),
   };
 }
 

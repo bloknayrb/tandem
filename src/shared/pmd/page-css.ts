@@ -212,6 +212,13 @@ export interface FlowBox {
   lineHeight: number;
   /** How far the taller line box pushes line 0's baseline down: the block is lifted by it. */
   lift: number;
+  /**
+   * How far below this block, while it is paired, a block typed after it
+   * (`-t`) starts, so its first line sits where the layout would put the next
+   * line (the Windows hand test of PR 3027: a new list item drew 10 px high,
+   * over the item above, until the next layout).
+   */
+  drop: number;
 }
 
 /** The column alone, for a block made after a flowing or paired one. */
@@ -224,10 +231,13 @@ export function columnCss(f: Pick<FlowBox, "left" | "width">): Declarations {
 }
 
 /** The line pitch alone, for a typed block after a flowing or paired one (`-t`). */
-export function textPitchCss(f: Pick<FlowBox, "lineHeight">): Declarations {
-  if (!(f.lineHeight > 0)) throw new RangeError("bad pitch");
+export function textPitchCss(f: Pick<FlowBox, "lineHeight" | "drop">): Declarations {
+  if (!(f.lineHeight > 0) || !(f.drop >= 0)) throw new RangeError("bad pitch");
   // Important, as in flowCss: a box fence's `line-height: 1` outranks this rule.
-  return [["line-height", `${px(f.lineHeight)} !important`]];
+  return [
+    ["line-height", `${px(f.lineHeight)} !important`],
+    [PE_TOP_VAR, px(f.drop)],
+  ];
 }
 
 export function flowCss(f: FlowBox): Declarations {

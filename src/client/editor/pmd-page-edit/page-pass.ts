@@ -444,10 +444,35 @@ function placeFlows(
       centredBlock(el),
       columns,
       nestedBlock(el),
+      nextGap(
+        blocks,
+        (i) => (blocks[i] ? (els[i] ?? blocks[i].desc?.el ?? view.nodeDOM(blocks[i].pos)) : null),
+        bi,
+      ),
     );
     if (flow) lengths[bi].flow = flow;
   });
   return rights.some(Boolean);
+}
+
+/**
+ * From block `bi`'s last baseline to the next block's first, when that block
+ * is the same kind of element on the same page (so a block typed between
+ * them takes its place); null otherwise.
+ */
+function nextGap(
+  blocks: readonly PassBlock[],
+  elOf: (i: number) => Node | null | undefined,
+  bi: number,
+): number | null {
+  const last = blocks[bi].model.lines.at(-1);
+  const first = blocks[bi + 1]?.model.lines[0];
+  const [a, b] = [elOf(bi), elOf(bi + 1)];
+  if (!last || !first || first.page !== last.page || !(a instanceof Element)) return null;
+  if (!(b instanceof Element) || a.tagName !== b.tagName) return null;
+  if (a.parentElement?.tagName !== b.parentElement?.tagName) return null;
+  const gap = first.baseline - last.baseline;
+  return gap > 0 ? gap : null;
 }
 
 /** Each block's lengths to start from: its kept ones, or fresh ones for its DOM as it stands. */

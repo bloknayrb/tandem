@@ -38,7 +38,20 @@ describe("flowLengths", () => {
       indent: 24,
       lineHeight: 20,
       lift: (20 - 0.5 * SIZE) / 2,
+      // No block after it: the next line one pitch below its last.
+      drop: 20 - (20 - 0.5 * SIZE) / 2 - 0.5 * SIZE,
     });
+  });
+
+  it("puts a block typed after it at the next block's first line (PR 3027 Windows hand test)", () => {
+    const m = model([120, 96, 96], [100, 120, 140]);
+    const lift = (20 - 0.5 * SIZE) / 2;
+    // The next item's first baseline 27 px below this one's last.
+    expect(flowLengths(m, [700, 716, 500], 96, 816, false, [], true, 27)?.drop).toBe(
+      27 - lift - 0.5 * SIZE,
+    );
+    // Never above its own box.
+    expect(flowLengths(m, [700, 716, 500], 96, 816, false, [], true, 1)?.drop).toBe(0);
   });
 
   it("gives a one-line block the body's column, margins taken as equal", () => {
@@ -209,7 +222,7 @@ describe("a measured block's flow rules", () => {
         families: [],
         gaps: new Map(),
         margins: new Map(),
-        flow: { left: 96, width: 625, indent: 24, lineHeight: 20, lift: 2 },
+        flow: { left: 96, width: 625, indent: 24, lineHeight: 20, lift: 2, drop: 0 },
       },
     ]);
     expect(text).toContain(
@@ -233,12 +246,12 @@ describe("a measured block's flow rules", () => {
         main: 1,
         gaps: new Map(),
         margins: new Map(),
-        flow: { left: 96, width: 625, indent: 0, lineHeight: 20, lift: 0 },
+        flow: { left: 96, width: 625, indent: 0, lineHeight: 20, lift: 0, drop: 7.5 },
       },
     ]);
     const cls = `.${PE_ON} .${textClass("pmd-pe-x4")}`;
     expect(text).toContain(`${cls}{font-family:"pmd-${"b".repeat(59)}";font-size:16px;`);
-    expect(text).toContain(`${cls}{line-height:20px !important}`);
+    expect(text).toContain(`${cls}{line-height:20px !important;--pmd-pe-top:7.5px}`);
     // No weight, style or synthesis: bold or italic typed there still shows (review 1, finding 1).
     const face = text.split("\n").find((r) => r.startsWith(`${cls}{font-family`)) ?? "";
     expect(face).not.toMatch(/font-weight|font-style|font-synthesis/);
