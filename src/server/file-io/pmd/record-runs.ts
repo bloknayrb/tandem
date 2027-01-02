@@ -186,6 +186,8 @@ interface ReadState {
   afterRect: boolean;
   /** A mark came before any page: no page's marks can be trusted. */
   orphanMark: boolean;
+  /** A picture or field line before the first page. */
+  orphanPicture: boolean;
 }
 
 /**
@@ -224,6 +226,7 @@ export function readRuns(record: string): RecordRuns {
     lang: null,
     afterRect: false,
     orphanMark: false,
+    orphanPicture: false,
   };
   // One final newline is allowed; a blank line anywhere else is a format change.
   const lines = (record.endsWith("\n") ? record.slice(0, -1) : record).split("\n");
@@ -232,6 +235,7 @@ export function readRuns(record: string): RecordRuns {
   if (lines.includes("")) fail("a blank line in the record");
   for (const line of lines.slice(1)) readLine(st, line.split(" "));
   if (st.orphanMark) for (const p of st.pages) p.marks = null;
+  if (st.orphanPicture) for (const p of st.pages) p.pictures = null;
   return { faces: st.faces, pages: st.pages };
 }
 
@@ -284,8 +288,13 @@ function readMark(st: ReadState, kind: "rect" | "link" | "comment", parts: strin
 }
 
 function readPicture(st: ReadState, kind: string, parts: string[]): void {
-  const pictures = st.page?.pictures;
-  if (!st.page || !pictures) return;
+  if (!st.page) {
+    // Drawn on no page we know: no page's pictures can be trusted (PR 3053 review 2, finding 6).
+    st.orphanPicture = true;
+    return;
+  }
+  const pictures = st.page.pictures;
+  if (!pictures) return;
   try {
     pictures.push(readBox(parts, kind));
   } catch (err) {

@@ -22,7 +22,10 @@ import {
  * blocks }`, `faces` the record's asset ids by face index and `blocks` every
  * top-level paragraph or heading with a run on pages `from` to
  * `from + count - 1`, each sent whole with its digest, layout `ordinal` and
- * `copy` of `copies` (which of the editor's blocks with that digest it is).
+ * `copy` of `copies` (which of the editor's blocks with that digest it is),
+ * and `drawn`: every laid-out block's drawn box on those pages, by path key,
+ * with its ground (`drawn-extents.ts`), from which the window papers over a
+ * block it shows only as a picture when moved text reaches it.
  *
  * Runs come only from the document's current live layout, with the file
  * unchanged since its merge: a key that is not that layout answers 409, as

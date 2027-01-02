@@ -128,19 +128,6 @@ export class DrawnCovers {
     this.schedule();
   }
 
-  /**
-   * A collapsed leaf's boxes: its own key's, or, for a leaf keyed by its
-   * top-level block (its inner path unknown), every key inside that block
-   * (PR 3053 review, finding 6).
-   */
-  private boxesOf(id: string): DrawnBox[] {
-    const own = this.boxes.get(id);
-    if (own) return own;
-    const inside: DrawnBox[] = [];
-    for (const [k, b] of this.boxes) if (k.startsWith(`${id}.`)) for (const x of b) inside.push(x);
-    return inside;
-  }
-
   stop(): void {
     this.cancel();
     this.boxes.clear();
@@ -175,7 +162,7 @@ export class DrawnCovers {
     st.collapsed.forEach((pos, i) => {
       const id = st.collapsedIds[i];
       if (pos === null || pos < from || id === null) return;
-      for (const box of this.boxesOf(id)) {
+      for (const box of this.boxes.get(id) ?? []) {
         const on = onScreen(layer, box);
         // Near the view only: a layout comes long before the reader scrolls far.
         if (on && on.bottom > -reach && on.top < 2 * reach) wanted.push({ box, on, pos });

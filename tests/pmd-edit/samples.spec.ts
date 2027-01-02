@@ -528,7 +528,11 @@ if (LEG === "msedge") {
         let hold = true;
         await page.route("**/api/pmd/runs?*", async (route) => {
           while (hold) await new Promise((r) => setTimeout(r, 100));
-          await route.continue();
+          await route.continue().catch(() => {}); // the page may have closed meanwhile
+        });
+        // A failed check must not leave held requests polling after the test.
+        page.on("close", () => {
+          hold = false;
         });
         const item = page.locator(`.pmd-pe-on ${sel}`).filter({ hasText: after }).first();
         await item.click();
