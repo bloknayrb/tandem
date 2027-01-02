@@ -349,7 +349,7 @@ describe("a choice before another construct", () => {
     open(rest);
     select(1);
     field("choice");
-    expect(saved()).toMatch(new RegExp(` Option 2 ${rest.replace(/[[\]{}]/g, "\\$&")}$`));
+    expect(saved().split(" Option 2 ")[1]).toBe(rest);
   });
 });
 
