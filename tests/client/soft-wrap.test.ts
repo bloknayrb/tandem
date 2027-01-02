@@ -3,11 +3,16 @@
 import { Editor, type JSONContent } from "@tiptap/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
+import { softBreakOffsets } from "../../src/client/editor/extensions/soft-offsets";
 import {
   keepLineEnd,
   overLineEnd,
   SoftWrapExtension,
 } from "../../src/client/editor/extensions/soft-wrap";
+import {
+  SlashCommandExtension,
+  slashCommandPluginKey,
+} from "../../src/client/editor/slash-menu/extension";
 
 const para = (text: string, attrs = {}): JSONContent => ({
   type: "paragraph",
@@ -26,6 +31,8 @@ function open(content: JSONContent[]): Editor {
     content: { type: "doc", content },
     extensions: [
       ...buildSchemaExtensions(),
+      // In the editor's order: it is asked about a key after the one below it.
+      SlashCommandExtension.configure({ getFormat: () => format }),
       SoftWrapExtension.configure({ getFormat: () => format }),
     ],
   });
@@ -127,12 +134,32 @@ describe("soft line ends in Markdown", () => {
       expect(shown(e)).toBe("One//|two.");
     });
 
+    it("leaves the keys to an open slash menu", () => {
+      const e = open([para("One\ntwo.")]);
+      e.commands.insertContentAt(4, " /");
+      e.commands.setTextSelection(6);
+      e.view.dispatch(e.state.tr.insertText("quote"));
+      expect(slashCommandPluginKey.getState(e.state)?.active).toBeTruthy();
+      press(e);
+      expect(shown(e)).not.toContain("/");
+      expect(e.state.doc.firstChild?.textContent).toContain("\n");
+    });
+
+    it("leaves a line of a .pmd heading alone, which shows as one", () => {
+      const heading = { type: "heading", content: [{ type: "text", text: "One\ntwo" }] };
+      const e = open([heading]);
+      format = "pmd";
+      e.commands.setTextSelection(4);
+      press(e);
+      expect(shown(e)).toBe("One/|\ntwo");
+    });
+
     it("leaves a line end alone that shows as one", () => {
       const e = open([para("One\ntwo."), para("<i>\n</i>", { markdownHtml: true })]);
       const box = document.createElement("div");
       box.className = "show-soft-breaks";
       e.commands.setTextSelection(14);
-      expect(overLineEnd(e.state)).toBeNull();
+      expect(overLineEnd(e.state, softBreakOffsets)).toBeNull();
       box.append(e.view.dom);
       e.commands.setTextSelection(4);
       press(e);
