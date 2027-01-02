@@ -17,7 +17,7 @@ import { escapeText } from "../../shared/pmd/escape";
 import { readHeadingAttrs, scanRawRun } from "../../shared/pmd/view";
 import { isRaw } from "./extensions/markdown-html";
 import { pairsOf } from "./extensions/pmd-pairs";
-import { pmdViewKey } from "./extensions/pmd-view";
+import { answeredNames } from "./extensions/pmd-view";
 import { pmdPageEditKey } from "./pmd-page-edit/state";
 import { freeName, isRun, type Named, namesIn, namesInRun } from "./utils/pmd-names";
 
@@ -94,7 +94,9 @@ function boxSpan(state: EditorState): { from: number; to: number } | null {
   const { $from, $to } = state.selection;
   if (!canInsert(state)) return null;
   const first = $from.index(0);
-  const last = Math.max(first, $to.depth === 0 ? $to.index(0) - 1 : $to.index(0));
+  // A selection to the very start of a block takes none of it.
+  const none = $to.depth === 0 || $to.pos === $to.before(1) + $to.depth;
+  const last = Math.max(first, none ? $to.index(0) - 1 : $to.index(0));
   const inside = state.doc.children.slice(first, last + 1);
   if (inside.length === 0 || !pairsOf(inside).balanced) return null;
   return { from: $from.posAtIndex(first, 0), to: $from.posAtIndex(last + 1, 0) };
@@ -133,11 +135,9 @@ type Piece = { raw: string } | { text: string };
 
 /** Every name a new field can't have: the document's, and those with an answer in or kept from the form section. */
 function usedNames(state: EditorState, all: readonly Named[]): Set<string> {
-  const data = pmdViewKey.getState(state)?.data;
   return new Set([
     ...all.filter((n) => n.kind !== "id").map((n) => n.name),
-    ...Object.keys(data?.form ?? {}),
-    ...(data?.kept ?? []),
+    ...answeredNames(state),
   ]);
 }
 

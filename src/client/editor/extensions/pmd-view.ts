@@ -136,6 +136,12 @@ function overlaid(o: Overlays, from: number, to: number): boolean {
 
 export const pmdViewKey = new PluginKey<ViewState>("pmdView");
 
+/** The names with an answer in the form section, or kept from it: a new field must not take one. */
+export function answeredNames(state: EditorState): string[] {
+  const data = pmdViewKey.getState(state)?.data;
+  return [...Object.keys(data?.form ?? {}), ...(data?.kept ?? [])];
+}
+
 /** Directive names that get a look of their own; any other name is drawn generically. */
 const KNOWN_BOXES = new Set(["note", "figure", "contents", "quote"]);
 

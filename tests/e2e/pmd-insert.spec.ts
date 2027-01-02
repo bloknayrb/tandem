@@ -56,6 +56,18 @@ async function caretAfter(page: Page, words: string) {
   await page.keyboard.press("End");
 }
 
+/** Selects `words` before the line's end, again when a key was lost: the editor may put its own selection back after typing (`selectTextStable`). */
+async function selectBack(page: Page, words: string) {
+  await expect
+    .poll(async () => {
+      await page.keyboard.press("End");
+      for (let i = 0; i < words.length; i++) await page.keyboard.press("Shift+ArrowLeft");
+      await page.waitForTimeout(25);
+      return page.evaluate(() => getSelection()?.toString());
+    })
+    .toBe(words);
+}
+
 test("a page break, a box, a field and a highlight are saved, and the file has pages", async ({
   page,
 }) => {
@@ -71,7 +83,7 @@ test("a page break, a box, a field and a highlight are saved, and the file has p
   await page.keyboard.type("In the box");
   await insert(page, "pmd-box");
   await page.keyboard.type(" too.");
-  for (let i = 0; i < "box too.".length; i++) await page.keyboard.press("Shift+ArrowLeft");
+  await selectBack(page, "box too.");
   await insert(page, "pmd-highlight");
 
   await page.keyboard.press("ControlOrMeta+s");

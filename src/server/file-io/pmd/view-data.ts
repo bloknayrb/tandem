@@ -324,27 +324,30 @@ export function readNumberRules(css: string): NumberRule[] {
   return rules;
 }
 
-/** What can give a box an edge or a fill. */
-const DRAWS =
-  /^(border(?:-(?:top|right|bottom|left|style|width))?|background(?:-color|-image)?)\s*:(.*)$/s;
-const NO_EDGE = /(?:^|\s)(?:none|hidden|transparent|0[a-z]*)(?=\s|$)/;
-const NO_FILL = /^(?:none|transparent)$/;
+const EDGE =
+  /^border(?:-(top|right|bottom|left|(?:inline|block)(?:-start|-end)?))?(?:-(style|width))?$/;
+const EDGE_STYLE = /(?:^|\s)(?:solid|dashed|dotted|double|groove|ridge|inset|outset)(?=\s|$)/;
+const NO_WIDTH = /(?:^|\s)(?:0[a-z]*|transparent)(?=\s|$)/;
+const FILL = /^background(?:-color|-image)?$/;
 
-/** Takes one declaration into what is `drawn`, as the cascade would. */
+/** Takes one declaration into the sides and the fill that are `drawn`, as the cascade would. */
 function readDrawn(decl: string, drawn: Set<string>): void {
-  const m = DRAWS.exec(decl.trim().toLowerCase());
-  if (!m) return;
-  const value = withoutImportant(m[2].replace(/\([^)]*\)/g, "()").trim());
-  const [, prop] = m;
-  if (prop.startsWith("background")) {
-    if (NO_FILL.test(value)) drawn.delete("background");
-    else drawn.add("background");
-  } else if (!NO_EDGE.test(value)) {
-    // A width alone draws nothing.
-    if (prop !== "border-width") drawn.add(prop);
-  } else if (/^border(?:-style|-width)?$/.test(prop)) {
-    for (const edge of [...drawn]) if (edge !== "background") drawn.delete(edge);
-  } else drawn.delete(prop);
+  const colon = decl.indexOf(":");
+  const prop = decl.slice(0, colon).trim().toLowerCase();
+  const text = withoutImportant(decl.slice(colon + 1).trim()).toLowerCase();
+  const value = text.replace(/\([^)]*\)/g, "()");
+  const edge = EDGE.exec(prop);
+  if (FILL.test(prop)) {
+    if (/^(?:none|transparent)$/.test(value)) drawn.delete("fill");
+    else drawn.add("fill");
+  } else if (edge) {
+    const side = edge[1] ? `edge-${edge[1]}` : "edge";
+    const wide = !NO_WIDTH.test(value);
+    // A width alone neither draws an edge nor says that there is none.
+    if (edge[2] === "width" && wide) return;
+    if (wide && EDGE_STYLE.test(value)) drawn.add(side);
+    else for (const d of [...drawn]) if (d === side || d.startsWith(`${side}-`)) drawn.delete(d);
+  }
 }
 
 /** Whether the rules for `note` itself leave it a border or a background. */

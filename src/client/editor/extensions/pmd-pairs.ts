@@ -9,6 +9,7 @@ import { freeName, type Named, namesIn } from "../utils/pmd-names";
 import { isRaw, ORDINARY } from "./markdown-html";
 import { markerOf } from "./pmd-breaks";
 import { pastedSource, touchedRanges } from "./pmd-marks";
+import { answeredNames } from "./pmd-view";
 
 /** Where the partners to take out next stand. */
 const pairsKey = new PluginKey<readonly number[]>("pmdPairs");
@@ -62,7 +63,7 @@ export const PmdPairsExtension = Extension.create<{ getFormat: () => string | un
           if (this.options.getFormat() !== "pmd" || !trs.some((t) => t.docChanged)) return null;
           if (trs.some((t) => t.getMeta(ySyncPluginKey) || t.getMeta(pairsKey))) return null;
           const tr = state.tr;
-          if (trs.some(isPaste)) renamePasted(tr, touchedRanges(trs));
+          if (trs.some(isPaste)) renamePasted(tr, touchedRanges(trs), answeredNames(state));
           const gone = goneSource(trs, old.doc);
           for (const { block } of gone) emptied(tr, state.doc, block);
           // A cut or a drag may be half of a move.
@@ -240,7 +241,11 @@ function survivor(
 }
 
 /** Gives what was pasted free names, where a name is used outside it or twice in it. */
-function renamePasted(tr: Transaction, ranges: readonly [number, number][]): void {
+function renamePasted(
+  tr: Transaction,
+  ranges: readonly [number, number][],
+  answered: readonly string[],
+): void {
   const all = namesIn(tr.doc);
   const pasted = (n: Named) => ranges.some(([from, to]) => n.at.from >= from && n.at.to <= to);
   const inside = all.filter(pasted);
@@ -251,6 +256,7 @@ function renamePasted(tr: Transaction, ranges: readonly [number, number][]): voi
   // Each name a new one must not be: also the ones that stay in what was pasted.
   const ids = names(all.filter(isId));
   const fields = names(all.filter((n) => !isId(n)));
+  for (const name of answered) fields.add(name);
   const group = renamedGroups(inside, outside, fields);
   const nameOf = (n: Named) => (n.kind === "choice" ? (group.get(n.name) ?? n.name) : n.name);
   const usedIds = names(outside.filter(isId));

@@ -308,6 +308,11 @@ describe("pmdViewData", () => {
     ["note { border-left: 1pt solid #000; border-width: 0 }", false],
     ["note { background: #eee } note { background: transparent !important }", false],
     ["note { border: 0 }", false],
+    ["note { border: 1pt #000 }", false],
+    ["note { border-inline-start: 2pt solid #1a4f8b; padding: 6pt }", true],
+    ["note { border-block-end-style: dotted }", true],
+    ["note { border-inline-start: 2pt solid #000 } note { border-inline: none }", false],
+    ["note { border: 1pt solid #000; border-width: 2pt }", true],
     ["note { border-collapse: collapse; border-radius: 2pt; color: red }", false],
     ["note.warn { border: 1pt solid #000 } p { border: 1pt solid #000 }", false],
   ])("says whether a box has an edge or a fill: %s", (css, drawn) => {

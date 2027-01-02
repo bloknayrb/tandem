@@ -221,6 +221,16 @@ describe("a box", () => {
     }
   });
 
+  it("leaves out a block the selection only comes to the start of", () => {
+    open("One\n\nTwo\n\nThree\n\n- item");
+    select(find("One"), find("Three"));
+    box();
+    expect(saved()).toBe("::: note\n\nOne\n\nTwo\n\n:::\n\nThree\n\n- item");
+    select(find("Three"), find("item"));
+    box();
+    expect(saved()).toBe("::: note\n\nOne\n\nTwo\n\n:::\n\n::: note\n\nThree\n\n:::\n\n- item");
+  });
+
   it("is not offered around half of another box", () => {
     open("::: note\nIn.\n:::\n\nOut.");
     select(find("In"), find("Out"));
@@ -533,6 +543,18 @@ describe("a pasted copy", () => {
         "# Head {#a-2}\n\n::: note {#b-2}\n\nA :field{name=who-2} :check{name=ok-2}\n\n:::\n\n" +
         ":choice{name=c-2 value=x} X :choice{name=c-2 value=y} Y\n\nSee [it](#a).",
     );
+  });
+
+  it("never takes a name that has an answer", () => {
+    open("A :field{name=who} b");
+    editor.view.dispatch(
+      editor.state.tr.setMeta(pmdViewKey, {
+        data: { ...EMPTY_VIEW_DATA, form: { "who-2": "x" }, kept: ["who-3"] },
+      }),
+    );
+    const end = editor.state.doc.content.size;
+    paste(0, end, end);
+    expect(saved()).toBe("A :field{name=who} b\n\nA :field{name=who-4} b");
   });
 
   it("keeps the quotes of a name that needs them", () => {

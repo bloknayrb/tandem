@@ -412,6 +412,11 @@ describe("tandem_restoreBackup keeps unsaved edits", () => {
     expect(parsed.data.backupKept.name).toMatch(/-unsaved\.md$/);
     expect(parsed.data.backupKeptNote).toContain(parsed.data.backupKept.name);
     expect(parsed.data).not.toHaveProperty("unsavedEditsKept");
+
+    // With nothing to keep, the notice has an id for the editor's toast. It stays there.
+    const again = JSON.parse((await restoreTool({ backup: good.name })).content[0].text);
+    expect(again.data).not.toHaveProperty("backupKept");
+    expect(again.data).not.toHaveProperty("noticeId");
   });
 });
 
