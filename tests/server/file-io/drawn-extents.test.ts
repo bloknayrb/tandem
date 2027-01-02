@@ -226,6 +226,16 @@ describe("drawn extents: grounds", () => {
     expect(sheet([{ x: 400000, y: 300000, w: 100000, h: 60000 }]).get("0")).toBeDefined();
   });
 
+  it("a box reaches as far right as a line does, on a page of indented runs", () => {
+    const long = run(1, 90000, 100000);
+    long.words = [
+      { x: 90000, text: "a" },
+      { x: 500000, text: "wheelbarrow" },
+    ];
+    // The leftmost run is at 90 pt, so width less it is 522 pt: the last word ends further.
+    expect(page([long], []).get("0")?.[0][2]).toBeGreaterThanOrEqual(560000);
+  });
+
   it("a block on two pages gets a box on each, and none where marks are unread", () => {
     const sheet = (marks: RecordMark[] | null) => ({
       width: 612000,

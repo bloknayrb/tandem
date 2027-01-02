@@ -119,7 +119,8 @@ export class DrawnCovers {
       // A y-sync transaction replaces the whole document in one step, which
       // would map any place to 0: map by the leaves it left alike instead
       // (as-built review, finding 2).
-      const map = tr.getMeta(ySyncPluginKey) ? syncStepMap(tr.before, tr.doc) : tr.mapping;
+      const map =
+        tr.getMeta(ySyncPluginKey) !== undefined ? syncStepMap(tr.before, tr.doc) : tr.mapping;
       const mapped = this.from === null ? null : map.map(this.from, -1);
       const first = firstChange(tr)?.[1] ?? null;
       const at = [mapped, first].filter((x): x is number => x !== null);
@@ -147,7 +148,9 @@ export class DrawnCovers {
       this.frame = 0;
       // New drawings came meanwhile and took any covers away: look again at
       // the next frame, against them (as-built review, finding 6).
-      if (layer.generation === generation) this.look(layer);
+      // The same layer still: a rebuilt plugin view has a layer of its own
+      // (PR 3053 review 3, finding 3).
+      if (layer.generation === generation && layerOf(this.view) === layer) this.look(layer);
       else this.schedule();
     });
   }

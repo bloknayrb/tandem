@@ -103,21 +103,37 @@ const overlaps = (a: Box, b: Box): boolean => a.l < b.r && b.l < a.r && a.t < b.
 
 const grow = (a: Box, by: number): Box => ({ l: a.l - by, r: a.r + by, t: a.t - by, b: a.b + by });
 
+/** Where a run's last word ends, at most: 0.6 em a letter, and an em at least. */
+function lineEnd(run: RecordRun): number {
+  const w = run.words[run.words.length - 1];
+  return w.x + Math.max(run.size, Math.ceil(0.6 * run.size * [...w.text].length));
+}
+
 /**
  * A block's text on one page: from its first word to the next block's run on
- * its lines, or to the column's right (the engine lays out one column: its
- * right is taken as the page's width less the page's leftmost run).
+ * its lines, or to the column's right. The engine lays out one column; its
+ * right is taken as the page's width less the page's leftmost run, or the
+ * furthest any line reaches when that is further: margins need not be
+ * equal, and a page may hold only indented runs (PR 3053 review 3,
+ * finding 1). A line reaches its last word's end, guessed generously
+ * (`wordEnd`): the record gives where a word starts, not its width.
  */
 function textBox(mine: readonly RecordRun[], all: readonly RecordRun[], width: number): Box {
-  const column = width - all.reduce((m, r) => Math.min(m, r.words[0].x), Number.POSITIVE_INFINITY);
+  const left = all.reduce((m, r) => Math.min(m, r.words[0].x), Number.POSITIVE_INFINITY);
+  const reach = all.reduce((m, r) => Math.max(m, lineEnd(r)), 0);
+  const column = Math.min(width, Math.max(width - left, reach));
   let box: Box | null = null;
   for (const run of mine) {
     const { t, b } = band(run);
     const last = run.words[run.words.length - 1].x;
     const next = all
       .filter((o) => !mine.includes(o) && o.words[0].x > last && band(o).t < b && band(o).b > t)
-      .reduce((m, o) => Math.min(m, o.words[0].x), column);
-    const r = Math.max(last + run.size, next);
+      .reduce((m, o) => Math.min(m, o.words[0].x), Number.POSITIVE_INFINITY);
+    // To the next block's run on the line (a table's next cell), never past
+    // it on a guess; else to the column, or past it to the guessed word end.
+    const r = Number.isFinite(next)
+      ? Math.max(last + run.size, next)
+      : Math.max(lineEnd(run), column);
     const line = { l: run.words[0].x, r, t, b };
     box = box ? union(box, line) : line;
   }
