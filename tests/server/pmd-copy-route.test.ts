@@ -44,7 +44,11 @@ vi.mock(import("../../src/server/file-io/document-pictures"), async (importOrigi
 });
 
 import { contentHash, docHash } from "../../src/server/annotations/doc-hash.js";
-import { commentChoice, setCommentChoice } from "../../src/server/annotations/pmd-comment-store.js";
+import {
+  commentChoice,
+  PMD_COMMENTS_FILE_NAME,
+  setCommentChoice,
+} from "../../src/server/annotations/pmd-comment-store.js";
 import { type AnnotationDocV1, SCHEMA_VERSION } from "../../src/server/annotations/schema.js";
 import { envelopePath } from "../../src/server/annotations/store.js";
 import { isDirty } from "../../src/server/documents/dirty.js";
@@ -734,7 +738,14 @@ describe("a copy with no place beside its original", () => {
     await setCommentChoice(chosen, { answer: "in", name: "Me" });
     const { documentId } = await openScratchpad("Text.");
     const token = await saveAt(chosen, documentId);
-    vi.spyOn(fs, "rename").mockRejectedValueOnce(Object.assign(new Error("no"), { code: "EIO" }));
+    // Only that answer's file: the new scratchpad's own save may come first.
+    const rename = fs.rename;
+    vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+      if (String(to).endsWith(PMD_COMMENTS_FILE_NAME)) {
+        throw Object.assign(new Error("no"), { code: "EIO" });
+      }
+      return rename(from, to);
+    });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const answer = await ask(openCopy, { token, filePath: chosen });
     expect(answer.body.data).toEqual({ fileName: "mine.pmd", documentId: null });

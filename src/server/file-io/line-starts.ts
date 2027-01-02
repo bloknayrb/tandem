@@ -139,7 +139,8 @@ export function spaceLostBreaks(tree: Root, pmd: boolean): Undo {
     const lone = inMark ? undefined : endOfLoneTag(siblings);
     if (lone) {
       const { value = "" } = lone;
-      lone.value = value.replace("\n", " ");
+      const end = value.indexOf("\n"); // the first line's only
+      lone.value = `${value.slice(0, end)} ${value.slice(end + 1)}`;
       undo.push(() => {
         lone.value = value;
       });
