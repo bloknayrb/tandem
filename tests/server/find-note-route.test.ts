@@ -112,7 +112,7 @@ describe("find-note", () => {
       const { status, body } = await ask({ documentId, target });
       return [status, body.reason];
     };
-    expect(await reason("md", "C:\\x")).toEqual([409, "outside"]);
+    expect(await reason("md", ".hidden")).toEqual([409, "outside"]);
     expect(await reason("up", "Note")).toEqual([409, "no-folder"]);
     // A document of Tandem's own.
     _setInstallRootForTests(dir);

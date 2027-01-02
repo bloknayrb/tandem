@@ -85,9 +85,11 @@ export interface FoundNotes {
 
 /** Why nothing was looked up. */
 export type FindNoteRefusal =
-  /** The target can't be a note in the folder: a drive, a hidden name, a step out of it. */
+  /** The target can't be a note in the folder: a hidden name, a step out of it. */
   | "outside"
   /** The document has no folder Tandem may search. */
   | "no-folder"
+  /** The document's folder can't be read: moved, renamed, or closed to Tandem. */
+  | "unreadable"
   /** An earlier search there has not ended. */
   | "busy";

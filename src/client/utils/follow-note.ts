@@ -25,29 +25,32 @@ const REFUSALS: Record<FindNoteRefusal, (name: string) => string> = {
   outside: (name) => `“${name}” isn't the name of a note in this document's folder.`,
   "no-folder": () =>
     "Save this document in a folder of your own first, so Tandem has somewhere to look.",
+  unreadable: () =>
+    "Tandem couldn't look in this document's folder. It may have been moved or renamed.",
   busy: () =>
     "Tandem is still waiting for a folder to answer an earlier search. Try again once it does.",
 };
 
 const NO_ANSWER = "Tandem couldn't look for the note just now. Try again.";
 
+/** Never rejects: whatever goes wrong is said. */
 export async function lookUpNote(documentId: string, target: string): Promise<Lookup> {
   const name = noteName(target);
   const none = (message: string): Lookup => ({ kind: "none", message });
-  let body: { data?: FoundNotes; reason?: unknown } | null;
   try {
     const res = await fetch(`${API_BASE}${API_DOCUMENT_FIND_NOTE}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ documentId, target }),
     });
-    body = await res.json();
+    const body: { data?: FoundNotes; reason?: unknown } | null = await res.json();
+    const reason = String(body?.reason);
+    if (Object.hasOwn(REFUSALS, reason)) return none(REFUSALS[reason as FindNoteRefusal](name));
+    if (body?.data) return readAnswer(name, body.data);
   } catch {
-    return none(NO_ANSWER);
+    // No server, or an answer that isn't one.
   }
-  const reason = String(body?.reason);
-  if (Object.hasOwn(REFUSALS, reason)) return none(REFUSALS[reason as FindNoteRefusal](name));
-  return body?.data ? readAnswer(name, body.data) : none(NO_ANSWER);
+  return none(NO_ANSWER);
 }
 
 function readAnswer(name: string, found: FoundNotes): Lookup {

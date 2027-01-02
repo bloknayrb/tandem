@@ -814,6 +814,7 @@ version-history-row
 version-history-row-error
 wake-stall-banner
 wake-stall-live
+wikilink
 {*}-cancel
 {*}-input
 {*}-submit

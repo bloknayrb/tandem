@@ -90,9 +90,14 @@ describe("which folder is searched", () => {
     expect(await shown("d/Me.md", "Note")).toEqual([]);
   });
 
+  it("says so when the document's folder has gone", async () => {
+    await put("v/Note.md");
+    expect(await ask("gone/Me.md", "Note")).toBe("unreadable");
+  });
+
   it("is none when the home folder can't be found", async () => {
     await put("d/Me.md", "d/Note.md");
-    expect(await ask("d/Me.md", "Note", { home: path.join(base, "gone") })).toBe("no-folder");
+    expect(await ask("d/Me.md", "Note", { home: path.join(base, "gone") })).toBe("unreadable");
   });
 
   it("is a whole drive only when Obsidian uses it, and stops there", async () => {
@@ -223,10 +228,21 @@ describe("what a name means", () => {
     expect(await ask(from, "../../../N")).toBe("outside");
   });
 
+  it.each(["C:\\x\\Note", "https://a.b/Note", "Note:stream"])(
+    "takes %j for a name like any other, which no file here has",
+    async (target) => {
+      await put("v/Me.md", "v/Note.md");
+      expect(await shown("v/Me.md", target)).toEqual([]);
+    },
+  );
+
+  // Windows has no such names.
+  it.skipIf(process.platform === "win32")("finds a note with a colon in its name", async () => {
+    await put("v/Me.md", "v/Standup 09:00.md");
+    expect(await shown("v/Me.md", "Standup 09:00")).toEqual(["Standup 09:00.md"]);
+  });
+
   it.each([
-    "C:\\x\\Note",
-    "https://a.b/Note",
-    "Note:stream",
     "\\\\server\\share\\Note",
     "\\Note",
     ".hidden",

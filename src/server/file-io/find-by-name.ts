@@ -94,9 +94,8 @@ const fold = (name: string) =>
 /** Text alone, and the same answer on every platform. Null for what no note here can be called. */
 function readTarget(target: string): Wanted | null {
   const name = noteName(target);
-  // A `:` is a drive letter, a scheme, or a second stream of a Windows file.
   // biome-ignore lint/suspicious/noControlCharactersInRegex: refusing them is the point
-  if (/[:\u0000-\u001f\u007f]|^\\/.test(name)) return null;
+  if (/[\u0000-\u001f\u007f]|^\\/.test(name)) return null;
   const parts = name.split(/[\\/]/);
   const start = parts[0] === "" ? "/" : /^\.\.?$/.test(parts[0]) ? "." : "";
   let up = 0;
@@ -181,7 +180,7 @@ class Search {
   async run(dir: string, home: string): Promise<FoundNotes | FindNoteRefusal> {
     const real = await screenedRealPathAsync(dir);
     const folder = real && (await folderFor(real, home));
-    if (!real || !folder) return "no-folder";
+    if (!real || !folder) return "unreadable";
     this.#folder = folder;
     this.#here = namesOf(path.relative(folder.root, real));
     const { names, start, up } = this.wanted;

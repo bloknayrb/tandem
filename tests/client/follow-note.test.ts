@@ -55,9 +55,13 @@ describe("lookUpNote", () => {
     expect(await said()).toContain("“Plan” isn't the name of a note");
     answers({ error: "CANNOT_FIND", reason: "no-folder" });
     expect(await said()).toContain("Save this document in a folder");
+    answers({ error: "CANNOT_FIND", reason: "unreadable" });
+    expect(await said()).toContain("may have been moved or renamed");
     answers({ error: "CANNOT_FIND", reason: "busy" });
     expect(await said()).toContain("still waiting");
     answers({ error: "FORBIDDEN", reason: "toString" });
+    expect(await said()).toContain("couldn't look for the note");
+    answers({ data: {} });
     expect(await said()).toContain("couldn't look for the note");
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("down")));
     expect(await said()).toContain("couldn't look for the note");
