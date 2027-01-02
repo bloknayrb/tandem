@@ -39,7 +39,10 @@ describe("drawDiagram", () => {
     const svg = await svgOf(
       'graph TD\n A e1@--> B\n e1@{ animate: true }\n click A "https://example.com"',
     );
-    expect(svg).not.toMatch(/var\(|color\(|<animate|<script|<a[\s>]|example\.com/);
+    const lower = svg.toLowerCase();
+    for (const not of ["var(", "color(", "<animate", "<script", "<a ", "<a>", "example.com"]) {
+      expect(lower).not.toContain(not);
+    }
   });
 
   it("says where the source goes wrong, in lines of the whole source", async () => {
