@@ -1,7 +1,7 @@
 import type { Mark, Node as PmNode } from "@tiptap/pm/model";
 import { type EditorState, Plugin, type PluginKey, TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
-import { readSelectionNow } from "../read-selection-now";
+import { redrawPlugin } from "../read-selection-now";
 import { takeTypingPlace } from "../reading-place";
 import { annotationPluginKey } from "./annotation";
 import { authorshipPluginKey } from "./authorship";
@@ -357,9 +357,7 @@ export function drawnSource<T extends SourceItem>(key: PluginKey, drawer: Source
           if (view.isDestroyed || pmdViewKey.getState(view.state)?.held) return;
           waiting = false;
           pass++;
-          // A key just pressed may have moved the caret already; drawing would put it back.
-          readSelectionNow(view);
-          view.dispatch(view.state.tr.setMeta(key, {}));
+          redrawPlugin(view, key, {});
         });
       };
       const attached = drawer.attach?.(view, redraw);

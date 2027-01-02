@@ -20,6 +20,7 @@ import {
   relRangeToPmPositions,
   wholeCharacters,
 } from "../../positions";
+import { redrawPlugin } from "../read-selection-now";
 import { afterYjsTransaction } from "./after-yjs-transaction";
 import { changesNodes } from "./block-structure";
 
@@ -1103,11 +1104,10 @@ export const AuthorshipExtension = Extension.create<AuthorshipOptions, Authorshi
               | AuthorshipPluginState
               | undefined;
             if (!current?.visible) return;
-            const tr = editorView.state.tr.setMeta(authorshipPluginKey, { type: "rebuild" });
-            editorView.dispatch(tr);
+            redrawPlugin(editorView, authorshipPluginKey, { type: "rebuild" });
           };
-          const redraw = afterYjsTransaction(ydoc, rebuild);
-          authorshipMap.observe(redraw.request);
+          const changed = afterYjsTransaction(ydoc, rebuild);
+          authorshipMap.observe(changed.request);
 
           // Rebuild after initial sync — data may arrive before the observer is attached
           const syncRebuild = setTimeout(() => authorshipMap.size > 0 && rebuild(), 500);
@@ -1115,8 +1115,8 @@ export const AuthorshipExtension = Extension.create<AuthorshipOptions, Authorshi
           return {
             destroy() {
               clearTimeout(syncRebuild);
-              redraw.cancel();
-              authorshipMap.unobserve(redraw.request);
+              changed.cancel();
+              authorshipMap.unobserve(changed.request);
             },
           };
         },
