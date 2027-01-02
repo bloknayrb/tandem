@@ -1,8 +1,6 @@
 import {
-  acknowledgeVersion,
-  getAcknowledgedFor,
-  getAvailableVersion,
-  readDismissed,
+  acknowledgeUpdate,
+  isUnacknowledged,
   subscribeToUpdaterChannel,
   UPDATE_AVAILABLE_EVENT,
 } from "@client/hooks/useUpdaterChannel.svelte.js";
@@ -28,8 +26,6 @@ import {
 export { UPDATE_AVAILABLE_EVENT };
 
 export interface UpdateAvailableState {
-  /** Latest version reported by the updater, or `null` if none / acknowledged. */
-  readonly availableVersion: string | null;
   /** True iff the dot should render right now. */
   readonly showDot: boolean;
   /**
@@ -37,8 +33,8 @@ export interface UpdateAvailableState {
    * tab) or dismisses the paired banner. Writes the same localStorage key the
    * banner uses so both surfaces stay in sync.
    *
-   * Do NOT destructure this return value — the `showDot` / `availableVersion`
-   * getters lose reactivity when destructured (see
+   * Do NOT destructure this return value — the `showDot` getter
+   * loses reactivity when destructured (see
    * feedback_svelte_getter_destructuring).
    */
   acknowledge: () => void;
@@ -56,18 +52,9 @@ export function createUpdateAvailable(): UpdateAvailableState {
   });
 
   return {
-    get availableVersion() {
-      return getAvailableVersion();
-    },
     get showDot() {
-      const v = getAvailableVersion();
-      if (!v) return false;
-      if (getAcknowledgedFor() === v) return false;
-      if (readDismissed(v)) return false;
-      return true;
+      return isUnacknowledged();
     },
-    acknowledge() {
-      acknowledgeVersion(getAvailableVersion());
-    },
+    acknowledge: acknowledgeUpdate,
   };
 }

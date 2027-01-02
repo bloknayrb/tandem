@@ -6,6 +6,7 @@
 // it unit-tests without a DOM or Tauri.
 
 import type { ManagedAgentKind } from "../../shared/acp/contract";
+import { hasSourceView } from "../../shared/markdown-source";
 import { isScratchpadPath, isUploadPath } from "../../shared/paths";
 import { canCopyAsPmd } from "../../shared/pmd/copy";
 import { managedAgentKind } from "../status/tandem-agent.svelte";
@@ -138,7 +139,7 @@ export function buildTabMenuContext(
     canCopyAsPmd: canCopyAsPmd(tab),
     canCopyFileName: !!tab,
     hasPath: !!tab && hasRealPath(tab.filePath),
-    canToggleSourceView: writable && tab?.format === "md",
+    canToggleSourceView: writable && hasSourceView(tab?.format),
     sourceViewActive: !!tab && sourceViewActive,
     ownerRelease: !!tab && owner.release,
     ownerReleaseToTandem: !!tab && owner.release && owner.releaseToTandem,

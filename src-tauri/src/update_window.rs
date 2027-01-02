@@ -22,12 +22,19 @@ use std::time::Duration;
 use tauri::Emitter;
 use tokio::sync::oneshot;
 
+use crate::available_update::replaced;
 use crate::sidecar::ShuttingDownGuard;
 use crate::{pending_update, quit_guard, sidecar, update_dialogs};
 
 /// "Take no more input, hand over what you have, then call `update_window_ready`."
-/// The payload is the attempt number.
 const UPDATE_STOPPING_EVENT: &str = "tandem://update-stopping";
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Stopping {
+    attempt: u64,
+    /// The update is in place already, so the window says nothing of installing.
+    restart_only: bool,
+}
 /// "The app is not restarting after all." No payload.
 const UPDATE_FAILED_EVENT: &str = "tandem://update-failed";
 
@@ -98,11 +105,11 @@ impl Drop for LockedWindow {
 }
 
 /// Lock the window and wait until the server has what was typed in it.
-pub(crate) async fn lock(app: &tauri::AppHandle) -> LockedWindow {
+async fn lock(app: &tauri::AppHandle, restart_only: bool) -> LockedWindow {
     let (attempt, rx) = expect_answer();
     // Before the emit, so a panic or an early return still unlocks.
     let mut window = LockedWindow { app: app.clone(), holds_unsent: false, holds_drafts: false };
-    match app.emit(UPDATE_STOPPING_EVENT, attempt) {
+    match app.emit(UPDATE_STOPPING_EVENT, Stopping { attempt, restart_only }) {
         Ok(()) => match tokio::time::timeout(READY_LIMIT, rx).await {
             Ok(Ok(true)) => {}
             Ok(Ok(false)) => window.holds_unsent = true,
@@ -118,13 +125,29 @@ pub(crate) async fn lock(app: &tauri::AppHandle) -> LockedWindow {
     window
 }
 
-/// Start an install the user asked for, or say why not: another is running, or
-/// raw Markdown edits are not applied. The guard keeps the server from being
-/// respawned until it drops.
+/// Start an install the user asked for, or say why not: a package manager looks
+/// after Tandem, or what [`claim`] refuses. If one has updated Tandem already,
+/// perhaps while the check or the dialog was open, this restarts it instead.
 pub(crate) fn claim_install(app: &tauri::AppHandle, version: &str) -> Option<ShuttingDownGuard> {
+    if replaced::is_replaced() {
+        tauri::async_runtime::spawn(restart_to_finish(app.clone()));
+        return None;
+    }
+    // The bar and the tray don't offer it then, but the source can be added after they asked.
+    if update_dialogs::show_update_by_hand_instead(app, version) {
+        log::warn!("Update install to v{version} refused: a package manager looks after Tandem");
+        return None;
+    }
+    claim(app, &format!("Update install to v{version}"))
+}
+
+/// Get ready to stop the server for an update, or say why not: another update is
+/// under way, or raw Markdown edits are not applied. The guard keeps the server
+/// from being respawned until it drops. `what` is for the log.
+fn claim(app: &tauri::AppHandle, what: &str) -> Option<ShuttingDownGuard> {
     // Before the guard: a server that crashes while it is held is not restarted.
     if quit_guard::holds_drafts() {
-        log::warn!("Update install to v{version} refused: raw Markdown edits are not applied");
+        log::warn!("{what} refused: raw Markdown edits are not applied");
         // The tray menu can ask for an update while the window is hidden.
         crate::show_main_window_for_user(app);
         update_dialogs::show_update_waits_for_drafts_dialog(app);
@@ -137,10 +160,66 @@ pub(crate) fn claim_install(app: &tauri::AppHandle, version: &str) -> Option<Shu
         // download longer than 30s is ordinary), so a bare return means the
         // user's explicit click produced nothing at all on screen — the same
         // decision already made for `RestartGate::try_acquire`.
-        log::warn!("Update install to v{version} ignored — an install is already in flight");
+        log::warn!("{what} ignored — an install is already in flight");
         update_dialogs::show_update_in_progress_dialog(app);
     }
     guard
+}
+
+/// A package manager has replaced Tandem's files, so it only needs to start again.
+/// Like an install, this must not lose text that only the window has. The server
+/// saves and stops in `RunEvent::Exit`, as on Quit, which this restart goes through.
+#[tauri::command]
+pub(crate) async fn restart_to_finish(app: tauri::AppHandle) {
+    // Uninstalled since the bar came up: Tandem would close and not come back.
+    if !replaced::is_replaced() {
+        log::warn!("Restart into the updated Tandem refused: no other program took its place");
+        update_dialogs::show_nothing_to_restart_into_dialog(&app);
+        return;
+    }
+    let Some(shutting_down) = claim(&app, "Restart into the updated Tandem") else {
+        return;
+    };
+    let Some(_locked) = lock_or_abandon(&app, shutting_down, true).await else {
+        return;
+    };
+    log::warn!("Restarting into the updated Tandem");
+    app.restart();
+}
+
+/// What a check for updates comes to once Tandem has been updated already. The
+/// window has its bar, so only a check the user asked for gets a dialog.
+pub(crate) async fn offer_restart(app: &tauri::AppHandle, manual: bool) {
+    if manual && update_dialogs::show_restart_to_finish_dialog(app) {
+        restart_to_finish(app.clone()).await;
+    }
+}
+
+/// Lock the window, or give the update up if it holds text that stopping the server
+/// now would lose. Bind what it returns to the end: as long as it lives, the window
+/// stays locked and the server is not respawned. It unlocks first.
+///
+/// The server may have crashed while the guard was held, during the download for
+/// example (the #1809 handler deferred it). What it had received but not saved then
+/// exists only in the window. So give up and restart the server, which gets the
+/// text back from the window (#2837). The window's own answer can't rule this out:
+/// "the server has it" says nothing about a server that died since. Taking the flag
+/// matters after this too: when an install fails, the server stays stopped on
+/// purpose (an installer may be mid-write over the binary), and a stale flag must
+/// not quietly reverse that.
+pub(crate) async fn lock_or_abandon(
+    app: &tauri::AppHandle,
+    shutting_down: ShuttingDownGuard,
+    restart_only: bool,
+) -> Option<(LockedWindow, ShuttingDownGuard)> {
+    let window = lock(app, restart_only).await;
+    let crashed = sidecar::take_deferred_crash();
+    if sidecar::is_exiting() || crashed || window.holds_text() {
+        drop(shutting_down);
+        abandon(app, window, crashed);
+        return None;
+    }
+    Some((window, shutting_down))
 }
 
 /// Give the install up after the download: the user quit meanwhile, the server
@@ -149,7 +228,7 @@ pub(crate) fn claim_install(app: &tauri::AppHandle, version: &str) -> Option<Shu
 /// would lose text that only the window has. A crashed server is restarted; one that is up is left alone.
 ///
 /// Call after releasing `SIDECAR_SHUTTING_DOWN`, or the restart is declined.
-pub(crate) fn abandon(app: &tauri::AppHandle, window: LockedWindow, crashed: bool) {
+fn abandon(app: &tauri::AppHandle, window: LockedWindow, crashed: bool) {
     let (unsent, drafts) = (window.holds_unsent, window.holds_drafts);
     pending_update::clear_pending_update(app);
     drop(window);
@@ -202,27 +281,55 @@ mod tests {
         assert!(waiting().is_none());
     }
 
+    /// The body of `signature` in `src`, and where a string that is in it once stands.
+    fn places_in<'a>(src: &'a str, signature: &str) -> impl Fn(&str) -> usize + 'a {
+        let rest = &src[src.find(signature).expect("the function")..];
+        let body = &rest[..rest.find("\n}\n").expect("its end")];
+        move |needle| {
+            assert_eq!(body.matches(needle).count(), 1, "exactly one `{needle}`");
+            body.find(needle).unwrap()
+        }
+    }
+
     /// The order IS the fix: locked after the download (a long download must not
     /// lock anyone out) and before the server stops, and held until the end.
     #[test]
     fn perform_install_locks_the_window_between_download_and_stop() {
-        let src = include_str!("lib.rs");
-        let start = src.find("async fn perform_install(").expect("perform_install");
-        let rest = &src[start..];
-        let body = &rest[..rest.find("\n}\n").expect("its end")];
-        let at = |needle: &str| {
-            assert_eq!(body.matches(needle).count(), 1, "exactly one `{needle}`");
-            body.find(needle).unwrap()
-        };
-        let claim = at("= update_window::claim_install(app, version) else {");
-        let download = at(".download(");
-        let lock = at("let window = update_window::lock(app).await;");
-        // Whatever the window answered: a dead server's "I have it" is worth nothing.
-        at("if sidecar::is_exiting() || crashed || window.holds_text() {");
-        let give_up = at("return update_window::abandon(app, window, crashed);");
-        let stop = at("match stop_sidecar_gracefully(");
-        let install = at("match update.install(bytes)");
-        assert!(claim < download && download < lock && lock < give_up && give_up < stop && stop < install);
-        assert!(!body.contains("drop(window)"), "the window stays locked to the end");
+        let at = places_in(include_str!("lib.rs"), "async fn perform_install(");
+        let order = [
+            at("= update_window::claim_install(app, version) else {"),
+            at(".download("),
+            // Named, as a bare `_` would unlock at once.
+            at("let Some(_locked) = update_window::lock_or_abandon(app, _shutting_down, false).await"),
+            at("match stop_sidecar_gracefully("),
+            at("match update.install(bytes)"),
+        ];
+        assert!(order.is_sorted(), "{order:?}");
+        assert!(!include_str!("lib.rs").contains("drop(_locked)"), "locked until the end");
+    }
+
+    /// A bare restart would lose what only the window has.
+    #[test]
+    fn restart_to_finish_locks_the_window_before_it_restarts() {
+        let at = places_in(include_str!("update_window.rs"), "async fn restart_to_finish(");
+        let locked = at("let Some(_locked) = lock_or_abandon(&app, shutting_down, true)");
+        let replaced = at("if !replaced::is_replaced()");
+        assert!([replaced, at("= claim(&app,"), locked, at("app.restart()")].is_sorted());
+    }
+
+    /// Whatever the window answered: a dead server's "I have it" is worth nothing.
+    /// And the server is only restarted once the guard is gone.
+    #[test]
+    fn a_crash_gives_the_update_up_after_the_guard_is_dropped() {
+        let at = places_in(include_str!("update_window.rs"), "async fn lock_or_abandon(");
+        let order = [
+            at("lock(app, restart_only).await"),
+            at("sidecar::take_deferred_crash()"),
+            at("if sidecar::is_exiting() || crashed || window.holds_text() {"),
+            at("drop(shutting_down);"),
+            at("abandon(app, window, crashed);"),
+            at("Some((window, shutting_down))"),
+        ];
+        assert!(order.is_sorted(), "{order:?}");
     }
 }

@@ -7,7 +7,7 @@ import { isTauriRuntime } from "@client/tauri/runtime.js";
  * Both hooks need to:
  *   1. Subscribe to the Tauri `tandem://update-available` event, and ask once for
  *      an update announced before this window listened.
- *   2. Track the latest reported version reactively.
+ *   2. Track the latest reported update reactively.
  *   3. Read/write the same `tandem:updater-dismissed-v{version}` localStorage
  *      key so that "dismiss the banner" and "open settings to ack the dot" are
  *      cross-surface synced.
@@ -18,7 +18,7 @@ import { isTauriRuntime } from "@client/tauri/runtime.js";
  * NOT clear the dot until the next mount.
  *
  * This module hoists the listener + ack state to a module singleton so both
- * consumers observe the same reactive `version` and the same `acknowledgedFor`
+ * consumers observe the same reactive `known` and the same `acknowledgedFor`
  * signal. A `subscribe()` ref-count keeps the underlying Tauri listener alive
  * exactly as long as at least one consumer is mounted.
  *
@@ -34,6 +34,14 @@ export const UPDATE_AVAILABLE_EVENT = "tandem://update-available";
 
 /** The shell keeps what it announced (`src-tauri/src/available_update.rs`). */
 const GET_COMMAND = "get_available_update";
+
+/** `Known` in available_update.rs: what the event carries and the shell answers. */
+export type KnownUpdate =
+  | { kind: "install"; version: string }
+  /** A package manager looks after Tandem: the user updates, not the app. */
+  | { kind: "byHand"; version: string; command: string | null }
+  /** A package manager has updated Tandem, and it only needs a restart. */
+  | { kind: "replaced" };
 
 const DISMISS_KEY_PREFIX = "tandem:updater-dismissed-v";
 
@@ -65,14 +73,20 @@ export function writeDismissed(version: string): void {
 // ──────────────────────────────────────────────────────────────────────────────
 // Module-singleton reactive state.
 //
-// `version` is the latest version reported by the updater event channel.
-// `acknowledgedFor` tracks the version that has been ack'd in-memory this
+// `known` is the latest update reported by the updater event channel.
+// `acknowledgedFor` tracks the one that has been ack'd in-memory this
 // session (either via banner-dismiss or settings-open). Both consumer hooks
 // expose getters that close over this state, so a mutation from either
 // surface is observed by the other on the next reactive read.
 // ──────────────────────────────────────────────────────────────────────────────
-let version = $state<string | null>(null);
+let known = $state<KnownUpdate | null>(null);
 let acknowledgedFor = $state<string | null>(null);
+
+/** What an acknowledgement is for: a version, or the restart. */
+function topic(): string | null {
+  if (!known) return null;
+  return known.kind === "replaced" ? "replaced" : known.version;
+}
 
 let refCount: number = 0;
 let unlisten: (() => void) | null = null;
@@ -88,13 +102,13 @@ let pending = 0;
 // Counts the events, so that an answer asked for before one does not undo it.
 let heard = 0;
 
-function offer(next: string | null | undefined): void {
+function offer(next: KnownUpdate | null | undefined): void {
   if (!next) return;
-  version = next;
+  known = next;
   // A new version supersedes any previous in-memory ack. Persisted
-  // per-version dismissals (localStorage) are still checked by the
-  // consumer-side `showDot`/`showBanner` getters.
-  if (acknowledgedFor !== next) acknowledgedFor = null;
+  // per-version dismissals (localStorage) are still checked by
+  // `isUnacknowledged`.
+  if (acknowledgedFor !== topic()) acknowledgedFor = null;
 }
 
 /**
@@ -105,10 +119,10 @@ export async function askForKnownUpdate(gone: () => boolean = () => false): Prom
   const before = heard;
   try {
     const { invoke } = await import("@tauri-apps/api/core");
-    const known = await invoke<string | null>(GET_COMMAND);
+    const answer = await invoke<KnownUpdate | null>(GET_COMMAND);
     if (gone() || heard !== before) return;
-    if (known === null) version = null;
-    else offer(known);
+    if (answer === null) known = null;
+    else offer(answer);
   } catch (err) {
     console.warn("[useUpdaterChannel] could not ask for a known update:", err);
   }
@@ -120,27 +134,27 @@ function getRefCount(): number {
   return refCount;
 }
 
-/** Returns the latest version reported by the updater, or `null` if none. */
-export function getAvailableVersion(): string | null {
-  return version;
+/** What the shell last said, or `null` when there is no update. */
+export function getKnownUpdate(): KnownUpdate | null {
+  return known;
 }
 
-/** Returns the in-memory ack signal — the version that has been ack'd this
- * session, or `null`. */
-export function getAcknowledgedFor(): string | null {
-  return acknowledgedFor;
+/** Whether there is an update the user has neither dismissed nor seen in Settings. */
+export function isUnacknowledged(): boolean {
+  if (!known || acknowledgedFor === topic()) return false;
+  return known.kind === "replaced" || !readDismissed(known.version);
 }
 
 /**
- * Marks `v` as acknowledged in-memory AND persists the dismissal flag so the
- * ack survives a reload. Called from the banner's dismiss and from
- * settings-open. Both consumer hooks observe the in-memory `acknowledgedFor`
+ * Marks the update as acknowledged in-memory AND, for a version, persists the
+ * dismissal so that it survives a reload. Called from the banner's dismiss and
+ * from settings-open. Both consumer hooks observe the in-memory `acknowledgedFor`
  * reactively so the cross-surface sync is live, not just on next mount.
  */
-export function acknowledgeVersion(v: string | null): void {
-  if (!v) return;
-  writeDismissed(v);
-  acknowledgedFor = v;
+export function acknowledgeUpdate(): void {
+  if (!known) return;
+  if (known.kind !== "replaced") writeDismissed(known.version);
+  acknowledgedFor = topic();
 }
 
 /**
@@ -165,9 +179,9 @@ export function subscribeToUpdaterChannel(): () => void {
       try {
         const { listen } = await import("@tauri-apps/api/event");
         if (gone()) return;
-        const off = await listen<{ version: string }>(UPDATE_AVAILABLE_EVENT, (event) => {
+        const off = await listen<KnownUpdate>(UPDATE_AVAILABLE_EVENT, (event) => {
           heard += 1;
-          offer(event.payload?.version);
+          offer(event.payload);
         });
         // Re-check after listen() resolves: a later subscribe may have
         // superseded us, or an unsubscribe may have cancelled us. Tear down
@@ -210,7 +224,7 @@ export function subscribeToUpdaterChannel(): () => void {
  * process. Not exported from the public surface of either consumer hook.
  */
 export function __resetUpdaterChannelForTests(): void {
-  version = null;
+  known = null;
   acknowledgedFor = null;
   refCount = 0;
   cancelled = true;

@@ -7,3 +7,7 @@ export interface MarkdownSource {
 
 /** The label of the 409 a commit gets when the document no longer reads as its `revision`. */
 export const DOCUMENT_CHANGED = "DOCUMENT_CHANGED";
+
+/** Whether a document of this format has a source view. */
+export const hasSourceView = (format: string | null | undefined): boolean =>
+  format === "md" || format === "pmd";

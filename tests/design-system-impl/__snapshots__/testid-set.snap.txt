@@ -303,7 +303,7 @@ formatting-bar-wrap
 harness-acknowledge
 harness-banner-dismiss
 harness-banner-install
-harness-banner-version
+harness-banner-update
 harness-version
 heading-chevron
 help-modal
@@ -730,6 +730,9 @@ source-view-error
 source-view-exit-btn
 source-view-kept
 source-view-live
+source-view-problem
+source-view-problem-go
+source-view-problem-live
 source-view-review
 source-view-switch-side-btn
 source-view-textarea
@@ -786,7 +789,9 @@ unsaved-dot
 unsaved-indicator-{*}
 update-lock
 updater-banner
+updater-banner-command
 updater-banner-dismiss
+updater-banner-download
 updater-banner-install
 updater-banner-live
 updater-banner-visible

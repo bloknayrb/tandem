@@ -163,7 +163,7 @@ a property of its body, not something knowable at the mount, so a mutation-shape
 require exactly the per-route inventory this replaces. (The example this paragraph used to
 give, `GET /api/channel-permission` evicting expired entries, was deleted with the permission
 relay in #1885; the reason never depended on it.) Reads keep their existing per-route posture —
-`document/raw`, `document/compare`, `pmd/view`, `pmd/asset` and `diagnostics` refuse a non-loopback caller by hand, while `info`,
+`document/raw`, `document/compare`, `pmd/source`, `pmd/view`, `pmd/asset` and `diagnostics` refuse a non-loopback caller by hand, while `info`,
 `sessions`, `backups`, `launcher/status`, `models` and `integrations` scrub their payload
 instead. (`launcher/status`'s loopback-only fields include `busy`, whether Tandem's launched
 Claude has a turn in flight, and `attached`, whether its own MCP connection is live — activity
@@ -305,6 +305,21 @@ A copy of the file under another name has no ids noted, so there the user's own 
 notes someone else left.
 
 ### A Markdown file copied to a `.pmd`
+
+**The source view of a `.pmd`** (`GET` and `POST /api/pmd/source`, `POST /api/pmd/source/check`) shows and replaces the
+text of the file's body section, and nothing else of the file.
+
+- **Tandem's own window and loopback only**, judged before the body of a request is read and again in the handler. No
+  tool reaches it.
+- **An apply never writes the file.** It changes the open document, which the user then saves. A line starting with
+  `%PMD:` is refused, so text can't open another section. Pinned by `tests/server/pmd-source.test.ts` and
+  `tests/server/pmd-source-route.test.ts`.
+- **The check's answer can quote the document**, form field names included, because the layout engine's messages do. The
+  window shows sentences of its own instead, and nothing may log the messages.
+- **The copy of unsaved edits an apply keeps is the whole file**, form answers and comments included, where other
+  copies of a `.pmd`'s unsaved edits hold its text alone. It sits with the other backups, readable by the user's account only.
+  A restore, `tandem_restoreBackup` included, puts back the text, and keeps the copy's answers for the next Save, each only
+  where the file has no answer to that field, as a restore of any whole `.pmd` does. Compare doesn't open it.
 
 **Save a copy as Portable Markdown** (`POST /api/pmd/copy`, then `/save` or `/text` and `/open` below it) reads the
 pictures a document names and writes a new file from text anyone may have written. What bounds that:
