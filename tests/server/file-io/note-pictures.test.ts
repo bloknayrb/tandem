@@ -184,7 +184,8 @@ describe("a picture written as a path", () => {
     await put({ "r/.git/": 0, "r/.github/README.md": "", "r/README.md": "" });
     await put({ "r/.github/a/l.png": 1, "r/.github/.b/l.png": 2 });
     expect(await shown("r/.github/README.md", p("a/l.png"), p(".b/l.png"))).toEqual([1, "hidden"]);
-    expect(await shown("r/README.md", p(".github/a/l.png"))).toEqual(["hidden"]);
+    const named = [p(".github/a/l.png"), n(".github/a/l.png"), n("..\\l.png/.x.png"), n("")];
+    expect(await shown("r/README.md", ...named)).toEqual(["hidden", "hidden", "hidden", "missing"]);
   });
 });
 
@@ -474,6 +475,21 @@ describe("a disk that does not answer", () => {
     expect(await wait(2_000)).toMatchObject([{ reason: "missing" }, { w: 1 }]);
   });
 
+  it("is waited for longer than a lookup takes, and not by a window that goes", async () => {
+    await put({ "d/Me.md": "", "d/x.png": 1 });
+    const request = { filePath: path.join(home, "d/Me.md"), targets: [p("x.png")], home };
+    const go = hang();
+    const first = findPictures({ ...request, timeMs: 20 });
+    const gone = new AbortController();
+    const second = findPictures({ ...request, signal: gone.signal });
+    const third = findPictures(request);
+    expect(await first).toEqual([{ reason: "later" }]);
+    gone.abort();
+    expect(await second).toEqual([{ reason: "later" }]);
+    go();
+    expect(await third).toMatchObject([{ w: 1 }]);
+  });
+
   it("is not asked for a window that has gone", async () => {
     await put({ "d/Me.md": "", "d/x.png": 1 });
     vi.mocked(fsp.open).mockClear();
@@ -490,5 +506,18 @@ describe("a disk that does not answer", () => {
 });
 
 it("says so when the document's folder can't be found", async () => {
-  expect(await shown("gone/Me.md", p("x.png"))).toEqual(["no-folder"]);
+  expect(await shown("gone/Me.md", p("x.png"))).toEqual(["unreadable"]);
+  const at = { filePath: path.join(home, "gone/Me.md"), home, at: "/x.png", v: "1" };
+  expect(await readPicture(at)).toEqual({ reason: "later" });
+});
+
+it("tells a folder that is closed to the user from a picture that is not there", async () => {
+  await put({ "d/Me.md": "", "d/img/x.png": 1 });
+  vi.mocked(fsp.lstat).mockImplementation((async (at: string, ...rest: []) => {
+    if (at.startsWith(path.join(home, "d/img/"))) {
+      throw Object.assign(new Error("closed"), { code: "EACCES" });
+    }
+    return real.lstat(at, ...rest);
+  }) as never);
+  expect(await shown("d/Me.md", p("img/x.png"), p("no/x.png"))).toEqual(["unreadable", "missing"]);
 });

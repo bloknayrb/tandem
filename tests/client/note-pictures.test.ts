@@ -94,7 +94,7 @@ it("asks again on focus, and tells only of what changed", async () => {
   expect(onChange).toHaveBeenCalledTimes(2);
 });
 
-it("keeps what it knew while the server has no time, and gives up in the end", async () => {
+it("keeps what it knew while the server has no time, says so, and then asks now and then", async () => {
   disk = { a: found("/a") };
   const { pictures, known } = open();
   pictures.want([path("a")]);
@@ -108,8 +108,27 @@ it("keeps what it knew while the server has no time, and gives up in the end", a
   expect([known("a"), known("b")]).toEqual([found("/a"), { reason: "later" }]);
   expect(asked.length).toBeLessThan(7);
   const so = asked.length;
-  await vi.advanceTimersByTimeAsync(600_000);
-  expect(asked).toHaveLength(so);
+  await vi.advanceTimersByTimeAsync(1_000_000);
+  expect(asked.length - so).toBeLessThan(6);
+  isDown = false;
+  disk.b = found("/b");
+  await vi.advanceTimersByTimeAsync(300_000);
+  expect(known("b")).toEqual(found("/b"));
+});
+
+it("counts the tries of one busy time and not of those before it", async () => {
+  disk = { a: { reason: "later" } };
+  const { pictures, known } = open();
+  pictures.want([path("a")]);
+  await vi.advanceTimersByTimeAsync(5_000);
+  disk.a = found("/a");
+  await vi.advanceTimersByTimeAsync(15_000);
+  expect(asked).toHaveLength(4);
+  const answer = known("a") as FoundPicture;
+  disk.a = { reason: "later" };
+  pictures.refuse(answer, "changed");
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(asked).toHaveLength(6);
 });
 
 it("remembers the answers of a document that was open before", async () => {
@@ -184,6 +203,18 @@ describe("one that turns out not to be shown", () => {
     expect(known("a")).toEqual({ reason: "changed" });
     await vi.advanceTimersByTimeAsync(1_000);
     expect(known("a")).toEqual(found("/a", "2"));
+  });
+
+  it("is asked about again by itself when its bytes did not come, after a longer wait", async () => {
+    disk = { a: found("/a") };
+    const { pictures, known } = open();
+    pictures.want([path("a")]);
+    await vi.advanceTimersByTimeAsync(0);
+    pictures.refuse(known("a") as FoundPicture, "later");
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect([asked.length, known("a")]).toEqual([1, { reason: "later" }]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(known("a")).toEqual(found("/a"));
   });
 
   it("is asked about again on focus, by each of its names, when it could not be had", async () => {

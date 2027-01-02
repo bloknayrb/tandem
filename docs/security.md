@@ -356,13 +356,13 @@ bounds that:
   Hidden files and folders are left out, but for the folder the document itself is in. So are other disks mounted inside, and names Windows made up (`GIT~1`). Someone
   who can write above the document could put a mark there and widen it to that folder, never to a home
   folder.
-- **Only PNG, JPEG, GIF, and WebP**, by the file's own bytes and not its name, up to 30 MB and 100 million
-  pixels. SVG, which can hold script, is not among them. The answer has one of those four types, `nosniff`,
+- **Only PNG, JPEG, GIF, and WebP**, by the file's own bytes and not its name, up to 30 MB, 100 million
+  pixels, and 16,384 pixels on a side. SVG, which can hold script, is not among them. The answer has one of those four types, `nosniff`,
   and a policy under which it can do nothing as a page.
 - **What was checked is what is read.** The file is opened and its path walked again, and both must be the
   same file. The second request names the version the first one saw.
 - **It ends.** One job at a time, 10 seconds for finding and 60 for a picture's bytes, 200 pictures a
-  question, 32 questions waiting. It never holds more than one of the threads that read disks.
+  question, 32 questions waiting, each 130 seconds at most. It never holds more than one of the threads that read disks.
 - **Nothing is logged**: the names are the user's.
 - **The window shows the bytes as an `<img>` and nothing else**, from memory (`blob:`). An address in the
   document never becomes an image's own, so the browser can't ask Tandem or the web for it. Only pictures

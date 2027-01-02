@@ -195,7 +195,8 @@ export function anchorIndex(markdown) {
   // YAML front matter renders as a table, not a heading.
   for (let i = frontMatterEnd(lines); i < lines.length; i++) {
     const line = lines[i];
-    const mark = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+    // Backticks that close on their own line are code in a line, not a fence.
+    const mark = /^\s*(`{3,}(?!.*`)|~{3,})(.*)$/.exec(line);
     if (fence) {
       if (mark?.[1].startsWith(fence) && mark[2].trim() === "") fence = "";
       continue;

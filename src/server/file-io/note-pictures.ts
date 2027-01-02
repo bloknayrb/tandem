@@ -59,12 +59,15 @@ const WALK_LIMITS = { entries: 100_000, depth: 32 };
 const SIZES_TIME_MS = 10_000;
 /** A file kept in the cloud is downloaded by reading it. */
 const BYTES_TIME_MS = 60_000;
+/** Longer than two whole pictures take: a window asks for that many at once. */
+const TURN_TIME_MS = 130_000;
 const MAX_WAITING = 32;
 
 interface Request {
   /** The document's own path. */
   filePath: string;
   signal?: AbortSignal;
+  /** For its turn, and then for the job. */
   timeMs?: number;
   home?: string;
 }
@@ -73,12 +76,12 @@ interface Request {
 export async function findPictures(
   request: Request & { targets: readonly PictureTarget[] },
 ): Promise<PictureAnswer[]> {
-  const { targets, timeMs = SIZES_TIME_MS } = request;
+  const { targets } = request;
   // Filled as the job goes, so one that is given up has answered for those it got to.
   const answers: PictureAnswer[] = targets.map(() => ({ reason: "later" }));
-  await inTurn(timeMs, request.signal, async (signal) => {
+  await inTurn(request, SIZES_TIME_MS, async (signal) => {
     const place = await placeOf(request);
-    if (!place) return void answers.fill({ reason: "no-folder" });
+    if (!place) return void answers.fill({ reason: "unreadable" });
     const named: [number, Steps][] = [];
     for (const [i, target] of targets.entries()) {
       if (signal.aborted) return;
@@ -108,10 +111,11 @@ export type PictureBytes = { type: PmdImageType; bytes: Buffer };
 export async function readPicture(
   request: Request & { at: string; v: string },
 ): Promise<PictureBytes | RefusedPicture> {
-  const { at, v, timeMs = BYTES_TIME_MS } = request;
-  const read = await inTurn(timeMs, request.signal, async (signal) => {
+  const { at, v } = request;
+  const read = await inTurn(request, BYTES_TIME_MS, async (signal) => {
     const place = knownPlace(request) ?? (await placeOf(request));
-    if (!place) return { reason: "no-folder" } as const;
+    // It was there a moment ago, and can be again: a drive that was taken out.
+    if (!place) return { reason: "later" } as const;
     const names = readPlace(at);
     if (!names) return { reason: "missing" } as const;
     return withPicture(place, path.join(place.paths, ...names), async (handle, stat) => {
@@ -132,8 +136,8 @@ let waiting = 0;
  * time; those behind it then wait until it has, because what hangs is a thread.
  */
 async function inTurn<T>(
-  timeMs: number,
-  asked: AbortSignal | undefined,
+  { signal: asked, timeMs }: Request,
+  usualMs: number,
   job: (signal: AbortSignal) => Promise<T>,
 ): Promise<T | null> {
   if (waiting >= MAX_WAITING) return null;
@@ -143,13 +147,14 @@ async function inTurn<T>(
     done = resolve;
   });
   waiting++;
-  const isTurn = await settlesWithin(before, timeMs);
+  const gone = new Promise((resolve) => asked?.addEventListener("abort", resolve, { once: true }));
+  const isTurn = await settlesWithin(Promise.race([before, gone]), timeMs ?? TURN_TIME_MS);
   waiting--;
-  if (!isTurn) {
+  if (!isTurn || asked?.aborted) {
     void before.then(done);
     return null;
   }
-  const release = asked?.aborted ? null : takeDiskSlot(PICTURES);
+  const release = takeDiskSlot(PICTURES);
   if (!release) {
     done();
     return null;
@@ -160,7 +165,7 @@ async function inTurn<T>(
     release();
     done();
   });
-  if (await settlesWithin(work, timeMs)) return work;
+  if (await settlesWithin(work, timeMs ?? usualMs)) return work;
   stop.abort();
   return null;
 }
@@ -198,7 +203,7 @@ async function follow(
   { form, text }: PictureTarget,
   signal: AbortSignal,
 ): Promise<PictureAnswer | Steps> {
-  if (form === "name") return readTarget(text) ?? { reason: "outside" };
+  if (form === "name") return readTarget(text);
   const steps = readAddress(text);
   if ("reason" in steps) return steps;
   const places = placesOf(place, steps);
@@ -280,7 +285,7 @@ async function withPicture<T>(
 ): Promise<T | RefusedPicture> {
   const walked = await screenedRealPathBelow(at, root);
   if (!walked) return { reason: "missing" };
-  if (walked === "outside") return { reason: "outside" };
+  if (typeof walked === "string") return { reason: walked };
   const names = path.relative(root, walked.real).split(path.sep);
   if (topOnly && names.length > 1) return { reason: "outside" };
   // The document's own folder can be hidden: the user opened it there.

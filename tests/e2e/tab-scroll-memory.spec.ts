@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import fs from "fs";
 import path from "path";
 import {
   cleanupAllOpenDocuments,
@@ -76,4 +77,31 @@ test("scroll position is restored after switching tabs", async ({ page }) => {
   await expect
     .poll(async () => scroller.evaluate((el) => el.scrollTop), { timeout: 5_000 })
     .toBeGreaterThan(savedTop - 50);
+});
+
+test("a document that was not open yet starts at its top, whatever was on screen", async ({
+  page,
+}) => {
+  await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "tall.md") });
+  await page.goto(APP_URL);
+  const scroller = page.getByTestId("editor-scroll-container");
+  const top = () => scroller.evaluate((el) => el.scrollTop);
+  await expect
+    .poll(() => scroller.evaluate((el) => el.scrollHeight - el.clientHeight))
+    .toBeGreaterThan(1_000);
+  // A .pmd's desk holds the height while its text is on the way, so nothing else resets it.
+  for (const name of ["first.pmd", "second.pmd"]) {
+    fs.copyFileSync(
+      path.join(import.meta.dirname, "../fixtures/pmd/report.pmd"),
+      path.join(tmpDir, name),
+    );
+    await scroller.evaluate((el) => el.scrollTo(0, 900));
+    await expect.poll(top).toBeGreaterThan(300);
+    await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, name) });
+    await expect(tabByName(page, name)).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator(".ProseMirror h1, .ProseMirror h2").first()).toBeVisible();
+    // Past the frames in which the place is still looked after.
+    await page.waitForTimeout(700);
+    expect(await top()).toBe(0);
+  }
 });

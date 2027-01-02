@@ -183,7 +183,10 @@ class PictureDrawer implements SourceDrawer<PictureItem> {
   }
 
   attach(view: EditorView, redraw: () => void) {
-    const pictures = new NotePictures(this.#documentId, redraw);
+    const pictures = new NotePictures(this.#documentId, redraw, () => {
+      if (this.#isMarkdown() !== wasMarkdown) redraw();
+      want();
+    });
     const shelf = this.#images();
     shelf.open(view.dom.closest('[data-testid="editor-scroll-container"]'));
     this.#pictures = pictures;
@@ -192,10 +195,14 @@ class PictureDrawer implements SourceDrawer<PictureItem> {
     if (this.#wasAttached) redraw();
     this.#wasAttached = true;
     let doc: PmNode | null = null;
+    // A document becomes Markdown, or stops being, when it is saved under another name.
+    let wasMarkdown = false;
     const want = () => {
-      if (!this.#isMarkdown() || view.state.doc === doc) return;
+      const isNow = this.#isMarkdown();
+      if (isNow === wasMarkdown && (!isNow || view.state.doc === doc)) return;
       doc = view.state.doc;
-      const targets = pictureItems(doc).map((it) => it.target);
+      wasMarkdown = isNow;
+      const targets = isNow ? pictureItems(doc).map((it) => it.target) : [];
       pictures.want(targets.filter((t) => typeof t !== "string"));
     };
     want();

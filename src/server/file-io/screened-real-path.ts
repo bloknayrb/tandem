@@ -89,8 +89,11 @@ function targetOf(raw: string, dir: string, platform: NodeJS.Platform): Target {
   return { path: P.isAbsolute(target) ? target : P.join(dir, target) };
 }
 
-/** `refused`: a link leads away, or can't be shown not to. Otherwise the rest of the path can't be spelled out. */
-type Walked = { real: string } | { refused: boolean };
+/**
+ * `refused`: a link leads away, or can't be shown not to. Otherwise the rest of the path
+ * can't be spelled out; `closed` when it may be there, and the user may not look.
+ */
+type Walked = { real: string } | { refused: boolean; closed?: boolean };
 interface Ask {
   call: "lstat" | "readlink";
   at: string;
@@ -99,6 +102,8 @@ type Answer = { value: unknown } | { err: unknown };
 
 const isMissing = (err: unknown): boolean =>
   ["ENOENT", "ENOTDIR"].includes((err as NodeJS.ErrnoException)?.code ?? "");
+const isClosed = (err: unknown): boolean =>
+  ["EACCES", "EPERM"].includes((err as NodeJS.ErrnoException)?.code ?? "");
 
 /**
  * Walks component by component with `lstat`, reads each link with `readlink`,
@@ -120,7 +125,9 @@ function* walk(
   while (pending.length > 0) {
     const next = P.join(current, pending.shift() as string);
     const seen = yield { call: "lstat", at: next };
-    if ("err" in seen && (exact || isMissing(seen.err))) return { refused: false };
+    if ("err" in seen && (exact || isMissing(seen.err))) {
+      return { refused: false, closed: isClosed(seen.err) };
+    }
     if ("err" in seen || !(seen.value as LinkStat).isSymbolicLink()) {
       current = next;
       continue;
@@ -215,14 +222,15 @@ export async function screenedRealPathAsync(p: string): Promise<string | null> {
 
 /**
  * {@link screenedRealPathAsync} that asks about nothing outside `folder`, whose
- * own links are resolved. `"outside"` when a link leads out of it.
+ * own links are resolved. `"outside"` when a link leads out of it, `"unreadable"` when
+ * the user may not look there, and null when nothing is there.
  */
 export async function screenedRealPathBelow(
   p: string,
   folder: string,
-): Promise<{ real: string } | "outside" | null> {
+): Promise<{ real: string } | "outside" | "unreadable" | null> {
   const walked = await walkAsync(p, true, folder);
-  if ("refused" in walked) return walked.refused ? "outside" : null;
+  if ("refused" in walked) return walked.refused ? "outside" : walked.closed ? "unreadable" : null;
   return pathBelow(folder, walked.real) ? walked : "outside";
 }
 

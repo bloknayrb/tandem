@@ -47,7 +47,7 @@ export interface FindRequest {
 
 export async function findByName(request: FindRequest): Promise<FoundNotes | FindNoteRefusal> {
   const wanted = readTarget(request.target);
-  if (!wanted) return "outside";
+  if ("reason" in wanted) return "outside";
   const dir = path.dirname(request.filePath);
   const release = takeDiskSlot(dir);
   if (!release) return "busy";

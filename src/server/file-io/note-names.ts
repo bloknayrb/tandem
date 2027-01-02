@@ -52,15 +52,16 @@ function readSteps(text: string): Steps | NoSteps {
   return { start, up, names };
 }
 
-/** The target of a `[[link]]`, its names folded to compare. Null for what no note here can be called. */
-export function readTarget(target: string): Steps | null {
+/** The target of a `[[link]]`, its names folded to compare, or why no file here can be called that. */
+export function readTarget(target: string): Steps | NoSteps {
   const name = noteName(target);
   // biome-ignore lint/suspicious/noControlCharactersInRegex: refusing them is the point
-  if (/[\u0000-\u001f\u007f]|^\\/.test(name)) return null;
+  if (/[\u0000-\u001f\u007f]|^\\/.test(name)) return { reason: "outside" };
   const steps = readSteps(name);
-  return !("reason" in steps) && steps.names.length > 0
+  if ("reason" in steps) return steps;
+  return steps.names.length > 0
     ? { ...steps, names: steps.names.map(fold) }
-    : null;
+    : { reason: "missing" };
 }
 
 /** The names of a path written as a Markdown address, or why there are none. */

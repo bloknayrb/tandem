@@ -21,8 +21,13 @@ import { API_BASE } from "../../utils/fileUpload";
 
 /** How long after a change a new address is asked about. */
 const PAUSE_MS = 400;
-/** When what the server had no time for is asked for again, its bytes too. */
+/**
+ * When what the server had no time for is asked for again, its bytes too. One is said to
+ * be not loaded yet after that, and asked for now and then: a photo that is fetched from
+ * the cloud can hold up the others for minutes.
+ */
 export const RETRY_MS = [1_000, 4_000, 15_000] as const;
+const LATE_RETRY_MS = [60_000, 300_000] as const;
 /** How often, at most, all are asked about because the window got the focus. */
 const FOCUS_MS = 5_000;
 /** The server takes a body of 100 KB. */
@@ -66,7 +71,7 @@ export const knownPicture = (
 const live = new Map<string, NotePictures>();
 
 /** The document may have another place now, and so other pictures beside it. */
-export const recheckPictures = (documentId: string): void => live.get(documentId)?.refresh();
+export const recheckPictures = (documentId: string): void => live.get(documentId)?.recheck();
 
 const isSame = (a: PictureAnswer | undefined, b: PictureAnswer) =>
   JSON.stringify(a) === JSON.stringify(b);
@@ -79,7 +84,9 @@ export class NotePictures {
   #later = new Map<string, number>();
   /** Found, but not to be shown while it is that version. */
   #bad = new Map<string, PictureAnswer>();
-  #tries = new Map<string, number>();
+  /** How often in a row the server had no time for it, or its file could not be had once found. */
+  #late = new Map<string, number>();
+  #lost = new Map<string, number>();
   #timers = new Map<"pause" | "later" | "focus", ReturnType<typeof setTimeout>>();
   #refreshed = Number.NEGATIVE_INFINITY;
   #asking: AbortController | null = null;
@@ -88,6 +95,8 @@ export class NotePictures {
   constructor(
     private readonly documentId: string,
     private readonly onChange: () => void,
+    /** Looks at the document again, which may be of another kind now. */
+    private readonly onRecheck = () => {},
   ) {
     this.#answers = answersOf(documentId);
     live.set(documentId, this);
@@ -111,9 +120,15 @@ export class NotePictures {
   /** Asks about all of them again: a file may have come, gone or changed. */
   refresh(): void {
     this.#refreshed = performance.now();
-    this.#tries.clear();
+    this.#late.clear();
+    this.#lost.clear();
     for (const k of this.#wants.keys()) this.#due.add(k);
     this.#askAfter(0);
+  }
+
+  recheck(): void {
+    this.onRecheck();
+    this.refresh();
   }
 
   /** {@link refresh}, now or a little later: each time can go through the whole folder. */
@@ -129,7 +144,9 @@ export class NotePictures {
     for (const [key, answer] of this.#answers) {
       if ("reason" in answer || versionKey(answer) !== version) continue;
       this.#answers.set(key, { reason });
-      if (reason === "changed") this.#putOff(key);
+      // Its bytes were asked for often enough already to wait longer now.
+      if (reason === "later" && !this.#lost.has(key)) this.#lost.set(key, RETRY_MS.length);
+      if (reason === "changed" || reason === "later") this.#putOff(key, this.#lost);
     }
     this.onChange();
   }
@@ -167,14 +184,14 @@ export class NotePictures {
     });
   }
 
-  /** False when it was asked about often enough. */
-  #putOff(key: string): boolean {
-    const tries = this.#tries.get(key) ?? 0;
-    if (tries >= RETRY_MS.length) return false;
-    this.#tries.set(key, tries + 1);
-    this.#later.set(key, performance.now() + RETRY_MS[tries]);
+  /** Asks again later; false when it has been waited for long enough to say so. */
+  #putOff(key: string, tries: Map<string, number>): boolean {
+    const before = tries.get(key) ?? 0;
+    tries.set(key, before + 1);
+    const waits = [...RETRY_MS, ...LATE_RETRY_MS];
+    this.#later.set(key, performance.now() + waits[Math.min(before, waits.length - 1)]);
     this.#awaitLater();
-    return true;
+    return before < RETRY_MS.length;
   }
 
   /** What is due and still in the document, as many as one question holds. */
@@ -212,8 +229,8 @@ export class NotePictures {
   #take(key: string, answer: PictureAnswer = { reason: "later" }): boolean {
     if ("reason" in answer && answer.reason === "later") {
       // What was known of it still stands.
-      if (this.#putOff(key) || this.#answers.has(key)) return false;
-    }
+      if (this.#putOff(key, this.#late) || this.#answers.has(key)) return false;
+    } else this.#late.delete(key);
     const news = ("v" in answer && this.#bad.get(versionKey(answer))) || answer;
     if (isSame(this.#answers.get(key), news)) return false;
     this.#answers.set(key, news);

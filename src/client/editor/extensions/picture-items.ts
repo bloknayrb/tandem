@@ -39,10 +39,10 @@ export function readWords(text: string, isAfterBar = false): Words {
   return { alt, w: Number(size[1]), ...(size[2] ? { h: Number(size[2]) } : {}) };
 }
 
-/** Where an address leads. */
+/** Where an address leads. `//host/x` is a web address without its scheme. */
 export function targetOf(url: string): PictureItem["target"] {
   if (/^\s*data:/i.test(url)) return "inside";
-  return /^\s*(?:https?|ftp):/i.test(url) ? "web" : { form: "path", text: url };
+  return /^\s*(?:(?:https?|ftp):|\/\/)/i.test(url) ? "web" : { form: "path", text: url };
 }
 
 type Found = Omit<PictureItem, "marks">;

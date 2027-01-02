@@ -130,7 +130,7 @@ Or pick **Diagram** from the slash menu, which puts in a small one to change. Cl
 
 In a Markdown file, Tandem shows the pictures the file names, as Obsidian and GitHub do: `![A map](img/map.png)`, and Obsidian's `![[map.png]]`, which finds the picture by its name. Add a width in pixels after a bar to change its size: `![A map|300](img/map.png)` or `![[map.png|300]]`; `300x200` sets the height too. To edit a picture's source, click the picture, or move the cursor into it with the arrow keys. A picture written as `![A map](img/map.png)` alone on its line is selected as a whole instead.
 
-- PNG, JPEG, GIF, and WebP pictures are shown, up to 30 MB each. SVG pictures are not.
+- PNG, JPEG, GIF, and WebP pictures are shown, up to 30 MB and 16,384 pixels on a side. SVG pictures are not.
 - A picture can come from the document's own folder and the folders inside it. When the document is in an Obsidian folder, it can come from anywhere in that, and a path such as `../img/map.png` from anywhere in the document's Git repository. In your home folder, only pictures right beside the document are shown. Hidden files and folders are left out.
 - Tandem loads pictures as you scroll to them. When very large ones fill the screen, some can stay empty and say so.
 - Where a picture can't be shown, Tandem says which one and why. If you put a missing picture in its place, it appears when you come back to Tandem's window.

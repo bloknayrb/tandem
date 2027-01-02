@@ -77,6 +77,10 @@ describe("headingSlugs", () => {
     expect([...slugs]).toEqual(["notes", "notes-1", "notes-2"]);
   });
 
+  it("reads on after a line that opens with code in the line", () => {
+    expect([...headingSlugs("```npm test``` runs them\n\n## After")]).toEqual(["after"]);
+  });
+
   it("reads on after a fence that holds a shorter one", () => {
     const doc = "````\n```mermaid\n# Not one\n```\n````\n\n# After\n\n![a](b.png) and [c](d.md)\n";
     expect([...headingSlugs(doc)]).toEqual(["after"]);

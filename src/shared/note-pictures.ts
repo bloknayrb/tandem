@@ -43,7 +43,7 @@ export type PictureRefusal =
   /** Broken, cut short, or closed to Tandem. */
   | "unreadable"
   | "too-large"
-  /** The document has no folder Tandem may look in. */
+  /** The document has no file yet, and so no folder. */
   | "no-folder"
   /** Not known yet: the disk is slow, or others are asking. Worth asking again. */
   | "later"

@@ -11,6 +11,7 @@ import { RETRY_MS, versionKey } from "./note-pictures";
  */
 
 const MAX_FETCHES = 2;
+/** The two being fetched can still go past it: how large they are is known once they come. */
 const MAX_BYTES = 300 * 1024 * 1024;
 /** What drawing them takes, too: four bytes for each. */
 const MAX_PIXELS = 400_000_000;

@@ -22,7 +22,7 @@ export async function withPlainFile<T>(
     const opened = await handle.stat({ bigint: true });
     if (!opened.isFile()) return { reason: "unreadable" };
     const now = await screenedRealPathBelow(real, folder);
-    if (!now || now === "outside" || now.real !== real) return { reason: "outside" };
+    if (!now || typeof now === "string" || now.real !== real) return { reason: "outside" };
     const named = await fs.lstat(real, { bigint: true });
     if (!isSameFile(named, opened)) return { reason: "outside" };
     return await use(handle, opened);

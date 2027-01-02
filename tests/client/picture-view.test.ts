@@ -5,6 +5,7 @@ import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions
 import { pictureItems, readWords } from "../../src/client/editor/extensions/picture-items";
 import { PictureViewExtension } from "../../src/client/editor/extensions/picture-view";
 import { PmdViewExtension } from "../../src/client/editor/extensions/pmd-view";
+import { recheckPictures } from "../../src/client/editor/pictures/note-pictures";
 import type { PictureTarget } from "../../src/shared/note-pictures";
 import { grayPng } from "../helpers/png";
 
@@ -66,24 +67,25 @@ function type(editor: Editor, written: string): void {
 }
 
 let n = 0;
-async function open(content: JSONContent[], format = "md") {
+async function open(content: JSONContent[], format: string | (() => string) = "md") {
   const element = document.createElement("div");
   document.body.appendChild(element);
-  const getFormat = () => format;
+  const getFormat = () => (typeof format === "string" ? format : format());
+  const documentId = `view-${n++}`;
   const editor = new Editor({
     element,
     content: { type: "doc", content: [...content, p(text("The end."))] },
     extensions: [
       ...buildSchemaExtensions(),
       PmdViewExtension.configure({ getFormat }),
-      PictureViewExtension.configure({ getFormat, documentId: `view-${n++}` }),
+      PictureViewExtension.configure({ getFormat, documentId }),
     ],
   });
   editors.push(editor);
   editor.commands.setTextSelection(editor.state.doc.content.size - 1);
   await new Promise((r) => setTimeout(r, 60));
   const $ = (sel: string) => [...editor.view.dom.querySelectorAll<HTMLElement>(sel)];
-  return { editor, $, items: () => pictureItems(editor.state.doc) };
+  return { editor, $, documentId, items: () => pictureItems(editor.state.doc) };
 }
 
 it.each([
@@ -120,6 +122,7 @@ describe("what is a picture", () => {
       },
       { type: "codeBlock", content: [{ type: "text", text: "![[m.png]]" }] },
       image("https://example.com/n.png"),
+      image("//example.com/n.png"),
       image("data:image/png;base64,AAAA"),
     ]);
     const path = (t: string) => ({ form: "path", text: t });
@@ -129,6 +132,7 @@ describe("what is a picture", () => {
       [{ form: "name", text: "sub/d.png" }, "e", 40],
       [path("i.png"), "i", undefined],
       [path("j k.png"), "j", undefined],
+      ["web", "", undefined],
       ["web", "", undefined],
       ["inside", "", undefined],
     ]);
@@ -169,6 +173,21 @@ describe("what stands for it", () => {
     await new Promise((r) => setTimeout(r, 60));
     expect($("img")).toHaveLength(2);
     expect($("img").filter((img) => before.includes(img))).toEqual([]);
+  });
+
+  it("comes and goes with the kind of document, which a save under another name changes", async () => {
+    let format = "txt";
+    const { $, documentId } = await open([p(text("a ![[m.png]] b"))], () => format);
+    expect([asked.length, $(".note-picture").length]).toEqual([0, 0]);
+    for (const [now, shown] of [
+      ["md", 1],
+      ["txt", 0],
+    ] as const) {
+      format = now;
+      recheckPictures(documentId);
+      await vi.waitFor(() => expect($(".note-picture")).toHaveLength(shown));
+    }
+    expect(asked).toEqual([{ form: "name", text: "m.png" }]);
   });
 
   it("follows the words when they change", async () => {
