@@ -52,7 +52,7 @@ type Rect = Extract<RecordMark, { kind: "rect" }>;
 /** The runs of one page by laid-out path key, each list marker with the run after it. */
 function runsByKey(page: RecordPage, paths: BodyPaths): Map<string, RecordRun[]> {
   const out = new Map<string, RecordRun[]>();
-  let markers: RecordRun[] = [];
+  const markers: RecordRun[] = [];
   for (const run of page.runs) {
     if (run.words.length === 0) continue;
     if (run.block === -1) {
