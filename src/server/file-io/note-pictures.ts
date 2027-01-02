@@ -19,6 +19,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import {
   judgePicture,
+  MAX_PICTURE_BYTES,
   type PictureAnswer,
   type PictureTarget,
   type RefusedPicture,
@@ -49,8 +50,6 @@ import { readUpTo } from "./regular-file.js";
 import { deviceOf } from "./same-file.js";
 import { screenedRealPathAsync, screenedRealPathBelow } from "./screened-real-path.js";
 import { looksLikeShortName } from "./short-names.js";
-
-export const MAX_PICTURE_BYTES = 30 * 1024 * 1024;
 
 /** Where a size still hasn't come by here, it is no picture a camera or a program made. */
 const MAX_HEAD_BYTES = 4 * 1024 * 1024;

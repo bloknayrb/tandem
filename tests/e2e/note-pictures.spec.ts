@@ -320,3 +320,53 @@ test("a note that starts with a picture in a line shows it, until the caret is m
   await page.keyboard.press("ArrowRight");
   await expect(page.locator(".picture-source")).toBeVisible();
 });
+
+test("a picture in a table is no wider than its column leaves it", async ({ page }) => {
+  put("notes/a.png", png(900, 600));
+  put("notes/icon.png", png(16, 8));
+  const table = "| One | Two |\n| --- | --- |\n| ![[a.png]] | Words and ![[icon.png]] |\n";
+  await openDoc(
+    page,
+    `${table}\n| ![](a.png) | ![](a.png) |\n| --- | --- |\n| x | y |\n\nThe end.\n`,
+  );
+  await expect.poll(async () => (await widths(page)).map(([w]) => w)).toEqual([900, 16, 900, 900]);
+  const shown = await images(page).evaluateAll((all) =>
+    all.map((img) => {
+      const { width, height } = img.getBoundingClientRect();
+      const cell = img.closest("td, th")?.getBoundingClientRect() as DOMRect;
+      return { width, ratio: width / height, isInside: width < cell.width };
+    }),
+  );
+  expect(shown.map((s) => [s.ratio.toFixed(1), s.isInside])).toEqual([
+    ["1.5", true],
+    ["2.0", true],
+    ["1.5", true],
+    ["1.5", true],
+  ]);
+  expect(shown[1].width).toBe(16);
+  expect(shown[0].width).toBeGreaterThan(200);
+  const text = (await page.locator(".tandem-editor").boundingBox())?.width ?? 0;
+  for (const t of await page.locator(".tandem-editor table").all()) {
+    expect((await t.boundingBox())?.width).toBeLessThanOrEqual(text);
+  }
+});
+
+test("what is typed after a picture at the end of a note leaves it there", async ({ page }) => {
+  put("notes/a.png", png(30, 20));
+  await openDoc(page, "The end.\n");
+  await page.getByText("The end.").click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("![A|20](a.png)Last.");
+  await expect(images(page)).toHaveCount(1);
+  await mcp.callTool("tandem_save", {});
+  expect(fs.readFileSync(filePath, "utf-8")).toBe("The end.\n\n![A|20](a.png)\n\nLast.\n");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("![A|20](a.png)");
+  await expect(images(page)).toHaveCount(2);
+  await mcp.callTool("tandem_save", {});
+  // The empty paragraph the caret is in, as after Enter at the end of any note.
+  expect(fs.readFileSync(filePath, "utf-8")).toBe(
+    "The end.\n\n![A|20](a.png)\n\nLast.\n\n![A|20](a.png)\n\n",
+  );
+});

@@ -1405,6 +1405,7 @@ body.tandem-reduce-motion
 /* A picture from the user's folder. The box has its size before the bytes are there. */
 .tandem-editor .note-picture {
   display: inline-block;
+  width: var(--picture-width);
   max-width: 100%;
   vertical-align: text-bottom;
   background: var(--tandem-surface-sunk);
@@ -1419,6 +1420,24 @@ body.tandem-reduce-motion
   width: 100%;
   height: 100%;
   margin: 0;
+}
+.tandem-editor .note-picture > svg {
+  display: none;
+}
+/* In a table the column decides, down to a few letters' width: see `sizerOf`. */
+.tandem-editor :is(td, th) .note-picture {
+  position: relative;
+  width: auto;
+  min-width: min(var(--picture-width), 5em);
+}
+.tandem-editor :is(td, th) .note-picture > svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.tandem-editor :is(td, th) .note-picture > img {
+  position: absolute;
+  inset: 0;
 }
 /* Empty, a browser would write its words into the box or draw a broken picture. Not
    hidden: a screen reader still says them. */

@@ -1,3 +1,4 @@
+import type { BigIntStats } from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -10,13 +11,17 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   return { ...real, ...spied, default: { ...real, ...spied } };
 });
 
+/** Folders that are on another disk than what is in them. */
+const disks = vi.hoisted(() => ({ others: new Set<bigint>() }));
+vi.mock("../../../src/server/file-io/same-file.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../../src/server/file-io/same-file.js")>();
+  const deviceOf = (s: BigIntStats) => (disks.others.has(s.ino) ? -1n : real.deviceOf(s));
+  return { ...real, deviceOf };
+});
+
 import { takeDiskSlot } from "../../../src/server/file-io/disk-slots.js";
-import {
-  findPictures,
-  MAX_PICTURE_BYTES,
-  readPicture,
-} from "../../../src/server/file-io/note-pictures.js";
-import type { PictureTarget } from "../../../src/shared/note-pictures.js";
+import { findPictures, readPicture } from "../../../src/server/file-io/note-pictures.js";
+import { MAX_PICTURE_BYTES, type PictureTarget } from "../../../src/shared/note-pictures.js";
 import { grayPng as png } from "../../helpers/png.js";
 
 const real = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
@@ -52,6 +57,7 @@ beforeEach(async () => {
   await real.mkdir(home);
 });
 afterEach(async () => {
+  disks.others.clear();
   for (const n of ["lstat", "readdir", "open", "readlink"] as const)
     vi.mocked(fsp[n])
       .mockReset()
@@ -103,6 +109,16 @@ describe("a picture written as a path", () => {
         p("100%.png"),
       ),
     ).toEqual([1, 2, 2, 3, 3, 4, 4, "missing", "missing", 5, 6]);
+  });
+
+  it("finds a repository that is a disk of its own, as a container mounts one", async () => {
+    await put({ "r/docs/Me.md": "", "r/Me.md": "", "r/img/x.png": 1 });
+    disks.others.add((await real.stat(home, { bigint: true })).ino);
+    // A disk that is none is looked through by nobody.
+    expect(await shown("r/Me.md", p("img/x.png"))).toEqual(["outside"]);
+    await put({ "r/.git/": 0 });
+    expect(await shown("r/Me.md", p("img/x.png"))).toEqual([1]);
+    expect(await shown("r/docs/Me.md", p("../img/x.png"))).toEqual([1]);
   });
 
   it("can name a file anywhere in a repository, which a name can't be looked for in", async () => {

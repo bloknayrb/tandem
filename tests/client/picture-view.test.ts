@@ -1,4 +1,5 @@
 import { Editor, type JSONContent } from "@tiptap/core";
+import { Plugin } from "@tiptap/pm/state";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
 import { pictureItems, readWords } from "../../src/client/editor/extensions/picture-items";
@@ -50,6 +51,20 @@ const text = (t: string, ...marks: string[]): JSONContent => ({
 const p = (...content: JSONContent[]): JSONContent => ({ type: "paragraph", content });
 const image = (src: string, alt = ""): JSONContent => ({ type: "image", attrs: { src, alt } });
 
+const widthOf = (box: HTMLElement) => box.style.getPropertyValue("--picture-width");
+
+/** Types `written` where the caret is. */
+function type(editor: Editor, written: string): void {
+  const { view } = editor;
+  for (const c of written) {
+    const { from, to } = view.state.selection;
+    const plain = () => view.state.tr.insertText(c);
+    if (!view.someProp("handleTextInput", (f) => f(view, from, to, c, plain))) {
+      view.dispatch(plain());
+    }
+  }
+}
+
 let n = 0;
 async function open(content: JSONContent[], format = "md") {
   const element = document.createElement("div");
@@ -75,7 +90,8 @@ it.each([
   ["a cat", { alt: "a cat" }],
   ["a cat|300", { alt: "a cat", w: 300 }],
   ["a|b|300x200", { alt: "a|b", w: 300, h: 200 }],
-  ["250", { alt: "", w: 250 }],
+  ["|250", { alt: "", w: 250 }],
+  ["250", { alt: "250" }],
   ["|0", { alt: "|0" }],
   ["a|12345", { alt: "a|12345" }],
   ["2024 trip", { alt: "2024 trip" }],
@@ -129,7 +145,7 @@ describe("what stands for it", () => {
       p(text("In "), raw("![b|50](b.png)"), text(" a line ![[no such.png]]")),
     ]);
     const boxes = $(".note-picture");
-    expect(boxes.map((b) => [b.style.width, b.style.aspectRatio])).toEqual([
+    expect(boxes.map((b) => [widthOf(b), b.style.aspectRatio])).toEqual([
       ["200px", "200 / 100"],
       ["50px", "50 / 25"],
     ]);
@@ -145,15 +161,26 @@ describe("what stands for it", () => {
     expect(editor.getHTML()).toContain('src="a.png"');
   });
 
+  it("is made anew when another plugin comes, as the images of before are let go", async () => {
+    const { $, editor } = await open([image("a.png", "A"), p(raw("![b](b.png)"))]);
+    const before = $("img");
+    expect(before).toHaveLength(2);
+    editor.registerPlugin(new Plugin({}));
+    await new Promise((r) => setTimeout(r, 60));
+    expect($("img")).toHaveLength(2);
+    expect($("img").filter((img) => before.includes(img))).toEqual([]);
+  });
+
   it("follows the words when they change", async () => {
     const { $, editor } = await open([image("a.png", "A")]);
     editor.commands.command(({ tr }) => !!tr.setNodeAttribute(0, "alt", "B|80"));
-    expect($(".note-picture").map((b) => b.style.width)).toEqual(["80px"]);
+    expect($(".note-picture").map(widthOf)).toEqual(["80px"]);
     expect($("img")[0].getAttribute("alt")).toBe("B");
   });
 
   it("holds a picture in its own address to the same limits, in every document", async () => {
     const small = grayPng(80, 40);
+    const large = grayPng(80, 40, 200_000);
     const huge = Buffer.from(small);
     huge.writeUInt32BE(60_000, 16);
     const data = (b: Buffer) => `data:image/png;base64,${b.toString("base64")}`;
@@ -163,18 +190,46 @@ describe("what stands for it", () => {
           image(data(small), "D|40"),
           image(data(huge), "H"),
           image("data:image/png;base64,AA*A", "B"),
+          // Wrapped as a mail program does, where the first part of it would end within four.
+          image(data(large).replace(/.{76}/g, "$&\n").replaceAll("+", "%2B"), "L"),
+          image(`data:image/png;base64,${data(small).slice(22)}${"A".repeat(42_000_000)}`, "T"),
           image("a.png", "A"),
         ],
         format,
       );
-      expect($(".note-picture")[0].style.width).toBe("40px");
+      expect(widthOf($(".note-picture")[0])).toBe("40px");
+      expect($("img").map((i) => i.getAttribute("alt"))).toEqual(
+        format === "md" ? ["D", "L", "A"] : ["D", "L"],
+      );
       expect($("img").some((i) => i.hasAttribute("src"))).toBe(false);
       expect($(".picture-note").map((e) => e.textContent)).toEqual([
         "H: picture too large to show",
         "B: picture can't be read",
+        "T: picture too large to show",
         ...(format === "md" ? [] : ["A: picture not shown in this kind of document"]),
       ]);
     }
     expect(asked.map((t) => t.text)).toEqual(["a.png"]);
+  });
+});
+
+describe("one that is typed", () => {
+  const typed = "![A|9](a.png)";
+  const cases: [string, JSONContent[], number, string][] = [
+    ["alone", [p()], 1, 'image, paragraph("on")'],
+    ["after text", [p(text("x "))], 3, 'paragraph("x "), image, paragraph("on")'],
+    ["in text", [p(text("x  y"))], 3, 'paragraph("x "), image, paragraph("on y")'],
+    [
+      "in a list",
+      [{ type: "bulletList", content: [{ type: "listItem", content: [p()] }] }],
+      3,
+      'bulletList(listItem(image, paragraph("on")))',
+    ],
+  ];
+  it.each(cases)("keeps the caret in text after it: %s", async (_name, content, at, read) => {
+    const { editor } = await open(content);
+    editor.commands.setTextSelection(at);
+    type(editor, `${typed}on`);
+    expect(editor.state.doc.toString()).toBe(`doc(${read}, paragraph("The end."))`);
   });
 });

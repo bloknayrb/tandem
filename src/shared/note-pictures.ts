@@ -8,6 +8,7 @@ import type { PmdImageType } from "./pmd/view-data.js";
 /** At most this many in one question, each at most this long. */
 export const MAX_PICTURE_TARGETS = 200;
 export const MAX_PICTURE_ADDRESS = 1024;
+export const MAX_PICTURE_BYTES = 30 * 1024 * 1024;
 /** A 48 megapixel phone photo is 48 million. */
 export const MAX_PICTURE_PIXELS = 100_000_000;
 

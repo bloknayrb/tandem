@@ -337,10 +337,12 @@ function inputsOf<T extends SourceItem>(
 ) {
   const reveal = pmdViewKey.getState(state)?.reveal ?? state.selection;
   const isIn = (it: T) => !it.isNode && reveal.from >= it.from && reveal.to <= it.to;
-  // The caret a new editor starts with was put there by no one.
-  const start = isFresh && startOf(state.doc).from;
+  const at = items.find(isIn);
+  // The caret a new editor starts with was put there by no one. A piece in a line stays
+  // drawn then, as what is typed shows before it; in a covered block it would not show.
+  const start = isFresh && at && at.block === undefined && startOf(state.doc).from;
   const isStart = reveal.from === start && reveal.to === start;
-  const inside = isStart ? undefined : items.find(isIn);
+  const inside = isStart ? undefined : at;
   const ann = annotationPluginKey.getState(state);
   const auth = authorshipPluginKey.getState(state)?.decorations;
   const fr = findReplaceKey.getState(state);

@@ -351,9 +351,9 @@ bounds that:
   at it. The user's own links above the document's folder are resolved first, screened as anywhere (#1417).
 - **The folder is the one a `[[link]]` is looked up in.** A path written out (`../img/x.png`) may also lead
   anywhere in the repository the document is in: up to the nearest `.git`, which must be a folder or a file
-  and not a link. In a home folder, a folder that holds one, or the top of a drive, only files right beside
-  the document show, by their real place. Hidden files and folders are left out, but for the folder the
-  document itself is in. So are other disks mounted inside, and names Windows made up (`GIT~1`). Someone
+  and not a link. In a home folder, a folder that holds one, or the top of a drive that is neither a
+  repository nor an Obsidian folder, only files right beside the document show, by their real place.
+  Hidden files and folders are left out, but for the folder the document itself is in. So are other disks mounted inside, and names Windows made up (`GIT~1`). Someone
   who can write above the document could put a mark there and widen it to that folder, never to a home
   folder.
 - **Only PNG, JPEG, GIF, and WebP**, by the file's own bytes and not its name, up to 30 MB and 100 million

@@ -26,9 +26,13 @@ export type Words = Pick<PictureItem, "alt" | "w" | "h">;
 
 const SIZE = /^\s*(\d{1,4})(?:x(\d{1,4}))?\s*$/;
 
-/** As Obsidian reads them: `words|300`, `words|300x200`, or the size alone. */
-export function readWords(text: string): Words {
+/**
+ * As Obsidian reads them: `words|300` or `words|300x200`. Without a bar a number is the
+ * picture's words, `![1](step-1.png)`, unless a bar stood before it: `![[a.png|300]]`.
+ */
+export function readWords(text: string, isAfterBar = false): Words {
   const cut = text.lastIndexOf("|");
+  if (cut < 0 && !isAfterBar) return { alt: text.trim() };
   const size = SIZE.exec(text.slice(cut + 1));
   if (!size || Number(size[1]) === 0 || Number(size[2] ?? 1) === 0) return { alt: text.trim() };
   const alt = text.slice(0, Math.max(cut, 0)).trim();
@@ -89,7 +93,7 @@ function blockPictures(block: PmNode): readonly PictureItem[] {
         to,
         source,
         target: { form: "name", text: target },
-        ...readWords(words),
+        ...readWords(words, true),
         marks,
       });
     }

@@ -75,8 +75,8 @@ export class NotePictures {
   readonly #answers: Answers;
   #wants = new Map<string, PictureTarget>();
   #due = new Set<string>();
-  /** Put off: due again when the timer says so. */
-  #later = new Set<string>();
+  /** Put off, and when each is due again. */
+  #later = new Map<string, number>();
   /** Found, but not to be shown while it is that version. */
   #bad = new Map<string, PictureAnswer>();
   #tries = new Map<string, number>();
@@ -105,7 +105,7 @@ export class NotePictures {
     this.#wants = wants;
     if (fresh.length === 0) return;
     for (const k of fresh) this.#due.add(k);
-    this.#askAfter("pause", isFirst ? 0 : PAUSE_MS);
+    this.#askAfter(isFirst ? 0 : PAUSE_MS);
   }
 
   /** Asks about all of them again: a file may have come, gone or changed. */
@@ -113,7 +113,7 @@ export class NotePictures {
     this.#refreshed = performance.now();
     this.#tries.clear();
     for (const k of this.#wants.keys()) this.#due.add(k);
-    this.#askAfter("pause", 0);
+    this.#askAfter(0);
   }
 
   /** {@link refresh}, now or a little later: each time can go through the whole folder. */
@@ -147,12 +147,22 @@ export class NotePictures {
     this.#timers.set(what, setTimeout(run, ms));
   }
 
-  #askAfter(what: "pause" | "later", ms: number): void {
-    this.#after(what, ms, () => {
-      if (what === "later") {
-        for (const k of this.#later) this.#due.add(k);
-        this.#later.clear();
+  #askAfter(ms: number): void {
+    this.#after("pause", ms, () => void this.#ask());
+  }
+
+  /** Waits for the first of those put off; each has its own time. */
+  #awaitLater(): void {
+    if (this.#later.size === 0) return;
+    const first = Math.min(...this.#later.values());
+    this.#after("later", Math.max(0, first - performance.now()), () => {
+      const now = performance.now();
+      for (const [key, at] of this.#later) {
+        if (at > now) continue;
+        this.#later.delete(key);
+        this.#due.add(key);
       }
+      this.#awaitLater();
       void this.#ask();
     });
   }
@@ -162,8 +172,8 @@ export class NotePictures {
     const tries = this.#tries.get(key) ?? 0;
     if (tries >= RETRY_MS.length) return false;
     this.#tries.set(key, tries + 1);
-    this.#later.add(key);
-    this.#askAfter("later", RETRY_MS[tries]);
+    this.#later.set(key, performance.now() + RETRY_MS[tries]);
+    this.#awaitLater();
     return true;
   }
 

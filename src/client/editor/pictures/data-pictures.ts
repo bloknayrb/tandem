@@ -1,6 +1,7 @@
 import {
   type FoundPicture,
   judgePicture,
+  MAX_PICTURE_BYTES,
   type PictureAnswer,
   type PictureRefusal,
 } from "../../../shared/note-pictures";
@@ -28,10 +29,17 @@ function decode(base64: string): Uint8Array<ArrayBuffer> | null {
   }
 }
 
-const payloadOf = (src: string) => src.slice(src.indexOf(",") + 1).trim();
+/** The base64 itself: it may be wrapped over many lines, and its `+` written `%2B`. */
+function payloadOf(src: string): string {
+  const text = src.slice(src.indexOf(",") + 1);
+  return text.replace(/%2[BF]|%3D|%0[AD]|%20/gi, decodeURIComponent).replace(/\s+/g, "");
+}
+
+const isTooLong = (base64: string) => base64.length * 0.75 > MAX_PICTURE_BYTES;
 
 function judgeHead(src: string): ReturnType<typeof judgePicture> {
   const base64 = payloadOf(src);
+  if (isTooLong(base64)) return { reason: "too-large" };
   for (let length = FIRST_READ; ; length *= 4) {
     const bytes = decode(base64.slice(0, length));
     if (!bytes) return { reason: "unreadable" };

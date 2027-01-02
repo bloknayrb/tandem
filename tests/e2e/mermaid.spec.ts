@@ -68,6 +68,15 @@ async function countFramesWithout(page: Page, selector: string): Promise<() => P
   return () => page.evaluate(() => (window as unknown as { framesWithout: number }).framesWithout);
 }
 
+test("a document that starts with a diagram shows the source the caret is in", async ({ page }) => {
+  fs.writeFileSync(filePath, `${fence("graph TD\n    A --> B")}\nThe end.\n`, "utf-8");
+  await mcp.callTool("tandem_open", { filePath });
+  await page.goto("/");
+  await expect(preview(page).locator("img")).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".tandem-editor")).toBeFocused();
+  await expect(source(page)).toBeVisible();
+});
+
 test("draws a diagram, says what is wrong with another, and leaves the file alone", async ({
   page,
 }) => {

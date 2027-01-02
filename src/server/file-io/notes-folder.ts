@@ -94,10 +94,10 @@ async function foldersAbove(
     if ((await statOf(path.join(at, NOTES_FOLDER_MARK)))?.isDirectory()) {
       return { ...only(at), obsidian: true };
     }
-    // A whole drive, unless Obsidian uses it as a folder of notes.
-    if (isMount && at === dir) return only(dir, true);
-    if (isMount) break;
     repository ??= (await isRepository(at)) ? at : null;
+    // A whole drive, unless it is a folder of notes or a repository of its own.
+    if (isMount && at === dir && repository === null) return only(dir, true);
+    if (isMount) break;
     if (holdsHome(above, next)) break;
     at = above;
     here = next;

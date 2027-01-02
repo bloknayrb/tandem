@@ -9,6 +9,7 @@ import { bytesOf, DataPictures, isDataPicture } from "../pictures/data-pictures"
 import { knownPicture, NotePictures } from "../pictures/note-pictures";
 import { fetchPicture, PictureShelf } from "../pictures/picture-shelf";
 import { type DrawnNode, drawnSource, type Picture, type SourceDrawer } from "./drawn-source";
+import { pictureInputRule } from "./picture-input";
 import {
   type PictureItem,
   pictureItems,
@@ -62,6 +63,20 @@ function noteOf(name: string, why?: Why): HTMLElement {
 
 const MAX_SHOWN_HEIGHT = 4_000;
 
+/**
+ * Nothing to see, of the picture's size. A table gives a column less than what is in
+ * it only for something a browser can scale, which an empty image is not yet.
+ */
+function sizerOf(width: number, height: number): SVGElement {
+  const sizer = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  for (const [name, value] of Object.entries({ width, height })) {
+    sizer.setAttribute(name, String(value));
+  }
+  sizer.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  sizer.setAttribute("aria-hidden", "true");
+  return sizer;
+}
+
 /** The box a picture stands in, of its size from the start, so nothing moves when it has loaded. */
 function boxOf(
   img: HTMLImageElement,
@@ -73,12 +88,13 @@ function boxOf(
   const width = words.w ?? w;
   const height = words.h ?? (width * h) / w;
   const fit = Math.min(1, MAX_SHOWN_HEIGHT / height);
-  box.style.width = `${Math.max(1, width * fit)}px`;
+  const shown = [Math.max(1, width * fit), Math.max(1, height * fit)];
+  box.style.setProperty("--picture-width", `${shown[0]}px`);
   box.style.aspectRatio = `${width} / ${height}`;
   img.alt = words.alt;
   // A drag from a picture in a line would move the text that is selected elsewhere.
   img.draggable = false;
-  box.append(img);
+  box.append(img, sizerOf(shown[0], shown[1]));
   return box;
 }
 
@@ -97,6 +113,7 @@ class PictureDrawer implements SourceDrawer<PictureItem> {
   #pictures: NotePictures | null = null;
   #shelf: PictureShelf | null = null;
   #redraw = () => {};
+  #wasAttached = false;
   #made = new WeakMap<object, Map<string, Picture>>();
 
   constructor(isMarkdown: () => boolean, documentId: string) {
@@ -171,6 +188,9 @@ class PictureDrawer implements SourceDrawer<PictureItem> {
     shelf.open(view.dom.closest('[data-testid="editor-scroll-container"]'));
     this.#pictures = pictures;
     this.#redraw = redraw;
+    // What was drawn belongs to a shelf that is closed: another plugin came or went.
+    if (this.#wasAttached) redraw();
+    this.#wasAttached = true;
     let doc: PmNode | null = null;
     const want = () => {
       if (!this.#isMarkdown() || view.state.doc === doc) return;
@@ -189,6 +209,7 @@ class PictureDrawer implements SourceDrawer<PictureItem> {
         shelf.close();
         this.#pictures = null;
         this.#shelf = null;
+        this.#made = new WeakMap();
       },
     };
   }
@@ -246,6 +267,9 @@ const pictureNode: NodeViewRenderer = ({ node, decorations }) => {
 };
 
 /** The picture node. Its HTML, which a copy takes along, stays Tiptap's. */
-export const NoteImage = Image.extend({ addNodeView: () => pictureNode }).configure({
-  allowBase64: true,
-});
+export const NoteImage = Image.extend({
+  addNodeView: () => pictureNode,
+  addInputRules() {
+    return [pictureInputRule(this.type)];
+  },
+}).configure({ allowBase64: true });

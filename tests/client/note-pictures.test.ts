@@ -137,6 +137,21 @@ it("splits a long document's question into ones that fit", async () => {
   }
 });
 
+it("waits with each that was put off for as long as its own tries say", async () => {
+  disk = { a: { reason: "later" }, b: { reason: "later" } };
+  const { pictures, known } = open();
+  pictures.want([path("a")]);
+  // Asked at 0 and after 1 second and 4 more, and next after 15 more.
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(asked).toEqual([["a"], ["a"], ["a"]]);
+  pictures.want([path("a"), path("b")]);
+  await vi.advanceTimersByTimeAsync(14_000);
+  expect(asked.slice(3)).toEqual([["b"], ["b"], ["b"]]);
+  disk.a = found("/a");
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(known("a")).toEqual(found("/a"));
+});
+
 describe("one that turns out not to be shown", () => {
   it("says why until the file is another one", async () => {
     disk = { a: found("/a") };
