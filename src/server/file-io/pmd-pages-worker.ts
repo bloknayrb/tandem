@@ -39,6 +39,7 @@ import {
   serializeContainer,
   withSection,
 } from "./pmd/container.js";
+import type { DrawnBox } from "./pmd/drawn-extents.js";
 import { PmdFileError, savePmd } from "./pmd/file.js";
 import {
   carriesFonts,
@@ -232,6 +233,8 @@ export type PagesReply =
 export interface RunsAnswer {
   faces: string[];
   blocks: RunBlock[];
+  /** The asked pages' drawn boxes of every block, by laid-out path key (`LayoutRuns.drawn`). */
+  drawn?: [string, DrawnBox[]][];
   /** Why `blocks` is empty for the whole layout: past the word cap, or anything else. */
   cause?: RunsCause;
 }
@@ -440,7 +443,11 @@ function runsReply(id: number, message: Extract<PagesRequest, { kind: "runs" }>)
     .filter((b) => b.runs.some(inRange))
     // `firstWord` is the worker's own (step 2's glyph removal), never sent.
     .map(({ firstWord: _, ...b }) => b);
-  return { id, ok: true, runs: { faces: entry.runs.faces, blocks } };
+  const drawn = entry.runs.drawn.flatMap(([k, boxes]): [string, DrawnBox[]][] => {
+    const here = boxes.filter((b) => b[0] >= from && b[0] < from + count);
+    return here.length > 0 ? [[k, here]] : [];
+  });
+  return { id, ok: true, runs: { faces: entry.runs.faces, blocks, drawn } };
 }
 
 function recordReply(id: number, message: Extract<PagesRequest, { kind: "record" }>): PagesReply {
