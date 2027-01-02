@@ -11,6 +11,7 @@
  * mapping is the drawing's box.
  */
 import fs from "node:fs";
+import path from "node:path";
 import { type Browser, type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { ZOOM_STEPS } from "../../scripts/pmd-fidelity/constants";
 import { PMD_EDIT_START_PT } from "../../src/shared/pmd/edit-scales";
@@ -406,6 +407,46 @@ if (LEG === "chromium") {
     await settle(page, 30_000);
     expectPlaced(await placement(page, documentId));
   });
+
+  // The fidelity sample has no soft line end: this copy adds one, typed as a
+  // person would (Windows hand test of PR 3027, 2027-01-02: Enter there, then
+  // "Always", gave "lwaysA", and the mode ended).
+  for (const at of ["end", "start"] as const) {
+    test(`Enter at a soft line end's ${at}, then typing, keeps the letters in order`, async ({
+      page,
+    }) => {
+      const soft = path.join(dir, "soft.pmd");
+      const body = fs.readFileSync(file, "utf8");
+      const heading = "## Headings with ids {#headings}";
+      fs.writeFileSync(
+        soft,
+        body.replace(
+          heading,
+          `First soft line ends here.\nSecond soft line follows it.\n\n${heading}`,
+        ),
+      );
+      documentId = await openSample(mcp, soft);
+      await page.goto("/");
+      await enterMode(page);
+      const para = page.locator(DRAWN_P, { hasText: "First soft line" });
+      // Where a person clicks: the right edge of "here." or the left of "Second".
+      const word = para.locator("span.pmd-pe-run", {
+        hasText: at === "end" ? /^here\.$/ : /^Second$/,
+      });
+      const box = await word.first().boundingBox();
+      if (!box) throw new Error("the soft line's word is not drawn");
+      await page.mouse.click(
+        at === "end" ? box.x + box.width - 1 : box.x + 1,
+        box.y + box.height / 2,
+      );
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("Always ");
+      await expect(page.locator(".tiptap")).toContainText("Always Second soft line follows it.");
+      await settle(page, 30_000);
+      expectPlaced(await placement(page, documentId));
+      expect(await page.locator(".tiptap").innerText()).toContain("First soft line ends here.");
+    });
+  }
 
   test("a comment from Claude, then an edit elsewhere: the re-layout places every word", async ({
     page,

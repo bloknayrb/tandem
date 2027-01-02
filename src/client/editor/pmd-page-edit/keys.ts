@@ -446,6 +446,18 @@ export function hasTail(applied: AppliedLayout): boolean {
   return false;
 }
 
+/** `guardTail` over the layout's paired blocks, when any has a hidden tail. */
+export function guardTailOf(
+  state: EditorState,
+  applied: AppliedLayout,
+  remote: boolean,
+  oldHead: number,
+): Transaction | null {
+  return hasTail(applied)
+    ? guardTail(state, pairedBlocks(state.doc, applied), remote, oldHead)
+    : null;
+}
+
 /** Whether a forward delete from the caret would take a character of a hidden `{#id}`. */
 export function forwardIntoTail(state: EditorState, applied: AppliedLayout): boolean {
   return hasTail(applied) && deletesTail(state, pairedBlocks(state.doc, applied));

@@ -37,7 +37,7 @@ import {
   enterAtTail,
   forwardIntoTail,
   guardSelection,
-  guardTail,
+  guardTailOf,
   hasTail,
   joinsHidden,
   keepsHidden,
@@ -62,6 +62,7 @@ import { PassQueue } from "./pass-queue.js";
 import { LOADING_NOTE, type PageEditOptions } from "./plugin-options.js";
 import { probeScale } from "./probes.js";
 import { scaleKey } from "./scale-key.js";
+import { trimSoftEdges } from "./soft-edges.js";
 import { Spacers } from "./spacers.js";
 import {
   applyTr,
@@ -154,15 +155,14 @@ export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> 
       return m !== undefined && !m.isUndoRedoOperation;
     });
     return (
+      trimSoftEdges(trs, state) ??
       guardSelection(state, st.collapsed, remote, old.selection.head) ??
-      (hasTail(st.layout.applied)
-        ? guardTail(
-            state,
-            pairedBlocks(state.doc, st.layout.applied),
-            remote,
-            trs.some((t) => t.docChanged) ? Number.POSITIVE_INFINITY : old.selection.head,
-          )
-        : null)
+      guardTailOf(
+        state,
+        st.layout.applied,
+        remote,
+        trs.some((t) => t.docChanged) ? Number.POSITIVE_INFINITY : old.selection.head,
+      )
     );
   };
   return new Plugin<PageEditState>({
