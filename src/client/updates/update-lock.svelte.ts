@@ -43,6 +43,14 @@ const GRACE_LIMIT_MS = 1500;
 /** `settling`: keys are stopped, but the editor may still read what was typed. */
 let phase = $state<"open" | "settling" | "locked">("open");
 
+/** What the desktop side said this stop is for (`Stopping` in update_window.rs). */
+let restartOnly = $state(false);
+
+/** Whether the update is in place already, and Tandem only restarts. */
+export function isRestartOnly(): boolean {
+  return restartOnly;
+}
+
 /** Whether the "installing" dialog covers the window. */
 export function isUpdateInstalling(): boolean {
   return phase !== "open";
@@ -129,7 +137,11 @@ export function installUpdateLock(deps: UpdateLockDeps = {}): () => void {
     listenTauriEvent({
       loadEvent,
       event: UPDATE_STOPPING_EVENT,
-      onEvent: (attempt) => void stop(Number(attempt)),
+      onEvent: (payload) => {
+        const stopping = payload as { attempt: number; restartOnly: boolean };
+        restartOnly = stopping.restartOnly;
+        void stop(stopping.attempt);
+      },
     }),
     listenTauriEvent({
       loadEvent,

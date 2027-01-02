@@ -46,7 +46,7 @@ describe("BannerStack holds every top-of-shell banner inside the measured elemen
         "/>",
         "<UpdaterBanner",
         "visible={isTauriRuntime() && updaterBanner.showBanner}",
-        "version={updaterBanner.availableVersion}",
+        "update={updaterBanner.update}",
         "installing={updaterBanner.installing}",
         "onInstall={() => { updaterBanner.install(); }}",
         "onDismiss={updaterBanner.dismiss}",

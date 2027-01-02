@@ -5,11 +5,11 @@ import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Captured by the test so it can emit a synthetic update-available event.
-let emit: ((payload: { version: string }) => void) | null = null;
+let emit: ((payload: KnownUpdate) => void) | null = null;
 const unlistenSpy = vi.fn();
 
 vi.mock("@tauri-apps/api/event", () => ({
-  listen: vi.fn(async (_event: string, cb: (e: { payload: { version: string } }) => void) => {
+  listen: vi.fn(async (_event: string, cb: (e: { payload: KnownUpdate }) => void) => {
     emit = (payload) => cb({ payload });
     return unlistenSpy;
   }),
@@ -17,7 +17,10 @@ vi.mock("@tauri-apps/api/event", () => ({
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null) }));
 
-import { __resetUpdaterChannelForTests } from "../../src/client/hooks/useUpdaterChannel.svelte";
+import {
+  __resetUpdaterChannelForTests,
+  type KnownUpdate,
+} from "../../src/client/hooks/useUpdaterChannel.svelte";
 import UpdateAvailableHarness from "../../src/client/svelte-harness/UpdateAvailableHarness.svelte";
 
 const DISMISS_KEY_PREFIX = "tandem:updater-dismissed-v";
@@ -46,7 +49,7 @@ describe("createUpdateAvailable", () => {
     expect(container.querySelector("[data-testid='titlebar-update-available-dot']")).toBeNull();
     expect(emit).toBeTruthy();
 
-    emit?.({ version: "0.12.0" });
+    emit?.({ kind: "install", version: "0.12.0" });
     await tick();
     expect(container.querySelector("[data-testid='titlebar-update-available-dot']")).toBeTruthy();
 
@@ -63,7 +66,7 @@ describe("createUpdateAvailable", () => {
     await new Promise((r) => setTimeout(r, 0));
     await tick();
 
-    emit?.({ version: "0.12.0" });
+    emit?.({ kind: "install", version: "0.12.0" });
     await tick();
     // Persisted dismissal must short-circuit the getter — the dot never appears.
     expect(container.querySelector("[data-testid='titlebar-update-available-dot']")).toBeNull();
@@ -76,11 +79,11 @@ describe("createUpdateAvailable", () => {
     await new Promise((r) => setTimeout(r, 0));
     await tick();
 
-    emit?.({ version: "0.12.0" });
+    emit?.({ kind: "install", version: "0.12.0" });
     await tick();
     expect(container.querySelector("[data-testid='titlebar-update-available-dot']")).toBeNull();
 
-    emit?.({ version: "0.13.0" });
+    emit?.({ kind: "install", version: "0.13.0" });
     await tick();
     expect(container.querySelector("[data-testid='titlebar-update-available-dot']")).toBeTruthy();
   });
