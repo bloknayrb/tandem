@@ -2,7 +2,7 @@ import {
   defaultDeleteFilter,
   defaultProtectedNodes,
   type getRelativeSelection,
-  ProsemirrorBinding,
+  type ProsemirrorBinding,
   ySyncPluginKey,
 } from "@tiptap/y-tiptap";
 import * as Y from "yjs";
@@ -32,41 +32,99 @@ import { Y_MAP_CONTENT_REPLACED, Y_MAP_DOCUMENT_META } from "../../shared/consta
  * they are: `placeInMap`, and `copyBack` for a parent that is gone.
  *
  * y-tiptap 3.0.9 puts the cursor in the wrong place: see `aimCursor`.
+ *
+ * One per document, whichever editor shows it: see `undoHistoryOf`.
  */
 export class TextUndoManager extends Y.UndoManager {
-  /** For the editor bound to `fragment`, set up as `yUndoPlugin` sets up its own. */
+  /** The editor showing the document now, where an undo puts the cursor. */
+  private shown: ShownEditor | null = null;
+  private readonly onForget: (() => void)[] = [];
+  private plainText = false;
+
+  /** Set up as `yUndoPlugin` sets up its own. Use `undoHistoryOf`. */
   constructor(fragment: Y.XmlFragment) {
     super(fragment, {
       trackedOrigins: new Set([ySyncPluginKey]),
       deleteFilter: (item) => defaultDeleteFilter(item, defaultProtectedNodes),
       captureTransaction: (tr) => tr.meta.get("addToHistory") !== false,
     });
+    this.on("stack-item-added", ({ stackItem }) => {
+      stackItem.meta.set(CURSOR, this.shown?.lastSelection() ?? null);
+    });
+  }
+
+  /** An editor shows the document. Answers what to call when it closes. */
+  attach(editor: ShownEditor): () => void {
+    this.shown = editor;
+    return () => {
+      if (this.shown === editor) this.shown = null;
+    };
   }
 
   override undo(): StackItem | null {
-    return popStep(this, "undo");
+    return popStep(this, "undo", this.shown?.binding);
   }
 
   override redo(): StackItem | null {
-    return popStep(this, "redo");
+    return popStep(this, "redo", this.shown?.binding);
+  }
+
+  /**
+   * Each new edit calls this for the redo steps alone. Not done by listening to
+   * Yjs's `stack-cleared`, which says nothing when there was no step to clear.
+   */
+  override clear(undoSteps = true, redoSteps = true): void {
+    super.clear(undoSteps, redoSteps);
+    if (undoSteps) for (const forget of this.onForget) forget();
+  }
+
+  /** Runs `forget` with every clear: for what is remembered only for an undo. */
+  whenCleared(forget: () => void): void {
+    this.onForget.push(forget);
+  }
+
+  /**
+   * A plain text file can't hold a line break inside a paragraph, a heading or a
+   * list, and an undo could put one back that Save As took out. So the history
+   * ends when the document becomes plain text, and not each time it is shown.
+   */
+  setPlainText(plainText: boolean): void {
+    if (plainText && !this.plainText) this.clear();
+    this.plainText = plainText;
   }
 }
 
+const histories = new WeakMap<Y.Doc, TextUndoManager>();
+
 /**
- * Drops the undo history when the server replaces the whole content (a reload,
- * a restore, a source view's apply): its steps would put pieces of the old text
- * into the new one. Answers what stops it. Apart from the manager, which the
- * collaboration extension destroys and revives as plugins come and go.
+ * The document's one undo history, which lasts as long as the Y.Doc. Every tab
+ * switch, source view and editor setting makes a new editor for the same Y.Doc,
+ * and the user expects Ctrl+Z to reach what they typed in the one before.
+ *
+ * It is dropped when the server replaces the whole content (a reload, a restore,
+ * a source view's apply): its steps would put pieces of the old text into the
+ * new one. That is watched here and not by the editor, because the document can
+ * be replaced while another tab is open.
  */
-export function clearUndoOnReplace(ydoc: Y.Doc, undoManager: () => Y.UndoManager | undefined) {
-  const meta = ydoc.getMap(Y_MAP_DOCUMENT_META);
-  const onMeta = (event: Y.YMapEvent<unknown>): void => {
-    if (event.keysChanged.has(Y_MAP_CONTENT_REPLACED)) undoManager()?.clear();
-  };
-  meta.observe(onMeta);
-  return () => meta.unobserve(onMeta);
+export function undoHistoryOf(ydoc: Y.Doc): TextUndoManager {
+  const known = histories.get(ydoc);
+  if (known) return known;
+  const history = new TextUndoManager(ydoc.getXmlFragment("default"));
+  histories.set(ydoc, history);
+  ydoc.getMap(Y_MAP_DOCUMENT_META).observe((event) => {
+    if (event.keysChanged.has(Y_MAP_CONTENT_REPLACED)) history.clear();
+  });
+  return history;
 }
 
+/** The key on an undo step of the selection there was before it. */
+const CURSOR = Symbol("cursor");
+
+type ShownEditor = {
+  binding: ProsemirrorBinding;
+  /** The selection before the newest transaction. */
+  lastSelection: () => RelativeSelection | null;
+};
 type StackItem = Y.UndoManager["undoStack"][number];
 type Struct = Y.Item | Y.GC;
 type Place = { left: Y.Item | null; right: Y.Item | null };
@@ -298,38 +356,41 @@ const sameSelection = (a: RelativeSelection, b: RelativeSelection) =>
  * `yUndoPlugin` 3.0.9 hands a step's selection over after the text has changed,
  * so it took effect on the NEXT change: the cursor landed near the step undone
  * before this one, and a position past the end of a shortened document threw
- * with the text half undone. Taking the selection off the step here leaves the
- * plugin nothing to hand over. y-tiptap 3.3 does the same by itself.
+ * with the text half undone. y-tiptap 3.3 does as here by itself, for one editor.
  *
  * A cursor, not the range that was selected: once the user has left a selection,
  * it must not be reported to the AI again, or be replaced by the next key they
- * type. (One they have not left stays: bold, then undo.) And only while they are in the text: the Undo button can be pressed with a
- * comment half written, and that comment follows the selection.
+ * type. (One they have not left stays: bold, then undo.) And only while they are
+ * in the text: the Undo button can be pressed with a comment half written, and
+ * that comment follows the selection.
  */
-function aimCursor(doc: Y.Doc, step: StackItem): Map<ProsemirrorBinding, RelativeSelection | null> {
-  const selections = new Map<ProsemirrorBinding, RelativeSelection | null>();
-  for (const [binding, before] of step.meta) {
-    if (!(binding instanceof ProsemirrorBinding)) continue;
-    step.meta.delete(binding);
-    const now: RelativeSelection | null = binding.beforeTransactionSelection;
-    selections.set(binding, now);
-    if (!before || !now || !binding.prosemirrorView?.hasFocus()) continue;
-    const head = cursorBefore(doc, before);
-    if (!head) continue;
-    const target = sameSelection(before, now) ? now : { ...now, type: "text", anchor: head, head };
-    // The plain offsets are the binding's fallback, and were read in another
-    // state of the document than the one it would check them against.
-    const place: unknown = { ...target, absAnchor: null, absHead: null };
-    binding.beforeTransactionSelection = place as RelativeSelection;
-  }
-  return selections;
+function aimCursor(
+  doc: Y.Doc,
+  step: StackItem,
+  binding: ProsemirrorBinding | undefined,
+): RelativeSelection | null {
+  const before = step.meta.get(CURSOR) as RelativeSelection | null | undefined;
+  const now: RelativeSelection | null = binding?.beforeTransactionSelection ?? null;
+  if (!binding || !before || !now || !binding.prosemirrorView?.hasFocus()) return now;
+  const head = cursorBefore(doc, before);
+  if (!head) return now;
+  const target = sameSelection(before, now) ? now : { ...now, type: "text", anchor: head, head };
+  // The plain offsets are the binding's fallback, and were read in another
+  // state of the document than the one it would check them against.
+  const place: unknown = { ...target, absAnchor: null, absHead: null };
+  binding.beforeTransactionSelection = place as RelativeSelection;
+  return now;
 }
 
 /** Undo or redo the newest step in `stack` that still changes anything. */
-function popStep(um: Y.UndoManager, type: "undo" | "redo"): StackItem | null {
+function popStep(
+  um: Y.UndoManager,
+  type: "undo" | "redo",
+  binding: ProsemirrorBinding | undefined,
+): StackItem | null {
   const [from, to] =
     type === "undo" ? (["undoStack", "redoStack"] as const) : (["redoStack", "undoStack"] as const);
-  let selections: ReturnType<typeof aimCursor> = new Map();
+  let selection: RelativeSelection | null = null;
   let changedParentTypes: Y.Transaction["changedParentTypes"] = new Map();
   const flag = type === "undo" ? "undoing" : "redoing";
   um[flag] = true;
@@ -345,15 +406,13 @@ function popStep(um: Y.UndoManager, type: "undo" | "redo"): StackItem | null {
       for (const [parent, keys] of tr.changed) {
         if (keys.has(null) && parent._searchMarker) parent._searchMarker.length = 0;
       }
-      if (um.currStackItem) selections = aimCursor(um.doc, um.currStackItem);
+      if (um.currStackItem) selection = aimCursor(um.doc, um.currStackItem, binding);
     }, um);
     const step = um.currStackItem;
     if (step === null) return null;
     // None is added when nothing visible changed: the newest is an earlier step's.
     const opposite = um[to].at(-1);
-    if (opposite !== newest) {
-      for (const [binding, selection] of selections) opposite?.meta.set(binding, selection);
-    }
+    if (opposite !== newest) opposite?.meta.set(CURSOR, selection);
     um.emit("stack-item-popped", [{ stackItem: step, type, changedParentTypes, origin: um }, um]);
     return step;
   } finally {
