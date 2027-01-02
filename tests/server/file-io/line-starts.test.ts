@@ -133,6 +133,21 @@ describe("source that would leave the paragraph is joined to the line above", ()
     expect(save(saved)).toBe(saved);
   });
 
+  it("a tag that two runs and the text between them spell", () => {
+    expect(written(treeOf(text("a\n"), source("<d"), text("i"), source("v> b")))).toBe(
+      "a <div> b\n",
+    );
+  });
+
+  // Left when what stood before the tag is deleted. Alone on the first line, it starts a block.
+  it.each([
+    ["a tag", [source("<kbd>"), text("x")], "<i> <kbd>x\n"],
+    ["text", [text("x")], "<i> x\n"],
+    ["bold text", [bold(text("x"))], "<i> **x**\n"],
+  ])("%s after a tag alone on the first line", (_, rest, file) => {
+    expect(written(treeOf(source("<i>"), text("\n"), ...rest))).toBe(file);
+  });
+
   it("where the line above is empty, which would end the paragraph", () => {
     for (const before of [[text("a\n\n")], [text("a\n  \n")], [text("a"), BR, text("\n")]]) {
       const saved = written(treeOf(...before, source("<kbd>"), text("x")));
@@ -158,6 +173,11 @@ describe("Shift+Enter at the end of a wrapped line", () => {
     });
     expect(after).toHaveLength(before.length);
     expect(save(saved)).toBe(saved);
+  });
+
+  it("keeps a link with nothing but a line end in it", () => {
+    const link: PhrasingContent = { type: "link", url: "u", children: [text("\n")] };
+    expect(written(treeOf(text("a"), BR, link, text("b")))).toContain("](u)");
   });
 
   it("an empty line in plain text still comes back as two paragraphs", () => {
@@ -279,7 +299,8 @@ describe("random paragraphs", () => {
         () => bold(text(pick(["a", "a\n"])), source(pick(values)), text("z")),
       ])();
     for (let i = 0; i < 500; i++) {
-      const tree = treeOf(text("w"), ...Array.from({ length: pick([1, 2, 3, 4, 5]) }, node));
+      const first = pick([[text("w")], [source("<i>"), text("\n"), text("w")], [source("<i>")]]);
+      const tree = treeOf(...first, ...Array.from({ length: pick([1, 2, 3, 4, 5]) }, node));
       const saved = written(tree);
       const shape = JSON.stringify(tree.children);
       expect(

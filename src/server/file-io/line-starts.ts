@@ -40,11 +40,16 @@ function inParagraphs(
 }
 
 /**
- * May a line of a paragraph start with `node`? A run of source can hold anything once
- * someone has typed in it, so only what is known to stay in the paragraph may.
+ * May a line of a paragraph start with the source at `at`? A run of source can hold
+ * anything once someone has typed in it, so only what is known to stay in the paragraph
+ * may. What follows counts too: typed text and a second run can finish a tag.
  */
-function mayStartLine(node: Inline, next: Inline | undefined, pmd: boolean): boolean {
-  const line = `${node.value}${next?.value ?? ""}`.split("\n", 1)[0];
+function mayStartLine(siblings: Inline[], at: number, pmd: boolean): boolean {
+  let line = "";
+  for (let i = at; siblings[i]?.value !== undefined && !line.includes("\n"); i++) {
+    line += siblings[i].value;
+  }
+  line = line.split("\n", 1)[0];
   if (pmd) return /^(?::[a-z]|!\[)/i.test(line);
   if (!/^(?:<\/?[a-z]|!?\[)/i.test(line)) return false;
   // `[^1]:` starts a footnote there, also where the colon is the text after the mark.
@@ -52,10 +57,10 @@ function mayStartLine(node: Inline, next: Inline | undefined, pmd: boolean): boo
 }
 
 /**
- * Write a line end right after a hard break as a break too. It is as long and looks the
- * same, and it is what Shift+Enter at the end of a wrapped line leaves. Written as it
- * stands, it would end the paragraph, and the break's backslash would be text. An empty
- * line in plain text stays: it comes back as two paragraphs, which is what it looks like.
+ * Write a line end right after a hard break as a break too, which is as long. Written as
+ * it stands, it would end the paragraph, and the break's backslash would be text.
+ * Shift+Enter leaves none (`soft-wrap.ts`), but an edit by other means can. An empty line
+ * in plain text stays: it comes back as two paragraphs, which is what it looks like.
  */
 function breakEmptyLines(tree: Root): Undo {
   const undo: Undo[] = [];
@@ -85,7 +90,9 @@ function splitLines(node: Inline): [number, Inline | undefined] {
     const [lines, rest] = splitLines(first);
     if (lines === 0) return [0, node];
     const children = rest ? [rest, ...others] : others;
-    return [lines, children.length > 0 ? { ...node, children } : undefined];
+    if (children.length > 0) return [lines, { ...node, children }];
+    // A link of nothing but line ends still holds its address.
+    return node.type === "link" ? [0, node] : [lines, undefined];
   }
   const lines = node.type === "text" ? (/^\n*/.exec(node.value ?? "")?.[0].length ?? 0) : 0;
   if (lines === 0) return [0, node];
@@ -99,7 +106,25 @@ function keepsLine(siblings: Inline[], at: number, inMark: boolean, pmd: boolean
   // An empty line above would end the paragraph. A mark's own `**` stands on its line.
   const closesLine = value === "\n" ? at > 1 || inMark : /[^\n]\n$/.test(value);
   const ends = type === "break" || (type === "text" && closesLine);
-  return ends && mayStartLine(siblings[at], siblings[at + 1], pmd);
+  return ends && mayStartLine(siblings, at, pmd);
+}
+
+/**
+ * A tag alone on a paragraph's first line would start a block, and take the paragraph
+ * with it: no file is read so, only deleting what stood before the tag leaves it. Gives
+ * the text whose line end has to go.
+ */
+function endOfLoneTag(siblings: Inline[]): Inline | undefined {
+  if (siblings[0]?.type !== "html") return undefined;
+  let line = "";
+  for (const node of siblings) {
+    if (node.value === undefined) return undefined;
+    const [start, ...lines] = node.value.split("\n");
+    line += start;
+    if (lines.length === 0) continue;
+    return node.type === "text" && htmlBlockStart(line, false) === 7 ? node : undefined;
+  }
+  return undefined;
 }
 
 /**
@@ -111,6 +136,14 @@ function keepsLine(siblings: Inline[], at: number, inMark: boolean, pmd: boolean
 export function spaceLostBreaks(tree: Root, pmd: boolean): Undo {
   const undo: Undo[] = [breakEmptyLines(tree)];
   inParagraphs(tree, (siblings, inMark) => {
+    const lone = inMark ? undefined : endOfLoneTag(siblings);
+    if (lone) {
+      const { value = "" } = lone;
+      lone.value = value.replace("\n", " ");
+      undo.push(() => {
+        lone.value = value;
+      });
+    }
     siblings.forEach((node, i) => {
       const next = siblings[i + 1];
       const lost = next

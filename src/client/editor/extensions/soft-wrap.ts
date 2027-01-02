@@ -102,10 +102,37 @@ export function keepLineEnd(
   return tr.scrollIntoView();
 }
 
+/**
+ * The selection with the line end beside it, if that one draws as a space. A break
+ * there takes its place: kept, it would be an empty line once the file is read again,
+ * and a `.pmd` could not be saved.
+ */
+export function overLineEnd({ selection }: EditorState): { from: number; to: number } | null {
+  const { $from, $to, from, to } = selection;
+  if (!$from.sameParent($to) || !$from.parent.isTextblock) return null;
+  if ($from.parent.type.spec.code || isRaw($from.parent)) return null;
+  const ends = softBreakOffsets($from.parent);
+  if (ends.includes($to.parentOffset)) return { from, to: to + 1 };
+  if (ends.includes($from.parentOffset - 1)) return { from: from - 1, to };
+  return null;
+}
+
 export const SoftWrapExtension = Extension.create<SoftWrapOptions>({
   name: "softWrap",
   addOptions() {
     return { getFormat: () => undefined };
+  },
+  addKeyboardShortcuts() {
+    const breakOverLineEnd = () => {
+      const format = this.options.getFormat();
+      const { state, view } = this.editor;
+      // With the setting that shows line ends as they are, it is a line of its own.
+      const drawn = format === "pmd" || (format === "md" && !view.dom.closest(".show-soft-breaks"));
+      const range = drawn ? overLineEnd(state) : null;
+      if (!range) return false;
+      return this.editor.chain().setTextSelection(range).setHardBreak().run(); // selection-ok: the break replaces it
+    };
+    return { "Shift-Enter": breakOverLineEnd, "Mod-Enter": breakOverLineEnd };
   },
   addProseMirrorPlugins() {
     const { getFormat } = this.options;
