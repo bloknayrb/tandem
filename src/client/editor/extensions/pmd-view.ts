@@ -99,10 +99,8 @@ interface Ctx {
   r: Reveal;
   form: Record<string, string>;
   pageBreakOff: Set<number>;
-  /** Content range of the textblock being drawn. */
-  block: Reveal;
-  /** End of the gapless run of widget constructs hidden from the block's start. */
-  covered: number;
+  /** Where the lines of the textblock being drawn end: at a hard break, and at its own end. */
+  lineEnds: ReadonlySet<number>;
   images: ImageLookup;
   /**
    * How many uses of each asset this build has passed, drawn or revealed, so a
@@ -136,6 +134,12 @@ function overlaid(o: Overlays, from: number, to: number): boolean {
 
 export const pmdViewKey = new PluginKey<ViewState>("pmdView");
 
+/** The names with an answer in the form section, or kept from it: a new field must not take one. */
+export function answeredNames(state: EditorState): string[] {
+  const data = pmdViewKey.getState(state)?.data;
+  return [...Object.keys(data?.form ?? {}), ...(data?.kept ?? [])];
+}
+
 /** Directive names that get a look of their own; any other name is drawn generically. */
 const KNOWN_BOXES = new Set(["note", "figure", "contents", "quote"]);
 
@@ -151,21 +155,18 @@ function hide(from: number, to: number, out: Decoration[]): void {
 }
 
 /**
- * Hide a construct drawn as a widget. When widget constructs side by side fill
- * the textblock's whole content, the last one's last character stays in the
- * line, unseen, so the caret has text to land on (a line of nothing but hidden
- * text has no caret target). Parts arrive in order, so `ctx.covered` is how far
- * from the block's start they have hidden without a gap.
+ * Hide a construct, or its tail. One that ends its line keeps its last character
+ * there, unseen, so the caret has text to land on after it: a line of nothing but
+ * hidden text has no caret target, and in any other the End key would stop before
+ * the construct, or inside it.
  */
 function hidePart(from: number, to: number, ctx: Ctx, out: Decoration[]): void {
-  const contiguous = from === ctx.covered;
-  if (contiguous) ctx.covered = to;
-  if (!contiguous || to !== ctx.block.to) {
+  if (!ctx.lineEnds.has(to)) {
     hide(from, to, out);
     return;
   }
   hide(from, to - 1, out);
-  out.push(Decoration.inline(to - 1, to, { class: "pmd-anchor" }));
+  out.push(Decoration.inline(to - 1, to, { class: "pmd-anchor", "aria-hidden": "true" }));
 }
 
 // -- Blocks -------------------------------------------------------------------
@@ -385,7 +386,7 @@ function contentPart(
   const cf = base + part.content.from;
   const ct = base + part.content.to;
   hide(from, cf, out);
-  hide(ct, to, out);
+  hidePart(ct, to, ctx, out);
   const cls = part.name === "mark" ? "pmd-mark" : part.name === "span" ? "pmd-span" : "pmd-unknown";
   out.push(
     Decoration.inline(cf, ct, {
@@ -437,9 +438,19 @@ interface BlockInfo {
   runs: RunInfo[];
   /** Offsets of soft line ends, for a paragraph. */
   softs: number[];
+  /** Offsets of the hard breaks, and of the block's end. */
+  lineEnds: number[];
 }
 
 const blockCache = new WeakMap<PmNode, BlockInfo>();
+
+function lineEnds(block: PmNode): number[] {
+  const ends = [block.content.size];
+  block.forEach((child, offset) => {
+    if (child.type.name === "hardBreak") ends.push(offset);
+  });
+  return ends;
+}
 
 /** What a textblock holds to draw, cached by node identity; positions are added per build. */
 function blockInfo(block: PmNode): BlockInfo {
@@ -460,6 +471,7 @@ function blockInfo(block: PmNode): BlockInfo {
       };
     }),
     softs: paragraphSoftOffsets(block),
+    lineEnds: lineEnds(block),
   };
   blockCache.set(block, info);
   return info;
@@ -494,8 +506,7 @@ function decorateTextblock(block: PmNode, pos: number, ctx: Ctx, out: Decoration
   if (block.attrs.markdownRaw) return;
   const start = pos + 1;
   const info = blockInfo(block);
-  ctx.block = { from: start, to: start + block.content.size };
-  ctx.covered = start;
+  ctx.lineEnds = new Set(info.lineEnds.map((i) => start + i));
   for (const run of info.runs) {
     if (run.attrs) {
       // A link to `#id` finds its heading by this (Editor.svelte); never a DOM `id`,
@@ -538,8 +549,7 @@ export function buildPmdDecorations(
     r: reveal,
     form: data.form,
     pageBreakOff: breaks.pageBreakOff,
-    block: { from: 0, to: 0 },
-    covered: -1,
+    lineEnds: new Set(),
     images,
     uses: new Map(),
     numbers: data.numbers ?? NO_NUMBERS,

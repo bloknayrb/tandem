@@ -1,7 +1,9 @@
 import type { Editor as TiptapEditor } from "@tiptap/core";
+import type { EditorState } from "@tiptap/pm/state";
 import { formatHasMath, NEW_MATH_BLOCK } from "../../../shared/math/scan";
 import { isMarkdown } from "../extensions/wikilink-items";
 import { requestNewProperty } from "../properties/properties-commands";
+import { PMD_COMMANDS } from "./pmd-commands";
 
 export type SlashCommandId =
   | "paragraph"
@@ -17,7 +19,13 @@ export type SlashCommandId =
   | "diagram"
   | "horizontal-rule"
   | "table"
-  | "property";
+  | "property"
+  | "pmd-page-break"
+  | "pmd-box"
+  | "pmd-figure"
+  | "pmd-field"
+  | "pmd-check"
+  | "pmd-choice";
 
 // One SVG primitive inside an icon badge. `attrs` are applied verbatim via
 // setAttribute; the extension wraps these in a 16x16 stroke=currentColor svg.
@@ -43,6 +51,8 @@ export interface SlashCommandItem {
   icon: SlashCommandIcon;
   /** The document formats the row is offered in; left out, all of them. */
   inFormat?: (format: string | undefined) => boolean;
+  /** Why it can't go where the caret is, or null when it can; left out, it goes anywhere the menu opens. */
+  whyNot?: (state: EditorState) => string | null;
   run: (editor: TiptapEditor) => void;
 }
 
@@ -336,6 +346,7 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     inFormat: (format) => format === "md",
     run: requestNewProperty,
   },
+  ...PMD_COMMANDS,
 ];
 
 export interface SlashCommandMatch {
@@ -352,13 +363,19 @@ export function findSlashCommandMatch(textBeforeCursor: string): SlashCommandMat
   return { fromOffset: slashOffset, query };
 }
 
-export function filterSlashCommands(query: string, format?: string): SlashCommandItem[] {
-  const offered = SLASH_COMMANDS.filter((c) => c.inFormat?.(format) ?? true);
+export function filterSlashCommands(
+  query: string,
+  format?: string,
+  state?: EditorState,
+): SlashCommandItem[] {
   const normalized = query.trim().toLowerCase();
-  if (!normalized) return offered;
-
-  return offered.filter((command) => {
+  const found = SLASH_COMMANDS.filter((command) => {
+    if (!(command.inFormat?.(format) ?? true)) return false;
     const haystack = [command.label, ...command.keywords].join(" ").toLowerCase();
-    return haystack.includes(normalized);
+    if (!haystack.includes(normalized)) return false;
+    return !state || !command.whyNot?.(state);
   });
+  // A row typed by its whole name comes first: `/box` is in "checkbox" too.
+  const named = found.find((command) => command.label.toLowerCase() === normalized);
+  return named ? [named, ...found.filter((command) => command !== named)] : found;
 }

@@ -74,6 +74,8 @@ export function readMarker(text: string): Marker | null {
 export interface PairedChild {
   inside: { name: string; index: number }[];
   paired: boolean;
+  /** The child that holds the other end, for an opener and a closer that found each other. */
+  partner?: number;
 }
 
 export function pairMarkers(markers: (Marker | null)[]): PairedChild[] {
@@ -84,7 +86,9 @@ export function pairMarkers(markers: (Marker | null)[]): PairedChild[] {
       const open = stack.pop();
       if (open) {
         out[open.index].paired = true;
+        out[open.index].partner = i;
         out[i].paired = true;
+        out[i].partner = open.index;
         out[i].inside = [...stack];
       }
       return;

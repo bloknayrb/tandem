@@ -191,10 +191,13 @@
   [data-console-group="heading"].is-active {
   padding-right: 11px !important;
 }
+:root[data-theme="console"][data-console-keys] .tandem-fmtbar-wrap .im-wrap {
+  --group: var(--tandem-lcars-lilac);
+}
 /* The view keys are one group, though each has its own separator. */
 :root[data-theme="console"][data-console-keys]
   .tandem-fmtbar-wrap
-  .tandem-toolbar-sep:is(:has(+ .dm-wrap), :has(+ .fmtbar-source)) {
+  .tandem-toolbar-sep:is(:has(+ .dm-wrap:not(.im-wrap)), :has(+ .fmtbar-source)) {
   display: none;
 }
 
@@ -304,6 +307,7 @@
     .highlight-picker-wrap,
     .fmtbar-source,
     .fmtbar-hide,
+    .im-wrap,
     .dm-wrap:not(:has(~ .fmtbar-source))
   ) {
   --bridge: 0px;

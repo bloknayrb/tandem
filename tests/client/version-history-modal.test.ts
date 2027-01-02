@@ -138,7 +138,11 @@ describe("VersionHistoryModal", () => {
   it("restores the chosen version by name, keeping the edits, then reports and closes", async () => {
     const calls = routes(TWO, () =>
       json({
-        data: { unsavedEditsKept: { name: "k-unsaved.md", timestamp: "x" }, note: "Press Save." },
+        data: {
+          unsavedEditsKept: { name: "k-unsaved.md", timestamp: "x" },
+          note: "Press Save.",
+          noticeId: "n1",
+        },
       }),
     );
     const { container, onRestored, onClose } = open();
@@ -149,7 +153,7 @@ describe("VersionHistoryModal", () => {
     await settle();
     const restore = calls.find((c) => c.url.includes(API_BACKUPS_RESTORE));
     expect(restore?.body).toEqual({ documentId: "doc-1", backup: "d1.md" });
-    expect(onRestored).toHaveBeenCalledWith(true, "Press Save.");
+    expect(onRestored).toHaveBeenCalledWith(true, "Press Save.", "n1");
     expect(onClose).toHaveBeenCalled();
   });
 
@@ -183,7 +187,7 @@ describe("VersionHistoryModal", () => {
       backup: "d1.md",
       discardUnsavedEdits: true,
     });
-    expect(onRestored).toHaveBeenCalledWith(false, undefined);
+    expect(onRestored).toHaveBeenCalledWith(false, undefined, undefined);
   });
 
   it("another failure is shown on its row with no Restore anyway", async () => {

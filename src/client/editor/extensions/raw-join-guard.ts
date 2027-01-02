@@ -5,7 +5,7 @@ import { ReplaceAroundStep, ReplaceStep } from "@tiptap/pm/transform";
 import type { EditorView } from "@tiptap/pm/view";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { COLLAPSED_CLASS, SOURCE_CLASS } from "./frontmatter-view";
-import { RAW_ATTRS } from "./markdown-html";
+import { ORDINARY, RAW_ATTRS } from "./markdown-html";
 
 /**
  * No edit joins text of one kind into a textblock of another: ordinary text,
@@ -292,9 +292,6 @@ export function crossesSeam($a: ResolvedPos, $b: ResolvedPos): boolean {
   if ($a.parent === $b.parent || !$a.parent.isTextblock || !$b.parent.isTextblock) return false;
   return kindOf($a.parent) !== kindOf($b.parent) && $b.pos < $b.end();
 }
-
-/** The raw attributes, all cleared. */
-const ORDINARY = Object.fromEntries(RAW_ATTRS.map((k) => [k, null]));
 
 /** Which kind of text a textblock holds, as its raw attributes say. */
 function kindOf(node: PmNode): string {
