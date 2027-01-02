@@ -1,5 +1,6 @@
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { isRightToLeft } from "../../shared/pmd/right-to-left.js";
+import { type Mendable, RESERVED_LINE } from "../../shared/pmd/source-check.js";
 import { blockMap, type PmdPages, type PmdPagesProblem, pathPosition } from "./pmd-pages.js";
 
 /**
@@ -34,7 +35,7 @@ const BLOCK_START = 40;
 const NO_SCRIPT = /^(?:for private use|no character of Unicode|Unknown)$/;
 
 /** The problem that left `p` with no pages, or null when it has pages or names none. */
-export function pagesProblem(p: PmdPages): PagesProblem | null {
+export function pagesProblem(p: Checked): PagesProblem | null {
   const errors = stoppers(p);
   if (errors.length === 0) return null;
   const { sentence, char } = explain(errors[0], p.carriesFonts);
@@ -42,9 +43,12 @@ export function pagesProblem(p: PmdPages): PagesProblem | null {
   return { sentence: `${sentence} This is the first of ${errors.length} problems.`, char };
 }
 
-function stoppers(p: PmdPages): PmdPagesProblem[] {
-  return p.pages === 0 ? p.problems.filter((x) => !x.warning) : [];
-}
+type Problem = Pick<PmdPagesProblem, "code" | "message"> & { warning?: boolean };
+/** What a layout, or a check of a source view's text, says of a file. */
+type Checked = Pick<PmdPages, "pages" | "carriesFonts"> & { problems: Problem[] };
+
+const stoppers = <P extends Problem>(p: { pages: number; problems: P[] }): P[] =>
+  p.pages === 0 ? p.problems.filter((x) => !x.warning) : [];
 
 /** Rules an ordinary edit can break, such as one in a copy made from Markdown. */
 const BROKEN_RULES: Record<string, string> = {
@@ -58,9 +62,33 @@ const BROKEN_RULES: Record<string, string> = {
     "A picture here isn't inside the file, so the pages can't be laid out. Remove it.",
   "raw-html":
     "There is HTML here, which a .pmd can't hold, so the pages can't be laid out. Remove it.",
+  "unclosed-directive":
+    "A box that starts with ::: here is never closed, so the pages can't be laid out. Add a line with ::: where it ends.",
+  "bad-directive":
+    "A line that starts with :: or ::: here isn't written the way the format expects, or closes a box that isn't open, so the pages can't be laid out. Correct it or remove it.",
+  "bad-field":
+    "A form field here has no name the format allows, or has the name of another field, so the pages can't be laid out. Give it a name of its own, in small letters, digits, and hyphens.",
+  "bad-table":
+    "A table here isn't written the way the format expects, so the pages can't be laid out. Give every row as many cells as the first one, and put a table in every ::: table box.",
+  "unused-definition":
+    "Nothing uses the link definition here, which a .pmd doesn't allow, so the pages can't be laid out. Remove it.",
+  "unclosed-fence":
+    "A code block here is never closed, so the pages can't be laid out. Add a line like the one that opens it, such as ```, where it ends.",
+  [RESERVED_LINE]:
+    "A line here starts with %PMD:, which only the file's own sections may, so this text can't be applied. Change that line.",
 };
 
-function explain(x: PmdPagesProblem, carriesFonts: boolean): PagesProblem {
+/** What an apply will make of source text it corrects, which may not be what the user meant. */
+export const MENDED_PROBLEMS: Record<Mendable, string> = {
+  "unclosed-directive":
+    "A box that starts with ::: here is never closed, so Tandem will choose where it ends. To choose yourself, add a line with ::: there.",
+  "unclosed-fence":
+    "A code block here is never closed, so all the text after it will be code. Add a line like the one that opens it, such as ```, where it ends.",
+  "bad-directive":
+    "A line with ::: here closes no box, or isn't written the way the format expects, so Tandem will change it or leave it out.",
+};
+
+function explain(x: Problem, carriesFonts: boolean): PagesProblem {
   if (Object.hasOwn(BROKEN_RULES, x.code)) return { sentence: BROKEN_RULES[x.code], char: null };
   const char = characterIn(x.message);
   switch (x.code) {

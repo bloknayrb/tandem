@@ -40,6 +40,8 @@ function stripComments(src: string): string {
   return src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 }
 
+const GATE_CALL = /\b(assertLoopbackForMutation|assertOriginAllowlisted|isLoopback)\s*\(/;
+
 /**
  * Every route module reached by a mutating (`post`/`put`/`patch`/`delete`)
  * registration in `api-routes.ts`, mapped to whether its handler performs a
@@ -74,10 +76,15 @@ function ungatedMutatingRouteModules(): string[] {
     }
   }
 
+  // A route may take its gates from the shared helper, for as long as that holds one.
+  const wrapperGates = GATE_CALL.test(
+    stripComments(readFileSync(join(ROUTES_DIR, "refused-to-others.ts"), "utf-8")),
+  );
+
   return [...modules]
     .filter((moduleName) => {
       const body = stripComments(readFileSync(join(ROUTES_DIR, `${moduleName}.ts`), "utf-8"));
-      return !/\b(assertLoopbackForMutation|assertOriginAllowlisted|isLoopback)\s*\(/.test(body);
+      return !GATE_CALL.test(body) && !(wrapperGates && /\brefusedToOthers\s*\(/.test(body));
     })
     .sort();
 }

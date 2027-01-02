@@ -658,6 +658,17 @@ describe("SourceView exact-document commands", () => {
       expect(queryByTestId("source-view-error")).toBeNull();
     });
 
+    it("shows no old text when kept edits are discarded and the document can't be read", async () => {
+      const { box, findByTestId } = mount(
+        { ...draftOf(MINE), kept: true },
+        jsonResponse({ error: "BUSY", message: "Busy." }, 503),
+      );
+      await fireEvent.click(await findByTestId("source-view-discard-btn"));
+      expect((await findByTestId("source-view-error")).textContent).toContain("Busy.");
+      expect((await box()).value).toBe("");
+      expect((await box()).readOnly).toBe(true);
+    });
+
     it("stops offering to discard kept edits once they are typed away", async () => {
       const draft = { ...draftOf(MINE), kept: true };
       const { box, queryByTestId } = mount(draft);

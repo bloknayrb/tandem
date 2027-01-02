@@ -65,6 +65,9 @@ export const API_PMD_FONTS = "/api/pmd/fonts";
 export const API_PMD_RUNS = "/api/pmd/runs";
 /** A live layout's page drawn without the words the window draws itself (dark). */
 export const API_PMD_RUNS_PAGE = "/api/pmd/runs/page";
+/** An open `.pmd`'s text as source, and an edited one put back (`routes/pmd-source.ts`). */
+export const API_PMD_SOURCE = "/api/pmd/source";
+export const API_PMD_SOURCE_CHECK = "/api/pmd/source/check";
 /** Whether comments go into a `.pmd` (`routes/pmd-comments.ts`). */
 export const API_PMD_COMMENTS = "/api/pmd/comments";
 /** Make a `.pmd` from a Markdown document, then write it beside that, or hand it over (`routes/pmd-copy.ts`). */

@@ -29,7 +29,11 @@ vi.mock(import("../../src/server/file-watcher"), async (importOriginal) => ({
 import { createHocuspocusLifecycle } from "../../src/server/bootstrap/hocuspocus-lifecycle.js";
 import { bumpContentGeneration } from "../../src/server/documents/content-generation.js";
 import { openFromDisk } from "../../src/server/documents/open.js";
-import { keepThroughRestore, keptAnswers } from "../../src/server/documents/pmd-kept-answers.js";
+import {
+  carryAnswers,
+  keepThroughRestore,
+  keptAnswers,
+} from "../../src/server/documents/pmd-kept-answers.js";
 import { restoreDocumentFromBackup } from "../../src/server/documents/reload-family.js";
 import { reloadFromDisk } from "../../src/server/documents/watcher.js";
 import {
@@ -337,6 +341,20 @@ describe("a form answer in a version restored from Version history", () => {
     expect(keptAnswers(f.doc)).toEqual([["city", "Oslo-secret"]]);
     await restoreDocumentFromBackup(f.id, await version(f.file, "Some text.\n", 2, "-unsaved"));
     expect(keptAnswers(f.doc)).toEqual([["who", "Ann-secret"]]);
+  });
+
+  it("stays through an edit in the source view, applied or refused", () => {
+    const doc = new Y.Doc();
+    const swap = () => bumpContentGeneration(doc);
+    keepThroughRestore(doc, [["who", "Ann-secret"]], swap);
+    carryAnswers(doc, swap);
+    expect(keptAnswers(doc)).toEqual([["who", "Ann-secret"]]);
+    const failing = () => {
+      swap();
+      throw new Error("refused");
+    };
+    expect(() => carryAnswers(doc, failing)).toThrow("refused");
+    expect(keptAnswers(doc)).toEqual([["who", "Ann-secret"]]);
   });
 
   it("leaves what was kept as it was when the restore fails", async () => {

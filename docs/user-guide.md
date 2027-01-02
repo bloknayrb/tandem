@@ -307,6 +307,17 @@ file. Tandem opens the document's text for editing; everything else stays in the
 - **How it looks.** Notes, figures, tables, page breaks, form fields and images show drawn, not as
   source. Click a table or a figure to edit its source. An image Tandem can't check, such as an SVG, shows its
   description instead.
+- **Editing the source.** Press `Ctrl+Shift+E`, or the `</>` button in the formatting bar, to see and edit the
+  text as Markdown, with the format's own lines such as `::: note` and `:: page-break`. You see the text only:
+  not the file's styles, pictures, form answers or comments. Press it again, or **← Formatted editor**, to put your
+  changes in the document. Like any edit to a `.pmd`, they are not in the file until you press Save, and
+  `Ctrl+S` in the source does both. When something in the text would leave the file with no pages, a
+  line below it says what and takes you there; you can go back and save all the same. It also says when Tandem
+  will correct something itself, such as a box with no closing `:::`. **Discard changes**
+  drops what you typed there. Undo in the editor doesn't reach back past a change you made in the
+  source. If you had unsaved edits from the formatted editor before it, Tandem keeps a copy of the document as it was in
+  Version history, which holds the last three such copies. In a paragraph or box you change, Tandem may write the same thing another way, such as `*word*` for
+  `_word_`, or a blank line beside a `:::`.
 - **Formatting.** Strikethrough and checklists work in a `.pmd` as in any Markdown document
   (saved as `~~text~~` and `- [ ]` / `- [x]`). Portable Markdown 0.1 has no way to write
   underline, superscript, subscript or highlight, so a `.pmd` doesn't offer them: their shortcuts

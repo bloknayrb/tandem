@@ -373,7 +373,7 @@ points**, each of which asks `aiRefusal()`:
 **Open, deliberately:** every browser and editor write — the six that remain of the seven routes Surface B gated
 (`scratchpad`, `document/reload`, `backups/restore`, `external-conflict/resolve`,
 `annotation-reply`, `remove-annotation`; the seventh, `apply-changes`, went with Word support), `POST /api/open` including `force: true`, `POST /api/replay-tutorial`
-(Settings → Help & about → Replay tutorial, #2605), save, rename, convert, mode release and `DELETE /api/chat` — plus licence activation itself, `/health`, launcher
+(Settings → Help & about → Replay tutorial, #2605), `POST /api/pmd/source` (a `.pmd`'s source view), save, rename, convert, mode release and `DELETE /api/chat` — plus licence activation itself, `/health`, launcher
 status, and the shim's diagnostics (`channel-awareness`, `channel-error`). `tandem_resolveAnnotation`
 is **kept**: ADR-040 decision 2 planned to retire it, but with the handshake refusing unlicensed
 Claude, retiring it would only take dismissal away from licensed users, so that is split out of #1521.

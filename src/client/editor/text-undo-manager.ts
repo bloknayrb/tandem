@@ -6,6 +6,7 @@ import {
   ySyncPluginKey,
 } from "@tiptap/y-tiptap";
 import * as Y from "yjs";
+import { Y_MAP_CONTENT_REPLACED, Y_MAP_DOCUMENT_META } from "../../shared/constants.js";
 
 /**
  * The editor's undo manager: `Y.UndoManager` with its undo step rewritten, for
@@ -49,6 +50,21 @@ export class TextUndoManager extends Y.UndoManager {
   override redo(): StackItem | null {
     return popStep(this, "redo");
   }
+}
+
+/**
+ * Drops the undo history when the server replaces the whole content (a reload,
+ * a restore, a source view's apply): its steps would put pieces of the old text
+ * into the new one. Answers what stops it. Apart from the manager, which the
+ * collaboration extension destroys and revives as plugins come and go.
+ */
+export function clearUndoOnReplace(ydoc: Y.Doc, undoManager: () => Y.UndoManager | undefined) {
+  const meta = ydoc.getMap(Y_MAP_DOCUMENT_META);
+  const onMeta = (event: Y.YMapEvent<unknown>): void => {
+    if (event.keysChanged.has(Y_MAP_CONTENT_REPLACED)) undoManager()?.clear();
+  };
+  meta.observe(onMeta);
+  return () => meta.unobserve(onMeta);
 }
 
 type StackItem = Y.UndoManager["undoStack"][number];

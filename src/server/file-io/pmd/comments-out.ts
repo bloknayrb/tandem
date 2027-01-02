@@ -30,6 +30,7 @@ import {
   getSection,
   type PmdContainer,
   parseContainer,
+  reservedLineAt,
   type StaleNotice,
   serializeContainer,
   withoutStale,
@@ -274,7 +275,7 @@ function idGiver(lines: string[]) {
 
 /** The file with this comments section, checked, and what that did to the rest of it. */
 function withComments(container: PmdContainer, now: string[], empty: boolean) {
-  if (now.some((l) => l.startsWith("%PMD:"))) throw new Unwritable();
+  if (reservedLineAt(now) >= 0) throw new Unwritable();
   const next = withoutStale(withSection(container, "comments", empty ? null : now));
   const text = serializeContainer(next.container);
   if (!onlyComments(container, text, now)) throw new Unwritable();
