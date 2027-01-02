@@ -211,6 +211,10 @@
         --tandem-suggestion-fg-strong: #5b21b6;
         --tandem-suggestion-bg: color-mix(in srgb, var(--tandem-suggestion) 10%, var(--tandem-surface));
         --tandem-suggestion-border: color-mix(in srgb, var(--tandem-suggestion) 40%, var(--tandem-border));
+        /* A callout's seventh color, beside the six above. */
+        --tandem-tip: oklch(0.55 0.09 205);
+        --tandem-tip-fg-strong: #155e75;
+        --tandem-tip-bg: color-mix(in srgb, var(--tandem-tip) 10%, var(--tandem-surface));
         --tandem-accent-border: oklch(0.84 0.10 var(--tandem-accent-h));
         --tandem-selection-blurred-bg: color-mix(in srgb, var(--tandem-accent) 22%, transparent);
         --tandem-editor-font-family: var(--tandem-font-sans);
@@ -221,6 +225,13 @@
         --tandem-highlight-green: rgba(76, 175, 80, 0.3);
         --tandem-highlight-blue: rgba(33, 150, 243, 0.3);
         --tandem-highlight-pink: rgba(236, 72, 153, 0.3);
+        /* Words a Markdown file marks with `==`. Text of any ink stands on them. */
+        --tandem-mark-red: #ffdcd8;
+        --tandem-mark-orange: #ffe3bf;
+        --tandem-mark-yellow: #fdf0a0;
+        --tandem-mark-green: #cdf1cf;
+        --tandem-mark-blue: #d7e8ff;
+        --tandem-mark-purple: #ece1fc;
         /* Theme-picker swatch chips. Fixed identity colors that PREVIEW
            each scheme — they do NOT track the active theme (adapting
            them would defeat the picker visually). Note:
@@ -744,6 +755,9 @@
         --tandem-suggestion-fg-strong: #ddd6fe;
         --tandem-suggestion-bg: #2e1065;
         --tandem-suggestion-border: #4c1d95;
+        --tandem-tip: #22b8cf;
+        --tandem-tip-fg-strong: #a5f3fc;
+        --tandem-tip-bg: #083344;
         --tandem-accent-border: oklch(0.45 0.14 var(--tandem-accent-h));
         --tandem-selection-blurred-bg: color-mix(in srgb, var(--tandem-accent) 32%, transparent);
         --tandem-scrollbar-track: oklch(0.16 0.012 270);
@@ -752,6 +766,12 @@
         --tandem-highlight-green: rgba(72, 200, 80, 0.38);
         --tandem-highlight-blue: rgba(56, 168, 255, 0.38);
         --tandem-highlight-pink: rgba(240, 80, 160, 0.38);
+        --tandem-mark-red: #5c1d1b;
+        --tandem-mark-orange: #573012;
+        --tandem-mark-yellow: #453b08;
+        --tandem-mark-green: #17452a;
+        --tandem-mark-blue: #1b3c66;
+        --tandem-mark-purple: #43296b;
         --tandem-page-paper: #1a1a1a;
         --tandem-page-shadow: 0 2px 12px rgba(0, 0, 0, 0.4);
         /* A black inset SATURATES on a near-black base, so raising its alpha
@@ -869,6 +889,9 @@
         --tandem-suggestion-fg-strong: #e6cce6;
         --tandem-suggestion-bg: #241624;
         --tandem-suggestion-border: #664466;
+        --tandem-tip: #66cccc;
+        --tandem-tip-fg-strong: #b3f0f0;
+        --tandem-tip-bg: #08262b;
         --tandem-selection-blurred-bg: color-mix(in srgb, var(--tandem-accent) 32%, transparent);
         --tandem-scrollbar-track: #000000;
         --tandem-scrollbar-thumb: #5c5c8a;
@@ -876,6 +899,12 @@
         --tandem-highlight-green: rgba(72, 200, 80, 0.38);
         --tandem-highlight-blue: rgba(56, 168, 255, 0.38);
         --tandem-highlight-pink: rgba(240, 80, 160, 0.38);
+        --tandem-mark-red: #4d1a1a;
+        --tandem-mark-orange: #4a2a08;
+        --tandem-mark-yellow: #443a00;
+        --tandem-mark-green: #123d26;
+        --tandem-mark-blue: #14355a;
+        --tandem-mark-purple: #3d2454;
         --tandem-page-paper: #0b0b0b;
         --tandem-page-shadow: 0 0 0 1px #5c5c8a;
         /* Same two-layer recess as dark: a black inset alone vanishes on #000. */

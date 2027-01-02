@@ -4,6 +4,7 @@
 // copied as one.
 
 import type { Fragment, Node as PmNode, ResolvedPos, Slice } from "@tiptap/pm/model";
+import { calloutOfQuote, callouts } from "../extensions/callout-items";
 import { isRaw } from "../extensions/markdown-html";
 import { copiedContent } from "./math-copy";
 import { isSource } from "./paste-source";
@@ -11,6 +12,8 @@ import { isSource } from "./paste-source";
 export interface CopyTextOptions {
   /** Are a paragraph's soft line ends drawn as spaces? */
   joinLines: boolean;
+  /** Are its callouts drawn, each with a line for its title? */
+  drawsCallouts: boolean;
   /** A plain-text file, whose headings are lines starting with `#`. */
   plaintext: boolean;
   /** Where in the document the copy starts. */
@@ -20,6 +23,8 @@ export interface CopyTextOptions {
 interface LineOptions extends CopyTextOptions {
   /** For a list the copy starts inside, how many of its items come before. */
   skipped: ReadonlyMap<PmNode, number>;
+  /** Where a callout's title ends in its first block: that line end is copied as one. */
+  titleEnds: ReadonlyMap<PmNode, number>;
 }
 
 /** Containers that only say where a selection inside one of them was made. */
@@ -43,15 +48,35 @@ function skippedItems(content: Fragment, openStart: number, from: ResolvedPos) {
   return skipped;
 }
 
-function inlineText(block: PmNode, joinLines: boolean): string {
+function titleEnds(content: Fragment, from: ResolvedPos) {
+  const ends = new Map<PmNode, number>();
+  content.descendants((node) => {
+    if (node.type.name !== "blockquote") return !node.isTextblock;
+    for (const c of calloutOfQuote(node)) ends.set(node.child(0), c.titleTo - 2);
+    return true;
+  });
+  // The one that the copy starts in, whose `[!kind]` may not be in the copy.
+  const title = callouts(from.doc).find((c) => from.pos >= c.from && from.pos <= c.titleTo);
+  let first = content.firstChild;
+  while (first && !first.isTextblock) first = first.firstChild;
+  if (title && first) ends.set(first, title.titleTo - from.pos);
+  return ends;
+}
+
+const joined = (text: string) => text.replace(/[ \t]*\n[ \t]*/g, " ");
+
+function inlineText(block: PmNode, joinLines: boolean, keptEnd = -1): string {
   let out = "";
-  block.forEach((node) => {
+  block.forEach((node, offset) => {
     if (node.type.name === "hardBreak") out += "\n";
     else if (node.isText) {
       const text = node.text ?? "";
       // As they are drawn (`softBreakOffsets`): source and code keep theirs.
       const own = node.marks.some((m) => isSource(m) || m.type.name === "code");
-      out += joinLines && !own ? text.replace(/[ \t]*\n[ \t]*/g, " ") : text;
+      const kept = keptEnd - offset;
+      if (!joinLines || own) out += text;
+      else if (text[kept] !== "\n") out += joined(text);
+      else out += `${joined(text.slice(0, kept))}\n${joined(text.slice(kept + 1))}`;
     }
   });
   return out;
@@ -90,7 +115,8 @@ function blockLines(content: Fragment, options: LineOptions): string[] {
     const name = node.type.name;
     if (node.type.spec.code) out.push(node.textContent);
     else if (node.isTextblock) {
-      const text = inlineText(node, options.joinLines && !isRaw(node));
+      const joinLines = options.joinLines && !isRaw(node);
+      const text = inlineText(node, joinLines, options.titleEnds.get(node));
       const hashes =
         options.plaintext && name === "heading" ? `${"#".repeat(node.attrs.level)} ` : "";
       out.push(hashes + text);
@@ -111,7 +137,11 @@ function blockLines(content: Fragment, options: LineOptions): string[] {
 export function copiedText(slice: Slice, given: CopyTextOptions): string {
   // `$$` goes back around a formula while the slice still says how it was cut.
   let content = copiedContent(slice);
-  const options = { ...given, skipped: skippedItems(content, slice.openStart, given.from) };
+  const options = {
+    ...given,
+    skipped: skippedItems(content, slice.openStart, given.from),
+    titleEnds: given.drawsCallouts ? titleEnds(content, given.from) : new Map(),
+  };
   // Within one item, cell or quote, only the text was selected.
   for (let open = slice.openStart; open > 0 && content.childCount === 1; open--) {
     const only = content.child(0);

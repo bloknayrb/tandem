@@ -1,11 +1,23 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import postcss from "postcss";
 import { describe, expect, it } from "vitest";
 import { agentColor } from "../../src/client/utils/agent-color";
 import type { ModelProvider } from "../../src/shared/models/contract";
 import type { AgentIdentity } from "../../src/shared/types";
 import { stripCssComments } from "../helpers/css-source";
+import {
+  BLOCKS,
+  contrast,
+  INDEX_HTML,
+  mixSrgb,
+  oklchToSrgb,
+  parseColor,
+  type Rgb,
+  THEME_NAMES,
+  type Theme,
+  token,
+  worstHue,
+} from "../helpers/theme-colors";
 
 /**
  * ADR-039 item 20, read over both local-model agent tokens (#1123): every place
@@ -20,150 +32,10 @@ import { stripCssComments } from "../helpers/css-source";
  * so the E2E `add(fgVar, bgVar)` shape cannot express it. And this runs in
  * `check` on every PR, where the E2E suite needs a browser.
  *
- * The values are read from `index.html`'s inline `<style>` (emitted verbatim,
- * so its text is the shipped truth). The resolver understands exactly what
- * these tokens and grounds are written in — `oklch(L C h)`, `#rrggbb`,
- * `var(--x)` and `color-mix(in srgb, A p%, B)` — and THROWS on anything else,
- * so a token rewritten into a form it cannot read fails here instead of being
- * skipped (the E2E sweep's `add()` silently skips an unresolved token).
- *
- * OKLCH → sRGB is Björn Ottosson's matrices, each channel clipped to [0, 1]
- * after gamma encoding (what a browser does for an out-of-gamut colour, to
- * within its gamut-mapping refinements). WCAG 2.x relative luminance and ratio.
+ * The values and the maths are `tests/helpers/theme-colors.ts`.
  */
 
 const ROOT = join(import.meta.dirname, "..", "..");
-const INDEX_HTML = readFileSync(join(ROOT, "index.html"), "utf-8");
-
-// ---------------------------------------------------------------------------
-// Token blocks
-// ---------------------------------------------------------------------------
-
-type Block = Map<string, string>;
-
-/** Console's second color set, which overrides the console block. */
-const SLATE = '[data-console-colors="slate"]:where([data-theme="console"])';
-
-function themeBlocks(): { root: Block; dark: Block; warm: Block; console: Block; slate: Block } {
-  const css = [...INDEX_HTML.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)]
-    .map((m) => stripCssComments(m[1]))
-    .join("\n");
-  const ast = postcss.parse(css);
-  const wanted: Record<string, Block | undefined> = {
-    ":root": undefined,
-    '[data-theme="dark"]': undefined,
-    '[data-theme="warm"]': undefined,
-    '[data-theme="console"]': undefined,
-    [SLATE]: undefined,
-  };
-  ast.walkRules((rule) => {
-    // Top-level rules only: the forced-colors block's `:root, [data-theme="dark"]`
-    // sits inside @media and must not be read as a theme.
-    if (rule.parent?.type !== "root") return;
-    if (!(rule.selector in wanted)) return;
-    if (wanted[rule.selector])
-      throw new Error(`two top-level ${rule.selector} blocks in index.html`);
-    const block: Block = new Map();
-    rule.walkDecls((d) => {
-      if (d.prop.startsWith("--")) block.set(d.prop, d.value.trim());
-    });
-    wanted[rule.selector] = block;
-  });
-  const root = wanted[":root"];
-  const dark = wanted['[data-theme="dark"]'];
-  const warm = wanted['[data-theme="warm"]'];
-  const consoleBlock = wanted['[data-theme="console"]'];
-  const slate = wanted[SLATE];
-  if (!root || !dark || !warm || !consoleBlock || !slate)
-    throw new Error("index.html is missing a :root, dark, warm, console or slate block");
-  return { root, dark, warm, console: consoleBlock, slate };
-}
-
-const BLOCKS = themeBlocks();
-const THEMES = {
-  light: [BLOCKS.root],
-  // The dark and warm blocks override :root; anything they omit inherits it.
-  dark: [BLOCKS.dark, BLOCKS.root],
-  warm: [BLOCKS.warm, BLOCKS.root],
-  console: [BLOCKS.console, BLOCKS.root],
-  slate: [BLOCKS.slate, BLOCKS.console, BLOCKS.root],
-} as const;
-type Theme = keyof typeof THEMES;
-
-// ---------------------------------------------------------------------------
-// Colour maths
-// ---------------------------------------------------------------------------
-
-type Rgb = [number, number, number]; // gamma-encoded sRGB, 0..1
-
-const clip = (x: number) => Math.min(1, Math.max(0, x));
-const toGamma = (c: number) => (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
-const toLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-
-function oklchToSrgb(L: number, C: number, hDeg: number): Rgb {
-  const h = (hDeg * Math.PI) / 180;
-  const a = C * Math.cos(h);
-  const b = C * Math.sin(h);
-  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
-  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
-  const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
-  return [
-    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
-    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
-    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
-  ].map((v) => clip(toGamma(v))) as Rgb;
-}
-
-function luminance(c: Rgb): number {
-  const [r, g, b] = c.map(toLinear);
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-function contrast(a: Rgb, b: Rgb): number {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-}
-
-/** `color-mix(in srgb, A p%, B)`: a straight mix of the gamma-encoded channels. */
-const mixSrgb = (a: Rgb, p: number, b: Rgb): Rgb => a.map((v, i) => v * p + b[i] * (1 - p)) as Rgb;
-
-// ---------------------------------------------------------------------------
-// Resolver — throws on anything it does not understand
-// ---------------------------------------------------------------------------
-
-/** The user's accent hue (Settings → Appearance, a 0–360 slider written to
- *  `--tandem-accent-h` on `<html>`), when a check sweeps it; null reads the
- *  stylesheet's own default. */
-let accentHueOverride: number | null = null;
-
-function lookup(theme: Theme, name: string): string {
-  if (name === "--tandem-accent-h" && accentHueOverride !== null) return `${accentHueOverride}deg`;
-  for (const block of THEMES[theme]) {
-    const v = block.get(name);
-    if (v !== undefined) return v;
-  }
-  throw new Error(`${name} is not declared for the ${theme} theme`);
-}
-
-/** Substitute every `var(--x)` inside a value (for hue vars inside `oklch()`). */
-function substitute(theme: Theme, value: string, depth = 0): string {
-  if (depth > 8) throw new Error(`var() cycle resolving ${value}`);
-  const next = value.replace(/var\((--[a-z0-9-]+)\)/g, (_m, n: string) => lookup(theme, n));
-  return next === value ? value : substitute(theme, next, depth + 1);
-}
-
-function parseColor(theme: Theme, raw: string): Rgb {
-  const value = substitute(theme, raw).trim();
-  let m = /^oklch\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:deg)?\s*\)$/.exec(value);
-  if (m) return oklchToSrgb(Number(m[1]), Number(m[2]), Number(m[3]));
-  m = /^#([0-9a-f]{6})$/i.exec(value);
-  if (m) return [0, 2, 4].map((i) => Number.parseInt(m![1].slice(i, i + 2), 16) / 255) as Rgb;
-  m = /^color-mix\(\s*in srgb\s*,\s*(.+?)\s+([\d.]+)%\s*,\s*(.+)\)$/.exec(value);
-  if (m) return mixSrgb(parseColor(theme, m[1]), Number(m[2]) / 100, parseColor(theme, m[3]));
-  throw new Error(`cannot parse colour value "${raw}" (resolved "${value}") for ${theme}`);
-}
-
-const token = (theme: Theme, name: string): Rgb => parseColor(theme, lookup(theme, name));
 
 // ---------------------------------------------------------------------------
 // The tokens under test, read from the one module that maps providers to them
@@ -275,8 +147,6 @@ const TEXT_GROUNDS: Ground[] = [
  */
 const NON_TEXT_GROUNDS: Ground[] = [plain("--tandem-surface-muted"), plain("--tandem-page-paper")];
 
-const THEME_NAMES: Theme[] = ["light", "warm", "dark", "console", "slate"];
-
 describe("local agent tokens are readable (ADR-039 item 20)", () => {
   it("covers both local tokens", () => {
     expect(LOCAL_TOKENS.sort()).toEqual([
@@ -299,17 +169,10 @@ describe("local agent tokens are readable (ADR-039 item 20)", () => {
   it.each(rows)(
     "%s in %s on %s reaches %s:1 at every accent hue",
     (tokenName, theme, groundName, min) => {
-      let worst = { ratio: Number.POSITIVE_INFINITY, hue: -1 };
-      try {
-        for (let hue = 0; hue <= 360; hue++) {
-          accentHueOverride = hue;
-          const fg = token(theme, tokenName);
-          const ratio = contrast(fg, grounds.get(groundName)!.rgb(theme, fg));
-          if (ratio < worst.ratio) worst = { ratio, hue };
-        }
-      } finally {
-        accentHueOverride = null;
-      }
+      const worst = worstHue(() => {
+        const fg = token(theme, tokenName);
+        return contrast(fg, grounds.get(groundName)!.rgb(theme, fg));
+      });
       expect(
         // Unrounded: WCAG's thresholds are exact, so 4.497 does not pass 4.5.
         worst.ratio,

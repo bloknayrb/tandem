@@ -10,6 +10,7 @@ import { formatHasMath } from "../../shared/math/scan";
 import { isPlaintextFormat } from "../../shared/plaintext-format";
 import { lastPressWasTouch } from "../input-mode";
 import { isRaw } from "./extensions/markdown-html";
+import { isMarkdown } from "./extensions/wikilink-items";
 import { catchUp } from "./read-selection-now";
 import { copiedText } from "./utils/copy-text";
 import { markdownToSlice } from "./utils/markdown-paste";
@@ -252,6 +253,7 @@ export function makeEditorProps(
     clipboardTextSerializer: (slice, view) =>
       copiedText(slice, {
         joinLines: drawsLinesJoined(view, getFormat()),
+        drawsCallouts: isMarkdown(getFormat()),
         plaintext: isPlaintextFormat(getFormat()),
         from: view.state.selection.$from,
       }),

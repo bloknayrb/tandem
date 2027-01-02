@@ -1,7 +1,7 @@
 import type { Node as PmNode } from "@tiptap/pm/model";
-import type { Transaction } from "@tiptap/pm/state";
+import type { EditorState, StateField, Transaction } from "@tiptap/pm/state";
 import { Mapping, StepMap } from "@tiptap/pm/transform";
-import type { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { type Decoration, DecorationSet } from "@tiptap/pm/view";
 
 /**
  * `old` brought up to `tr.doc`, re-reading only the blocks that differ.
@@ -27,6 +27,22 @@ export function updateChangedBlocks(
   const from = blockStart(tr.doc, start);
   const to = blockEnd(tr.doc, endAfter);
   return mapped.remove(mapped.find(from, to)).add(tr.doc, collect(tr.doc, from, to));
+}
+
+/** A plugin's state: what `collect` gives for the document, or null while `active` says no. */
+export function blockDecorations(
+  active: () => boolean,
+  collect: (doc: PmNode, from: number, to: number) => Decoration[],
+): StateField<DecorationSet | null> {
+  const build = (doc: PmNode) => DecorationSet.create(doc, collect(doc, 0, doc.content.size));
+  return {
+    init: (_config, state: EditorState) => (active() ? build(state.doc) : null),
+    apply: (tr, old) => {
+      if (!active()) return null;
+      if (!old) return build(tr.doc);
+      return tr.docChanged ? updateChangedBlocks(tr, old, collect) : old;
+    },
+  };
 }
 
 /** Where the top-level block holding `pos` starts. */

@@ -81,6 +81,9 @@ const declaredProps = (body: string): string[] =>
     .map((decl) => decl.split(":")[0]?.trim().toLowerCase() ?? "")
     .filter(Boolean);
 
+const withoutWhere = (selector: string) =>
+  selector.replace(/:where\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/g, "");
+
 /**
  * CSS specificity as a single comparable number, `ids*10000 + classes*100 +
  * types`. `:where()` counts for nothing. Adequate for the rest of this file's
@@ -88,7 +91,7 @@ const declaredProps = (body: string): string[] =>
  * appears, this needs the real algorithm rather than a larger regex.
  */
 function specificity(authored: string): number {
-  const selector = authored.replace(/:where\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/g, "");
+  const selector = withoutWhere(authored);
   const ids = (selector.match(/#[\w-]+/g) ?? []).length;
   const pseudoElements = selector.match(/::[a-zA-Z-]+/g) ?? [];
   const rest = selector.replace(/::[a-zA-Z-]+/g, " ");
@@ -150,7 +153,7 @@ describe("`.tandem-claude-focus` out-specifies the editor's own block rules", ()
     return rule.fullSelectors.some((sel) => {
       if (sel.includes("::")) return false;
       const last =
-        sel
+        withoutWhere(sel)
           .trim()
           .split(/[\s>]+/)
           .pop() ?? "";
@@ -164,6 +167,7 @@ describe("`.tandem-claude-focus` out-specifies the editor's own block rules", ()
     // bug was actually about before its verdict means anything.
     const found = competitors.flatMap((r) => r.fullSelectors);
     expect(found).toContain(".tandem-editor blockquote");
+    expect(found).toContain(".tandem-editor blockquote:where(.callout)");
     expect(found).toContain(".tandem-editor ul");
     expect(found).toContain(".tandem-editor ol");
   });

@@ -84,7 +84,7 @@ If you'd rather not see the popup at all, turn off **Settings → Editor → Sho
 
 ### Slash Menu
 
-Type `/` at the start of a line (or after a space) to open a block menu: Paragraph, Heading 1, Heading 2, Heading 3, Bullet list, Numbered list, Task list, Quote, Code block, Math block, Diagram, Horizontal rule, a 3×3 Table with a header row, Property, Page break, Box, Figure, Text field, Check box, and Choice. Keep typing to filter by name. The menu also shows each command's short alias (`p`, `h1`, `h2`, `h3`, `ul`, `ol`, `todo`, `q`, `code`, `$$`, `mermaid`, `hr`, `3x3`, `prop`, `page`, `box`, `fig`, `field`, `tick`, `pick`) beside it. Most aliases filter too, but `$$` and `3x3` do not: type "math" or "table". Math block, Diagram, and Property are offered in Markdown files only, and the last six in `.pmd` files only (see [Add boxes, page breaks, and form fields](#add-boxes-page-breaks-and-form-fields)).
+Type `/` at the start of a line (or after a space) to open a block menu: Paragraph, Heading 1, Heading 2, Heading 3, Bullet list, Numbered list, Task list, Quote, Callout, Code block, Math block, Diagram, Horizontal rule, a 3×3 Table with a header row, Property, Page break, Box, Figure, Text field, Check box, and Choice. Keep typing to filter by name. The menu also shows each command's short alias (`p`, `h1`, `h2`, `h3`, `ul`, `ol`, `todo`, `q`, `note`, `code`, `$$`, `mermaid`, `hr`, `3x3`, `prop`, `page`, `box`, `fig`, `field`, `tick`, `pick`) beside it. Most aliases filter too, but `$$` and `3x3` do not: type "math" or "table". Callout, Math block, Diagram, and Property are offered in Markdown files only, and the last six in `.pmd` files only (see [Add boxes, page breaks, and form fields](#add-boxes-page-breaks-and-form-fields)).
 
 **Paragraph** is a reset rather than an insert: it turns the current block back into plain body text, lifting it out of a list or a quote. It is first in the list, so `/p` reaches it directly and pressing `Enter` on the unfiltered menu does nothing rather than inserting a heading you didn't ask for.
 
@@ -136,6 +136,28 @@ In a Markdown file, Tandem shows the pictures the file names, as Obsidian and Gi
 - Where a picture can't be shown, Tandem says which one and why. If you put a missing picture in its place, it appears when you come back to Tandem's window.
 - Pictures on the web are not loaded, so opening a file tells no website about it.
 - The file keeps the picture's name as you wrote it. A scratchpad shows its pictures once you have saved it as a Markdown file.
+
+### Callouts
+
+In a Markdown file, a quote whose first line starts with a kind in brackets is drawn as a colored box with an icon, as in Obsidian and on GitHub:
+
+```
+> [!warning] Passport
+> Check the date before you go.
+```
+
+To start one, pick **Callout** from the slash menu. To change its kind or its title, click at the start of the title, or move the cursor there: the `[!warning]` shows while the cursor is at it. With no title, the box shows the name of its kind.
+
+- The kinds are `note`, `abstract`, `info`, `todo`, `tip`, `important`, `success`, `question`, `warning`, `failure`, `danger`, `bug`, `example`, and `quote`, and the other names Obsidian has for them, such as `caution` and `faq`. Any other word gets the look of a note, under its own name.
+- Put nothing but a space between the bracket and the title. `[!note]Title` is an ordinary quote.
+- A `+` or `-` after the bracket, which folds a callout in Obsidian, is kept in the file. In Tandem the box stays open.
+- GitHub knows five kinds (`note`, `tip`, `important`, `warning`, and `caution`), and only without a title. It shows others as plain quotes.
+
+### Highlighted words
+
+In a Markdown file, `==these words==` are drawn as highlighted, as in Obsidian. Type the signs, or select the words and press `Ctrl+Shift+H`. For another color than yellow, put one of 🔴 🟠 🟡 🟢 🔵 🟣 right after the first two signs: `==🔵these words==`. The signs show while the cursor is in the words.
+
+These are part of the file, so everyone who opens it sees them, and so does your AI. The **Highlight** in the toolbar is another thing: a [private mark](#highlight) that stays out of the file. GitHub shows the `==` as text.
 
 ### Properties
 
@@ -949,7 +971,7 @@ Press `?` to open the in-app shortcuts reference at any time. It shows your curr
 | `Ctrl+U` | Underline |
 | `Ctrl+Shift+X` | Strikethrough |
 | `Ctrl+.` | Superscript |
-| `Ctrl+Shift+H` | Highlight |
+| `Ctrl+Shift+H` | Put `==` around the selected words in a Markdown file, or take it off (see [Highlighted words](#highlighted-words)) |
 | `Ctrl+E` | Inline code |
 | `Ctrl+Alt+C` | Code block |
 | `Ctrl+K` | Add a link |

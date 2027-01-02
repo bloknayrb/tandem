@@ -1,7 +1,8 @@
 import type { Node as PmNode } from "@tiptap/pm/model";
-import { RAW_MARKDOWN_MARK } from "../../../shared/constants";
 import { scanWikilinks, type WikilinkSpan } from "../../../shared/wikilink";
+import { isPlainRun } from "./markdown-html";
 import { inlineItems } from "./math-items";
+import { documentSpans } from "./text-spans";
 
 /** Where a Markdown document's `[[links]]` are (`wikilink-view.ts` draws them). */
 
@@ -20,10 +21,7 @@ export function inPlainText<S extends { from: number; to: number; targetTo: numb
   block.forEach((child, offset) => {
     // A line break ends a link, and so does anything that isn't text.
     text += child.text ?? "\n".repeat(child.nodeSize);
-    const plain = !child.marks.some((m) =>
-      ["code", "link", RAW_MARKDOWN_MARK].includes(m.type.name),
-    );
-    runs.push({ from: offset, to: offset + child.nodeSize, plain });
+    runs.push({ from: offset, to: offset + child.nodeSize, plain: isPlainRun(child) });
   });
   const found = scan(text);
   if (found.length === 0) return found;
@@ -37,46 +35,8 @@ export function inPlainText<S extends { from: number; to: number; targetTo: numb
   );
 }
 
-const NONE: readonly WikilinkSpan[] = [];
-const blockCache = new WeakMap<PmNode, readonly WikilinkSpan[]>();
-
-/** The links in one textblock. */
-function blockLinks(block: PmNode): readonly WikilinkSpan[] {
-  const cached = blockCache.get(block);
-  if (cached) return cached;
-  const found = inPlainText(block, scanWikilinks);
-  const links = found.length > 0 ? found : NONE;
-  blockCache.set(block, links);
-  return links;
-}
-
-const docCache = new WeakMap<PmNode, readonly WikilinkSpan[]>();
-
-/** Every link of `doc`, in order. */
-export function wikilinks(doc: PmNode): readonly WikilinkSpan[] {
-  const cached = docCache.get(doc);
-  if (cached) return cached;
-  const links: WikilinkSpan[] = [];
-  doc.descendants((node, pos) => {
-    if (!node.isTextblock) return true;
-    if (!node.type.spec.code && !node.attrs.markdownHtml && !node.attrs.markdownRaw) {
-      const at = pos + 1;
-      for (const l of blockLinks(node)) {
-        links.push({
-          from: at + l.from,
-          to: at + l.to,
-          shownFrom: at + l.shownFrom,
-          shownTo: at + l.shownTo,
-          targetTo: at + l.targetTo,
-          target: l.target,
-        });
-      }
-    }
-    return false;
-  });
-  docCache.set(doc, links);
-  return links;
-}
+/** Every link of a document, in order. */
+export const wikilinks = documentSpans<WikilinkSpan>((block) => inPlainText(block, scanWikilinks));
 
 /** The link that holds all of `range`, its brackets included. */
 export const wikilinkAt = (doc: PmNode, range: { from: number; to: number }) =>

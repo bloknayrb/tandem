@@ -35,9 +35,10 @@ read that entry and decide it again before building.
 - **1.7, notes look right:** `[[links]]` that open, by finding a note from its name alone (built, not
   released), Mermaid diagrams drawn in place (built, not released), and pictures from the note's own
   folder (built, not released; its bounds are in
-  [security.md](security.md#a-picture-a-markdown-document-names)). Then callouts and `==highlights==`.
+  [security.md](security.md#a-picture-a-markdown-document-names)), and callouts and `==highlights==`
+  (built, not released).
 - **1.8, the rest of the formatting:** footnotes, `%%comments%%`, tags, extra task marks, colors in code
-  blocks, and callouts that fold and nest.
+  blocks, and callouts that fold.
 - **1.9, links between notes:** a chosen notes folder, suggestions after `[[`, embedded notes, link
   previews, what links to a note, search across the folder, and a list of its tags.
 - **1.10:** renaming a note updates the links to it, started only by the user, with a preview and

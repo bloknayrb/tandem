@@ -1,12 +1,11 @@
-import { Editor, type JSONContent } from "@tiptap/core";
+import type { Editor, JSONContent } from "@tiptap/core";
 import { AllSelection, TextSelection } from "@tiptap/pm/state";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
 import {
   FindReplaceExtension,
   findReplaceKey,
 } from "../../src/client/editor/extensions/find-replace";
-import { PmdViewExtension, pmdViewKey } from "../../src/client/editor/extensions/pmd-view";
+import { pmdViewKey } from "../../src/client/editor/extensions/pmd-view";
 import { wikilinks } from "../../src/client/editor/extensions/wikilink-items";
 import {
   WikilinkViewExtension,
@@ -14,53 +13,25 @@ import {
 } from "../../src/client/editor/extensions/wikilink-view";
 import { RAW_MARKDOWN_MARK } from "../../src/shared/constants";
 import { scanWikilinks } from "../../src/shared/wikilink";
+import { closeNotes, type NoteOptions, openNote, para, type Run } from "../helpers/drawn-note";
 import { expectWithinMs } from "../helpers/timing";
 
 /** `[[links]]` drawn over their text. Real clicks and layout are `tests/e2e/wikilinks.spec.ts`'s. */
 
-const editors: Editor[] = [];
-afterEach(() => {
-  for (const e of editors.splice(0)) e.destroy();
-  document.body.innerHTML = "";
-});
+afterEach(closeNotes);
 
-type Run = string | [text: string, mark: string];
-const para = (...runs: Run[]): JSONContent => ({
-  type: "paragraph",
-  content: runs.map((r) =>
-    typeof r === "string"
-      ? { type: "text", text: r }
-      : {
-          type: "text",
-          text: r[0],
-          marks: [{ type: r[1], ...(r[1] === "link" ? { attrs: { href: "a.md" } } : {}) }],
-        },
-  ),
-});
-
-function open(content: JSONContent[], { format = "md", editable = true } = {}) {
-  const element = document.createElement("div");
-  document.body.appendChild(element);
-  const getFormat = () => format;
+function open(content: JSONContent[], options?: NoteOptions) {
   const onFollow = vi.fn();
   const openHref = vi.fn();
-  const editor = new Editor({
-    element,
-    editable,
-    content: { type: "doc", content },
-    extensions: [
-      ...buildSchemaExtensions(),
-      PmdViewExtension.configure({ getFormat }),
+  const note = openNote(
+    content,
+    (getFormat) => [
       WikilinkViewExtension.configure({ getFormat, onFollow, openHref }),
       FindReplaceExtension,
     ],
-  });
-  editors.push(editor);
-  const texts = (sel: string) =>
-    [...editor.view.dom.querySelectorAll(sel)].map((e) => e.textContent);
-  const caret = (at: number) => editor.commands.setTextSelection(at);
-  caret(editor.state.doc.content.size - 1);
-  return { editor, texts, caret, onFollow, openHref };
+    options,
+  );
+  return { ...note, onFollow, openHref };
 }
 const end = para("end");
 
@@ -136,7 +107,7 @@ describe("what is drawn", () => {
   it("hides the brackets and the name behind other words, and changes no text", () => {
     const { editor, texts } = open([para("a [[Dir/Note|words]] b"), end]);
     expect(texts(".wikilink")).toEqual(["words"]);
-    expect(texts(".wikilink-hide")).toEqual(["[[Dir/Note|", "]]"]);
+    expect(texts(".ends-hide")).toEqual(["[[Dir/Note|", "]]"]);
     expect(editor.view.dom.querySelector(".wikilink")?.getAttribute("title")).toBe("Dir/Note");
     expect(editor.state.doc.textContent).toBe("a [[Dir/Note|words]] bend");
   });
@@ -180,7 +151,7 @@ describe("keeping up with the text", () => {
   /** What is drawn now, and what a fresh editor draws for the same document. */
   const agrees = (o: ReturnType<typeof open>) => {
     const fresh = open(o.editor.getJSON().content as JSONContent[]);
-    const all = (x: typeof o) => x.texts(".wikilink, .wikilink-hide");
+    const all = (x: typeof o) => x.texts(".wikilink, .ends-hide");
     expect(all(o)).toEqual(all(fresh));
     return o.texts(".wikilink");
   };
@@ -207,7 +178,7 @@ describe("keeping up with the text", () => {
     const { texts, caret } = open([para("[[One]][[Two]]"), end]);
     caret(4);
     expect(texts(".wikilink-source")).toEqual(["[[One]]"]);
-    expect(texts(".wikilink-hide")).toEqual(["[[", "]]"]);
+    expect(texts(".ends-hide")).toEqual(["[[", "]]"]);
     expect(texts(".wikilink")).toEqual(["[[One]]", "Two"]);
   });
 });

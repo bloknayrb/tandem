@@ -127,6 +127,7 @@ export const SUSPENDED_TIMING_SITES = [
   "tests/server/indexed-walk-scale.test.ts",
   "tests/server/pmd-comments-in.test.ts",
   "tests/server/pmd-new-file.test.ts",
+  "tests/shared/highlight-mark.test.ts",
 ];
 
 /**

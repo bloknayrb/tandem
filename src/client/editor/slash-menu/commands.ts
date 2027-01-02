@@ -1,4 +1,4 @@
-import type { Editor as TiptapEditor } from "@tiptap/core";
+import type { JSONContent, Editor as TiptapEditor } from "@tiptap/core";
 import type { EditorState } from "@tiptap/pm/state";
 import { formatHasMath, NEW_MATH_BLOCK } from "../../../shared/math/scan";
 import { isMarkdown } from "../extensions/wikilink-items";
@@ -14,6 +14,7 @@ export type SlashCommandId =
   | "numbered-list"
   | "task-list"
   | "quote"
+  | "callout"
   | "code-block"
   | "math-block"
   | "diagram"
@@ -100,20 +101,33 @@ function runParagraph(editor: TiptapEditor): boolean {
 /** Something to see at once, and to change. */
 const NEW_DIAGRAM = "flowchart LR\n    A[Start] --> B[Finish]";
 
-/** On an empty line, in its place. Words that stand there are no part of a diagram: below them. */
-function runDiagram(editor: TiptapEditor): boolean {
+/**
+ * On an empty line, in its place. Words that stand there are no part of what is new:
+ * below them. The caret goes `caret` into it.
+ */
+function insertBlock(editor: TiptapEditor, block: JSONContent, caret: number): boolean {
   const { $from } = editor.state.selection;
-  const block = {
-    type: "codeBlock",
-    attrs: { language: "mermaid" },
-    content: [{ type: "text", text: NEW_DIAGRAM }],
-  };
   const to = $from.after();
   const from = $from.parent.content.size === 0 ? $from.before() : to;
   return chain(editor)
     .insertContentAt({ from, to }, block)
-    .setTextSelection(from + 1 + NEW_DIAGRAM.length) // selection-ok: collapsed caret, user command
+    .setTextSelection(from + caret) // selection-ok: collapsed caret, user command
     .run();
+}
+
+function runDiagram(editor: TiptapEditor): boolean {
+  const content = [{ type: "text", text: NEW_DIAGRAM }];
+  const block = { type: "codeBlock", attrs: { language: "mermaid" }, content };
+  return insertBlock(editor, block, 1 + NEW_DIAGRAM.length);
+}
+
+const NEW_CALLOUT = "[!note]";
+
+/** Its words go in a paragraph of their own, so that the first line stays the marker's. */
+function runCallout(editor: TiptapEditor): boolean {
+  const marker = { type: "paragraph", content: [{ type: "text", text: NEW_CALLOUT }] };
+  const block = { type: "blockquote", content: [marker, { type: "paragraph" }] };
+  return insertBlock(editor, block, 1 + (NEW_CALLOUT.length + 2) + 1);
 }
 
 // SVG primitives lifted verbatim from the B3 bundle mockup
@@ -265,6 +279,21 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
       ],
     },
     run: (editor) => chain(editor).toggleBlockquote().run(),
+  },
+  {
+    id: "callout",
+    label: "Callout",
+    keywords: ["callout", "note", "tip", "warning", "info", "alert", "admonition"],
+    hint: "note",
+    icon: {
+      kind: "svg",
+      els: [
+        { tag: "path", attrs: { d: "M2.5 3h11v10h-11zM5 3v10" } },
+        { tag: "path", attrs: { d: "M7.5 6.5h3.5M7.5 9.5h3.5" } },
+      ],
+    },
+    inFormat: isMarkdown,
+    run: runCallout,
   },
   {
     id: "code-block",

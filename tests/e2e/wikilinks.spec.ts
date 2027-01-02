@@ -153,7 +153,7 @@ test("leaves embeds and code as text, and the file as it was", async ({ page }) 
   await openEditor(page);
   await expect(editor(page)).toContainText("![[picture.png]] and [[Plan]]");
   // The brackets take no room.
-  const hidden = page.locator(".wikilink-hide").first();
+  const hidden = page.locator(".ends-hide").first();
   expect((await hidden.boundingBox())?.width ?? 0).toBeLessThan(1);
   await page.getByText("The caret rests here.").click();
   await page.keyboard.press("End");

@@ -105,22 +105,17 @@ describe("PmdMarksExtension", () => {
     expect(checked).toEqual(expected);
   });
 
-  it.each([["==draft=", "=", "==draft=="]])(
-    "keeps typed %s%s as typed on .pmd (the plugin runs before the input rule)",
-    (typed, last, want) => {
-      const editor = makeEditor("pmd", `<p>${typed}</p>`);
-      const view = editor.view;
-      const end = view.state.doc.content.size - 1;
-      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, end)));
-      // The same entry point a keystroke takes: the first plugin to claim it wins.
-      const handled = view.someProp("handleTextInput", (f) =>
-        f(view, end, end, last, () => view.state.tr),
-      );
-      expect(handled).toBe(true);
-      expect(editor.getText()).toBe(want);
-      expect(markNames(editor)).toEqual([]);
-    },
-  );
+  it.each(["md", "pmd", "txt"])("keeps typed ==draft== as typed on %s", (format) => {
+    const editor = makeEditor(format, "<p>==draft=</p>");
+    const { view } = editor;
+    const end = view.state.doc.content.size - 1;
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, end)));
+    const typed = () => view.state.tr.insertText("=", end);
+    if (!view.someProp("handleTextInput", (f) => f(view, end, end, "=", typed)))
+      view.dispatch(typed());
+    expect(editor.getText()).toBe("==draft==");
+    expect(markNames(editor)).toEqual([]);
+  });
 
   it("leaves typing over a raw seam to the raw join guard", () => {
     const editor = makeEditor("pmd", {
