@@ -402,11 +402,10 @@ function goInto(view: EditorView, item: SourceItem, down: boolean): void {
   const { left } = view.coordsAtPos(view.state.selection.head);
   const text = view.state.doc.textBetween(item.from, item.to);
   const from = item.from + (down ? 0 : text.lastIndexOf("\n") + 1);
-  const go = (pos: number) =>
-    view.dispatch(
-      // selection-ok: a collapsed caret, on the user's key
-      view.state.tr.setSelection(TextSelection.create(view.state.doc, pos)).scrollIntoView(),
-    );
+  const go = (pos: number) => {
+    const caret = TextSelection.create(view.state.doc, pos); // selection-ok: a collapsed caret, on the user's key
+    view.dispatch(view.state.tr.setSelection(caret).scrollIntoView()); // selection-ok: the same
+  };
   go(from);
   // Its lines have places now that it is open.
   const line = view.coordsAtPos(from);

@@ -1428,7 +1428,7 @@ body.tandem-reduce-motion
 .tandem-editor .note-picture:has(> img[data-full]:not([src])) {
   position: relative;
 }
-.tandem-editor .note-picture:has(> img[data-full]:not([src]))::after {
+.tandem-editor:where(:not(.pmd-pe-on)) .note-picture:has(> img[data-full]:not([src]))::after {
   content: "Not loaded: too many large pictures on screen";
   position: absolute;
   inset: 0;
@@ -1441,7 +1441,7 @@ body.tandem-reduce-motion
 .tandem-editor .picture-drawn {
   cursor: pointer;
 }
-.tandem-editor .picture-note {
+.tandem-editor:where(:not(.pmd-pe-on)) .picture-note {
   padding: 0 var(--tandem-space-2);
   border: 1px dashed var(--tandem-border-strong);
   border-radius: var(--tandem-radius-sm);
