@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Edit the source of a Portable Markdown (`.pmd`) file.** `Ctrl+Shift+E` and the `</>` button now work in a `.pmd`, so you can add a box, a page break, or a form field by typing it. You see the file's text, not its styles or pictures. Your changes go into the document when you leave the source, and into the file when you save. If something you typed would leave the file with no pages, a line below the text says what it is and takes you there.
+- **Discard changes** in the source view drops what you typed there and shows the document's text again.
+
+### Fixed
+
+- **Undo no longer brings back parts of the old text after a document's whole content was replaced.** After you edited the source, restored a version, or reloaded the file, Undo could put a paragraph you had deleted before that beside the new text. Undo now starts fresh there.
+
 ## [1.6.2] - 2027-01-02
 
 ### What's New

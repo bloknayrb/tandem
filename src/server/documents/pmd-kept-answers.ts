@@ -28,20 +28,39 @@ interface Kept {
 }
 
 const NONE: Kept = { saved: [] };
-const kept = new WeakMap<Y.Doc, Kept & { generation: number }>();
+/** `since`: the first generation that was this same document, before any `carryAnswers`. */
+const kept = new WeakMap<Y.Doc, Kept & { generation: number; since: number }>();
 
-function heldFor(doc: Y.Doc): Kept {
+const current = (doc: Y.Doc) => {
   const held = kept.get(doc);
-  return held?.generation === contentGeneration(doc) ? held : NONE;
-}
+  return held?.generation === contentGeneration(doc) ? held : undefined;
+};
+const heldFor = (doc: Y.Doc): Kept => current(doc) ?? NONE;
+/** Since when `doc` has been the document it is now. */
+const sinceWhen = (doc: Y.Doc): number => current(doc)?.since ?? contentGeneration(doc);
 
-const keep = (doc: Y.Doc, { saved, version }: Kept) =>
-  void kept.set(doc, { generation: contentGeneration(doc), saved, version });
+const keep = (doc: Y.Doc, { saved, version }: Kept, since = sinceWhen(doc)) =>
+  void kept.set(doc, { generation: contentGeneration(doc), since, saved, version });
 
 export function keptAnswers(doc: Y.Doc): readonly FormAnswer[] {
   const { saved, version } = heldFor(doc);
   return version ?? saved;
 }
+
+/** `swap` replaces the content with an edited version of the same document (the source view). */
+export function carryAnswers<T>(doc: Y.Doc, swap: () => T): T {
+  const held = heldFor(doc);
+  const since = sinceWhen(doc);
+  try {
+    return swap();
+  } finally {
+    keep(doc, held, since);
+  }
+}
+
+/** Whether the content of that `generation` was this same document, edited since or not. */
+export const isSameDocument = (doc: Y.Doc, generation: number): boolean =>
+  generation >= sinceWhen(doc);
 
 /** After a save reached the file: what it took out joins, what it put back goes. */
 export function noteAnswers(

@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 import { crossBasename } from "../../../shared/cross-basename.js";
+import { DOCUMENT_CHANGED, type MarkdownSource } from "../../../shared/markdown-source.js";
 import { isLoopback } from "../../auth/middleware.js";
 
 /** Express middleware/handler function type (Express 5 compatible). */
@@ -317,4 +318,10 @@ export function sendEditorBackupFailed(res: Response, err: unknown, message: str
   const note = typeof e.keptBackupNote === "string" ? ` ${e.keptBackupNote}` : "";
   res.status(409).json({ error: "BACKUP_FAILED", message: message + note });
   return true;
+}
+
+/** The 409 of a source view's stale apply, with the source as the document reads now. */
+export function sendDocumentChanged(res: Response, now: MarkdownSource): void {
+  const message = "The document changed after this text was read. Nothing was applied.";
+  res.status(409).json({ error: DOCUMENT_CHANGED, message, ...now });
 }

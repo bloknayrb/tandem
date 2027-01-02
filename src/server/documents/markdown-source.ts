@@ -17,12 +17,26 @@ import { saveMarkdown } from "../file-io/markdown.js";
 export function readMarkdownSource(doc: Y.Doc): MarkdownSource {
   const known = unchangedSince.get(doc);
   if (known) return known;
-  const markdown = toLf(stripBom(saveMarkdown(doc)));
-  const revision = createHash("sha256").update(markdown, "utf-8").digest("hex");
-  const source = { markdown, revision };
+  const source = sourceOf(toLf(stripBom(saveMarkdown(doc))));
   unchangedSince.set(doc, source);
   doc.once("update", () => unchangedSince.delete(doc));
   return source;
+}
+
+/**
+ * Most source text a commit may hold, in bytes. Markdown over 4,096 characters
+ * is parsed in a bounded worker (#2610), but one file at a time, so the routes'
+ * 8 MB body limit (`reloadBody`, sized for JSON escaping) is far too loose:
+ * this mirrors `tandem_appendContent`'s cap.
+ */
+export const MAX_SOURCE_BYTES = 1_000_000;
+
+/** A `revision`: SHA-256 in hex. */
+export const REVISION = /^[0-9a-f]{64}$/;
+
+/** `markdown`, LF and with no BOM, under the revision that names it. */
+export function sourceOf(markdown: string): MarkdownSource {
+  return { markdown, revision: createHash("sha256").update(markdown, "utf-8").digest("hex") };
 }
 
 /**

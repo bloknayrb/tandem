@@ -117,7 +117,7 @@ describe("why a file has no pages", () => {
   it("says the file is wrong, not that Tandem can't yet, for an invalid file", () => {
     const uneven = "| a |\n|---|\n| b | c |";
     const got = said(`${uneven}\n\n${uneven}`);
-    expect(got.sentence).toMatch(/isn't written the way the format expects/);
+    expect(got.sentence).toMatch(/table here isn't written the way the format expects/);
     expect(got.sentence).toMatch(/first of 2 problems/);
   });
 

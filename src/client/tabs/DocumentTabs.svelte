@@ -1,6 +1,7 @@
 <script lang="ts">
 import { onDestroy, untrack } from "svelte";
 import { flip } from "svelte/animate";
+import { hasSourceView } from "../../shared/markdown-source.js";
 import type { OwnershipSummary, PublishedOwnerFields } from "../../shared/ownership-published.js";
 import { createScratchpad } from "../actions/builtin.svelte.js";
 import { SR_ONLY_STYLE } from "../components/live-region.js";
@@ -360,10 +361,9 @@ async function runTabAction(id: TabContextMenuActionId, target: typeof ctxTab) {
       await runTabFileAction(id, tab);
       return;
     case "ctx:tab:toggleSourceView":
-      if (tab.format === "md" && !tab.readOnly) await onToggleSourceViewTarget?.(tabId);
+      if (hasSourceView(tab.format) && !tab.readOnly) await onToggleSourceViewTarget?.(tabId);
       return;
-    // #2358 PR 5b: re-check against the published state rather than trust the
-    // menu (a forged event, or a state that changed while the menu was open).
+    // #2358 PR 5b: re-check, since the state may have changed while the menu was open.
     case "ctx:tab:release": {
       if (!canRelease(ownerFields.get(tabId), ownershipSummary)) return;
       const result = await postDocumentOwnership(tabId, "release");
