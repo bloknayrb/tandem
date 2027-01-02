@@ -92,6 +92,21 @@ describe("text typed straight before a form field", () => {
     expect(saved.notices).toEqual([]);
   });
 
+  const strong = (...children: PhrasingContent[]): PhrasingContent => ({
+    type: "strong",
+    children,
+  });
+  it.each<[string, PhrasingContent[]]>([
+    ["before a bold field", [text("Add"), strong(raw(FIELD))]],
+    ["after a bold field", [strong(raw(FIELD)), text("Add")]],
+    ["on both sides of one", [text("Add"), strong(raw(FIELD)), text("é")]],
+    ["before one bold letter and a highlight", [text("a"), strong(text("b"), raw(":mark[now]"))]],
+  ])("keeps the field and the bold with a letter %s", (_, children) => {
+    const saved = save(para(...children));
+    expect(saved.notices).toEqual([]);
+    expect(bare(firstBlock(saved.text))).toEqual(para(...children));
+  });
+
   it("is a field to the page engine too", () => {
     // Two fields of one name leave a file with no pages, so this shows which one it counts.
     const form = readFileSync(path.join(root, "tests/fixtures/pmd/form.pmd"), "utf8");
@@ -101,7 +116,21 @@ describe("text typed straight before a form field", () => {
     expect(stops(withLine("Ad&#x64;:field{name=email}"))).not.toBeNull();
   });
 
-  it.each(["Add", "Add:", "Add1", "a\\", "Add("])("keeps %j and the field in a backup", (typed) => {
+  it.each([
+    "Add",
+    "Add:",
+    "Add1",
+    "a\\",
+    "Add(",
+    "C:\\t",
+    "a\\1",
+    "a\\\\b",
+    "a\\:",
+    "_a_b",
+    "__a__b",
+    "a_\\_b",
+    "http:",
+  ])("keeps %j and the field in a backup", (typed) => {
     const line = para(
       text("A "),
       { type: "strong", children: [text("bold")] },

@@ -924,10 +924,12 @@ html[data-finger] .tandem-editor .tandem-heading-chevron::after {
 .tandem-editor .pmd-hide {
   display: none;
 }
-/* The last character of a construct that fills its whole line: kept in the line,
- * unseen, so the caret has text to land on. */
+/* The last character of a construct that ends its line: kept in the line, unseen,
+ * so the caret has text to land on. It takes no room, which would wrap a full line,
+ * and has no ink even where a color is forced on it. */
 .tandem-editor .pmd-anchor,
 .tandem-editor .pmd-anchor * {
+  font-size: 0;
   color: transparent;
 }
 .tandem-editor .pmd-source {
@@ -1133,13 +1135,9 @@ html[data-finger] .tandem-editor .tandem-heading-chevron::after {
 .tandem-editor .pmd-image-pending {
   opacity: 0.6;
 }
-/* Short of the line by more than the anchor's width: an image alone in its paragraph
-   keeps its source's last character beside it as the caret's landing place
-   (`.pmd-anchor`, in the raw run's mono font at 0.92em, about 0.55em wide), which
-   would otherwise wrap onto a blank line of its own. */
 .tandem-editor .pmd-image-img {
   display: inline-block;
-  max-width: calc(100% - 1em);
+  max-width: 100%;
   height: auto;
   vertical-align: bottom;
 }

@@ -323,6 +323,12 @@ describe("a construct that ends its line after other text", () => {
     expect(editor.view.dom.querySelector(".pmd-anchor")?.textContent).toBe(last);
   });
 
+  it("does so before a line break within the paragraph", () => {
+    const line = [txt("Name: "), raw(":field{name=a}"), { type: "hardBreak" }, txt("next")];
+    const editor = makeEditor([para(txt("x")), para(...line)]);
+    expect(editor.view.dom.querySelector(".pmd-anchor")?.textContent).toBe("}");
+  });
+
   it("hides all of it where text follows", () => {
     const editor = makeEditor([para(txt("x")), para(raw(":field{name=a}"), txt(" here"))]);
     expect(editor.view.dom.querySelector(".pmd-anchor")).toBeNull();

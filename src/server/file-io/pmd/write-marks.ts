@@ -101,13 +101,26 @@ export function unflankedMarks(
  * U+2029, U+FEFF). The hoisting in `normalize.ts` moves it out of a mark, and there
  * a run of `*` against punctuation does not flank (`<U+FEFF>**(a)**`). Written by its
  * number it does: the `;` or `&` is punctuation. A letter there is left for the save
- * to refuse, which tells the user to put a space in; this they could not see.
+ * to refuse, which tells the user to put a space in; this they could not see. Not so
+ * where the mark holds a form field or a highlight at that side (`Add**:field{...}**`):
+ * the editor shows no reason why a letter can't stand there.
  */
 const isOddSpace = (c: string) => isAnySpace(c) && !WS.test(c);
 const byNumber = (c: string) => `&#x${c.charCodeAt(0).toString(16).toUpperCase()};`;
 
-const isOddText = (node: PhrasingContent | undefined, c: string) =>
-  node?.type === "text" && isOddSpace(c);
+/** What a mark holds at one of its sides, looking into the marks in it. */
+function leaf(node: PhrasingContent, side: 0 | -1): PhrasingContent | undefined {
+  let at: PhrasingContent | undefined = node;
+  while (at && isMark(at)) at = at.children.at(side);
+  return at;
+}
+
+const isMark = (n: PhrasingContent) =>
+  n.type === "emphasis" || n.type === "strong" || n.type === "delete";
+
+/** May the text `node`, whose character beside a mark is `c`, have it spelled by its number? */
+const canSpell = (node: PhrasingContent | undefined, c: string, besideDirective: boolean) =>
+  node?.type === "text" && (isOddSpace(c) || (besideDirective && /^[\p{L}\p{N}]$/u.test(c)));
 
 /**
  * Write such a character straight before or after mark `k` by its number, if the mark
@@ -121,8 +134,10 @@ function spellBeside(
   stands: (before: string, next?: string) => boolean,
 ): string | undefined {
   const [prev, next] = [out[k - 1] ?? "", out[k + 1] ?? ""];
-  const last = isOddText(nodes[k - 1], prev.slice(-1));
-  const first = isOddText(nodes[k + 1], next.slice(0, 1));
+  // Or the mark starts with what `spellBeforeDirective` wrote.
+  const opens = isInlineDirective(leaf(nodes[k], 0)) || /^[*~]+&#x/.test(out[k]);
+  const last = canSpell(nodes[k - 1], prev.slice(-1), opens);
+  const first = canSpell(nodes[k + 1], next.slice(0, 1), isInlineDirective(leaf(nodes[k], -1)));
   const spelledPrev = last ? prev.slice(0, -1) + byNumber(prev.slice(-1)) : undefined;
   const spelledNext = first ? byNumber(next[0]) + next.slice(1) : undefined;
   // One of them if that will do. In place first, as `stands` may read the pieces.
@@ -231,17 +246,35 @@ export function isInlineDirective(n: PhrasingContent | undefined): boolean {
   return n?.type === "html" && n.value.startsWith(":");
 }
 
+/** Does an odd run of backslashes, one that escapes, stand before `at`? */
+function isEscaped(s: string, at: number): boolean {
+  let k = at;
+  while (k > 0 && s[k - 1] === "\\") k--;
+  return (at - k) % 2 === 1;
+}
+
 /**
  * Written text that stands straight before an inline directive. After a letter,
  * digit or colon a `:` starts no directive (SPEC 3.3), so the field or highlight
  * would be text. That character by its number reads the same, and its `;` lets
- * the directive start. An escaped colon loses its backslash, which would
- * otherwise escape the `&`.
+ * the directive start. The `&` is not what stood there, though: a backslash
+ * before it would escape it, and a `_` before it could close emphasis.
  */
 export function spellBeforeDirective(s: string): string {
-  return s.replace(/\\[\s\S]|[A-Za-z0-9:]$/g, (m, at: number) =>
-    at + m.length === s.length && /[A-Za-z0-9:]$/.test(m) ? byNumber(m.slice(-1)) : m,
-  );
+  const last = s.slice(-1);
+  if (!/^[A-Za-z0-9:]$/.test(last)) return s;
+  const at = s.length - 1;
+  let head = s.slice(0, at);
+  // Before a colon that backslash is its escape; before a letter it is text.
+  if (isEscaped(s, at)) head = last === ":" ? head.slice(0, -1) : `${head}\\`;
+  let run = head.length;
+  while (head[run - 1] === "_") run--;
+  const bare = head.length - run;
+  if (bare > 0) {
+    const marks = "\\_".repeat(bare);
+    head = head.slice(0, run) + (isEscaped(head, run) ? marks.slice(1) : marks);
+  }
+  return head + byNumber(last);
 }
 
 /** The characters just outside a run of pieces, which flanking at its edges sees. */
