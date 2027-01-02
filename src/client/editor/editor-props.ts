@@ -10,6 +10,7 @@ import { formatHasMath } from "../../shared/math/scan";
 import { isPlaintextFormat } from "../../shared/plaintext-format";
 import { lastPressWasTouch } from "../input-mode";
 import { isRaw } from "./extensions/markdown-html";
+import { catchUp } from "./read-selection-now";
 import { copiedText } from "./utils/copy-text";
 import { markdownToSlice } from "./utils/markdown-paste";
 import { splitPastedHardBreaks } from "./utils/paste-breaks";
@@ -126,6 +127,8 @@ function linkSelection(view: EditorView, text: string, format: string | undefine
   return true;
 }
 
+const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock"]);
+
 /** Does this editor draw a paragraph's soft line ends as spaces? */
 function drawsLinesJoined(view: EditorView, format: string | undefined): boolean {
   return format === "pmd" || (format === "md" && !view.dom.closest(".show-soft-breaks"));
@@ -160,6 +163,14 @@ export function makeEditorProps(
       spellcheck: String(spellcheckOnValue),
     },
     handleDOMEvents: {
+      // The browser reports a moved caret up to a frame after the key or click that moved
+      // it, and every key command acts on the caret ProseMirror knows. Home then Backspace
+      // with no pause acted where the caret had been, and took a heading's fold arrow into
+      // its text. This runs before ProseMirror's own key handling. 229 is an input method's.
+      keydown: (view, e) => {
+        if (e.keyCode !== 229 && !MODIFIER_KEYS.has(e.key)) catchUp(view);
+        return view.isDestroyed; // What it read in can close the editor.
+      },
       // By finger, Chromium starts a drag only from a long press on selected text, and
       // then the right-click menu never comes. A press can't do both: the menu wins. The
       // same goes for a picture.

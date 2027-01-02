@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
+import type { Editor } from "@tiptap/core";
 import fs from "fs";
 import path from "path";
 import {
@@ -33,6 +34,14 @@ function fsWriteNested(filePath: string): void {
     ].join("\n"),
   );
 }
+
+/** The text of each block as the document holds it: a fold arrow in it would show. */
+const blockTexts = (page: Page) =>
+  page.evaluate(() => {
+    const dom = document.querySelector(".ProseMirror") as unknown as { editor: Editor };
+    return dom.editor.state.doc.children.map((block) => block.textContent);
+  });
+const caretOffset = (page: Page) => page.evaluate(() => window.getSelection()?.anchorOffset);
 
 test.beforeEach(async () => {
   mcp = new McpTestClient();
@@ -263,3 +272,26 @@ test("revealing a comment that runs from a collapsed heading into its section op
   await expect(intro).toBeVisible();
   await expect(parentChevron).toHaveAttribute("data-collapsed", "false");
 });
+
+for (const [key, after] of [
+  ["Backspace", ["Intro.Head", "Body."]],
+  ["Delete", ["Intro.", "ead", "Body."]],
+  ["Enter", ["Intro.", "", "Head", "Body."]],
+] as const) {
+  test(`${key} right after Home acts at the start of a heading, and not where the caret was`, async ({
+    page,
+  }) => {
+    const filePath = path.join(tmpDir, "home.md");
+    fs.writeFileSync(filePath, "Intro.\n\n## Head\n\nBody.\n");
+    await mcp.callTool("tandem_open", { filePath });
+    await page.goto("/");
+    await page.locator(".tiptap h2").click({ timeout: 10_000 });
+    await page.keyboard.press("End");
+    // The caret the keys below must not act on has arrived.
+    await expect.poll(() => caretOffset(page)).toBe("Head".length);
+    await page.waitForTimeout(100);
+    // Sent together: the browser reports a moved caret up to a frame later.
+    await Promise.all([page.keyboard.press("Home"), page.keyboard.press(key)]);
+    await expect.poll(() => blockTexts(page)).toEqual(after);
+  });
+}
