@@ -13,4 +13,4 @@ const banner = createUpdaterBanner();
 <button type="button" data-testid="harness-banner-install" onclick={() => banner.install()}>
   install
 </button>
-<output data-testid="harness-banner-version">{banner.availableVersion ?? ""}</output>
+<output data-testid="harness-banner-update">{JSON.stringify(banner.update)}</output>

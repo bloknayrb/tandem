@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Edit the source of a Portable Markdown (`.pmd`) file.** `Ctrl+Shift+E` and the `</>` button now work in a `.pmd`, so you can add a box, a page break, or a form field by typing it. You see the file's text, not its styles or pictures. Your changes go into the document when you leave the source, and into the file when you save. If something you typed would leave the file with no pages, a line below the text says what it is and takes you there.
 - **Discard changes** in the source view drops what you typed there and shows the document's text again.
+- **On Linux, Tandem notices when a package manager updates it while it is open**, and offers the restart that finishes the update. Your open documents are saved first.
+- **On Linux, Tandem doesn't install over a package manager that looks after it.** The update bar and **Check for Updates** then give the command to run, and a link to the download.
 
 ### Fixed
 

@@ -258,7 +258,6 @@ const fn is_https_url(s: &str) -> bool {
     }
     true
 }
-const UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(8 * 60 * 60);
 
 /// Set to `true` once the sidecar's /health endpoint has responded 200 AND the
 /// pending-opens queue has been drained. Read by the `RunEvent::Opened` handler
@@ -1425,16 +1424,7 @@ pub fn run() {
                 check_for_update(&handle, false).await;
             });
 
-            // `handle` was moved into the spawn above; clone a fresh one
-            let periodic_handle = app.handle().clone();
-            tauri::async_runtime::spawn(async move {
-                let mut interval = tokio::time::interval(UPDATE_CHECK_INTERVAL);
-                interval.tick().await; // Discard the first immediate tick — launch check covers it
-                loop {
-                    interval.tick().await;
-                    check_for_update(&periodic_handle, false).await;
-                }
-            });
+            available_update::watch(app.handle());
 
             let open_i = MenuItem::with_id(app, MENU_OPEN, "Open Editor", true, None::<&str>)?;
             let setup_i = MenuItem::with_id(app, MENU_SETUP, "Setup AI Assistant", true, None::<&str>)?;
@@ -1761,6 +1751,7 @@ pub fn run() {
             install_update,
             quit_guard::set_quit_risk,
             update_window::update_window_ready,
+            update_window::restart_to_finish,
             keychain::keychain_set,
             keychain::keychain_delete,
             autostart::autostart_get_status,
@@ -2500,6 +2491,9 @@ async fn build_updater(app: &tauri::AppHandle) -> Result<UpdateOutcome, String> 
 }
 
 async fn check_for_update(app: &tauri::AppHandle, manual: bool) {
+    if available_update::replaced::is_replaced() {
+        return update_window::offer_restart(app, manual).await;
+    }
     let (updater, local_window_ended) = match build_updater(app).await {
         Ok(UpdateOutcome::Serve {
             updater,
@@ -2576,8 +2570,10 @@ async fn check_for_update(app: &tauri::AppHandle, manual: bool) {
     // A manual check, or the window could not be told: a known update must not
     // go unseen, so the native dialog shows it. Security note: the updater has
     // parsed `update.version` as a semver, so it's safe to display.
-    if !show_update_available_dialog(app, &version) {
-        log::info!("User declined update to v{version}");
+    if update_dialogs::show_update_by_hand_instead(app, &version)
+        || !show_update_available_dialog(app, &version)
+    {
+        log::info!("Update to v{version} is the user's to do, or was declined");
         return;
     }
 
@@ -2774,24 +2770,10 @@ async fn perform_install(
     let mut pre_install_warnings: Vec<String> = Vec::new();
 
     // Nothing typed from here on could reach the server, so the window takes no
-    // more input until this function ends (#2868).
-    let window = update_window::lock(app).await;
-
-    // The server crashed during the download (the #1809 handler deferred it):
-    // what it had received but not saved now exists only in the window, and
-    // installing would lose it. So give up and restart the server, which gets
-    // the text back from the window (#2837). The window's own answer can't rule
-    // this out: "the server has it" says nothing about a server that died since.
-    // Give up as well when the window says that its changes did not get through.
-    //
-    // Taking the flag also matters below: the install-failure arm leaves the
-    // sidecar stopped on purpose (an installer may be mid-write over the
-    // binary), and a stale flag must not quietly reverse that.
-    let crashed = sidecar::take_deferred_crash();
-    if sidecar::is_exiting() || crashed || window.holds_text() {
-        drop(_shutting_down);
-        return update_window::abandon(app, window, crashed);
-    }
+    // more input until this function ends (#2868). Bound to the end.
+    let Some(_locked) = update_window::lock_or_abandon(app, _shutting_down, false).await else {
+        return;
+    };
 
     // Stop sidecar BEFORE install — on Windows, the NSIS installer runs during
     // `install()` and needs to replace node-sidecar.exe on disk. If the process
