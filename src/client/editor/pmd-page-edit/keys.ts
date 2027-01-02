@@ -16,9 +16,11 @@
  * Pure over the editor state: the plugin hands in the paired blocks and the
  * collapsed starts.
  */
+
 import type { Node as PmNode, ResolvedPos } from "@tiptap/pm/model";
 import { type EditorState, Selection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { charEnd, type ModelBlock } from "../../../shared/pmd/page-model.js";
+import { paragraphSoftOffsets } from "../extensions/soft-offsets.js";
 import { type AppliedLayout, pairedBlocks } from "./layout-decorations.js";
 import { docLeaves, lastLeafFrom, leafAt, leafDepth } from "./leaves.js";
 
@@ -435,6 +437,43 @@ export function enterAtTail(state: EditorState, blocks: readonly KeyBlock[]): Tr
     return tr.setSelection(TextSelection.near(tr.doc.resolve(after + 3))).scrollIntoView(); // selection-ok: a collapsed caret, after the user's Enter
   }
   return tr.setSelection(TextSelection.create(tr.doc, after + 1)).scrollIntoView(); // selection-ok: a collapsed caret, after the user's Enter
+}
+
+/**
+ * Enter beside a soft line end (a paragraph's `\n` the page draws as a
+ * space): the line end goes, and the paragraph splits where it was, as a
+ * line end becomes a paragraph end. Left in, it would stand at a block's
+ * edge, where the browser collapses it: typed letters then came out of order
+ * ("Always" as "lwaysA", Windows hand test of PR 3027, 2027-01-02) and the
+ * block could not pair. One transaction, the user's own (PR 3027 review 21).
+ * Null anywhere else.
+ */
+export function enterBesideSoft(state: EditorState): Transaction | null {
+  const { empty, $head } = state.selection;
+  const para = $head.parent;
+  if (!empty || para.type.name !== "paragraph" || para.attrs.markdownRaw) return null;
+  const softs = paragraphSoftOffsets(para);
+  const at = $head.parentOffset;
+  const cut = softs.includes(at) ? at : softs.includes(at - 1) ? at - 1 : -1;
+  if (cut < 0) return null;
+  const from = $head.start() + cut;
+  const tr = state.tr.delete(from, from + 1);
+  const item = $head.depth > 1 ? $head.node(-1) : null;
+  if (item?.type.name === "listItem") {
+    // As the editor's own Enter in an item: a new item, its attributes kept,
+    // a checkbox one unticked.
+    const attrs =
+      item.attrs.checked == null ? { ...item.attrs } : { ...item.attrs, checked: false };
+    tr.split(from, 2, [{ type: item.type, attrs }, { type: para.type }]);
+    return tr.setSelection(TextSelection.create(tr.doc, from + 4)).scrollIntoView(); // selection-ok: a collapsed caret, after the user's Enter
+  }
+  tr.split(from);
+  return tr.setSelection(TextSelection.create(tr.doc, from + 2)).scrollIntoView(); // selection-ok: a collapsed caret, after the user's Enter
+}
+
+/** The mode's own Enter: at a heading's hidden id, or beside a soft line end; null for the editor's. */
+export function pageEnter(state: EditorState, blocks: readonly KeyBlock[]): Transaction | null {
+  return enterAtTail(state, blocks) ?? enterBesideSoft(state);
 }
 
 /** The end of a model's last drawn word (its drawn end when it has none). */

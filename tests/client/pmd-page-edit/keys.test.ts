@@ -7,6 +7,7 @@ import {
   deletesTail,
   deletesUndrawn,
   enterAtTail,
+  enterBesideSoft,
   guardSelection,
   guardTail,
   joinsHidden,
@@ -403,5 +404,50 @@ describe("what the reader cannot see", () => {
         ?.doc.child(0)
         .child(1).attrs.spread,
     ).toBe(true);
+  });
+
+  describe("enterBesideSoft (Windows hand test of PR 3027; review 21)", () => {
+    const full = getSchema(buildSchemaExtensions());
+    const para = (t: string) => full.node("paragraph", null, [full.text(t)]);
+    const at = (doc: ReturnType<typeof full.node>, pos: number) =>
+      EditorState.create({ doc, selection: TextSelection.create(doc, pos) });
+    const texts = (n: { forEach: (f: (c: { textContent: string }) => void) => void }) => {
+      const out: string[] = [];
+      n.forEach((c) => out.push(c.textContent));
+      return out;
+    };
+    it("splits where the line end was, before or after it, the caret in the new paragraph", () => {
+      const doc = full.node("doc", null, [para("one.\ntwo.")]);
+      for (const pos of [5, 6]) {
+        const tr = enterBesideSoft(at(doc, pos));
+        expect(texts(tr!.doc)).toEqual(["one.", "two."]);
+        expect(tr!.selection.$head.parent.textContent).toBe("two.");
+        expect(tr!.selection.$head.parentOffset).toBe(0);
+      }
+    });
+    it("is null away from a line end, in a code block, and in a raw paragraph", () => {
+      const doc = full.node("doc", null, [para("one.\ntwo.")]);
+      expect(enterBesideSoft(at(doc, 3))).toBeNull();
+      const code = full.node("doc", null, [full.node("codeBlock", null, [full.text("a\nb")])]);
+      expect(enterBesideSoft(at(code, 2))).toBeNull();
+      const raw = full.node("doc", null, [
+        full.node("paragraph", { markdownRaw: "one.\ntwo." }, [full.text("one.\ntwo.")]),
+      ]);
+      expect(enterBesideSoft(at(raw, 5))).toBeNull();
+    });
+    it("in a list item, a new item with the item's attributes, a checkbox one unticked", () => {
+      const list = (attrs: Record<string, unknown>) =>
+        full.node("doc", null, [
+          full.node("bulletList", null, [full.node("listItem", attrs, [para("one.\ntwo.")])]),
+        ]);
+      // list 0, item 1, paragraph 2: the line end at 2 + 1 + 4.
+      const tr = enterBesideSoft(at(list({ checked: true, spread: true }), 7));
+      const items = tr!.doc.child(0);
+      expect(texts(items)).toEqual(["one.", "two."]);
+      expect(items.child(1).attrs.checked).toBe(false);
+      expect(items.child(1).attrs.spread).toBe(true);
+      expect(tr!.selection.$head.parent.textContent).toBe("two.");
+      expect(tr!.selection.$head.parentOffset).toBe(0);
+    });
   });
 });

@@ -34,7 +34,6 @@ import { blockDescs, keptCheck, LazyBlock } from "./descs.js";
 import { flowSets } from "./flow-sets.js";
 import {
   deletesUndrawn,
-  enterAtTail,
   forwardIntoTail,
   guardSelection,
   guardTailOf,
@@ -43,6 +42,7 @@ import {
   keepsHidden,
   lineEdge,
   onlyCollapsed,
+  pageEnter,
   tailedBlocks,
   verticalTarget,
 } from "./keys.js";
@@ -62,7 +62,6 @@ import { PassQueue } from "./pass-queue.js";
 import { LOADING_NOTE, type PageEditOptions } from "./plugin-options.js";
 import { probeScale } from "./probes.js";
 import { scaleKey } from "./scale-key.js";
-import { withSoftEdges } from "./soft-edges.js";
 import { Spacers } from "./spacers.js";
 import {
   applyTr,
@@ -154,14 +153,15 @@ export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> 
       const m = t.getMeta(ySyncPluginKey) as { isUndoRedoOperation?: boolean } | undefined;
       return m !== undefined && !m.isUndoRedoOperation;
     });
-    const { collapsed, layout } = st;
-    const edited = trs.some((t) => t.docChanged);
-    return withSoftEdges(trs, state, old.selection.head, (s, head) => {
-      const tail = edited ? Number.POSITIVE_INFINITY : head;
-      return (
-        guardSelection(s, collapsed, remote, head) ?? guardTailOf(s, layout.applied, remote, tail)
-      );
-    });
+    return (
+      guardSelection(state, st.collapsed, remote, old.selection.head) ??
+      guardTailOf(
+        state,
+        st.layout.applied,
+        remote,
+        trs.some((t) => t.docChanged) ? Number.POSITIVE_INFINITY : old.selection.head,
+      )
+    );
   };
   return new Plugin<PageEditState>({
     key: pmdPageEditKey,
@@ -289,7 +289,7 @@ function plainKey(
   switch (event.key) {
     case "Enter": {
       if (event.shiftKey) return false;
-      const tr = enterAtTail(view.state, pairedBlocks(view.state.doc, st.layout.applied));
+      const tr = pageEnter(view.state, pairedBlocks(view.state.doc, st.layout.applied));
       if (tr) {
         foreign(() => view.dispatch(tr));
         return true;
