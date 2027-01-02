@@ -495,7 +495,10 @@ if (LEG === "chromium") {
     const alpha = await top("Alpha item");
     const typed = await top("Gamma");
     const next = await top("Delta");
-    expect(alpha && typed && next, "the items drawn").toBeTruthy();
+    // The item below them moves down with them (the Windows retry: 14 px, not 24).
+    const below = await top("Beta item");
+    expect(alpha && typed && next && below, "the items drawn").toBeTruthy();
+    expect(below!.top).toBeGreaterThanOrEqual(next!.bottom - 1);
     // Never over the item above (within a glyph's overhang of a pixel).
     expect(typed!.top).toBeGreaterThanOrEqual(alpha!.bottom - 1);
     expect(next!.top).toBeGreaterThanOrEqual(typed!.bottom - 1);
@@ -506,6 +509,9 @@ if (LEG === "chromium") {
     // Within 2 px of where the layout puts them.
     expect(Math.abs(typed!.top - laid!.top)).toBeLessThanOrEqual(2);
     expect(Math.abs(next!.top - laidNext!.top)).toBeLessThanOrEqual(2);
+    const laidBelow = await top("Beta item");
+    // Within a glyph's overhang more: it sits below two typed items.
+    expect(Math.abs(below!.top - laidBelow!.top)).toBeLessThanOrEqual(3);
   });
 
   test("a comment from Claude, then an edit elsewhere: the re-layout places every word", async ({

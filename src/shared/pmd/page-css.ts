@@ -63,7 +63,8 @@ export const PE_TOP_VAR = "--pmd-pe-top";
 /**
  * A typed block's top margin (\`-t\`) when it follows another free block, whose
  * line boxes are a whole pitch high rather than a paired block's half size:
- * the same gap, less that pitch (PR 3027 review 22).
+ * the same gap, less that pitch (PR 3027 review 22), less the \`drop\` that
+ * block already has below it (a margin it adds to, or collapses with).
  */
 export const PE_AFTER_VAR = "--pmd-pe-after";
 
@@ -245,8 +246,9 @@ export function textPitchCss(f: Pick<FlowBox, "lineHeight" | "drop" | "lift">): 
     ["line-height", `${px(f.lineHeight)} !important`],
     [PE_TOP_VAR, px(f.drop)],
     // \`drop\` is the gap less \`lift\` and half the size, and the pitch is
-    // twice \`lift\` plus half the size, so the gap less the pitch is this.
-    [PE_AFTER_VAR, px(Math.max(0, f.drop - f.lift))],
+    // twice \`lift\` plus half the size, so the gap less the pitch is
+    // \`drop - lift\`; the block before has \`drop\` below it already.
+    [PE_AFTER_VAR, px(Math.max(0, f.drop - f.lift) - f.drop)],
   ];
 }
 

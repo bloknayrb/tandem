@@ -57,15 +57,16 @@ const built: Record<CssKind, Declarations[]> = {
 
 describe("page CSS (ADR-063 rule 9)", () => {
   it("a typed block after another free one starts the gap less a pitch down (review 22)", () => {
-    // Pitch 20 at size 10: lift 7.5. Gap 30: drop 30 - 7.5 - 5 = 17.5, after 30 - 20 = 10.
+    // Pitch 20 at size 10: lift 7.5. Gap 30: drop 30 - 7.5 - 5 = 17.5, after
+    // 30 - 20 = 10, less the 17.5 the block before has below it.
     expect(textPitchCss({ lineHeight: 20, drop: 17.5, lift: 7.5 })).toContainEqual([
       "--pmd-pe-after",
-      "10px",
+      "-7.5px",
     ]);
-    // A gap under a pitch never pulls it up.
+    // A gap under a pitch never pulls it above the block before.
     expect(textPitchCss({ lineHeight: 20, drop: 5, lift: 7.5 })).toContainEqual([
       "--pmd-pe-after",
-      "0px",
+      "-5px",
     ]);
   });
 

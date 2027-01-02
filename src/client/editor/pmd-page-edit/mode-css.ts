@@ -80,10 +80,15 @@ ${LEAVES_OF} > ${PAIRED} { margin-left: 0 !important; }
    (\`-f\`, \`-c\`, flow-lengths.ts) as ${PE_LEFT_VAR}, forced so no editor
    rule moves them; with no such class they start at the page's left, as before. */
 ${LEAVES_OF} > .${PE_FREE} {
-  margin-top: var(${PE_TOP_VAR}, 0px) !important; margin-right: 0 !important; margin-bottom: 0 !important;
+  margin-top: var(${PE_TOP_VAR}, 0px) !important; margin-right: 0 !important;
+  margin-bottom: var(${PE_TOP_VAR}, 0px) !important;
   padding: 0 !important;
 }
-/* After another free block, whose line boxes are a whole pitch high. */
+/* Below a typed block (\`-t\`), the same drop again: a paired block after it
+   whose spacer has run out then starts where the layout will put it (the
+   Windows retry of PR 3027: the items below a new one moved 14 px, not 24).
+   After another free block, whose line boxes are a whole pitch high, less:
+   it adds to, or collapses with, that block's bottom margin. */
 ${LEAVES_OF} > .${PE_FREE}.${PE_AFTER_FREE} { margin-top: var(${PE_AFTER_VAR}, 0px) !important; }
 ${LEAVES_OF} > :is(.${PE_FLOW}, .${PE_FREE}) { margin-left: var(${PE_LEFT_VAR}, 0px) !important; }
 /* Its first line's lift too (\`-f\`): with no such rule the top margin is 0,

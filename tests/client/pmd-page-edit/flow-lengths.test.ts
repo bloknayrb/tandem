@@ -252,7 +252,7 @@ describe("a measured block's flow rules", () => {
     const cls = `.${PE_ON} .${textClass("pmd-pe-x4")}`;
     expect(text).toContain(`${cls}{font-family:"pmd-${"b".repeat(59)}";font-size:16px;`);
     expect(text).toContain(
-      `${cls}{line-height:20px !important;--pmd-pe-top:7.5px;--pmd-pe-after:7.5px}`,
+      `${cls}{line-height:20px !important;--pmd-pe-top:7.5px;--pmd-pe-after:0px}`,
     );
     // No weight, style or synthesis: bold or italic typed there still shows (review 1, finding 1).
     const face = text.split("\n").find((r) => r.startsWith(`${cls}{font-family`)) ?? "";
