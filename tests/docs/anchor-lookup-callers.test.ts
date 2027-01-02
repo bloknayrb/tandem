@@ -51,10 +51,6 @@ const BARE_CALLS: Record<string, { count: number; why: string }> = {
     count: 4,
     why: "one record per call, after the indexed capture pass picked it",
   },
-  "src/client/editor/extensions/annotation-auto-dismiss.ts": {
-    count: 1,
-    why: "the Backspace runs, 16 at most",
-  },
   "src/client/editor/extensions/annotationPing.ts": {
     count: 1,
     why: "the one annotation being pinged",

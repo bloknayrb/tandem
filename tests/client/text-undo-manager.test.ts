@@ -1,11 +1,10 @@
 // @vitest-environment happy-dom
 
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { Editor } from "@tiptap/core";
 import Collaboration from "@tiptap/extension-collaboration";
+import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { ySyncPluginKey, yUndoPluginKey } from "@tiptap/y-tiptap";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
 import { editorCollaboration } from "../../src/client/editor/extensions/collaboration";
@@ -13,12 +12,13 @@ import {
   HeadingCollapseExtension,
   headingCollapseKey,
 } from "../../src/client/editor/extensions/heading-collapse";
-import { clearUndoOnReplace, TextUndoManager } from "../../src/client/editor/text-undo-manager";
+import { TextUndoManager, undoHistoryOf } from "../../src/client/editor/text-undo-manager";
 import { bumpContentGeneration } from "../../src/server/documents/content-generation";
 import { loadMarkdown } from "../../src/server/file-io/markdown";
 import { withReload } from "../../src/shared/origins";
 import { posOfWord } from "../helpers/pos-of-word";
 import { mulberry32 } from "../helpers/prng";
+import { SRC_FILES } from "../helpers/src-tree";
 
 /**
  * Undo gives back exactly the document, and the cursor, there was before the
@@ -55,6 +55,15 @@ function open(markdown: string, ids = { server: 1, editor: 2 }, stock = STOCK) {
   const ydoc = new Y.Doc();
   ydoc.clientID = ids.editor;
   Y.applyUpdate(ydoc, Y.encodeStateAsUpdate(server));
+  const editor = show(ydoc, stock);
+  const { undoManager: um } = yUndoPluginKey.getState(editor.state) as {
+    undoManager: Y.UndoManager;
+  };
+  return { server, ydoc, editor, um };
+}
+
+/** An editor on `ydoc`, with the focus in it. */
+function show(ydoc: Y.Doc, stock = STOCK) {
   const element = document.body.appendChild(document.createElement("div"));
   const editor = new Editor({
     element,
@@ -66,10 +75,7 @@ function open(markdown: string, ids = { server: 1, editor: 2 }, stock = STOCK) {
   });
   live.push({ editor, ydoc });
   editor.view.focus();
-  const { undoManager: um } = yUndoPluginKey.getState(editor.state) as {
-    undoManager: Y.UndoManager;
-  };
-  return { server, ydoc, editor, um };
+  return editor;
 }
 
 const blocks = (editor: Editor) => {
@@ -674,13 +680,18 @@ describe("undo gives back what was there", () => {
     }
   });
 
-  it.each(Object.entries(DOCS))("random editing in %s, one step at a time", (_name, markdown) => {
+  it.each([
+    ...Object.entries(DOCS).map(([name, markdown]) => [name, markdown, false] as const),
+    ["a mixed document, in a new editor for every step", MIXED, true] as const,
+  ])("random editing in %s, one step at a time", (_name, markdown, swaps) => {
     const faults: string[] = [];
     let moves = 0;
     let strayCursors = 0;
     for (let seed = 1; seed <= RUNS; seed++) {
       const r = random(seed * 7919);
-      const { editor, um } = open(markdown, idsFor(seed));
+      const opened = open(markdown, idsFor(seed));
+      const { ydoc, um } = opened;
+      let { editor } = opened;
       // Where the cursor was for each step that can be undone, and redone.
       const past: number[] = [];
       const future: number[] = [];
@@ -700,6 +711,12 @@ describe("undo gives back what was there", () => {
         go: (type) => {
           const [from, to] = type === "undo" ? [past, future] : [future, past];
           to.push(cursor(editor));
+          if (swaps) {
+            const place = cursor(editor);
+            editor.destroy();
+            editor = show(ydoc);
+            editor.commands.setTextSelection(place);
+          }
           editor.commands[type]();
           moves++;
           if (cursor(editor) !== from.pop()) strayCursors++;
@@ -931,42 +948,143 @@ describe("a new document, undone to nothing", () => {
 });
 
 describe("the whole content replaced by the server", () => {
-  /** A paragraph the user deletes, then a reload's content, then Ctrl+Z. */
-  function replaceThenUndo(clears: boolean) {
-    const { server, ydoc, editor, um } = open("Old one.\n\nOld two.\n");
-    const stop = clears ? clearUndoOnReplace(ydoc, () => um) : () => undefined;
+  /**
+   * A paragraph the user deletes, then a reload's content, then Ctrl+Z.
+   * `marked`: as every reload is. `away`: while another tab is open.
+   */
+  function replaceThenUndo({ marked = true, away = false }) {
+    const { server, ydoc, ...opened } = open("Old one.\n\nOld two.\n");
+    let { editor } = opened;
     const { doc } = editor.state;
     editor.commands.deleteRange({ from: doc.child(0).nodeSize, to: doc.content.size });
+    if (away) editor.destroy();
     Y.applyUpdate(server, Y.encodeStateAsUpdate(ydoc));
     withReload(server, () => {
-      bumpContentGeneration(server);
+      if (marked) bumpContentGeneration(server);
       loadMarkdown(server, "New text.\n");
     });
     Y.applyUpdate(ydoc, Y.encodeStateAsUpdate(server));
+    if (away) editor = show(ydoc);
     editor.commands.undo();
-    const after = blocks(editor);
-    stop();
-    return after;
+    return blocks(editor);
   }
 
   it("leaves nothing to undo", () => {
-    expect(replaceThenUndo(true)).toEqual(["New text."]);
+    expect(replaceThenUndo({})).toEqual(["New text."]);
   });
 
-  it("would otherwise put old text into the new", () => {
-    expect(replaceThenUndo(false)).not.toEqual(["New text."]);
+  it("leaves nothing to undo in a document that no editor showed then", () => {
+    expect(replaceThenUndo({ away: true })).toEqual(["New text."]);
+  });
+
+  it.each([false, true])("would otherwise put old text into the new (away: %s)", (away) => {
+    expect(replaceThenUndo({ marked: false, away })).not.toEqual(["New text."]);
+  });
+});
+
+/** The editor is made anew on every tab switch, source view, and some settings. */
+describe("the next editor of the same document", () => {
+  const typed = () => {
+    const opened = open("One two three.\n\nBelow.");
+    const { editor, um } = opened;
+    editor.commands.setTextSelection(at(editor, " three"));
+    editor.commands.insertContent(" and a half");
+    um.stopCapturing();
+    return opened;
+  };
+  const BEFORE = ["One two three.", "Below."];
+  const AFTER = ["One two and a half three.", "Below."];
+
+  it("undoes and redoes what was typed in the one before, with the cursor", () => {
+    const { editor, ydoc } = typed();
+    editor.destroy();
+    const second = show(ydoc);
+    second.commands.undo();
+    expect(blocks(second)).toEqual(BEFORE);
+    expect(cursor(second)).toBe(at(second, " three"));
+    second.destroy();
+    const third = show(ydoc);
+    third.commands.redo();
+    expect(blocks(third)).toEqual(AFTER);
+  });
+
+  it("adds no step by showing the document, and keeps what can be redone", () => {
+    const { editor, um, ydoc } = typed();
+    editor.commands.setTextSelection(at(editor, "Below"));
+    editor.commands.insertContent("zq");
+    editor.commands.undo();
+    editor.destroy();
+    const next = show(ydoc);
+    next.commands.setTextSelection(3);
+    expect([um.undoStack.length, um.redoStack.length]).toEqual([1, 1]);
+    expect(yUndoPluginKey.getState(next.state)).toMatchObject({
+      hasUndoOps: true,
+      hasRedoOps: true,
+    });
+  });
+
+  it("leaves nothing of the editors before it behind", () => {
+    const { editor, um, ydoc } = typed();
+    const listeners = () =>
+      [um, ydoc].flatMap((o) => [...o._observers].map(([name, all]) => `${name} ${all.size}`));
+    const before = listeners();
+    let last = editor;
+    for (let i = 0; i < 5; i++) {
+      last.destroy();
+      last = show(ydoc);
+    }
+    expect(listeners()).toEqual(before);
+    for (const { meta } of um.undoStack) {
+      expect([...meta.keys()].filter((key) => typeof key === "object")).toEqual([]);
+    }
+  });
+
+  it("is not needed for a plugin that comes and goes: that drops no step and no listener", () => {
+    const { editor, um } = typed();
+    const popped = vi.fn();
+    um.on("stack-item-popped", popped);
+    const key = new PluginKey("comesAndGoes");
+    editor.registerPlugin(new Plugin({ key }));
+    editor.unregisterPlugin(key);
+    editor.commands.setTextSelection(at(editor, "Below"));
+    editor.commands.undo();
+    expect(blocks(editor)).toEqual(BEFORE);
+    expect(cursor(editor)).toBe(at(editor, " three"));
+    expect(popped).toHaveBeenCalledTimes(1);
+    editor.commands.insertContent("zq");
+    expect(um.undoStack).toHaveLength(1);
+  });
+
+  it("undoes nothing once the document became plain text, and what came after that", () => {
+    const { editor, ydoc } = typed();
+    const history = undoHistoryOf(ydoc);
+    history.setPlainText(false);
+    editor.destroy();
+    const second = show(ydoc);
+    history.setPlainText(true);
+    second.commands.undo();
+    expect(blocks(second)).toEqual(AFTER);
+    second.commands.insertContent("zq");
+    second.destroy();
+    const third = show(ydoc);
+    history.setPlainText(true);
+    third.commands.undo();
+    expect(blocks(third)).toEqual(AFTER);
+    expect(history.undoStack).toHaveLength(0);
+    expect(history.redoStack).toHaveLength(1);
   });
 });
 
 it("nothing else in the client sets up Collaboration or an undo manager", () => {
-  const root = join(import.meta.dirname, "../../src/client");
-  const users = readdirSync(root, { recursive: true, encoding: "utf8" })
-    .filter((file) => /\.(ts|svelte)$/.test(file))
-    .filter((file) =>
-      /extension-collaboration"|new (Y\.)?UndoManager\(|yUndoPlugin\(/.test(
-        readFileSync(join(root, file), "utf8"),
-      ),
-    )
-    .map((file) => file.replaceAll("\\", "/"));
-  expect(users).toEqual(["editor/extensions/collaboration.ts"]);
+  const using = (what: RegExp) =>
+    [...SRC_FILES]
+      .filter(([file, text]) => file.startsWith("src/client/") && what.test(text))
+      .map(([file]) => file);
+  expect(using(/extension-collaboration"|yUndoPlugin\(/)).toEqual([
+    "src/client/editor/extensions/collaboration.ts",
+  ]);
+  // Only `undoHistoryOf`, so that no editor gets a history that ends with it.
+  expect(using(/new (Y\.)?(Text)?UndoManager\(/)).toEqual([
+    "src/client/editor/text-undo-manager.ts",
+  ]);
 });

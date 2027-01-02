@@ -3,7 +3,6 @@ import { HocuspocusProvider } from "@hocuspocus/provider";
 import { Editor as TiptapEditor } from "@tiptap/core";
 import CollaborationCursor from "@tiptap/extension-collaboration-cursor";
 import Typography from "@tiptap/extension-typography";
-import { yUndoPluginKey } from "@tiptap/y-tiptap";
 import { untrack } from "svelte";
 import * as Y from "yjs";
 import {
@@ -61,7 +60,7 @@ import PropertiesPanel from "./properties/PropertiesPanel.svelte";
 import { readSelectionNow } from "./read-selection-now";
 import { SlashCommandExtension } from "./slash-menu";
 import { restoreHeldCaret, setLiveEditor, startsAtTop } from "./swap-caret";
-import { clearUndoOnReplace } from "./text-undo-manager";
+import { undoHistoryOf } from "./text-undo-manager";
 import { applyLink, getInitialLinkHref } from "./toolbar/handlers";
 import { canClearRange, highlightRange } from "./toolbar/highlight-range";
 import type { RemoveHighlights } from "./toolbar/highlight-toggle";
@@ -404,17 +403,8 @@ $effect(() => {
   });
 });
 
-// A plain text file can't hold a line break inside a paragraph, a heading or a
-// list, and Undo could put one back that Save As took out.
 $effect(() => {
-  if (editor && isPlaintextFormat(format ?? undefined)) {
-    yUndoPluginKey.getState(editor.state)?.undoManager.clear();
-  }
-});
-
-$effect(() => {
-  const ed = editor;
-  if (ed) return clearUndoOnReplace(ydoc, () => yUndoPluginKey.getState(ed.state)?.undoManager);
+  if (format) undoHistoryOf(ydoc).setPlainText(isPlaintextFormat(format));
 });
 
 // #2167: a change of holder can change whether Claude's focus marker shows,
