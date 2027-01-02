@@ -91,4 +91,25 @@ describe("covers over the drawings (option C)", () => {
     expect(layerOf(view)).toBeNull();
     parent.remove();
   });
+
+  it("worked out for drawings not shown yet, wait for them (merge review of PR 3027)", () => {
+    const parent = document.createElement("div");
+    const dom = document.createElement("div");
+    parent.append(dom);
+    document.body.append(parent);
+    const view = { dom } as unknown as EditorView;
+    const layer = new UnderlayLayer();
+    const old = { width: 800, height: 1000, gap: 24, images: fakeImages(2) } as unknown as Underlay;
+    const next = { ...old, images: fakeImages(2) } as unknown as Underlay;
+    layer.show(view, old);
+    layer.cover([{ page: 0, left: 10, top: 20, width: 30, height: 15 }], next);
+    expect(parent.querySelectorAll(".pmd-pe-cover")).toHaveLength(0);
+    layer.show(view, next);
+    expect(parent.querySelectorAll(".pmd-pe-cover")).toHaveLength(1);
+    // Once shown, a cover for them goes straight on.
+    layer.cover([{ page: 1, left: 10, top: 20, width: 30, height: 15 }], next);
+    expect(parent.querySelectorAll(".pmd-pe-cover")).toHaveLength(2);
+    layer.remove();
+    parent.remove();
+  });
 });

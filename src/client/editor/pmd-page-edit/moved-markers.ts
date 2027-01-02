@@ -23,7 +23,7 @@ import { ordinalOf } from "./block-ids.js";
 import { syncStepMap } from "./block-remap.js";
 import { touchedRanges } from "./changed-blocks.js";
 import { type AppliedLayout, pairedBlocks } from "./layout-decorations.js";
-import { layerOf, type PageCover } from "./underlay.js";
+import { layerOf, type PageCover, type Underlay } from "./underlay.js";
 
 /** Thousandths of a point to CSS px. */
 const PX = 96 / 72 / 1000;
@@ -215,11 +215,13 @@ export function coverMovedMarkers(
   flowing?: ReadonlyMap<string, number | null>,
   /** Transactions appended after `tr`: `flowing` is as they left the document. */
   later: readonly Transaction[] = [],
+  /** The drawings `applied` goes with: the covers wait for them if not yet shown. */
+  underlay: Underlay | null = null,
 ): void {
   const layer = layerOf(view);
   if (!layer) return;
   const covers = movedMarkers(tr, applied, flowing && flowingBefore(flowing, later));
-  if (covers.length > 0) layer.cover(covers);
+  if (covers.length > 0) layer.cover(covers, underlay);
 }
 
 /**

@@ -132,6 +132,8 @@ export class UnderlayLayer {
   private covers: HTMLDivElement[] = [];
   /** The boxes covered, so a box covered again adds no second div. */
   private coverKeys = new Set<string>();
+  /** Covers for drawings not shown yet (`cover`), put when they are. */
+  private pending: { u: Underlay; boxes: readonly PageCover[] } | null = null;
   private view: EditorView | null = null;
 
   /**
@@ -174,6 +176,9 @@ export class UnderlayLayer {
       this.shown = u;
       this.dispatched = u.images.window();
       for (let n = 0; n < u.images.count; n++) this.put(n);
+      const pending = this.pending;
+      this.pending = null;
+      if (pending?.u === u) this.cover(pending.boxes);
       u.images.listen({
         changed: (n) => {
           this.put(n);
@@ -210,7 +215,15 @@ export class UnderlayLayer {
    * the item away from: plan L2b, option C), until the next layout's
    * drawings, which come in a new layer state (`show` of another underlay).
    */
-  cover(boxes: readonly PageCover[]): void {
+  cover(boxes: readonly PageCover[], forUnderlay: Underlay | null = null): void {
+    // Worked out for a layout whose drawings are not shown yet (its pass is
+    // queued): kept for them, as `show` would take them off the old ones
+    // (merge review of PR 3027).
+    if (forUnderlay && forUnderlay !== this.shown) {
+      const held = this.pending?.u === forUnderlay ? this.pending.boxes : [];
+      this.pending = { u: forUnderlay, boxes: [...held, ...boxes] };
+      return;
+    }
     for (const b of boxes) {
       const box = this.boxes[b.page];
       const ok = [b.left, b.top, b.width, b.height].every(Number.isFinite);

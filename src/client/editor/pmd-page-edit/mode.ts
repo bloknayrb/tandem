@@ -490,7 +490,15 @@ export function startPageEdit(
       // Each structural one against its own document (review 16, finding 2).
       if (applied)
         all.forEach((t, i) => {
-          if (changes[i]) coverMovedMarkers(editor.view, t, applied, st.flowing, all.slice(i + 1));
+          if (changes[i])
+            coverMovedMarkers(
+              editor.view,
+              t,
+              applied,
+              st.flowing,
+              all.slice(i + 1),
+              st.layout?.underlay ?? null,
+            );
         });
       // Typing would put the next layout off for as long as it goes on (an
       // own edit's soon layout is refused as stale while the new item is
