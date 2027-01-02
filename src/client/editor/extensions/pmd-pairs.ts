@@ -240,7 +240,11 @@ function survivor(
   return $now.before();
 }
 
-/** Gives what was pasted free names, where a name is used outside it or twice in it. */
+/**
+ * Gives what was pasted free names, where a name is used outside it or twice in
+ * it. A name that is free stays, even with an answer: a field that is cut and
+ * pasted takes its answer along. Only a new name keeps away from the `answered`.
+ */
 function renamePasted(
   tr: Transaction,
   ranges: readonly [number, number][],

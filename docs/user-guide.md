@@ -361,7 +361,7 @@ file. Tandem opens the document's text for editing; everything else stays in the
 The **+** button in the formatting bar of a `.pmd` puts in what only this format holds. All but the page
 highlight are in the slash menu too. An entry that can't be used where the cursor is says why.
 
-- **Page break** starts a new page at the cursor. In a list, a quote, a table, or code it goes after the whole of it.
+- **Page break** starts a new page at the cursor. In the middle of a heading, or in a list, a quote, a table, code, or a form field, it goes after the whole block.
 - **Box** puts a box around the paragraph the cursor is in, or around everything you select. The file's own
   style decides how it looks; in some files that is no outline at all, and the menu says so.
 - **Figure** is a box for a picture and its caption. It doesn't add the picture.
