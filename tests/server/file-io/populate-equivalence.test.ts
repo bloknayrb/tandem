@@ -121,7 +121,7 @@ async function applyVia(format: "md" | "txt", doc: Y.Doc, content: string): Prom
   const adapter = getAdapter(format);
   const prepared = await adapter.parse(content);
   withInternal(doc, () => {
-    adapter.apply(doc, prepared, { fileName: `input.${format}` });
+    adapter.apply(doc, prepared);
   });
 }
 

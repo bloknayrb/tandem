@@ -213,11 +213,7 @@ export function swapContent(
     userAwareness.forEach((_, k) => userAwareness.delete(k));
 
     // Repopulate content via adapter.apply (clears XmlFragment internally).
-    // Any apply-time issues are dropped here — reload is a recovery path,
-    // not a user-initiated open; surfacing inject failures via toast on
-    // every file-watcher reload would be noisy. The original surface in
-    // openFromDisk catches inject failures during the initial open.
-    adapter.apply(doc, prepared, { fileName: path.basename(filePath) });
+    adapter.apply(doc, prepared);
 
     // The body now mirrors the externally-written disk content. Refresh the
     // savedAt baseline to the file's mtime so the external-modification save

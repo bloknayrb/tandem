@@ -176,7 +176,10 @@ for (const file of walk(CLIENT_ROOT)) {
 // write the `data-testid=` string, so a testid assigned this way is
 // unfixably invisible to the snapshot gate. The lookahead `(?!=)` excludes
 // `===`/`!==` comparisons, which are reads, not declarations.
-const DATASET_ASSIGN = /\.dataset\.testid\s*=(?!=)/g;
+//
+// So is an id among the attributes of an editor decoration, which are an object:
+// `{ "data-testid": "wikilink" }`.
+const DATASET_ASSIGN = /\.dataset\.testid\s*=(?!=)|["']data-testid["']\s*:/g;
 const LEADING_IDENT = /^[A-Za-z_$][A-Za-z0-9_$]*/;
 
 /**
@@ -312,6 +315,13 @@ describe("test-selector coverage — src/client/", () => {
     const { declarations: found, skipped: skippedHere } = scanDatasetAssignments(
       'el.dataset.testid = "synthetic-example";',
     );
+    expect(found).toEqual([{ testid: "synthetic-example", raw: "synthetic-example" }]);
+    expect(skippedHere).toEqual([]);
+  });
+
+  it("scans an id in an object of attributes, and skips a type that names one", () => {
+    const src = '{ class: "x", "data-testid": "synthetic-example" }; { "data-testid": string; }';
+    const { declarations: found, skipped: skippedHere } = scanDatasetAssignments(src);
     expect(found).toEqual([{ testid: "synthetic-example", raw: "synthetic-example" }]);
     expect(skippedHere).toEqual([]);
   });

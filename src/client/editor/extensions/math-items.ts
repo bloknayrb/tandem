@@ -1,7 +1,6 @@
 import type { Mark, Node as PmNode } from "@tiptap/pm/model";
-import type { EditorState } from "@tiptap/pm/state";
 import { RAW_MARKDOWN_MARK } from "../../../shared/constants";
-import { formatHasMath, scanMath } from "../../../shared/math/scan";
+import { scanMath } from "../../../shared/math/scan";
 
 /**
  * Where a document's formulas are. The rule is the parser's and the save's
@@ -32,7 +31,7 @@ const NONE: readonly MathItem[] = [];
 const blockCache = new WeakMap<PmNode, readonly MathItem[]>();
 
 /** The formulas in one textblock's text, positions counted from its content's start. */
-function inlineItems(block: PmNode): readonly MathItem[] {
+export function inlineItems(block: PmNode): readonly MathItem[] {
   const cached = blockCache.get(block);
   if (cached) return cached;
   const found: MathItem[] = [];
@@ -86,9 +85,4 @@ export function mathItems(doc: PmNode): readonly MathItem[] {
   });
   docCache.set(doc, items);
   return items;
-}
-
-/** Are formulas drawn here? `math-view.ts` draws from `pmd-view.ts`'s reveal, so that has to track one. */
-export function showsMath(format: string | undefined, state: EditorState): boolean {
-  return formatHasMath(format) && mathItems(state.doc).length > 0;
 }

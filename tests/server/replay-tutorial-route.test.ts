@@ -222,7 +222,7 @@ async function giveEdits(id: string, edited: string): Promise<void> {
   const doc = getOrCreateDocument(id);
   const adapter = getAdapter("md");
   const prepared = await adapter.parse(edited);
-  withMcp(doc, () => adapter.apply(doc, prepared, { fileName: "welcome.md" }));
+  withMcp(doc, () => adapter.apply(doc, prepared));
   markDirty(id);
 }
 

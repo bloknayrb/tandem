@@ -701,6 +701,7 @@ describe("#2304 F — every /api POST names one body parser, after its gates", (
       "/api/license/",
       "/api/acp/",
       apiPaths.API_DOCUMENT_MAKE_EDITABLE,
+      apiPaths.API_DOCUMENT_FIND_NOTE,
       apiPaths.API_PMD_COMMENTS,
       apiPaths.API_PMD_COPY,
       apiPaths.API_PMD_COPY_SAVE,

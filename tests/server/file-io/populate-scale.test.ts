@@ -54,7 +54,7 @@ async function timedOpen(format: "md" | "txt", content: string, doc = new Y.Doc(
   const start = performance.now();
   const prepared = await adapter.parse(content);
   withInternal(doc, () => {
-    adapter.apply(doc, prepared, { fileName: `scale.${format}` });
+    adapter.apply(doc, prepared);
   });
   const text = extractText(doc);
   return { doc, text, elapsed: performance.now() - start };

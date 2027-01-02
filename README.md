@@ -91,7 +91,7 @@ Either way, the rest is the same:
 
 ## What you get
 
-- Multiple documents open in tabs, with `.md`, `.markdown`, `.txt`, `.html` and [Portable Markdown](https://portablemarkdown.com/) `.pmd` support (HTML opens read-only, for reading and annotating; a `.pmd` saves only when you press Save or ask Claude to, keeping the file's styles, images, comments and signatures). Markdown means CommonMark plus GitHub Flavored Markdown; `[[wikilinks]]` and `![[embeds]]` are plain text to Tandem, not links, and a save may put a backslash before one, so Obsidian, Logseq and Foam vaults are not a supported input for this release.
+- Multiple documents open in tabs, with `.md`, `.markdown`, `.txt`, `.html` and [Portable Markdown](https://portablemarkdown.com/) `.pmd` support (HTML opens read-only, for reading and annotating; a `.pmd` saves only when you press Save or ask Claude to, keeping the file's styles, images, comments and signatures). Markdown means CommonMark plus GitHub Flavored Markdown; a `[[wikilink]]` opens the note it names, while an `![[embed]]` is shown as plain text.
 - A `.pmd` can show its real pages beside the text, and save them as a PDF.
 - Tandem snapshots a file before its first write, so you can restore the original from inside the app.
 - When another program changes a file you're editing, you can compare the two versions side by side and choose which to keep.

@@ -32,11 +32,10 @@ file nor what Claude reads. 1.9 and 1.10 do more: 1.9 reads other files in the f
 to them. Several items reach a bound in [security.md](security.md#open-findings), named beside each;
 read that entry and decide it again before building.
 
-- **1.7, notes look right:** finding a file by its name alone, which the rest needs. It has Tandem
-  treat a folder of notes as one place, which ends #1666's acceptance. Then Mermaid diagrams, pictures
-  from the user's own disk, callouts, `==highlights==`, and `[[links]]` that open. The pictures need a
-  security entry of their own: a document would name files for the server to read, so a network path or
-  one outside the folder must be refused before anything touches it.
+- **1.7, notes look right:** `[[links]]` that open, by finding a note from its name alone (built, not
+  released). Then Mermaid diagrams, pictures from the user's own disk, callouts, and `==highlights==`.
+  The pictures need a security entry of their own: a document would name files for the server to read,
+  so a network path or one outside the folder must be refused before anything touches it.
 - **1.8, the rest of the formatting:** footnotes, `%%comments%%`, tags, extra task marks, colors in code
   blocks, and callouts that fold and nest.
 - **1.9, links between notes:** a chosen notes folder, suggestions after `[[`, embedded notes, link
@@ -95,9 +94,8 @@ Not scheduled, in no order.
 - **Word (`.docx`) files**, and SuperDoc as an engine for them.
 - **Accounts or a sign-in** to use Tandem.
 - **Obsidian's tools for a collection of notes:** graph view, Canvas, Bases, Sync, Publish, and community
-  plugins and themes. The same folder can stay open in Obsidian. Links between notes are planned
-  [above](#notes-from-obsidian-and-links-between-them); until they work, Tandem warns once per open when a
-  `.md` holds a `[[…]]` wikilink (#1827).
+  plugins and themes. The same folder can stay open in Obsidian. Links between notes are
+  [above](#notes-from-obsidian-and-links-between-them).
 - **Several people in one document**, and emoji reactions.
 - **Client-side rollback** after an update ([ADR-043](decisions.md#adr-043-updater--no-rollback-no-in-updater-post-restart-health-probe-v1)).
 

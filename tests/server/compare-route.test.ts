@@ -116,7 +116,7 @@ async function opened(name: string, disk: string, edited?: string) {
     const doc = getOrCreateDocument(id);
     const adapter = getAdapter(name.endsWith(".txt") ? "txt" : "md");
     const prepared = await adapter.parse(edited);
-    withMcp(doc, () => adapter.apply(doc, prepared, { fileName: name }));
+    withMcp(doc, () => adapter.apply(doc, prepared));
     markDirty(id);
   }
   return { filePath, id };
@@ -303,7 +303,7 @@ describe("GET /api/document/compare", () => {
     const doc = getOrCreateDocument(id);
     const adapter = getAdapter("txt");
     const prepared = await adapter.parse(`Title\n${edited}\n`);
-    withMcp(doc, () => adapter.apply(doc, prepared, { fileName: "long-line.txt" }));
+    withMcp(doc, () => adapter.apply(doc, prepared));
     const d = data(await call({ documentId: id, against: "disk" }));
     expect(d.truncated).toBe(true);
     // Far more than "Title\n" is compared, and the change is in it.

@@ -20,10 +20,10 @@ import type { ImageLookup } from "../../utils/pmd-assets";
 import { annotationPluginKey } from "./annotation";
 import { findReplaceKey } from "./find-replace";
 import { headingCollapseKey } from "./heading-collapse";
-import { showsMath } from "./math-items";
 import { type Breaks, findBreaks, markerOf, tableOuters } from "./pmd-breaks";
 import { decorateTable, type FormatBudget, laterBuild, MAX_FORMAT_WORK } from "./pmd-table";
 import { imageDecoration, token, widget } from "./pmd-widgets";
+import { pressHold } from "./press-hold";
 import { paragraphSoftOffsets } from "./soft-offsets.js";
 
 /**
@@ -610,6 +610,11 @@ function heldReveal(tr: Transaction, prev: Reveal, size: number): Reveal {
   return to < from ? { from, to: from } : { from, to };
 }
 
+/** In a plugin's spec: whether it draws over source here, so the reveal has to hold during a press. */
+export interface DrawsSource {
+  drawsSource?: (state: EditorState) => boolean;
+}
+
 export const PmdViewExtension = Extension.create<PmdViewOptions>({
   name: "pmdView",
 
@@ -619,7 +624,9 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
 
   addProseMirrorPlugins() {
     const isPmd = () => this.options.getFormat() === "pmd";
-    const holds = (view: EditorView) => isPmd() || showsMath(this.options.getFormat(), view.state);
+    // Any plugin that draws over source by this reveal says so in its spec.
+    const holds = ({ state }: EditorView) =>
+      isPmd() || state.plugins.some((p) => (p.spec as DrawsSource).drawsSource?.(state));
     let last: {
       doc: PmNode;
       data: PmdViewData;
@@ -644,23 +651,9 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
       lastBreaks = { doc, rules, breaks };
       return breaks;
     };
-    let release: ((e?: Event) => void) | null = null;
-    // The hold ends on mouseup, or on what ends a native drag instead (no mouseup follows one).
-    const RELEASE_EVENTS = ["mouseup", "dragend", "drop", "pointercancel", "blur"] as const;
-    const hold = (view: EditorView) => {
-      release?.();
-      view.dispatch(view.state.tr.setMeta(pmdViewKey, { held: true }));
-      const done = (e?: Event) => {
-        // The capture listener sees every element's blur; only the window's ends the hold
-        // (the click that moves focus into the editor blurs the control it leaves).
-        if (e?.type === "blur" && e.target instanceof Node) return;
-        for (const e of RELEASE_EVENTS) window.removeEventListener(e, done, true);
-        if (release === done) release = null;
-        if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(pmdViewKey, { held: false }));
-      };
-      release = done;
-      for (const e of RELEASE_EVENTS) window.addEventListener(e, done, true);
-    };
+    const press = pressHold((view, held) =>
+      view.dispatch(view.state.tr.setMeta(pmdViewKey, { held })),
+    );
     return [
       new Plugin<ViewState>({
         key: pmdViewKey,
@@ -673,7 +666,7 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
           update: () => buildAgain(v, isPmd() && last?.deferred === true),
           destroy: () =>
             queueMicrotask(() => {
-              if (v.isDestroyed) release?.();
+              if (v.isDestroyed) press.end();
             }),
         }),
         state: {
@@ -759,7 +752,7 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
           },
           handleDOMEvents: {
             mousedown(view) {
-              if (holds(view)) hold(view);
+              if (holds(view)) press.start(view);
               return false;
             },
             compositionstart(view) {

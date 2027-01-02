@@ -304,6 +304,34 @@ What bounds that:
 A copy of the file under another name has no ids noted, so there the user's own comments show as
 notes someone else left.
 
+### A `[[link]]` looked up by name
+
+Following a `[[link]]` in a Markdown document makes Tandem list folders to find the note it names
+(`POST /api/document/find-note`, `src/server/file-io/find-by-name.ts`). The document, and so the name, may
+be a stranger's or a model's. What bounds that:
+
+- **Only the user's click or key press asks, from Tandem's own window** by its exact origin (the test
+  and its limits are #2410's below). Opening a document looks nothing up, and no MCP tool can ask,
+  so this adds nothing to what an agent steered by a document can find (#2387, #2811, #2839).
+  Something that passes that test without being the window could learn which names exist below the
+  folder of an open Markdown document.
+- **Names only.** No file is opened or read, and the link's text never becomes a path: folders are
+  listed and their names compared with it. What is found is opened the way any file is, by
+  `/api/open` with its own checks, in a tab the user sees.
+- **The folder is the document's own**, or the nearest one above it that holds an `.obsidian` folder.
+  A home folder, a folder that holds one, and the top of a drive are looked at without the folders
+  inside them; a drive with `.obsidian` at its top is searched. Hidden folders, `node_modules`, links
+  (junctions included), and other disks mounted inside are left out. Someone who can write above the
+  document could put an `.obsidian` there and widen the search to that folder, never to a home folder.
+- **It ends.** 5 seconds, 100,000 entries, 32 folders deep, 20 notes, and two searches at once. A folder
+  on a dead network drive can hold one of the threads that read disks until the system gives up,
+  which is why there are never more than two.
+- **Nothing is logged**: the names are the user's.
+
+Known and left as it is: listing a folder kept in the cloud may make its provider fetch the listing,
+and a program already running as the user can swap a folder for a link between the check and the
+listing, which shows names it could have read itself.
+
 ### A Markdown file copied to a `.pmd`
 
 **The source view of a `.pmd`** (`GET` and `POST /api/pmd/source`, `POST /api/pmd/source/check`) shows and replaces the
@@ -1011,7 +1039,7 @@ bound in full, and the conditions that void the acceptance.
 
   **Files to watch:** `src/cli/doctor.ts`, `src/shared/integrations/`, `src/server/integrations/node-binary.ts`.
 
-- **[#1666](https://github.com/bloknayrb/tandem/issues/1666) — `tandem_open`'s resolver applies no root containment. ACCEPTED by Bryan 2026-09-16; no revisit date, deliberately.** `resolveAndValidatePath` (`src/server/documents/open.ts:701-774`, measured at `ade78f8f`) screens the UNC / extended-length / device-namespace prefixes on the raw, resolved *and* `realpath`'d forms, enforces `SUPPORTED_EXTENSIONS` and a 16 MB cap — and contains the result to no directory. Since #2400 it also replaces a Windows 8.3 short component of the `realpath`'d string with the long name of the same directory entry (`src/server/file-io/short-names.ts`), after the third screen and before a fourth on the final string; that step calls the native `realpath` on each short-shaped prefix (which opens a handle on it) and `lstat`s that prefix and its long-named twin, creates nothing, never changes the drive prefix, and adds no containment, so the property below is unchanged. The file holds **zero** `allowedRoots` and **zero** `assertPathSafe` calls; that is the verified property, re-derived after #1661 relocated the function.
+- **[#1666](https://github.com/bloknayrb/tandem/issues/1666) — `tandem_open`'s resolver applies no root containment. ACCEPTED by Bryan 2026-09-16, and again 2027-01-01 once Tandem knew about notes folders; no revisit date, deliberately.** `resolveAndValidatePath` (`src/server/documents/open.ts:701-774`, measured at `ade78f8f`) screens the UNC / extended-length / device-namespace prefixes on the raw, resolved *and* `realpath`'d forms, enforces `SUPPORTED_EXTENSIONS` and a 16 MB cap — and contains the result to no directory. Since #2400 it also replaces a Windows 8.3 short component of the `realpath`'d string with the long name of the same directory entry (`src/server/file-io/short-names.ts`), after the third screen and before a fourth on the final string; that step calls the native `realpath` on each short-shaped prefix (which opens a handle on it) and `lstat`s that prefix and its long-named twin, creates nothing, never changes the drive prefix, and adds no containment, so the property below is unchanged. The file holds **zero** `allowedRoots` and **zero** `assertPathSafe` calls; that is the verified property, re-derived after #1661 relocated the function.
 
   **Files to watch:** `src/server/documents/open.ts`.
 
@@ -1019,11 +1047,13 @@ bound in full, and the conditions that void the acceptance.
 
   **Containment was considered and rejected, on the same reasoning that settled #1654:** it aims at the target rather than blocking it. `assertPathSafe`'s default roots are `[homedir(), tmpdir()]`, which contain essentially every document a user would open — so that is not containment either. Real containment needs an opened-workspace notion Tandem does not have.
 
+  **Decided again 2027-01-01, for `[[links]]`.** Following one made Tandem look for the folder a note's links count from: the nearest one at or above the document that holds `.obsidian`, otherwise the document's own (`folderFor` in `src/server/file-io/find-by-name.ts`). That makes containment expressible for a document in such a folder, which is the first condition below. Asked whether to limit the AI to the notes folder, Bryan chose to keep its file access unchanged. So that folder bounds only what a click on a link can find. No tool reads it, and it is worked out at each click, never kept as a workspace the user opened.
+
   **No revisit date, for the reason #1609 and #1488 carry none:** the bound is a property of the product's shape, not a bet that expires.
 
   **This is what keeps #1654's acceptance standing.** That entry's revisit criterion is void if this resolver *gains* root containment; it is not gaining it, so #1654 stands on the ground it was decided on rather than being weakened by this decision.
 
-  **The acceptance is void — reopen it — if either becomes true:** Tandem gains a real opened-workspace concept, at which point containment becomes expressible and this is re-decided; or `tandem_open` gains the ability to **create** files, which is a different capability from the one accepted here.
+  **The acceptance is void — reopen it — if either becomes true:** Tandem gains a real opened-workspace concept (one the user opens and Tandem keeps, more than the folder above), at which point this is re-decided; or `tandem_open` gains the ability to **create** files, which is a different capability from the one accepted here.
 
   **CodeQL alert 16 stays OPEN and must not be dismissed as a false positive.**
 

@@ -186,18 +186,28 @@ const refuses = (walked: Walked): boolean => "refused" in walked && walked.refus
 export const linkLeadsAway = (p: string, deps: WalkDeps = {}): boolean =>
   refuses(walkSync(p, deps, false));
 
-/** {@link linkLeadsAway} for a caller that must not block on a drive that has gone. */
-export async function linkLeadsAwayAsync(p: string): Promise<boolean> {
+async function walkAsync(p: string, exact: boolean): Promise<Walked> {
   const calls = { lstat: (q: string) => lstat(q), readlink: (q: string) => readlink(q) };
   const answer = ({ call, at }: Ask): Promise<Answer> =>
     calls[call](at).then(
       (value: unknown) => ({ value }),
       (err: unknown) => ({ err }),
     );
-  const steps = walk(p, HOST, false);
+  const steps = walk(p, HOST, exact);
   let step = steps.next();
   while (!step.done) step = steps.next(await answer(step.value));
-  return refuses(step.value);
+  return step.value;
+}
+
+/** {@link screenedRealPath} for a caller that must not block on a drive that has gone. */
+export async function screenedRealPathAsync(p: string): Promise<string | null> {
+  const walked = await walkAsync(p, true);
+  return "real" in walked ? walked.real : null;
+}
+
+/** {@link linkLeadsAway} for a caller that must not block on a drive that has gone. */
+export async function linkLeadsAwayAsync(p: string): Promise<boolean> {
+  return refuses(await walkAsync(p, false));
 }
 
 const invalidPath = (reason: string): Error =>
