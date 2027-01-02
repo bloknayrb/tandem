@@ -377,8 +377,8 @@ describe("renameDocument — concurrent-DELETE resurrection window (#1040, windo
 
     const newPath = path.join(docDir, "concurrent-renamed.md");
 
-    // Spy on the actual fs.rename used by document-service. On the FIRST call
-    // (the primary file rename), delete A via the live (still-attached) observer
+    // Spy on the actual fs.rename used by document-service. On the
+    // primary file rename (no other write), delete A via the live (still-attached) observer
     // BEFORE delegating to the real rename — simulating a concurrent DELETE in
     // the rename's observer span. The observer records A's tombstone (rev 2)
     // into the oldHash ledger.
@@ -388,7 +388,7 @@ describe("renameDocument — concurrent-DELETE resurrection window (#1040, windo
     const renameSpy = vi
       .spyOn(fsModule.default, "rename")
       .mockImplementation(async (from: Parameters<typeof realRename>[0], to) => {
-        if (!fired) {
+        if (!fired && path.basename(String(to)) === path.basename(newPath)) {
           fired = true;
           withBrowser(doc, () => annMap.delete("A"));
         }

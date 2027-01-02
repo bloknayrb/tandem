@@ -93,6 +93,7 @@ import { toFlatOffset } from "../../src/shared/positions/types.js";
 import { annRecord } from "../helpers/annotation-fixtures.js";
 import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
 import { clearOpenDocs } from "../helpers/doc-service.js";
+import { failNextRenameTo } from "../helpers/fail-rename.js";
 
 const OWN = "http://127.0.0.1:3479";
 const policy = createOwnWindowPolicy({
@@ -432,11 +433,12 @@ describe("one copy at a time", () => {
     const id = await open("a.md", "Text.");
     const old = await prepared(id);
     let fail!: (e: Error) => void;
-    vi.spyOn(fs, "rename").mockReturnValueOnce(new Promise((_, no) => (fail = no)));
+    const held = vi.fn(() => new Promise<never>((_, no) => (fail = no)));
+    failNextRenameTo("a.pmd", held);
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const saving = ask(save, { token: old.token });
     // Only once the old save is held at its write is the newer copy newer.
-    await vi.waitFor(() => expect(fs.rename).toHaveBeenCalled(), { timeout: 10_000 });
+    await vi.waitFor(() => expect(held).toHaveBeenCalled(), { timeout: 10_000 });
     const { token } = await prepared(id);
     fail(Object.assign(new Error("full"), { code: "ENOSPC" }));
     expect((await saving).body).toMatchObject({ reason: "full" });
@@ -495,15 +497,14 @@ describe("one copy at a time", () => {
   it("can be saved again after a write that failed", async () => {
     const id = await open("a.md", "Text.");
     const copy = await prepared(id);
-    const rename = vi
-      .spyOn(fs, "rename")
-      .mockRejectedValueOnce(Object.assign(new Error("full"), { code: "ENOSPC" }));
+    const full = vi.fn().mockRejectedValue(Object.assign(new Error("full"), { code: "ENOSPC" }));
+    failNextRenameTo("a.pmd", full);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     expect(await ask(save, { token: copy.token })).toMatchObject({
       status: 409,
       body: { error: "CANNOT_COPY", reason: "full" },
     });
-    expect(rename).toHaveBeenCalled();
+    expect(full).toHaveBeenCalled();
     expect(warn.mock.calls.join()).not.toContain(dir);
     expect(await names()).toEqual([]);
     expect((await ask(save, { token: copy.token })).status).toBe(200);
@@ -738,17 +739,12 @@ describe("a copy with no place beside its original", () => {
     await setCommentChoice(chosen, { answer: "in", name: "Me" });
     const { documentId } = await openScratchpad("Text.");
     const token = await saveAt(chosen, documentId);
-    // Only that answer's file: the new scratchpad's own save may come first.
-    const rename = fs.rename;
-    vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
-      if (String(to).endsWith(PMD_COMMENTS_FILE_NAME)) {
-        throw Object.assign(new Error("no"), { code: "EIO" });
-      }
-      return rename(from, to);
-    });
+    const no = vi.fn().mockRejectedValue(Object.assign(new Error("no"), { code: "EIO" }));
+    failNextRenameTo(PMD_COMMENTS_FILE_NAME, no);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const answer = await ask(openCopy, { token, filePath: chosen });
     expect(answer.body.data).toEqual({ fileName: "mine.pmd", documentId: null });
+    expect(no).toHaveBeenCalled();
     expect(warn.mock.calls.join()).not.toContain(dir);
     expect([...getOpenDocs().values()].map((d) => d.filePath)).not.toContain(chosen);
   });
