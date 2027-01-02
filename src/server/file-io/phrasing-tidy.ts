@@ -134,3 +134,66 @@ function sameWrapper(a: PhrasingContent, b: PhrasingContent): boolean {
       return false;
   }
 }
+
+/**
+ * One delta run: its leaf content plus the wrapping marks it carries.
+ * `null` content is a hardBreak, which carries no marks.
+ */
+export interface Segment {
+  text: string | null;
+  marks: Map<string, any>;
+}
+
+/** Identity for run-matching. `link` differs by target, not just by presence. */
+export function markKey(name: string, value: any): string {
+  if (name !== "link") return name;
+  const attrs = value || {};
+  return `link\u0000${attrs.href ?? ""}\u0000${attrs.title ?? ""}`;
+}
+
+/**
+ * Give a mark-less hard break the marks its neighbours agree on.
+ *
+ * `buildPhrasingTree` decides nesting by how many consecutive segments carry a
+ * mark, so a segment with an empty mark set TERMINATES every enclosing run.
+ * A hard break in the middle of a bold span is exactly that segment, and the
+ * result was one `strong` per line instead of one spanning the break:
+ *
+ *   "a **b\<newline>c** d"  ->  "a **b**\<newline>**c** d"
+ *
+ * Idempotent, and therefore invisible to every suite that asserts only
+ * `pass2 === pass1` — the same blindness that hid the defect this function's
+ * caller was written to fix.
+ *
+ * The `normalizeHardBreaks` representation is a SIBLING `Y.XmlElement`, which
+ * has no delta attributes of its own, so for that form the marks genuinely are
+ * not stored anywhere and the neighbours are the only evidence. Intersection,
+ * not union: a break between a bold run and a plain one belongs to neither, and
+ * widening a mark across it would ADD formatting rather than preserve it.
+ */
+export function inheritBreakMarks(segments: Segment[]): Segment[] {
+  // In a row of breaks the neighbours are what stands around the row.
+  const bare = (seg: Segment): boolean => seg.text === null && seg.marks.size === 0;
+  const after: (Segment | undefined)[] = [];
+  let beside: Segment | undefined;
+  for (let i = segments.length - 1; i >= 0; i--) {
+    after[i] = beside;
+    if (!bare(segments[i])) beside = segments[i];
+  }
+  let prev: Segment | undefined;
+  return segments.map((seg, i) => {
+    if (!bare(seg)) {
+      prev = seg;
+      return seg;
+    }
+    const next = after[i];
+    if (!prev || !next) return seg;
+
+    const nextKeys = new Set([...next.marks].map(([n, v]) => markKey(n, v)));
+    const shared = new Map<string, any>();
+    for (const [name, value] of prev.marks) {
+      if (nextKeys.has(markKey(name, value))) shared.set(name, value);
+    }
+    return shared.size > 0 ? { text: null, marks: shared } : seg;
+  });
+}
