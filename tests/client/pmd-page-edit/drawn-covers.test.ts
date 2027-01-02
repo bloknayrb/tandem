@@ -128,6 +128,23 @@ describe("drawn covers: a frame measured against old drawings", () => {
     layer.remove();
   });
 
+  it("takes a top-level key's inner boxes only when no shown leaf carries that key", () => {
+    const view = { dom: document.createElement("div") } as unknown as EditorView;
+    const covers = new DrawnCovers(view);
+    covers.laid([
+      ["3.0", [BOX]],
+      ["3.1", [BOX]],
+    ]);
+    const of = (ids: (string | null)[], paths: (string | null)[]) =>
+      (
+        covers as unknown as { boxesOf: (i: string, a: typeof ids, b: typeof paths) => unknown[] }
+      ).boxesOf("3", ids, paths);
+    // Both leaves of block 3 collapsed and keyed "3": the boxes inside it.
+    expect(of(["3", "3"], ["3", "3"])).toHaveLength(2);
+    // One of them shown: none, or an editable item's box would be covered.
+    expect(of(["3"], ["3", "3"])).toHaveLength(0);
+  });
+
   it("maps its first change through a y-sync transaction by the leaves left alike", () => {
     vi.stubGlobal("requestAnimationFrame", () => 1);
     vi.stubGlobal("cancelAnimationFrame", () => {});

@@ -129,6 +129,27 @@ export class DrawnCovers {
     this.schedule();
   }
 
+  /**
+   * A collapsed leaf's boxes: its own key's, or, when its inner path was not
+   * known and it carries its top-level block's key, the boxes inside that
+   * block, but only when no shown leaf carries the same key: then every
+   * leaf so keyed is collapsed, and no editable sibling's box can be taken
+   * (PR 3053 reviews 2 and 4).
+   */
+  private boxesOf(
+    id: string,
+    ids: readonly (string | null)[],
+    leafPaths: readonly (string | null)[] | null,
+  ): readonly DrawnBox[] {
+    const own = this.boxes.get(id);
+    if (own || id.includes(".") || !leafPaths) return own ?? [];
+    const keyed = leafPaths.filter((k) => k === id).length;
+    if (keyed !== ids.filter((k) => k === id).length) return [];
+    const inside: DrawnBox[] = [];
+    for (const [k, b] of this.boxes) if (k.startsWith(`${id}.`)) for (const x of b) inside.push(x);
+    return inside;
+  }
+
   stop(): void {
     this.cancel();
     this.boxes.clear();
@@ -165,7 +186,7 @@ export class DrawnCovers {
     st.collapsed.forEach((pos, i) => {
       const id = st.collapsedIds[i];
       if (pos === null || pos < from || id === null) return;
-      for (const box of this.boxes.get(id) ?? []) {
+      for (const box of this.boxesOf(id, st.collapsedIds, st.layout?.leafPaths ?? null)) {
         const on = onScreen(layer, box);
         // Near the view only: a layout comes long before the reader scrolls far.
         if (on && on.bottom > -reach && on.top < 2 * reach) wanted.push({ box, on, pos });

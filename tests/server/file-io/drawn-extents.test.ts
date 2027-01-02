@@ -236,6 +236,20 @@ describe("drawn extents: grounds", () => {
     expect(page([long], []).get("0")?.[0][2]).toBeGreaterThanOrEqual(560000);
   });
 
+  it("a long last word's guessed end stays on the page, and inside a band it shares", () => {
+    const url = run(1, 72000, 100000, "https://example.org/a-very-long-address-indeed");
+    url.words[0].x = 350000;
+    expect(page([url, run(3, 72000, 200000)], []).get("0")?.[0][2]).toBeLessThanOrEqual(612000);
+    // One band behind both blocks (the ground of each): the guess is brought back to its edge.
+    const drawn = page(
+      [url, run(3, 72000, 200000)],
+      [rect(60000, 80000, 480000, 140000, "eef5f2")],
+    );
+    const b = drawn.get("0")?.[0];
+    expect(b?.[2]).toBe(540000);
+    expect(b?.[5]).toBe("eef5f2");
+  });
+
   it("a block on two pages gets a box on each, and none where marks are unread", () => {
     const sheet = (marks: RecordMark[] | null) => ({
       width: 612000,

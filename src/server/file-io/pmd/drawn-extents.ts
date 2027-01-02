@@ -123,17 +123,18 @@ function textBox(mine: readonly RecordRun[], all: readonly RecordRun[], width: n
   const reach = all.reduce((m, r) => Math.max(m, lineEnd(r)), 0);
   const column = Math.min(width, Math.max(width - left, reach));
   let box: Box | null = null;
+  const own = new Set(mine);
   for (const run of mine) {
     const { t, b } = band(run);
     const last = run.words[run.words.length - 1].x;
     const next = all
-      .filter((o) => !mine.includes(o) && o.words[0].x > last && band(o).t < b && band(o).b > t)
+      .filter((o) => !own.has(o) && o.words[0].x > last && band(o).t < b && band(o).b > t)
       .reduce((m, o) => Math.min(m, o.words[0].x), Number.POSITIVE_INFINITY);
     // To the next block's run on the line (a table's next cell), never past
     // it on a guess; else to the column, or past it to the guessed word end.
     const r = Number.isFinite(next)
       ? Math.max(last + run.size, next)
-      : Math.max(lineEnd(run), column);
+      : Math.min(width, Math.max(lineEnd(run), column));
     const line = { l: run.words[0].x, r, t, b };
     box = box ? union(box, line) : line;
   }
@@ -288,6 +289,18 @@ function trimmedOwn(found: { own: Set<number>; box: Box }, rects: readonly Rect[
   };
 }
 
+/**
+ * The box's right edge brought back to a ground it stands in: a line's end is
+ * a guess (`lineEnd`), and one past a shared band's right edge must not make
+ * the band look as if it crossed the box (PR 3053 review 4, finding 1).
+ */
+function clippedRight(box: Box, others: readonly Box[]): Box {
+  let r = box.r;
+  for (const o of others)
+    if (o.t <= box.t && o.b >= box.b && o.l <= box.l && o.r > box.l && o.r < r) r = o.r;
+  return r === box.r ? box : { ...box, r };
+}
+
 /** The box on its ground, or null when the ground cannot be told. */
 function placed(page: number, f: PageFacts, key: string): DrawnBox | null {
   const { p, rects, held } = f;
@@ -305,7 +318,8 @@ function placed(page: number, f: PageFacts, key: string): DrawnBox | null {
   const widened = withRules(seed, rects, held, others);
   if (!widened) return null;
   const found = trimmedOwn(widened, rects);
-  const { own, box } = found;
+  const { own } = found;
+  const box = clippedRight(found.box, rects.filter((_, i) => !own.has(i)).map(boxOf));
   // A cover is one flat colour: over a picture or a form field it would make
   // a hole (PR 3053 review, finding 3).
   if (f.pictures.some((pic) => overlaps(pic, box))) return null;
