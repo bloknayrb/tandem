@@ -476,5 +476,21 @@ describe("what the reader cannot see", () => {
       expect(tr!.selection.$head.parent.textContent).toBe("two.");
       expect(tr!.selection.$head.parentOffset).toBe(0);
     });
+    it("at a ticked item's start, the text keeps its tick and the empty item above is unticked (merge review)", () => {
+      const doc = full.node("doc", null, [
+        full.node("bulletList", null, [
+          full.node("listItem", { checked: true }, [
+            full.node("paragraph", null, [full.text("\ntask.")]),
+          ]),
+        ]),
+      ]);
+      // list 0, item 1, paragraph 2: the line end at 3, the caret before or after it.
+      for (const pos of [3, 4]) {
+        const items = enterBesideSoft(at(doc, pos))!.doc.child(0);
+        expect(texts(items)).toEqual(["", "task."]);
+        expect(items.child(0).attrs.checked).toBe(false);
+        expect(items.child(1).attrs.checked).toBe(true);
+      }
+    });
   });
 });

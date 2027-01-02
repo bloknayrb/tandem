@@ -467,11 +467,20 @@ export function enterBesideSoft(state: EditorState): Transaction | null {
   const tr = state.tr.delete(from, $head.start() + end);
   const item = $head.depth > 1 ? $head.node(-1) : null;
   if (item?.type.name === "listItem") {
-    // As the editor's own Enter in an item: a new item, its attributes kept,
-    // a checkbox one unticked.
-    const attrs =
-      item.attrs.checked == null ? { ...item.attrs } : { ...item.attrs, checked: false };
-    tr.split(from, 2, [{ type: item.type, attrs }, { type: para.type }]);
+    // As the editor's own Enter in an item (`splitListItem`): a new item, its
+    // attributes kept, a checkbox one unticked; at the item's start the new
+    // empty item is the one above, so the text keeps its tick (merge review
+    // of PR 3027). A paragraph's attributes are all raw-source ones, which
+    // the editor's Enter never carries over either.
+    const checkbox = item.attrs.checked != null;
+    const unticked = checkbox ? { ...item.attrs, checked: false } : { ...item.attrs };
+    const atStart = cut === 0;
+    const itemPos = $head.before($head.depth - 1);
+    tr.split(from, 2, [
+      { type: item.type, attrs: atStart ? { ...item.attrs } : unticked },
+      { type: para.type },
+    ]);
+    if (atStart && checkbox) tr.setNodeMarkup(tr.mapping.map(itemPos), undefined, unticked);
     return tr.setSelection(TextSelection.create(tr.doc, from + 4)).scrollIntoView(); // selection-ok: a collapsed caret, after the user's Enter
   }
   tr.split(from);
