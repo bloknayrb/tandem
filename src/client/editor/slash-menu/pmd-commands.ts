@@ -6,6 +6,7 @@ import {
   canInsertField,
   fieldTr,
   insertBox,
+  offOnPages,
   pageBreakTr,
 } from "../pmd-insert";
 import type { SlashCommandItem } from "./commands";
@@ -20,7 +21,7 @@ const apply = (make: (state: EditorState) => Transaction | null) => (editor: Tip
 
 /** A row's `whyNot`, for one that needs `can`. */
 const needs = (can: (state: EditorState) => boolean, why: string) => (state: EditorState) =>
-  can(state) ? null : why;
+  offOnPages(state) ?? (can(state) ? null : why);
 
 const breakNeeds = needs(canBreakPage, "Put the cursor in text first");
 const boxNeeds = needs(canBox, "Select the whole of the box that is there");
@@ -100,7 +101,7 @@ export const PMD_COMMANDS: SlashCommandItem[] = [
   {
     id: "pmd-choice",
     label: "Choice",
-    keywords: ["form", "radio", "option", "select"],
+    keywords: ["form", "radio", "option", "pick", "select"],
     hint: "pick",
     icon: {
       kind: "svg",

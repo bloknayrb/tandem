@@ -324,16 +324,39 @@ export function readNumberRules(css: string): NumberRule[] {
   return rules;
 }
 
-/** Whether a rule for `note` itself gives it a border or a background. */
+/** What can give a box an edge or a fill. */
+const DRAWS =
+  /^(border(?:-(?:top|right|bottom|left|style|width))?|background(?:-color|-image)?)\s*:(.*)$/s;
+const NO_EDGE = /(?:^|\s)(?:none|hidden|transparent|0[a-z]*)(?=\s|$)/;
+const NO_FILL = /^(?:none|transparent)$/;
+
+/** Takes one declaration into what is `drawn`, as the cascade would. */
+function readDrawn(decl: string, drawn: Set<string>): void {
+  const m = DRAWS.exec(decl.trim().toLowerCase());
+  if (!m) return;
+  const value = withoutImportant(m[2].replace(/\([^)]*\)/g, "()").trim());
+  const [, prop] = m;
+  if (prop.startsWith("background")) {
+    if (NO_FILL.test(value)) drawn.delete("background");
+    else drawn.add("background");
+  } else if (!NO_EDGE.test(value)) {
+    // A width alone draws nothing.
+    if (prop !== "border-width") drawn.add(prop);
+  } else if (/^border(?:-style|-width)?$/.test(prop)) {
+    for (const edge of [...drawn]) if (edge !== "background") drawn.delete(edge);
+  } else drawn.delete(prop);
+}
+
+/** Whether the rules for `note` itself leave it a border or a background. */
 export function drawsNote(css: string): boolean {
-  let found = false;
+  const drawn = new Set<string>();
   eachRule(css, (head, block) => {
-    found =
-      parseSelectors(head).some((chain) => chain.length === 1 && isNote(chain[0])) &&
-      splitDecls(block).some((d) => /^(?:border|background)/.test(d.trimStart().toLowerCase()));
-    return !found;
+    if (parseSelectors(head).some((chain) => chain.length === 1 && isNote(chain[0]))) {
+      for (const decl of splitDecls(block)) readDrawn(decl, drawn);
+    }
+    return true;
   });
-  return found;
+  return drawn.size > 0;
 }
 
 const isNote = (c: Compound) => c.type === "note" && c.id === undefined && c.classes.length === 0;

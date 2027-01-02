@@ -495,6 +495,15 @@ describe("slash command display metadata", () => {
       expect(command.icon.els.length).toBeGreaterThan(0);
     }
   });
+
+  // docs/user-guide.md names these two as the aliases that do not filter.
+  it.each(SLASH_COMMANDS.filter((c) => !["$$", "3x3"].includes(c.hint)))(
+    "$id is found by its hint",
+    ({ id, hint }) => {
+      const format = id.startsWith("pmd-") ? "pmd" : "md";
+      expect(filterSlashCommands(hint, format).map((c) => c.id)).toContain(id);
+    },
+  );
 });
 
 describe("slash command plugin state", () => {

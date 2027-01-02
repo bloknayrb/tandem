@@ -1,6 +1,6 @@
 import { Editor } from "@tiptap/core";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
-import { TextSelection } from "@tiptap/pm/state";
+import { Plugin, type PluginKey, TextSelection } from "@tiptap/pm/state";
 import {
   absolutePositionToRelativePosition,
   relativePositionToAbsolutePosition,
@@ -8,6 +8,7 @@ import {
 } from "@tiptap/y-tiptap";
 import { afterEach, describe, expect, it } from "vitest";
 import * as Y from "yjs";
+import { annotatedIn } from "../../src/client/editor/annotated-in";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
 import { editorCollaboration } from "../../src/client/editor/extensions/collaboration";
 import { PmdMarksExtension, pastedSource } from "../../src/client/editor/extensions/pmd-marks";
@@ -26,10 +27,14 @@ import {
   noHighlightReason,
   pageBreakTr,
 } from "../../src/client/editor/pmd-insert";
+import { pmdPageEditKey } from "../../src/client/editor/pmd-page-edit/state";
 import { startUndoStep } from "../../src/client/editor/properties/properties-commands";
 import { filterSlashCommands } from "../../src/client/editor/slash-menu/commands";
+import { PMD_COMMANDS } from "../../src/client/editor/slash-menu/pmd-commands";
 import { mdastToYDoc, yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js";
 import { loadPmd, savePmd } from "../../src/server/file-io/pmd/file.js";
+import { Y_MAP_ANNOTATIONS } from "../../src/shared/constants";
+import { withBrowser } from "../../src/shared/origins";
 
 /**
  * What the Insert menu puts in, and what goes out with it, through the real
@@ -283,6 +288,52 @@ describe("a field", () => {
   });
 });
 
+describe("a name that needs quotes", () => {
+  it("keeps them in the option that joins its group", () => {
+    open(':choice{name="full name" value=x} X');
+    after(" X");
+    field("choice");
+    expect(saved()).toBe(
+      ':choice{name="full name" value=x} X :choice{name="full name" value=option-2} Option 2',
+    );
+  });
+});
+
+describe("while the pages are edited", () => {
+  it("every row says so, and no other reason", () => {
+    open("Some text");
+    select(find("Some"), find("Some") + 4);
+    const on = new Plugin({
+      key: pmdPageEditKey as PluginKey,
+      state: { init: () => ({}), apply: (_, v) => v },
+    });
+    const state = editor.state.reconfigure({ plugins: [...editor.state.plugins, on] });
+    const reasons = [
+      ...PMD_COMMANDS.map((c) => c.whyNot?.(state)),
+      noHighlightReason(state, () => false),
+    ];
+    expect(new Set(reasons)).toEqual(new Set(["Not while you edit on the pages"]));
+  });
+});
+
+describe("a comment on the words", () => {
+  it("is found by its place, and a broken record stops nothing", () => {
+    open("One two three");
+    const map = ydoc.getMap(Y_MAP_ANNOTATIONS);
+    const put = (key: string, value: unknown) => withBrowser(ydoc, () => map.set(key, value));
+    const on = (words: string) => {
+      const at = find(words);
+      return annotatedIn(ydoc, editor.state.doc, at, at + words.length);
+    };
+    put("broken", { status: "pending", type: "flag", range: null, relRange: { fromRel: 3 } });
+    expect(on("two")).toBe(false);
+    put("a", { type: "comment", author: "user", status: "pending", range: { from: 4, to: 7 } });
+    expect(["One", "two", "three"].map(on)).toEqual([false, true, false]);
+    put("a", { type: "comment", author: "user", status: "accepted", range: { from: 4, to: 7 } });
+    expect(on("two")).toBe(false);
+  });
+});
+
 describe("a choice before another construct", () => {
   it.each([":field{name=who} is", ":mark[x] z"])("leaves %s as it was", (rest) => {
     open(rest);
@@ -482,6 +533,13 @@ describe("a pasted copy", () => {
         "# Head {#a-2}\n\n::: note {#b-2}\n\nA :field{name=who-2} :check{name=ok-2}\n\n:::\n\n" +
         ":choice{name=c-2 value=x} X :choice{name=c-2 value=y} Y\n\nSee [it](#a).",
     );
+  });
+
+  it("keeps the quotes of a name that needs them", () => {
+    open('A :field{name="full name"} b');
+    const end = editor.state.doc.content.size;
+    paste(0, end, end);
+    expect(saved()).toBe('A :field{name="full name"} b\n\nA :field{name="full name-2"} b');
   });
 
   it("keeps its names when the first one was cut", () => {

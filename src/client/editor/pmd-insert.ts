@@ -12,6 +12,7 @@ import { Fragment, type Node as PmNode, type ResolvedPos } from "@tiptap/pm/mode
 import { type EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { RAW_MARKDOWN_MARK } from "../../shared/constants";
+import { formatAttrValue } from "../../shared/pmd/attrs";
 import { escapeText } from "../../shared/pmd/escape";
 import { readHeadingAttrs, scanRawRun } from "../../shared/pmd/view";
 import { isRaw } from "./extensions/markdown-html";
@@ -21,7 +22,10 @@ import { pmdPageEditKey } from "./pmd-page-edit/state";
 import { freeName, isRun, type Named, namesIn, namesInRun } from "./utils/pmd-names";
 
 /** Editing on the laid-out pages (ADR-063) is not tried with these yet. */
-const canInsert = (state: EditorState): boolean => !pmdPageEditKey.getState(state);
+export const offOnPages = (state: EditorState): string | null =>
+  pmdPageEditKey.getState(state) ? "Not while you edit on the pages" : null;
+
+const canInsert = (state: EditorState): boolean => offOnPages(state) === null;
 
 const caretAt = (tr: Transaction, pos: number): Transaction =>
   tr.setSelection(TextSelection.near(tr.doc.resolve(pos))).scrollIntoView(); // selection-ok: a caret, on the user's insert
@@ -166,7 +170,7 @@ function choicePieces(state: EditorState): Piece[] {
     values.add(value);
     const label = ` ${value.replace("option-", "Option ")}`;
     out.push(
-      { raw: `:choice{name=${name} value=${value}}` },
+      { raw: `:choice{name=${formatAttrValue(name)} value=${value}}` },
       { text: i < count - 1 ? `${label} ` : label },
     );
   }
@@ -230,8 +234,10 @@ export function noHighlightReason(
   annotated: (from: number, to: number) => boolean,
 ): string | null {
   const { $from, $to, empty } = state.selection;
+  const off = offOnPages(state);
+  if (off) return off;
   if (empty) return "Select some text first";
-  if (!canInsert(state) || $from.parent !== $to.parent || !inText($from) || !inText($to)) {
+  if ($from.parent !== $to.parent || !inText($from) || !inText($to)) {
     return "Select text within one paragraph";
   }
   let plain = $to.parentOffset <= textEnd($from.parent);

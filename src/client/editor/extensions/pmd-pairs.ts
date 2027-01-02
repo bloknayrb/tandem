@@ -3,6 +3,7 @@ import type { Node as PmNode } from "@tiptap/pm/model";
 import { type EditorState, Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
+import { formatAttrValue } from "../../../shared/pmd/attrs";
 import { type PairedChild, pairMarkers } from "../../../shared/pmd/view";
 import { freeName, type Named, namesIn } from "../utils/pmd-names";
 import { isRaw, ORDINARY } from "./markdown-html";
@@ -264,7 +265,8 @@ function renamePasted(tr: Transaction, ranges: readonly [number, number][]): voi
       used.add(name);
       (isId(n) ? ids : fields).add(name);
     }
-    if (name !== n.name) edits.push({ at: n.at, text: isId(n) ? `#${name}` : `name=${name}` });
+    if (name === n.name) continue;
+    edits.push({ at: n.at, text: isId(n) ? `#${name}` : `name=${formatAttrValue(name)}` });
   }
   // Back to front, so each place is still good when its turn comes.
   for (const { at, text } of edits.sort((a, b) => b.at.from - a.at.from)) {

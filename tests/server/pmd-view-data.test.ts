@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseContainer } from "../../src/server/file-io/pmd/container";
 import {
+  drawsNote,
   parseCompound,
   pmdViewData,
   readBreakRules,
@@ -295,6 +296,22 @@ describe("pmdViewData", () => {
       lang: "pt-BR",
       plainNote: true,
     });
+  });
+
+  it.each([
+    ["note { border: 1pt solid #000 }", true],
+    ["note { border-left: 2pt solid rgb(0 0 0) }", true],
+    ["note { background: #eee }", true],
+    ["note { border-style: dashed }", true],
+    ["note { border: 1pt solid #000 } note { border-top: none }", true],
+    ["note { border: 1pt solid #000 } note { border: none }", false],
+    ["note { border-left: 1pt solid #000; border-width: 0 }", false],
+    ["note { background: #eee } note { background: transparent !important }", false],
+    ["note { border: 0 }", false],
+    ["note { border-collapse: collapse; border-radius: 2pt; color: red }", false],
+    ["note.warn { border: 1pt solid #000 } p { border: 1pt solid #000 }", false],
+  ])("says whether a box has an edge or a fill: %s", (css, drawn) => {
+    expect(drawsNote(css)).toBe(drawn);
   });
 
   it("keeps a name's first entry even when it is empty", () => {
