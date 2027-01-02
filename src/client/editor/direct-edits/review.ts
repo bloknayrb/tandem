@@ -313,11 +313,11 @@ export function createDirectEditsReview(
           // Only while it is still the last thing done, or this would undo something else.
           if (destroyed || undoStep?.meta.get(UNDO_META) !== undoables) return false;
           if (undoManager.undoStack.at(-1) !== undoStep) return false;
-          currentId = undoables[0].record.id;
           // Nothing of it is left when its paragraph was deleted elsewhere since.
           const undone = undoManager.undoOnly(undoStep) !== null;
+          if (undone) currentId = undoables[0].record.id;
           refresh();
-          reveal();
+          if (undone) reveal();
           return undone;
         },
       };

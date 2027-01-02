@@ -408,12 +408,14 @@ function openAfterUndo(
   const sync = tr.getMeta(ySyncPluginKey) as { isUndoRedoOperation?: boolean } | undefined;
   if (!sync?.isUndoRedoOperation || collapsed.size === 0) return collapsed;
   const before = foldsOver(old.doc, prev.headings, prev.collapsed, old.selection.head);
-  // By place where it can be: the undo may have changed the heading's own text.
+  // By its text, since the undo may have moved the section. One whose own text the undo
+  // changed has no match by that, and is the one that had its place.
   const sameCount = prev.headings.length === headings.length;
-  const wasOver = (h: HeadingEntry) =>
-    sameCount
-      ? before.includes(prev.headings[headings.indexOf(h)])
-      : before.some(({ hash }) => hash === h.hash);
+  const wasOver = (h: HeadingEntry) => {
+    const same = prev.headings.find(({ hash }) => hash === h.hash);
+    const then = same ?? (sameCount ? prev.headings[headings.indexOf(h)] : undefined);
+    return then !== undefined && before.includes(then);
+  };
   const over = foldsOver(tr.doc, headings, collapsed, tr.selection.head);
   // All of them for one new one: inside a section that stays shut it would show nothing.
   if (over.every(wasOver)) return collapsed;

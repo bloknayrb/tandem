@@ -522,6 +522,21 @@ describe("undo gives back what was there", () => {
     expect(shut(editor)).toEqual(["Foo one"]);
   });
 
+  it("and not the section whose place the undo gave to the cursor's own", () => {
+    const { editor } = open("# One\n\nInside.\n\n# Two\n\nOther.");
+    editor.commands.setTextSelection(at(editor, "Other"));
+    const [heading, text] = editor.state.doc.children;
+    const { tr } = editor.state;
+    tr.insert(tr.doc.content.size, [heading, text]).delete(0, heading.nodeSize + text.nodeSize);
+    editor.view.dispatch(tr);
+    expect(blocks(editor)).toEqual(["Two", "Other.", "One", "Inside."]);
+    folded(editor, ["One", "Two"], "Inside");
+    editor.commands.undo();
+    expect(blocks(editor)).toEqual(["One", "Inside.", "Two", "Other."]);
+    expect(cursor(editor)).toBe(at(editor, "Other"));
+    expect(shut(editor)).toEqual(["One"]);
+  });
+
   it("but keeps what the AI wrote in a paragraph the undo takes away", () => {
     const { editor, server, ydoc } = open("One two three.");
     editor.chain().setTextSelection(at(editor, "three")).splitBlock().run();

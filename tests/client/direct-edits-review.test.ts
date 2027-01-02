@@ -611,13 +611,19 @@ describe("the Undo offered after putting back", () => {
   });
 
   it("undoes nothing else once another window deleted the paragraph", async () => {
-    const rig = open("one two\n\nthree");
+    const rig = open("one two\n\nthree four five");
     type(rig, "three", "!");
     await edit(rig, "two", "2");
-    const outcome = rig.review.putBack(ids(rig));
+    await edit(rig, "four", "4");
+    await edit(rig, "five", "5");
+    const outcome = rig.review.putBack([ids(rig)[0]]);
+    rig.review.step(1);
+    const shown = rig.review.current;
+    expect(shown).toBe(rig.review.items[1]);
     deleteBlockElsewhere(rig, 0);
     expect(outcome?.undo()).toBe(false);
-    expect(extractText(rig.doc)).toBe("three!");
+    expect(extractText(rig.doc)).toBe("three! 4 5");
+    expect(rig.review.current?.record.id).toBe(shown?.record.id);
   });
 });
 
