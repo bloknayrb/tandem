@@ -289,6 +289,11 @@ it("a folder that is large and slow is gone through in part, and not each time",
     expect(listed() > before).toBe(i === 0);
   }
   expect(listed()).toBeLessThan(25);
+
+  // The user put it there, and came back.
+  await put({ "v/gone.png": 3 });
+  const again = await findPictures({ filePath, targets, home, fresh: true, timeMs: 1_200 });
+  expect(again).toMatchObject([{ w: 1 }, { w: 3 }]);
 });
 
 describe("a link on the way", () => {
@@ -388,6 +393,11 @@ describe("what a file holds", () => {
       "missing",
       "format",
     ]);
+  });
+
+  it("is no WebP picture for the word alone", async () => {
+    await put({ "d/Me.md": "", "d/a.png": `12345678WEBP${"x".repeat(40)}` });
+    expect(await shown("d/Me.md", p("a.png"))).toEqual(["format"]);
   });
 
   it("is not read at all past the size limit", async () => {
@@ -532,8 +542,8 @@ describe("a disk that does not answer", () => {
   });
 });
 
-it("says so when the document's folder can't be found", async () => {
-  expect(await shown("gone/Me.md", p("x.png"))).toEqual(["unreadable"]);
+it("is asked again when the document's folder can't be found, as it can come back", async () => {
+  expect(await shown("gone/Me.md", p("x.png"))).toEqual(["later"]);
   const at = { filePath: path.join(home, "gone/Me.md"), home, at: "/x.png", v: "1" };
   expect(await readPicture(at)).toEqual({ reason: "later" });
 });

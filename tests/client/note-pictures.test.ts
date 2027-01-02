@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   knownPicture,
   NotePictures,
+  RETRY_MS,
   recheckPictures,
 } from "../../src/client/editor/pictures/note-pictures";
 import type { FoundPicture, PictureAnswer, PictureTarget } from "../../src/shared/note-pictures";
@@ -14,6 +15,7 @@ const found = (at: string, v = "1"): PictureAnswer => ({ at, v, type: "image/png
 
 let disk: Record<string, PictureAnswer>;
 let asked: string[][];
+let fresh: boolean[];
 let isDown = false;
 let doc = 0;
 const all: NotePictures[] = [];
@@ -22,11 +24,14 @@ beforeEach(() => {
   vi.useFakeTimers();
   disk = {};
   asked = [];
+  fresh = [];
   isDown = false;
   doc++;
   vi.stubGlobal("fetch", async (_url: string, init: { body: string }) => {
-    const { targets } = JSON.parse(init.body) as { targets: PictureTarget[] };
+    const body = JSON.parse(init.body) as { targets: PictureTarget[]; fresh: boolean };
+    const { targets } = body;
     asked.push(targets.map((t) => t.text));
+    fresh.push(body.fresh);
     if (isDown) throw new TypeError("no server");
     const data = targets.map((t) => disk[t.text] ?? { reason: "missing" });
     return { json: async () => ({ data }) };
@@ -237,4 +242,18 @@ describe("one that turns out not to be shown", () => {
       expect([known("a"), known("b")]).toEqual([found("/a"), found("/a")]);
     }
   });
+});
+
+it("says when the user is back, as a file may have come, until that is answered", async () => {
+  const { pictures } = open();
+  pictures.want([path("a")]);
+  await vi.advanceTimersByTimeAsync(0);
+  isDown = true;
+  pictures.refresh();
+  await vi.advanceTimersByTimeAsync(0);
+  isDown = false;
+  disk = { a: { reason: "later" } };
+  await vi.advanceTimersByTimeAsync(RETRY_MS[0]);
+  await vi.advanceTimersByTimeAsync(RETRY_MS[1]);
+  expect(fresh).toEqual([false, true, true, false]);
 });

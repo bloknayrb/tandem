@@ -14,8 +14,9 @@ import { setStrangersBytesHeaders } from "./strangers-bytes.js";
 /**
  * The pictures an open Markdown document names (`file-io/note-pictures.ts`):
  *
- * - `POST /api/document/pictures {documentId, targets}` answers
- *   `{ data: PictureAnswer[] }`, one for each target, in order.
+ * - `POST /api/document/pictures {documentId, targets, fresh?}` answers
+ *   `{ data: PictureAnswer[] }`, one for each target, in order. With `fresh`, no
+ *   earlier look at the folder is used.
  * - `POST /api/document/picture {documentId, at, v}` answers the bytes of one
  *   that the first found, or 409 with why not.
  *
@@ -54,7 +55,7 @@ export function makeFindPicturesHandler(policy: OwnWindowPolicy | undefined) {
     const asking = askedFor(policy, req, res);
     if (!asking) return;
     const { filePath } = asking;
-    const { targets } = bodyOf(req);
+    const { targets, fresh } = bodyOf(req);
     if (
       !Array.isArray(targets) ||
       targets.length > MAX_PICTURE_TARGETS ||
@@ -64,7 +65,7 @@ export function makeFindPicturesHandler(policy: OwnWindowPolicy | undefined) {
     }
     const signal = goneSignal(res);
     const data = filePath
-      ? await findPictures({ filePath, targets, signal })
+      ? await findPictures({ filePath, targets, fresh: fresh === true, signal })
       : targets.map(() => ({ reason: "no-folder" as const }));
     if (!signal.aborted) res.json({ data });
   };

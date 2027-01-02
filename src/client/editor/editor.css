@@ -1463,7 +1463,7 @@ body.tandem-reduce-motion
 .tandem-editor:where(:not(.pmd-pe-on)) .picture-note {
   padding: 0 var(--tandem-space-2);
   border: 1px dashed var(--tandem-border-strong);
-  border-radius: var(--tandem-radius-sm);
+  border-radius: var(--tandem-r-2);
   color: var(--tandem-fg-muted);
   font-family: var(--tandem-editor-font-family);
   font-size: 0.85em;
@@ -1498,7 +1498,7 @@ body.tandem-reduce-motion
 /* Its source picked a theme, so it brings that theme's paper. */
 .tandem-editor .diagram-paper {
   padding: var(--tandem-space-2);
-  border-radius: var(--tandem-radius-sm);
+  border-radius: var(--tandem-r-2);
 }
 .tandem-editor .drawn-preview {
   padding: var(--tandem-space-2) var(--tandem-space-3);

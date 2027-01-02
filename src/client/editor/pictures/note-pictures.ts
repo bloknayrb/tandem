@@ -89,6 +89,8 @@ export class NotePictures {
   #lost = new Map<string, number>();
   #timers = new Map<"pause" | "later" | "focus", ReturnType<typeof setTimeout>>();
   #refreshed = Number.NEGATIVE_INFINITY;
+  /** The next question is not to be answered from an earlier look at the folder. */
+  #fresh = false;
   #asking: AbortController | null = null;
   #closed = false;
 
@@ -132,6 +134,7 @@ export class NotePictures {
   /** Asks about all of them again: a file may have come, gone or changed. */
   refresh(): void {
     this.#refreshed = performance.now();
+    this.#fresh = true;
     this.#late.clear();
     this.#lost.clear();
     for (const k of this.#wants.keys()) this.#due.add(k);
@@ -229,8 +232,11 @@ export class NotePictures {
     this.#asking = asking;
     for (let next = this.#next(); next.length > 0 && !this.#closed; next = this.#next()) {
       for (const t of next) this.#due.delete(keyOf(t));
-      const answers = await question(this.documentId, next, asking.signal);
+      const fresh = this.#fresh;
+      this.#fresh = false;
+      const answers = await question(this.documentId, next, fresh, asking.signal);
       if (this.#closed) return;
+      if (!answers && fresh) this.#fresh = true;
       const changed = next.map((t, i) => this.#take(keyOf(t), answers?.[i])).some(Boolean);
       if (changed) this.onChange();
     }
@@ -254,13 +260,14 @@ export class NotePictures {
 async function question(
   documentId: string,
   targets: readonly PictureTarget[],
+  fresh: boolean,
   signal: AbortSignal,
 ): Promise<PictureAnswer[] | null> {
   try {
     const res = await fetch(`${API_BASE}${API_DOCUMENT_PICTURES}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ documentId, targets }),
+      body: JSON.stringify({ documentId, targets, fresh }),
       signal,
     });
     const body: { data?: PictureAnswer[] } | null = await res.json();

@@ -80,15 +80,21 @@ interface Request {
 
 /** What each target is, in order. */
 export async function findPictures(
-  request: Request & { targets: readonly PictureTarget[] },
+  request: Request & {
+    targets: readonly PictureTarget[];
+    /** The user is back from elsewhere: a file may have come since the last look. */
+    fresh?: boolean;
+  },
 ): Promise<PictureAnswer[]> {
-  const { targets, timeMs = SIZES_TIME_MS } = request;
+  const { targets, fresh, timeMs = SIZES_TIME_MS } = request;
   // Filled as the job goes, so one that is given up has answered for those it got to.
   const answers: PictureAnswer[] = targets.map(() => ({ reason: "later" }));
   await inTurn(request, SIZES_TIME_MS, async (signal) => {
     const start = performance.now();
+    if (fresh) slow = null;
     const place = await placeOf(request);
-    if (!place) return void answers.fill({ reason: "unreadable" });
+    // It can be a network drive that is away for a moment.
+    if (!place) return;
     const named: [number, Steps][] = [];
     for (const [i, target] of targets.entries()) {
       if (signal.aborted) return;
@@ -302,10 +308,10 @@ async function lookUp(
   const match = new NameMatch(wanted, below(place.dir));
   if (match.outside) return { reason: "outside" };
   const found = (files.get(wanted.names.at(-1) as string) ?? [])
-    .map((at) => ({ at, names: below(at) }))
+    .map((at) => ({ filePath: at, names: below(at) }))
     .filter((f) => match.fits(f.names.slice(0, -1)));
   const best = match.inOrder(found)[0];
-  return best ? describe(place, best.at, signal) : { reason: "missing" };
+  return best ? describe(place, best.filePath, signal) : { reason: "missing" };
 }
 
 /** A picture's size and kind, from the first part of its file. */

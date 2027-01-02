@@ -232,16 +232,16 @@ function webpSize(b: Uint8Array, head: boolean): Size {
   return null;
 }
 
-const STARTS: readonly [PmdImageType, string, number][] = [
-  ["image/png", "\x89PNG\r\n\x1a\n", 0],
-  ["image/jpeg", "\xff\xd8\xff", 0],
-  ["image/gif", "GIF8", 0],
-  ["image/webp", "WEBP", 8],
+const STARTS: readonly [PmdImageType, string, string?][] = [
+  ["image/png", "\x89PNG\r\n\x1a\n"],
+  ["image/jpeg", "\xff\xd8\xff"],
+  ["image/gif", "GIF8"],
+  ["image/webp", "RIFF", "WEBP"],
 ];
 
 /** What the bytes say they are, whatever the file is called. */
 export const imageTypeOf = (b: Uint8Array): PmdImageType | null =>
-  STARTS.find(([, start, at]) => ascii(b, at, start))?.[0] ?? null;
+  STARTS.find(([, start, at8 = ""]) => ascii(b, 0, start) && ascii(b, 8, at8))?.[0] ?? null;
 
 /**
  * Width and height from the header of `bytes` as `type`, or null when it isn't

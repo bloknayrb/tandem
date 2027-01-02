@@ -132,19 +132,19 @@ export class NameMatch {
   }
 
   /** The likeliest first. */
-  inOrder<F extends { names: string[] }>(found: readonly F[]): F[] {
+  inOrder<F extends { names: string[]; filePath: string }>(found: readonly F[]): F[] {
     const { names } = this.wanted;
     // Obsidian writes the whole path when the name alone could mean another note.
     let list = prefer(found, (f) => sameNames(f.names.slice(0, -1), names.slice(0, -1)));
     // `Plan.md` is that file before it is Plan.md.md.
     list = prefer(list, (f) => f.names.at(-1) === names.at(-1));
     const near = (f: F) => (sameNames(f.names.slice(0, this.here.length), this.here) ? 0 : 1);
-    const shown = (f: F) => f.names.join("/");
     return [...list].sort(
       (a, b) =>
         near(a) - near(b) ||
         a.names.length - b.names.length ||
-        (shown(a) < shown(b) ? -1 : shown(a) > shown(b) ? 1 : 0),
+        // As it is written: folded, `Note.md` and `note.md` would be in the disk's order.
+        (a.filePath < b.filePath ? -1 : a.filePath > b.filePath ? 1 : 0),
     );
   }
 }

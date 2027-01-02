@@ -11,6 +11,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 });
 
 import { type FindRequest, findByName } from "../../../src/server/file-io/find-by-name.js";
+import { NameMatch, readTarget, type Steps } from "../../../src/server/file-io/note-names.js";
 import type { FoundNotes } from "../../../src/shared/wikilink.js";
 
 const real = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
@@ -315,4 +316,15 @@ describe("limits", () => {
     ).toEqual([]);
     expect(fsp.readdir).not.toHaveBeenCalled();
   });
+});
+
+it("names that differ in capitals alone are in one order, whatever the disk's is", () => {
+  const match = new NameMatch(readTarget("note") as Steps, []);
+  const found = ["/v/note.md", "/v/Note.md", "/v/NOTE.md"].map((filePath) => ({
+    filePath,
+    names: ["note.md"],
+  }));
+  const order = ["/v/NOTE.md", "/v/Note.md", "/v/note.md"];
+  expect(match.inOrder(found).map((f) => f.filePath)).toEqual(order);
+  expect(match.inOrder([...found].reverse()).map((f) => f.filePath)).toEqual(order);
 });

@@ -45,7 +45,7 @@ const WHY: Record<Why, string> = {
   format: "not a PNG, JPEG, GIF, or WebP picture",
   unreadable: "picture can't be read",
   "too-large": "picture too large to show",
-  "no-folder": "save this document to show its pictures",
+  "no-folder": "save this document in a folder of your own to show its pictures",
   later: "picture not loaded yet",
   changed: "picture not loaded yet",
   "too-many": "picture not shown, as this document has too many",
