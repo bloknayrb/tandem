@@ -46,6 +46,7 @@ export function setUpMermaid(mermaid: Mermaid): void {
   });
 }
 
+// The paper of Mermaid's own themes, not Tandem's: the picture on it is in fixed colors.
 const WHITE = "#ffffff";
 const BLACK = "#1f2020";
 
@@ -55,9 +56,12 @@ const BLACK = "#1f2020";
  */
 async function ownPaper(mermaid: Mermaid, source: string): Promise<string | undefined> {
   const { config } = await mermaid.parse(source);
-  const theme = config.theme ?? (config.themeVariables ? "default" : undefined);
+  const colors = config.themeVariables;
+  const theme = config.theme ?? (colors ? "default" : undefined);
   if (theme === undefined) return undefined;
-  return /dark/.test(theme) ? BLACK : WHITE;
+  const own: unknown = colors?.background;
+  if (typeof own === "string" && /^#[\da-f]{6}$/i.test(own)) return own;
+  return /dark/.test(theme) || colors?.darkMode === true ? BLACK : WHITE;
 }
 
 function reason(err: unknown): string {

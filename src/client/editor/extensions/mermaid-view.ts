@@ -43,7 +43,7 @@ export function mermaidItems(doc: PmNode): readonly SourceItem[] {
 
 /** What a screen reader is told the picture is; the source under it stays readable. */
 function altOf(source: string): string {
-  const title = /^\s*(?:accTitle\s*:|title\s*:?)\s*(\S.*)$/m.exec(source)?.[1];
+  const title = /^\s*(?:accTitle\s*:|title(?:\s*:|\s))\s*(\S.*)$/m.exec(source)?.[1];
   return title ? `Diagram: ${title}` : "Diagram";
 }
 
@@ -73,7 +73,6 @@ class MermaidDrawer implements SourceDrawer<SourceItem> {
   #desk: DiagramDesk | null = null;
   #look: Look | null = null;
   #wants: DrawRequest[] = [];
-  readonly keepLast = true;
   readonly emptyClass = "mermaid-empty";
   readonly hideSource = false;
   readonly items = mermaidItems;
@@ -81,6 +80,11 @@ class MermaidDrawer implements SourceDrawer<SourceItem> {
   constructor(active: () => boolean, open: (onDrawn: () => void) => DiagramDesk) {
     this.active = active;
     this.#open = open;
+  }
+
+  /** Not while nothing can be drawn: an old picture would hide what the file now says. */
+  get keepLast(): boolean {
+    return !this.#desk?.down();
   }
 
   ready(): boolean {

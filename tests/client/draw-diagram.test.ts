@@ -45,6 +45,23 @@ describe("drawDiagram", () => {
     }
   });
 
+  // The gate reads attributes and refuses CSS, so this is what every kind has to stay drawable by.
+  it("writes no CSS for what a source styles, animates or hides in a label", async () => {
+    for (const source of [
+      "graph TD\n A --> B\n classDef default stroke-dash\\61rray:0.001 0.001,stroke:#f00",
+      "graph TD\n A --> B\n classDef default stroke-dasharray/**/:0.001 0.001",
+      "graph TD\n A --> B\n classDef default animation:spin 1s infinite,transition:all 1s",
+      '%%{init: {"themeCSS": ".node{stroke-dasharray:0.001}"}}%%\ngraph TD\n A --> B',
+      'graph TD\n A["a style=#quot;zoom:9#quot; #lt;style#gt;"] --> B',
+      "sankey-beta\na,b,3",
+      "venn-beta\n set A\n set B\n union A,B",
+      'C4Context\n Person(a, "b")',
+    ]) {
+      const svg = await svgOf(source);
+      expect(svg).not.toMatch(/0\.001|animation:|transition|zoom:9"/);
+    }
+  });
+
   it("says where the source goes wrong, in lines of the whole source", async () => {
     expect(await draw("graph TD\n A[Start --> B")).toMatchObject({
       error: expect.stringMatching(/^Line 2: /),
@@ -75,6 +92,12 @@ describe("drawDiagram", () => {
     const themed = (theme: string) => `---\nconfig:\n  theme: ${theme}\n---\n${plain}`;
     expect(await draw(themed("forest"), true)).toMatchObject({ paper: "#ffffff" });
     expect(await draw(themed("dark"))).toMatchObject({ paper: "#1f2020" });
+    // Forest's own green, on a dark page too.
+    expect(await svgOf(themed("forest"), true)).toContain('fill="#cde498"');
+    const colors = (lines: string) => themed(`base\n  themeVariables:\n${lines}`);
+    expect(await draw(colors("    darkMode: true"))).toMatchObject({ paper: "#1f2020" });
+    expect(await draw(colors('    background: "#123456"'))).toMatchObject({ paper: "#123456" });
+    expect(await draw(colors('    background: "url(x)"'))).toMatchObject({ paper: "#ffffff" });
   });
 
   it("refuses pictures and dashes that the source brings", async () => {
@@ -90,21 +113,26 @@ describe("drawDiagram", () => {
 describe("gateSvg", () => {
   const gate = (body: string) => gateSvg(`<svg>${body}</svg>`, 10, 10);
 
-  it.each(["5 5", "3", "0", "none", "2px, 2px", "0 4", "5 5 !important"])(
-    "lets dashes of %s through",
-    (dashes) => {
-      expect(gate(`<path style="stroke-dasharray:${dashes};"/>`)).toHaveProperty("svg");
-      expect(gate(`<path stroke-dasharray="${dashes}"/>`)).toHaveProperty("svg");
-    },
-  );
+  it.each(["5 5", "3", "0", "none", "2px, 2px", "0 4"])("lets dashes of %s through", (dashes) => {
+    expect(gate(`<path stroke-dasharray="${dashes}"/>`)).toHaveProperty("svg");
+  });
   it.each(["0.001 0.001", ".1", "0.0001em", "1e-3", "calc(1px)", "1%", "0 0.01"])(
     "refuses dashes of %s",
     (dashes) => {
-      expect(gate(`<path style="stroke-dasharray:${dashes}"/>`)).toHaveProperty("error");
       expect(gate(`<path stroke-dasharray='${dashes}'/>`)).toHaveProperty("error");
-      expect(gate(`<style>.a{STROKE-DASHARRAY : ${dashes}}</style>`)).toHaveProperty("error");
     },
   );
+  it("refuses CSS, which it can't read, but for the two things Mermaid writes", () => {
+    for (const known of ["max-width:168.5px", "mix-blend-mode:multiply"])
+      expect(gate(`<path style="${known}"/>`)).toHaveProperty("svg");
+    for (const body of [
+      "<style>a{}</style>",
+      "<foreignObject/>",
+      '<path style="animation:a 1s"/>',
+      '<path style="max-width:1px;stroke-dash\\61rray:0.001"/>',
+    ])
+      expect(gate(body)).toHaveProperty("error");
+  });
   it("refuses a size that is none, or too large", () => {
     for (const [w, h] of [
       [0, 5],

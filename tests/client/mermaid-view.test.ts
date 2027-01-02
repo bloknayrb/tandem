@@ -37,11 +37,13 @@ class FakeDiagrams {
   wants: readonly DrawRequest[] = [];
   onDrawn = () => {};
   closed = false;
+  down = false;
   open = (onDrawn: () => void) => {
     this.onDrawn = onDrawn;
     return {
       known: (r: DrawRequest) => this.done.get(r.source),
       want: (wants: readonly DrawRequest[]) => void (this.wants = wants),
+      down: () => this.down,
       close: () => void (this.closed = true),
     };
   };
@@ -125,6 +127,13 @@ describe("the drawings", () => {
     expect($("img")[0].getAttribute("alt")).toBe("Diagram: How it goes");
   });
 
+  it("are not named for a word that only begins like a title", async () => {
+    const source = "graph TD\n titleBox --> B";
+    const { diagrams, $ } = await open([diagram(source), para("end")]);
+    await diagrams.arrive([source, "A"]);
+    expect($("img")[0].getAttribute("alt")).toBe("Diagram");
+  });
+
   it("go under the source while the caret is in it", async () => {
     const { editor, diagrams, at, drawn, preview } = await open([diagram("a"), para("end")]);
     await diagrams.arrive(["a", "A"]);
@@ -147,6 +156,15 @@ describe("the drawings", () => {
     expect([drawn(), preview()]).toEqual([[], []]);
     expect($("pre.drawn-error")).toHaveLength(1);
     expect($(".drawn-problem")[0].textContent).toBe("Line 1: no");
+  });
+
+  it("don't cover a changed source when no more can be drawn", async () => {
+    const { editor, diagrams, at, drawn } = await open([diagram("ab"), diagram("c"), para("end")]);
+    await diagrams.arrive(["ab", "A"], ["c", "C"]);
+    editor.view.dispatch(editor.state.tr.insertText("x", at(0)));
+    diagrams.down = true;
+    await diagrams.arrive();
+    expect(drawn()).toEqual(["C"]);
   });
 
   it("stay with their own block when another comes or goes", async () => {
@@ -202,5 +220,19 @@ describe("the slash menu's row", () => {
     row?.run(editor);
     expect(types(editor).slice(0, 3)).toEqual(["codeBlock", "paragraph", "codeBlock"]);
     expect(editor.state.doc.child(1).textContent).toBe("words");
+  });
+
+  it("takes an empty list item's line too", async () => {
+    const item = { type: "listItem", content: [para("")] };
+    const { editor } = await open([{ type: "bulletList", content: [item] }, para("end")]);
+    editor.commands.setTextSelection(3);
+    row?.run(editor);
+    const inItem = editor.state.doc.child(0).child(0);
+    expect([inItem.childCount, inItem.child(0).type.name]).toEqual([1, "codeBlock"]);
+    const { $from } = editor.state.selection;
+    expect([$from.parent.type.name, $from.parentOffset]).toEqual([
+      "codeBlock",
+      mermaidItems(editor.state.doc)[0].source.length,
+    ]);
   });
 });

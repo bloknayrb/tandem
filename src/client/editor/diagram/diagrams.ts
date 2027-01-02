@@ -19,6 +19,8 @@ const PATIENCE = 3;
 const UNWANTED_TICKS = 1_000 / TICK_MS;
 /** A worker with nothing to do is let go: it holds Mermaid in memory. */
 const IDLE_MS = 60_000;
+/** How long the worker may take to start: it loads Mermaid. */
+const START_MS = 30_000;
 /** How long after the worker could not start it is tried again. */
 const RETRY_MS = 10_000;
 /** The characters of drawings kept, oldest out first. */
@@ -35,6 +37,8 @@ export interface DiagramDesk {
   known(request: DrawRequest): DiagramResult | undefined;
   /** Everything it shows but has no drawing for, in order. Replaces what it asked before. */
   want(requests: readonly DrawRequest[]): void;
+  /** Whether nothing can be drawn now, because the worker does not start. */
+  down(): boolean;
   close(): void;
 }
 
@@ -49,6 +53,8 @@ export class Diagrams {
   #desks = new Set<{ wants: readonly DrawRequest[]; onDrawn: () => void }>();
   #worker: Worker | null = null;
   #ready = false;
+  #down = false;
+  #starting: Timer | null = null;
   #running: { request: DrawRequest; ticks: number; timer: Timer } | null = null;
   #idle: Timer | null = null;
   #retry: Timer | null = null;
@@ -66,6 +72,7 @@ export class Diagrams {
         desk.wants = wants;
         this.#next();
       },
+      down: () => this.#down,
       close: () => void this.#desks.delete(desk),
     };
   }
@@ -109,10 +116,18 @@ export class Diagrams {
     try {
       const worker = this.#startWorker();
       this.#worker = worker;
+      this.#starting = setTimeout(() => {
+        logClientWarning("diagrams", "the worker did not start in time");
+        this.#stop();
+        this.#later();
+      }, START_MS);
       worker.onmessage = ({ data }: MessageEvent<"ready" | DiagramResult>) => {
         if (worker !== this.#worker) return;
         if (data !== "ready") return this.#done(data);
         this.#ready = true;
+        this.#down = false;
+        if (this.#starting) clearTimeout(this.#starting);
+        this.#starting = null;
         this.#next();
       };
       worker.onerror = (e) => {
@@ -137,6 +152,9 @@ export class Diagrams {
       this.#retry = null;
       this.#next();
     }, RETRY_MS);
+    if (this.#down) return;
+    this.#down = true;
+    for (const { wants, onDrawn } of this.#desks) if (wants.length > 0) onDrawn();
   }
 
   #tick(): void {
@@ -186,6 +204,8 @@ export class Diagrams {
     this.#worker?.terminate();
     this.#worker = null;
     this.#ready = false;
+    if (this.#starting) clearTimeout(this.#starting);
+    this.#starting = null;
     if (this.#idle) clearTimeout(this.#idle);
     this.#idle = null;
   }

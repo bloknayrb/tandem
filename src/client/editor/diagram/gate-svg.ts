@@ -7,12 +7,19 @@
 export const TOO_LARGE = "This diagram is too large to draw.";
 
 const MAX_SIDE = 20_000;
-const DASHES = /stroke-dasharray\s*[:=]\s*(?:"([^"]*)"|'([^']*)'|([^;"'<>]*))/gi;
+const DASHES = /stroke-dasharray\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+/**
+ * Mermaid writes attributes from a list of its own, and next to no CSS. CSS has too many
+ * ways to say a thing (escapes, comments, animations) to be read here, so any other is refused.
+ * In a label `<` and `"` are escaped, so these are never a label's words.
+ */
+const CSS =
+  /<(?:style|foreignObject)\b|\sstyle="(?!max-width:[\d.]+px;?"|mix-blend-mode:multiply;?")/i;
 const ANIMATION = /<(animate(?:Motion|Transform)?|set)\b[^>]*?(?:\/>|>[\s\S]*?<\/\1\s*>)/gi;
 
 /** Whether one dash and its gap are together at least a pixel long. */
 function longEnough(pattern: string): boolean {
-  const value = pattern.replace(/!important/i, "").trim();
+  const value = pattern.trim();
   if (value === "" || value === "none") return true;
   const lengths = value.split(/[\s,]+/);
   if (!lengths.every((l) => /^\d*\.?\d+(?:px)?$/.test(l))) return false;
@@ -30,8 +37,9 @@ export function gateSvg(
   if (width > MAX_SIDE || height > MAX_SIDE) return { error: TOO_LARGE };
   // A picture written into the source gets through `stricter`.
   if (/<image\b/i.test(svg)) return { error: "Tandem does not draw pictures inside a diagram." };
-  for (const [, double, single, bare] of svg.matchAll(DASHES)) {
-    if (!longEnough(double ?? single ?? bare ?? "")) {
+  if (CSS.test(svg)) return { error: "Tandem does not draw the styles in this diagram." };
+  for (const [, double, single] of svg.matchAll(DASHES)) {
+    if (!longEnough(double ?? single ?? "")) {
       return { error: "The dashes in this diagram are too fine to draw." };
     }
   }

@@ -351,7 +351,8 @@ opens (`src/client/editor/diagram/`). The source may be a stranger's or a model'
   stopped. Some of Mermaid's layouts need it: 120 overlapping sets took 23 seconds. Within that time
   a diagram can take much memory (1.3 GB for a 200-box `swimlane-beta`).
 - **What it drew can be painted.** Nothing can stop the window from painting, so a drawing over 20,000
-  pixels on a side or with dashes finer than a pixel is refused, and animations are taken out
+  pixels on a side or with dashes finer than a pixel is refused, and animations are taken out. Mermaid
+  writes attributes from a list of its own and next to no CSS, so any other CSS is refused too
   (`gate-svg.ts`).
 
 **Void if** the SVG is put into the page itself, or given a `blob:` address, which opened in a tab runs as

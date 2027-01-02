@@ -14,8 +14,11 @@ function toHex(color: string): [string, number[]] | null {
   canvas.height = 1;
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
-  ctx.fillStyle = color;
-  ctx.fillRect(0, 0, 1, 1);
+  // On white, which it stays if the canvas can't read the color or can see through it.
+  for (const fill of [WHITE, color]) {
+    ctx.fillStyle = fill;
+    ctx.fillRect(0, 0, 1, 1);
+  }
   const rgb = [...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)];
   return [`#${rgb.map((v) => v.toString(16).padStart(2, "0")).join("")}`, rgb];
 }

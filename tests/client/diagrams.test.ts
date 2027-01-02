@@ -144,6 +144,25 @@ describe("Diagrams", () => {
     expect(workers[1].asked).toEqual(["a"]);
   });
 
+  it("says it is down while the worker does not start, and until one does", () => {
+    const { d, heard } = desk("a");
+    expect(d.down()).toBe(false);
+    vi.advanceTimersByTime(30_000);
+    expect([workers[0].ended, d.down(), heard()]).toEqual([true, true, 1]);
+    vi.advanceTimersByTime(10_000);
+    workers[1].onerror?.({ message: "404" });
+    // Once is enough: nothing has changed.
+    expect([d.down(), heard()]).toEqual([true, 1]);
+    vi.advanceTimersByTime(10_000);
+    workers[2].ready();
+    expect(d.down()).toBe(false);
+    workers[2].answer();
+    expect([d.known(ask("a")) !== undefined, heard()]).toEqual([true, 2]);
+    // The time to start was for starting.
+    vi.advanceTimersByTime(40_000);
+    expect(workers[2].ended).toBe(false);
+  });
+
   it("gives up on the one it was drawing when the worker falls over", () => {
     const { d } = desk("a", "b");
     workers[0].ready();

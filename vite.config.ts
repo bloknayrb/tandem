@@ -58,7 +58,8 @@ function thirdPartyTrace(): { main: Plugin; worker: () => Plugin } {
       mkdirSync(traceDir, { recursive: true });
       writeFileSync(
         path.join(traceDir, `${path.basename(outDir)}.json`),
-        `${JSON.stringify({ chunks }, null, 2)}\n`,
+        // Only what this build wrote: a watching build would still hold the last one's files.
+        `${JSON.stringify({ chunks: Object.fromEntries(Object.entries(chunks).filter(([name]) => name in bundle)) }, null, 2)}\n`,
       );
     },
   };

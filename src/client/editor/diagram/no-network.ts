@@ -12,6 +12,8 @@ const WAYS_OUT = [
   "EventSource",
   "WebTransport",
   "importScripts",
+  "FontFace",
+  "fonts",
   "Worker",
   "SharedWorker",
   "BroadcastChannel",
@@ -19,8 +21,8 @@ const WAYS_OUT = [
   "indexedDB",
 ];
 
-export function closeWaysOut(scope: object): void {
-  for (const name of WAYS_OUT) {
+export function closeWaysOut(scope: object, names = WAYS_OUT): void {
+  for (const name of names) {
     for (let at: object | null = scope; at; at = Object.getPrototypeOf(at)) {
       Reflect.deleteProperty(at, name);
     }
