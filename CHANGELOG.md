@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Undo no longer brings back parts of the old text after a document's whole content was replaced.** After you edited the source, restored a version, or reloaded the file, Undo could put a paragraph you had deleted before that beside the new text. Undo now starts fresh there.
+- **A letter typed right before a form field or a highlight in a `.pmd` no longer turns it into plain text when you save.** The same goes for a digit or a colon, and for a kept copy of unsaved edits.
+- **The End key goes past a form field or a highlight at the end of a line** in a `.pmd`. It stopped before the field, or inside the highlight, and selecting a line from the keyboard left the field out.
 - **One restore from Version history counts once in the activity list**, not twice.
 
 ## [1.6.2] - 2027-01-02

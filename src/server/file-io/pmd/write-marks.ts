@@ -231,6 +231,19 @@ export function isInlineDirective(n: PhrasingContent | undefined): boolean {
   return n?.type === "html" && n.value.startsWith(":");
 }
 
+/**
+ * Written text that stands straight before an inline directive. After a letter,
+ * digit or colon a `:` starts no directive (SPEC 3.3), so the field or highlight
+ * would be text. That character by its number reads the same, and its `;` lets
+ * the directive start. An escaped colon loses its backslash, which would
+ * otherwise escape the `&`.
+ */
+export function spellBeforeDirective(s: string): string {
+  return s.replace(/\\[\s\S]|[A-Za-z0-9:]$/g, (m, at: number) =>
+    at + m.length === s.length && /[A-Za-z0-9:]$/.test(m) ? byNumber(m.slice(-1)) : m,
+  );
+}
+
 /** The characters just outside a run of pieces, which flanking at its edges sees. */
 export interface Edges {
   before?: string;

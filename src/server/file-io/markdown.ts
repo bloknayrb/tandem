@@ -50,6 +50,7 @@ import { crossNodeDollars, settleMaybeBlocks, shieldMath } from "./math-save.js"
 import { FRONTMATTER_FLAVOURS, mdParser } from "./md-parser.js";
 import { FRONTMATTER_ATTR, mdastToYDoc, yDocToMdast } from "./mdast-ydoc.js";
 import { escapePmdMarks } from "./pmd/backup.js";
+import { isInlineDirective, spellBeforeDirective } from "./pmd/write-marks.js";
 import { withSeparator } from "./table-separator.js";
 
 /**
@@ -503,7 +504,7 @@ const mdStringifier = unified()
           if (isNow()) s = freeNames(s, math.restore, defined);
         }
 
-        if (pmdMarks) s = escapePmdMarks(s, info.before, state.stack.includes("headingAtx"));
+        if (pmdMarks) s = keepPmdMarks(s, parent, state, info);
         return math.restore(s);
       },
       // A `$$` block keeps the layout it was read with. Text that could not be
@@ -516,6 +517,13 @@ const mdStringifier = unified()
     },
   })
   .freeze();
+
+/** A text node's Markdown, with the `.pmd` marks around it, and no others, still marks. */
+function keepPmdMarks(s: string, parent: Parents | undefined, state: State, info: Info): string {
+  const out = escapePmdMarks(s, info.before, state.stack.includes("headingAtx"));
+  const next = parent?.children[(state.indexStack.at(-1) ?? 0) + 1];
+  return isInlineDirective(next as PhrasingContent | undefined) ? spellBeforeDirective(out) : out;
+}
 
 /** `freeTildes`, but to a `.pmd` reader `~x~` is struck text, so there they all stay. */
 function looseTildes(s: string, node: Text, info: Info): string {

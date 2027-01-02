@@ -313,6 +313,22 @@ describe("a construct that fills its line", () => {
   });
 });
 
+describe("a construct that ends its line after other text", () => {
+  it.each([
+    [":field{name=a}", "}"],
+    [":mark[hi]", "]"],
+    [":span[hi]{.big}", "}"],
+  ])("leaves the last character of %s there, so the End key goes past it", (source, last) => {
+    const editor = makeEditor([para(txt("x")), para(txt("Name: "), raw(source))]);
+    expect(editor.view.dom.querySelector(".pmd-anchor")?.textContent).toBe(last);
+  });
+
+  it("hides all of it where text follows", () => {
+    const editor = makeEditor([para(txt("x")), para(raw(":field{name=a}"), txt(" here"))]);
+    expect(editor.view.dom.querySelector(".pmd-anchor")).toBeNull();
+  });
+});
+
 describe("the document is never written", () => {
   it("leaves the text and the save path's input alone", () => {
     const editor = makeEditor(DOC);

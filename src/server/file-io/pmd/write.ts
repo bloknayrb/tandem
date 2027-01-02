@@ -56,6 +56,7 @@ import {
   endsWithBareBang,
   isInlineDirective,
   isLinkLike,
+  spellBeforeDirective,
   unflankedMarks,
 } from "./write-marks.js";
 import { isTableLike } from "./write-tables.js";
@@ -207,11 +208,26 @@ function takenByShortcut(w: string, prev: PhrasingContent | undefined, first: bo
   return guarded.test(w) && endsWithShortcut(prev, [ctx.report.refs]);
 }
 
+/** What is written so far, with its last character escaped where `n` would change it or be changed. */
+function guardBefore(out: string[], n: PhrasingContent, prev: PhrasingContent | undefined): void {
+  // A `!` before a link, or before a raw run that starts as one, would
+  // make it an image.
+  if (isLinkLike(n) && endsWithBareBang(out)) {
+    let p = out.length - 1;
+    while (out[p] === "") p--;
+    out[p] = `${out[p].slice(0, -1)}\\!`;
+  }
+  if (isInlineDirective(n) && prev?.type === "text") {
+    out[out.length - 1] = spellBeforeDirective(out[out.length - 1]);
+  }
+}
+
 /**
  * Join written siblings, escaping where two would run together: a `!` right
- * before a link would make it an image, and a `{` right after an inline
- * directive would become its attribute block. `starts`: the children start
- * a paragraph (not a mark, a link, a heading or a cell).
+ * before a link would make it an image, a `{` right after an inline directive
+ * would become its attribute block, and a letter right before one would make it
+ * text. `starts`: the children start a paragraph (not a mark, a link, a heading
+ * or a cell).
  */
 function writeChildren(
   children: PhrasingContent[],
@@ -230,13 +246,7 @@ function writeChildren(
     inners.push(inner);
     let w = inner === null || !delim ? writeInline(n, ctx) : wrapMark(inner, delim);
     const prev = nodes[k - 1];
-    // A `!` before a link, or before a raw run that starts as one, would
-    // make it an image.
-    if (isLinkLike(n) && endsWithBareBang(out)) {
-      let p = out.length - 1;
-      while (out[p] === "") p--;
-      out[p] = `${out[p].slice(0, -1)}\\!`;
-    }
+    guardBefore(out, n, prev);
     if (n.type === "text" && isInlineDirective(prev) && w.startsWith("{")) {
       w = `\\${w}`;
     }
