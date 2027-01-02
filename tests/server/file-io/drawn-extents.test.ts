@@ -76,6 +76,22 @@ describe("drawn extents on the samples", () => {
     expect(b[2]).toBeGreaterThanOrEqual(192709 + 35291);
     expect(b[5]).toBeNull();
   });
+
+  it("the newsletter's table: one box over its whole grid, rules and all", () => {
+    const { key, boxes } = blockWith(
+      "tests/fixtures/pmd-samples/2-garden-newsletter.pmd",
+      "Sat 23 January",
+    );
+    const row = blockWith("tests/fixtures/pmd-samples/2-garden-newsletter.pmd", "Pruning lesson");
+    expect(row.key).toBe(key);
+    expect(boxes).toHaveLength(1);
+    const b = boxes[0];
+    // Across the body's width, from above the head row to below the last row.
+    expect(b[1]).toBeLessThanOrEqual(70866);
+    expect(b[2]).toBeGreaterThanOrEqual(541134);
+    expect(b[4] - b[3]).toBeGreaterThan(90000);
+    expect(b[5]).toBeNull();
+  });
 });
 
 function run(block: number, x: number, baseline: number, text = "word"): RecordRun {
@@ -147,6 +163,24 @@ describe("drawn extents: grounds", () => {
     // Block 1's text depth (to 103334) is trimmed at the next shading.
     expect(drawn.get("0")?.[0][4]).toBe(103000);
     expect(drawn.get("1")?.[0][3]).toBe(103000);
+  });
+
+  it("a note box just above a bordered box keeps to its own shading; the border is the other's", () => {
+    const near = [run(1, 72000, 100000), run(3, 72000, 140000)];
+    const drawn = page(near, [
+      // Block 1's note shading, then block 3's border (four thin rules) 2 pt below it.
+      rect(60000, 85000, 480000, 25000, "eef5f2"),
+      rect(60000, 112000, 480000, 1000, "333333"),
+      rect(60000, 150000, 480000, 1000, "333333"),
+      rect(60000, 112000, 1000, 39000, "333333"),
+      rect(539000, 112000, 1000, 39000, "333333"),
+    ]);
+    const note = drawn.get("0")?.[0];
+    const box = drawn.get("1")?.[0];
+    expect(note?.slice(1, 5)).toEqual([60000, 540000, 85000, 110000]);
+    expect(box?.[3]).toBeLessThanOrEqual(112000);
+    expect(box?.[4]).toBeGreaterThanOrEqual(151000);
+    expect(note?.[4]).toBeLessThanOrEqual(box?.[3] ?? 0);
   });
 
   it("a block on two pages gets a box on each, and none where marks are unread", () => {

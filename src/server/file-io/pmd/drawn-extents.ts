@@ -204,6 +204,41 @@ function trimmed(box: Box, others: readonly Box[]): Box {
   return out;
 }
 
+/**
+ * The box widened by the rules and frames that hold no block's text and cross
+ * it: a bordered box's sides, a table's grid. Null when so widened it would
+ * reach another block's text, where the rect is not the block's own.
+ */
+function withRules(
+  found: { own: Set<number>; box: Box },
+  rects: readonly Rect[],
+  held: readonly Set<string>[],
+  others: () => Box[],
+): { own: Set<number>; box: Box } | null {
+  const own = new Set(found.own);
+  let box = found.box;
+  for (let added = true; added; ) {
+    added = false;
+    rects.forEach((m, i) => {
+      const b = boxOf(m);
+      if (own.has(i) || held[i].size > 0 || within(box, b) || !overlaps(b, box)) return;
+      own.add(i);
+      box = union(box, b);
+      added = true;
+    });
+  }
+  if (own.size === found.own.size) return found;
+  return others().some((t) => overlaps(t, box)) ? null : { own, box };
+}
+
+/** The text boxes of the page's other blocks. */
+function otherTexts(key: string, byKey: Map<string, RecordRun[]>, p: RecordPage): Box[] {
+  const all = p.runs.filter((r) => r.words.length > 0);
+  return [...byKey]
+    .filter(([k]) => k !== key && k !== "")
+    .map(([, runs]) => textBox(runs, all, p.width));
+}
+
 /** The box on its ground, or null when the ground cannot be told. */
 function placed(
   page: number,
@@ -221,7 +256,10 @@ function placed(
     p.width,
   );
   const first = mine.find((r) => r.block !== -1);
-  const found = ownRects(key, text, markerZone(first), rects, held);
+  const found = withRules(ownRects(key, text, markerZone(first), rects, held), rects, held, () =>
+    otherTexts(key, byKey, p),
+  );
+  if (!found) return null;
   const { own } = found;
   const box = trimmed(found.box, rects.filter((_, i) => !own.has(i)).map(boxOf));
   let ground: { box: Box; colour: string | null } = {

@@ -490,20 +490,32 @@ if (LEG === "msedge") {
     // drawing (the report's note box, the newsletter's struck item) cannot
     // move before the next layout, and the items Enter moved down were drawn
     // over it. Until then its drawing is papered over.
-    const REACHED: Record<string, { file: string; after: string }> = {
-      "report.pmd": { file: "pmd/report.pmd", after: "The Atlas launch in Europe." },
+    // The table below a heading: a table is drawn only, and its grid's rules
+    // cross its text (the server takes them as the table's own).
+    const REACHED: Record<string, { file: string; after: string; sel: string }> = {
+      "report.pmd": { file: "pmd/report.pmd", after: "The Atlas launch in Europe.", sel: "li > p" },
       "2-garden-newsletter.pmd": {
         file: "pmd-samples/2-garden-newsletter.pmd",
         after: "Sharpen the shears",
+        sel: "li > p",
+      },
+      "2-garden-newsletter.pmd's table": {
+        file: "pmd-samples/2-garden-newsletter.pmd",
+        after: "Dates",
+        sel: "h2",
       },
     };
-    for (const name of ["report.pmd", "2-garden-newsletter.pmd"]) {
+    for (const name of [
+      "report.pmd",
+      "2-garden-newsletter.pmd",
+      "2-garden-newsletter.pmd's table",
+    ]) {
       test(`samples: in ${name}, a drawn-only block the new items reach is papered over until the layout`, async ({
         page,
       }) => {
         test.setTimeout(90_000);
-        const { file, after } = REACHED[name];
-        const copy = path.join(dir, name);
+        const { file, after, sel } = REACHED[name];
+        const copy = path.join(dir, path.basename(file));
         fs.copyFileSync(path.join(FIXTURES, file), copy);
         const documentId = await openSample(mcp, copy);
         await page.goto("/");
@@ -518,14 +530,14 @@ if (LEG === "msedge") {
           while (hold) await new Promise((r) => setTimeout(r, 100));
           await route.continue();
         });
-        const item = page.locator(".pmd-pe-on li > p").filter({ hasText: after }).first();
+        const item = page.locator(`.pmd-pe-on ${sel}`).filter({ hasText: after }).first();
         await item.click();
         await page.keyboard.press("End");
         await page.keyboard.press("Enter");
         await page.keyboard.type("zqa");
         await page.keyboard.press("Enter");
         await page.keyboard.type("zqb");
-        await expect(page.locator(".pmd-pe-on li > p").filter({ hasText: "zqb" })).toHaveCount(1);
+        await expect(page.locator(".pmd-pe-on p").filter({ hasText: "zqb" })).toHaveCount(1);
         await page.waitForTimeout(200); // a frame or two for the covers
         const judged = await coverCheck(page, drawn);
         hold = false;
@@ -585,7 +597,12 @@ async function coverCheck(page: import("@playwright/test").Page, sent: [string, 
     const boxes = [...document.querySelectorAll<HTMLElement>(".pmd-pe-under > [data-pmd-page]")];
     const drawn = new Map<string, number[][]>(sent);
     const text: DOMRect[] = [];
+    const hidden = (st.collapsed as (number | null)[]).map((at) =>
+      at === null ? null : (ed.view.nodeDOM(at) as Node | null),
+    );
     for (const p of document.querySelectorAll(".pmd-pe-on li > p, .pmd-pe-on > p")) {
+      // Not a collapsed leaf's own text, unseen over its own drawing.
+      if (hidden.some((h) => h?.contains(p))) continue;
       const walk = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
       const r = document.createRange();
       for (let n = walk.nextNode(); n; n = walk.nextNode()) {

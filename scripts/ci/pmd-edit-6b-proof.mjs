@@ -77,7 +77,7 @@ const SAMPLE_TESTS = [
     "samples: a paragraph turned into a list stays on the page and lays out again",
     "samples: lists and quotes are edited on the page, item by item",
     "samples: undo of Enter keeps the joined paragraph in place, and Enter's paragraph in the page's face",
-    ...["report.pmd", "2-garden-newsletter.pmd"].map(
+    ...["report.pmd", "2-garden-newsletter.pmd", "2-garden-newsletter.pmd's table"].map(
       (f) =>
         `samples: in ${f}, a drawn-only block the new items reach is papered over until the layout`,
     ),

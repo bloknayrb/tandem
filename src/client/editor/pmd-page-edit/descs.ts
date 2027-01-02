@@ -164,8 +164,9 @@ function fileDescs(
     // Only a desc for the node's own child is filed; the start moves by that
     // child's size either way, so a stale desc shifts no later start.
     // ProseMirror keeps a desc for an equal node without updating its
-    // reference (`findNodeMatch`), as after each y-sync transaction, which
-    // makes every top-level node anew.
+    // reference (`findNodeMatch`), as after a y-sync transaction that builds
+    // an equal node anew (y-sync keeps the nodes of unchanged types, so only
+    // the changed blocks' nodes are new: see `sameContainers`).
     if ((child === d.node || child.eq(d.node)) && d.nodeDOM) {
       // A container below the depth cap is walked into, as `leavesOf` does;
       // a text node inside one is not a leaf (`ACCESS` walks elements only).
