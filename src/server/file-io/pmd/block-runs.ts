@@ -229,7 +229,6 @@ export function runsOf(
   };
 }
 
-/** The heading depth of the laid-out block at `path` (0: not a heading). */
 /**
  * The drawn boxes, or none if working them out fails: they only paper over a
  * drawing until the next layout, and a fault there must not cost the runs
@@ -244,6 +243,7 @@ function drawnOrNone(read: RecordRuns, paths: BodyPaths): [string, DrawnBox[]][]
   }
 }
 
+/** The heading depth of the laid-out block at `path` (0: not a heading). */
 function levelAt(
   path: readonly number[],
   paths: BodyPaths,
