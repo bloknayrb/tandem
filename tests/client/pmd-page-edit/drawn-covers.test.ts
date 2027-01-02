@@ -1,6 +1,7 @@
 import { Schema } from "@tiptap/pm/model";
 import { EditorState } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
+import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   checkedBoxes,
@@ -56,7 +57,7 @@ describe("drawn covers: a frame measured against old drawings", () => {
     document.body.replaceChildren();
   });
 
-  it("puts nothing when new drawings came before its frame", () => {
+  it("puts nothing on old drawings, and looks again against the new ones", () => {
     const frames: FrameRequestCallback[] = [];
     vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => frames.push(f));
     vi.stubGlobal("cancelAnimationFrame", () => {});
@@ -108,13 +109,51 @@ describe("drawn covers: a frame measured against old drawings", () => {
       images: { ...images },
     } as unknown as Underlay);
     reads = 0;
+    const next = frames.length;
     ours(0);
     expect(reads).toBe(0);
-    // With no change of drawings, the frame does look.
-    const next = frames.length;
-    covers.edited([state.tr.insertText("y", 1)]);
+    // It asks for another frame, which looks against the new drawings.
+    expect(frames).toHaveLength(next + 1);
     frames[next](0);
     expect(reads).toBeGreaterThan(0);
     layer.remove();
+  });
+
+  it("maps its first change through a y-sync transaction by the leaves left alike", () => {
+    vi.stubGlobal("requestAnimationFrame", () => 1);
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    const schema = new Schema({
+      nodes: {
+        doc: { content: "block+" },
+        paragraph: { group: "block", content: "text*" },
+        text: {},
+      },
+    });
+    const para = (t: string) => schema.node("paragraph", null, [schema.text(t)]);
+    let state = EditorState.create({
+      schema,
+      doc: schema.node("doc", null, [para("aa"), para("bb"), para("cc")]),
+    });
+    const view = {
+      dom: document.createElement("div"),
+      get state() {
+        return state;
+      },
+    } as unknown as EditorView;
+    const covers = new DrawnCovers(view);
+    covers.laid([["0", [BOX]]]);
+    const local = state.tr.insertText("x", 6); // in "bb"
+    state = state.apply(local);
+    covers.edited([local]);
+    const from = () => (covers as unknown as { from: number | null }).from;
+    expect(from()).toBe(6);
+    // Another window's edit in the last paragraph, replayed as one whole-document step.
+    const after = schema.node("doc", null, [para("aa"), para("bxb"), para("ccz")]);
+    const remote = state.tr
+      .replaceWith(0, state.doc.content.size, after.content)
+      .setMeta(ySyncPluginKey, {});
+    state = state.apply(remote);
+    covers.edited([remote]);
+    expect(from()).toBe(6);
   });
 });

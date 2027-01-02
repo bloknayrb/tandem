@@ -225,11 +225,25 @@ export function runsOf(
     faces: read.faces,
     blocks: blocks.filter((b) => !blocked.has(b.ordinal)).sort((a, b) => a.ordinal - b.ordinal),
     pages,
-    drawn: drawnExtents(read, paths),
+    drawn: drawnOrNone(read, paths),
   };
 }
 
 /** The heading depth of the laid-out block at `path` (0: not a heading). */
+/**
+ * The drawn boxes, or none if working them out fails: they only paper over a
+ * drawing until the next layout, and a fault there must not cost the runs
+ * that page editing needs (as-built review, finding 8).
+ */
+function drawnOrNone(read: RecordRuns, paths: BodyPaths): [string, DrawnBox[]][] {
+  try {
+    return drawnExtents(read, paths);
+  } catch (e) {
+    console.error("[pmd] drawn boxes not worked out:", e instanceof Error ? e.name : "");
+    return [];
+  }
+}
+
 function levelAt(
   path: readonly number[],
   paths: BodyPaths,

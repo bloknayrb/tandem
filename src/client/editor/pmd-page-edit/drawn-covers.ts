@@ -14,7 +14,9 @@
  */
 import type { Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
+import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import type { DrawnBox } from "../../utils/pmd-runs.js";
+import { syncStepMap } from "./block-remap.js";
 import { COVER_PAD, firstChange, PX } from "./moved-markers.js";
 import { pmdPageEditKey } from "./state.js";
 import { layerOf, type PageCover, type UnderlayLayer } from "./underlay.js";
@@ -97,9 +99,14 @@ export class DrawnCovers {
 
   /** The editor took these transactions: note where they first changed it, and look soon. */
   edited(all: readonly Transaction[]): void {
+    if (this.boxes.size === 0) return;
     for (const tr of all) {
       if (!tr.docChanged) continue;
-      const mapped = this.from === null ? null : tr.mapping.map(this.from, -1);
+      // A y-sync transaction replaces the whole document in one step, which
+      // would map any place to 0: map by the leaves it left alike instead
+      // (as-built review, finding 2).
+      const map = tr.getMeta(ySyncPluginKey) ? syncStepMap(tr.before, tr.doc) : tr.mapping;
+      const mapped = this.from === null ? null : map.map(this.from, -1);
       const first = firstChange(tr)?.[1] ?? null;
       const at = [mapped, first].filter((x): x is number => x !== null);
       if (at.length > 0) this.from = Math.min(...at);
@@ -124,8 +131,10 @@ export class DrawnCovers {
     const generation = layer.generation;
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
-      // New drawings came meanwhile: they are not stale, and a later edit looks again.
+      // New drawings came meanwhile and took any covers away: look again at
+      // the next frame, against them (as-built review, finding 6).
       if (layer.generation === generation) this.look(layer);
+      else this.schedule();
     });
   }
 
@@ -147,9 +156,9 @@ export class DrawnCovers {
     });
     if (wanted.length === 0) return;
     const hidden = new Set(st.collapsed.filter((p): p is number => p !== null));
-    const last = Math.max(...wanted.map((w) => w.pos));
+    const highest = Math.min(...wanted.map((w) => w.on.top));
     const lowest = Math.max(...wanted.map((w) => w.on.bottom));
-    const rects = shownRects(this.view, from, last, lowest, hidden);
+    const rects = shownRects(this.view, from, highest, lowest, hidden);
     const covers = wanted
       .filter((w) => rects.some((r) => r.top < w.on.bottom && overlapping(r, w.on)))
       .map((w) => coverOf(w.box));
@@ -170,19 +179,23 @@ function onScreen(layer: UnderlayLayer, box: DrawnBox): OnScreen | null {
 }
 
 /**
- * The text rects of the leaves from `from` to `to` that the editor shows (not
- * the collapsed ones, not widgets), stopping at the first leaf below `lowest`.
+ * The text rects of the leaves from `from` on that the editor shows (not the
+ * collapsed ones, not widgets), stopping at the first leaf below `lowest`:
+ * the leaves after the last collapsed block too, which a deletion moves up
+ * over it (as-built review, finding 5). A leaf wholly above `highest` is
+ * passed without reading its text (finding 4).
  */
 function shownRects(
   view: EditorView,
   from: number,
-  to: number,
+  highest: number,
   lowest: number,
   hidden: ReadonlySet<number>,
 ): OnScreen[] {
   const out: OnScreen[] = [];
   let done = false;
-  view.state.doc.nodesBetween(from, to, (node, pos) => {
+  const doc = view.state.doc;
+  doc.nodesBetween(from, doc.content.size, (node, pos) => {
     if (done) return false;
     if (!node.isTextblock) return true;
     if (hidden.has(pos)) return false;
@@ -193,6 +206,7 @@ function shownRects(
       done = true;
       return false;
     }
+    if (box.bottom < highest) return false;
     for (const r of textRects(el)) out.push(r);
     return false;
   });

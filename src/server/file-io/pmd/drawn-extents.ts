@@ -228,40 +228,64 @@ function withRules(
     });
   }
   if (own.size === found.own.size) return found;
-  return others().some((t) => overlaps(t, box)) ? null : { own, box };
+  // Another block's guessed depth below its last line may reach a rule taken
+  // here by a sliver; that is not its text.
+  const taken = [...own].filter((i) => !found.own.has(i)).map((i) => boxOf(rects[i]));
+  return others().some((t) => overlaps(trimmed(t, taken), box)) ? null : { own, box };
 }
 
-/** The text boxes of the page's other blocks. */
-function otherTexts(key: string, byKey: Map<string, RecordRun[]>, p: RecordPage): Box[] {
+/** What every block on one page is placed against, worked out once per page. */
+interface PageFacts {
+  p: RecordPage;
+  byKey: Map<string, RecordRun[]>;
+  rects: Rect[];
+  held: Set<string>[];
+  /** Each block's text box. */
+  texts: Map<string, Box>;
+  /** Each line of the runs no block holds (running heads, footers): one box a line, not one for all. */
+  loose: Box[];
+}
+
+function factsOf(p: RecordPage, paths: BodyPaths): PageFacts | null {
+  if (!p.marks) return null;
+  const byKey = runsByKey(p, paths);
+  const rects = p.marks.filter((m): m is Rect => m.kind === "rect" && !m.comment);
   const all = p.runs.filter((r) => r.words.length > 0);
-  return [...byKey]
-    .filter(([k]) => k !== key && k !== "")
-    .map(([, runs]) => textBox(runs, all, p.width));
+  const texts = new Map(
+    [...byKey]
+      .filter(([k]) => k !== "")
+      .map(([k, runs]) => [k, textBox(runs, all, p.width)] as const),
+  );
+  const loose = (byKey.get("") ?? []).map((r) => textBox([r], all, p.width));
+  return { p, byKey, rects, held: holders(rects, byKey), texts, loose };
+}
+
+/** The own rects' box less the slivers other rects cut into its guessed depth. */
+function trimmedOwn(found: { own: Set<number>; box: Box }, rects: readonly Rect[]) {
+  return {
+    own: found.own,
+    box: trimmed(found.box, rects.filter((_, i) => !found.own.has(i)).map(boxOf)),
+  };
 }
 
 /** The box on its ground, or null when the ground cannot be told. */
-function placed(
-  page: number,
-  p: RecordPage,
-  key: string,
-  byKey: Map<string, RecordRun[]>,
-): DrawnBox | null {
-  if (!p.marks) return null;
-  const rects = p.marks.filter((m): m is Rect => m.kind === "rect" && !m.comment);
-  const held = holders(rects, byKey);
-  const mine = byKey.get(key) ?? [];
-  const text = textBox(
-    mine,
-    p.runs.filter((r) => r.words.length > 0),
-    p.width,
-  );
+function placed(page: number, f: PageFacts, key: string): DrawnBox | null {
+  const { p, rects, held } = f;
+  const mine = f.byKey.get(key) ?? [];
+  const text = f.texts.get(key) as Box;
   const first = mine.find((r) => r.block !== -1);
-  const found = withRules(ownRects(key, text, markerZone(first), rects, held), rects, held, () =>
-    otherTexts(key, byKey, p),
-  );
-  if (!found) return null;
-  const { own } = found;
-  const box = trimmed(found.box, rects.filter((_, i) => !own.has(i)).map(boxOf));
+  // Trimmed before it is widened: a rule cutting into the guessed depth below
+  // the last line is the next block's, not this one's (as-built review, finding 1).
+  const seed = trimmedOwn(ownRects(key, text, markerZone(first), rects, held), rects);
+  const others = () =>
+    [...f.texts]
+      .filter(([k]) => k !== key)
+      .map(([, t]) => t)
+      .concat(f.loose);
+  const widened = withRules(seed, rects, held, others);
+  if (!widened) return null;
+  const found = trimmedOwn(widened, rects);
+  const { own, box } = found;
   let ground: { box: Box; colour: string | null } = {
     box: { l: 0, r: p.width, t: 0, b: p.height },
     colour: null,
@@ -286,10 +310,11 @@ function placed(
 export function drawnExtents(read: RecordRuns, paths: BodyPaths): [string, DrawnBox[]][] {
   const out = new Map<string, DrawnBox[]>();
   read.pages.forEach((p, page) => {
-    const byKey = runsByKey(p, paths);
-    for (const key of byKey.keys()) {
+    const facts = factsOf(p, paths);
+    if (!facts) return;
+    for (const key of facts.byKey.keys()) {
       if (key === "") continue;
-      const box = placed(page, p, key, byKey);
+      const box = placed(page, facts, key);
       if (box) out.set(key, [...(out.get(key) ?? []), box]);
     }
   });

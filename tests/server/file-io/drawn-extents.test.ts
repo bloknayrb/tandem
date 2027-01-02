@@ -183,6 +183,31 @@ describe("drawn extents: grounds", () => {
     expect(note?.[4]).toBeLessThanOrEqual(box?.[3] ?? 0);
   });
 
+  it("a paragraph just above a bordered box keeps its box: the border cutting its depth is the other's", () => {
+    const near = [run(1, 72000, 100000), run(3, 72000, 120000)];
+    const drawn = page(near, [
+      rect(60000, 103000, 480000, 1000, "333333"),
+      rect(60000, 135000, 480000, 1000, "333333"),
+      rect(60000, 103000, 1000, 33000, "333333"),
+      rect(539000, 103000, 1000, 33000, "333333"),
+    ]);
+    expect(drawn.get("0")?.[0].slice(1, 5)).toEqual([72000, 540000, 90000, 103000]);
+    expect(drawn.get("1")?.[0][3]).toBeLessThanOrEqual(103000);
+  });
+
+  it("an empty frame just below a paragraph is not the paragraph's", () => {
+    const drawn = page(
+      [run(1, 72000, 100000)],
+      [
+        rect(60000, 103000, 480000, 1000, "333333"),
+        rect(60000, 150000, 480000, 1000, "333333"),
+        rect(60000, 103000, 1000, 48000, "333333"),
+        rect(539000, 103000, 1000, 48000, "333333"),
+      ],
+    );
+    expect(drawn.get("0")?.[0][4]).toBe(103000);
+  });
+
   it("a block on two pages gets a box on each, and none where marks are unread", () => {
     const sheet = (marks: RecordMark[] | null) => ({
       width: 612000,
