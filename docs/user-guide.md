@@ -417,7 +417,8 @@ beside the original, with a number after its name if that name is taken, and ope
   accepted isn't in the copy.
 - **Pictures** go in from the document's own folder and the folders inside it, if they are PNG or
   JPEG. The window lists each file by its real name. Hidden details such as where a photo was taken
-  are taken out; its color profile stays, so the colors look right. A picture on the web becomes a
+  are taken out; its color profile stays, so the colors look right. A PNG that moves stays still in
+  the copy. A picture on the web becomes a
   link, because Tandem doesn't download it. A document in your home folder gets no pictures.
 - **What a `.pmd` can't hold is changed to the nearest thing it can**, and the window lists each kind
   with a count. Footnotes become a numbered list at the end, formulas are shown as you typed them,
