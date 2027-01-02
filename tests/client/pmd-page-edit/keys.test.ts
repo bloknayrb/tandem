@@ -393,5 +393,15 @@ describe("what the reader cannot see", () => {
     expect(items?.child(0).attrs.checked).toBe(true);
     expect(items?.child(1).attrs.checked).toBe(false);
     expect(list?.child(1).attrs.checked).toBeNull();
+    // A loose list stays loose: the new item keeps `spread` (PR 3027 review 20, finding 1).
+    const loose = full.node("doc", null, [
+      full.node("bulletList", null, [full.node("listItem", { spread: true }, [heading, more])]),
+    ]);
+    const st3 = EditorState.create({ doc: loose, selection: TextSelection.create(loose, 5) });
+    expect(
+      enterAtTail(st3, [{ pos: 2, model: tailed }])
+        ?.doc.child(0)
+        .child(1).attrs.spread,
+    ).toBe(true);
   });
 });

@@ -272,3 +272,16 @@ function isContainerEl(el: Element): boolean {
 export function tooDeep(doc: PmNode): boolean {
   return docLeaves(doc).some((l) => l.capped);
 }
+
+/** Whether a textblock or a block atom lies wholly between `from` and `to`. */
+export function leafBetween(doc: PmNode, from: number, to: number): boolean {
+  let found = false;
+  if (from < to)
+    doc.nodesBetween(from, to, (node, pos) => {
+      if (found) return false;
+      const inside = pos >= from && pos + node.nodeSize <= to;
+      if (inside && (node.isTextblock || (node.isBlock && node.isAtom))) found = true;
+      return !found;
+    });
+  return found;
+}

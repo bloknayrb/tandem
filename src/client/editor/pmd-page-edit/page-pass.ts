@@ -18,6 +18,7 @@
  *  3. the gaps by the shared read-back loop (`page-readback.ts`).
  * A throw is the caller's to catch: it leaves the document in the Text view.
  */
+import type { Node as PmNode } from "@tiptap/pm/model";
 import type { EditorView } from "@tiptap/pm/view";
 import { correctGap, gapStyle, snap64 } from "../../../shared/pmd/page-gaps.js";
 import type { ModelBlock } from "../../../shared/pmd/page-model.js";
@@ -32,6 +33,7 @@ import {
   flowLengths,
   nestedBlock,
 } from "./flow-lengths.js";
+import { leafBetween } from "./leaves.js";
 import { type BlockLengths, mainRun, pageSheetText } from "./page-sheet.js";
 import { probeScale, probeWholePixel, WholePixelAdvances } from "./probes.js";
 import {
@@ -445,6 +447,7 @@ function placeFlows(
       columns,
       nestedBlock(el),
       nextGap(
+        view.state.doc,
         blocks,
         (i) => (blocks[i] ? (els[i] ?? blocks[i].desc?.el ?? view.nodeDOM(blocks[i].pos)) : null),
         bi,
@@ -461,6 +464,7 @@ function placeFlows(
  * them takes its place); null otherwise.
  */
 function nextGap(
+  doc: PmNode,
   blocks: readonly PassBlock[],
   elOf: (i: number) => Node | null | undefined,
   bi: number,
@@ -471,6 +475,10 @@ function nextGap(
   if (!last || !first || first.page !== last.page || !(a instanceof Element)) return null;
   if (!(b instanceof Element) || a.tagName !== b.tagName) return null;
   if (a.parentElement?.tagName !== b.parentElement?.tagName) return null;
+  // Next in the document too: no leaf (a collapsed table, a picture) between
+  // them, whose height the gap would hold (PR 3027 review 20, finding 3).
+  if (leafBetween(doc, blocks[bi].pos + doc.nodeAt(blocks[bi].pos)!.nodeSize, blocks[bi + 1].pos))
+    return null;
   const gap = first.baseline - last.baseline;
   return gap > 0 ? gap : null;
 }

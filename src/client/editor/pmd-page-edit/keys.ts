@@ -427,7 +427,10 @@ export function enterAtTail(state: EditorState, blocks: readonly KeyBlock[]): Tr
   if (item?.type.name === "listItem") {
     // A checkbox item's new item is an unticked one (`ListItemCheckbox`'s
     // Enter; PR 3027 review 18, finding 1).
-    const attrs = item.attrs.checked == null ? undefined : { checked: false };
+    // Its other attributes kept, as the editor's own split keeps `spread`
+    // (PR 3027 review 20, finding 1).
+    const attrs =
+      item.attrs.checked == null ? { ...item.attrs } : { ...item.attrs, checked: false };
     tr.split(after, 1, [{ type: item.type, attrs }]);
     return tr.setSelection(TextSelection.near(tr.doc.resolve(after + 3))).scrollIntoView(); // selection-ok: a collapsed caret, after the user's Enter
   }

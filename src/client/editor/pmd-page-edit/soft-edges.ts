@@ -22,7 +22,10 @@ export function trimSoftEdges(trs: readonly Transaction[], state: EditorState): 
   const cuts = new Map<number, number>();
   for (const [from, to] of changedRanges(own, state)) {
     state.doc.nodesBetween(from, to, (node, pos) => {
+      // Paragraphs only: in a code block a line end is a real line (PR 3027
+      // review 20, finding 2), and no other textblock holds a soft one.
       if (!node.isTextblock) return true;
+      if (node.type.name !== "paragraph") return false;
       for (const [a, b] of edgeCuts(node, pos)) cuts.set(a, b);
       return false;
     });
@@ -32,6 +35,24 @@ export function trimSoftEdges(trs: readonly Transaction[], state: EditorState): 
   // Last first, so earlier positions stand.
   for (const [a, b] of [...cuts].sort((x, y) => y[0] - x[0])) tr.delete(a, b);
   return tr;
+}
+
+/**
+ * The trim, with `guard` (the selection guards) judged on the state after it
+ * in the same round, from the caret's place before the edit mapped through it
+ * (PR 3027 review 20, finding 4); `guard` alone when nothing is trimmed.
+ */
+export function withSoftEdges(
+  trs: readonly Transaction[],
+  state: EditorState,
+  oldHead: number,
+  guard: (state: EditorState, oldHead: number) => Transaction | null,
+): Transaction | null {
+  const trim = trimSoftEdges(trs, state);
+  if (!trim) return guard(state, oldHead);
+  const moved = guard(state.apply(trim), trim.mapping.map(oldHead));
+  if (moved?.selectionSet) trim.setSelection(moved.selection); // selection-ok: the guards' own move of the user's caret, on the trimmed document
+  return trim;
 }
 
 /** The ranges of `state.doc` the steps of `trs` wrote, mapped to the end. */

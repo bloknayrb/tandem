@@ -14,6 +14,7 @@ import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensi
 import {
   docLeaves,
   leafAt,
+  leafBetween,
   leafDepth,
   leafElement,
   leafElementAt,
@@ -189,5 +190,28 @@ describe("the window's leaves", () => {
     const capped = docLeaves(doc).find((l) => l.capped);
     expect(capped).toBeDefined();
     expect(leafAt(doc.resolve(pos))?.pos).toBe(capped?.pos);
+  });
+});
+
+describe("leafBetween (PR 3027 review 20, finding 3)", () => {
+  const full = getSchema(buildSchemaExtensions());
+  const para = (t: string) => full.node("paragraph", null, [full.text(t)]);
+  it("finds a block between two paragraphs, and none between neighbours or list items", () => {
+    const code = full.node("codeBlock", null, [full.text("x")]);
+    const doc = full.node("doc", null, [para("a"), code, para("b"), para("c")]);
+    const a = 0;
+    const endA = a + doc.child(0).nodeSize;
+    const b = endA + code.nodeSize;
+    const c = b + doc.child(2).nodeSize;
+    expect(leafBetween(doc, endA, b)).toBe(true);
+    expect(leafBetween(doc, b + doc.child(2).nodeSize, c)).toBe(false);
+    const list = full.node("doc", null, [
+      full.node("bulletList", null, [
+        full.node("listItem", null, [para("one")]),
+        full.node("listItem", null, [para("two")]),
+      ]),
+    ]);
+    // "one" at 2, ends 7; "two" at 9: only item boundaries between.
+    expect(leafBetween(list, 7, 9)).toBe(false);
   });
 });

@@ -62,7 +62,7 @@ import { PassQueue } from "./pass-queue.js";
 import { LOADING_NOTE, type PageEditOptions } from "./plugin-options.js";
 import { probeScale } from "./probes.js";
 import { scaleKey } from "./scale-key.js";
-import { trimSoftEdges } from "./soft-edges.js";
+import { withSoftEdges } from "./soft-edges.js";
 import { Spacers } from "./spacers.js";
 import {
   applyTr,
@@ -154,16 +154,14 @@ export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> 
       const m = t.getMeta(ySyncPluginKey) as { isUndoRedoOperation?: boolean } | undefined;
       return m !== undefined && !m.isUndoRedoOperation;
     });
-    return (
-      trimSoftEdges(trs, state) ??
-      guardSelection(state, st.collapsed, remote, old.selection.head) ??
-      guardTailOf(
-        state,
-        st.layout.applied,
-        remote,
-        trs.some((t) => t.docChanged) ? Number.POSITIVE_INFINITY : old.selection.head,
-      )
-    );
+    const { collapsed, layout } = st;
+    const edited = trs.some((t) => t.docChanged);
+    return withSoftEdges(trs, state, old.selection.head, (s, head) => {
+      const tail = edited ? Number.POSITIVE_INFINITY : head;
+      return (
+        guardSelection(s, collapsed, remote, head) ?? guardTailOf(s, layout.applied, remote, tail)
+      );
+    });
   };
   return new Plugin<PageEditState>({
     key: pmdPageEditKey,
