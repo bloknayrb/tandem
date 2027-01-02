@@ -20,7 +20,7 @@ import {
   relRangeToPmPositions,
   wholeCharacters,
 } from "../../positions";
-import { redraw } from "../read-selection-now";
+import { redrawPlugin } from "../read-selection-now";
 import { afterYjsTransaction } from "./after-yjs-transaction";
 import { changesNodes } from "./block-structure";
 
@@ -1104,7 +1104,7 @@ export const AuthorshipExtension = Extension.create<AuthorshipOptions, Authorshi
               | AuthorshipPluginState
               | undefined;
             if (!current?.visible) return;
-            redraw(editorView, authorshipPluginKey, { type: "rebuild" });
+            redrawPlugin(editorView, authorshipPluginKey, { type: "rebuild" });
           };
           const changed = afterYjsTransaction(ydoc, rebuild);
           authorshipMap.observe(changed.request);

@@ -16,7 +16,7 @@ import {
   replacedFrontmatter,
   startsWithProperties,
 } from "../../../shared/frontmatter";
-import { redraw } from "../read-selection-now";
+import { redrawPlugin } from "../read-selection-now";
 import { RAW_ATTRS } from "./markdown-html";
 
 /**
@@ -378,7 +378,7 @@ export const FrontmatterGuardExtension = Extension.create<FrontmatterGuardOption
 function repairSoon(view: EditorView, cutShort = false): void {
   setTimeout(() => {
     if (view.isDestroyed || (view.composing && !(cutShort && !view.hasFocus()))) return;
-    redraw(view, guardKey, { compositionOver: true });
+    redrawPlugin(view, guardKey, { compositionOver: true });
   }, 50);
 }
 

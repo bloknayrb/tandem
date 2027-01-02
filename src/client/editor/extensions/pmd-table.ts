@@ -15,7 +15,7 @@ import {
   resolveNumberFormat,
   type StyleElement,
 } from "../../../shared/pmd/view-data";
-import { redraw } from "../read-selection-now";
+import { redrawPlugin } from "../read-selection-now";
 import { rawTableOf } from "./pmd-breaks";
 
 /**
@@ -90,7 +90,7 @@ export function laterBuild(metaKey: PluginKey, bump: () => void) {
       timer = null;
       if (view.isDestroyed) return;
       bump();
-      redraw(view, metaKey, {});
+      redrawPlugin(view, metaKey, {});
     }, 0);
   };
 }

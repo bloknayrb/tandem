@@ -263,6 +263,7 @@ export function createDirectEditsReview(
       // Taking off the colors below draws them again, which must find nothing left to read:
       // text brought in there would be missing from `tr`.
       catchUp(editor.view);
+      if (destroyed || editor.isDestroyed) return null;
       // Looked up again on the press, never taken from the last refresh.
       items = find();
       const { state } = editor;

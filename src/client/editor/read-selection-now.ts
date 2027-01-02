@@ -32,7 +32,7 @@ export function catchUp(view: EditorView): void {
 }
 
 /** Has the plugin under `key` draw again, for a reason that comes on its own time. */
-export function redraw(view: EditorView, key: PluginKey, meta: unknown): void {
+export function redrawPlugin(view: EditorView, key: PluginKey, meta: unknown): void {
   catchUp(view);
   // What was brought in can close the editor.
   if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(key, meta));

@@ -6,7 +6,7 @@ import { Y_MAP_ANNOTATIONS } from "../../../shared/constants";
 import type { Annotation } from "../../../shared/types";
 import { loadSettings } from "../../hooks/useTandemSettings";
 import { annotationToPmRange } from "../../positions";
-import { catchUp, redraw } from "../read-selection-now";
+import { catchUp, redrawPlugin } from "../read-selection-now";
 import { afterYjsTransaction } from "./after-yjs-transaction";
 import {
   type DecorationVisibility,
@@ -163,11 +163,11 @@ export const AnnotationPingExtension = Extension.create<{ ydoc: Y.Doc | null }>(
                 { class: PING_CLASS },
                 { pingId: id },
               );
-              redraw(editorView, annotationPingPluginKey, { type: "add", deco });
+              redrawPlugin(editorView, annotationPingPluginKey, { type: "add", deco });
               const timer = setTimeout(() => {
                 pingTimers.delete(id);
                 if (destroyed) return;
-                redraw(editorView, annotationPingPluginKey, { type: "remove", id });
+                redrawPlugin(editorView, annotationPingPluginKey, { type: "remove", id });
               }, PING_MS);
               pingTimers.set(id, timer);
             } catch (err) {

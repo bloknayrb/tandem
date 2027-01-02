@@ -23,7 +23,7 @@ import {
 } from "../../positions";
 import { agentColor } from "../../utils/agent-color";
 import { agentBylineLabel, CLAUDE_AGENT_LABEL } from "../../utils/agentLabel";
-import { redraw } from "../read-selection-now";
+import { redrawPlugin } from "../read-selection-now";
 
 export const annotationPluginKey = new PluginKey("tandemAnnotations");
 
@@ -506,7 +506,7 @@ export const AnnotationExtension = Extension.create<{ ydoc: Y.Doc | null }>({
             rafId = requestAnimationFrame(() => {
               rafId = null;
               rebuiltSinceMount = true;
-              redraw(editorView, annotationPluginKey, true);
+              redrawPlugin(editorView, annotationPluginKey, true);
             });
           }
 
