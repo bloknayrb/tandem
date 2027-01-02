@@ -12,9 +12,11 @@
 #     fedora:44 bash /smoke/linux-package-smoke.sh rpm
 #
 # The release workflow runs the .deb on ubuntu:22.04, ubuntu:24.04, debian:12
-# and debian:13, and the .rpm on fedora:44. A third mode, `appimage`, checks that
-# the AppImage can play sound, on ubuntu:22.04; it is all in
-# appimage-sound-smoke.sh.
+# and debian:13, and the .rpm on fedora:44. linux-distros.txt is the longer list
+# that pull requests and the weekly check use; it also has openSUSE (zypper).
+#
+# A third mode, `appimage`, checks that the AppImage can play sound, on
+# ubuntu:22.04; it is all in appimage-sound-smoke.sh.
 #
 # Exit codes are distinct on purpose, because this is meant to gate CI and a
 # gate that cannot tell "the package is broken" from "the network is down"
@@ -42,7 +44,8 @@ case "$MODE" in
     [ -n "$ART" ] || ART=$(ls /art/*.deb 2>/dev/null | head -1)
     ;;
   rpm)
-    echo 'ip_resolve=4' >> /etc/dnf/dnf.conf
+    ZYPPER=$(command -v zypper || true)
+    [ -n "$ZYPPER" ] || echo 'ip_resolve=4' >> /etc/dnf/dnf.conf
     [ -n "$ART" ] || ART=$(ls /art/*.rpm 2>/dev/null | head -1)
     ;;
   *) echo "unknown mode '$MODE' (expected deb|rpm|appimage)"; exit 2 ;;
@@ -69,6 +72,15 @@ echo "=== [2] install ==="
 if [ "$MODE" = deb ]; then
   apt_refresh
   apt-get install -y --no-install-recommends "$ART" 2>&1 | tail -8
+  rc=${PIPESTATUS[0]}
+elif [ -n "$ZYPPER" ]; then
+  zypper --non-interactive refresh 2>&1 | tail -2
+  [ "${PIPESTATUS[0]}" -eq 0 ] || envfail "zypper refresh failed (mirror unreachable?)."
+  # The image leaves these out, and the checks below need them.
+  zypper --non-interactive install --no-recommends findutils gawk 2>&1 | tail -2
+  [ "${PIPESTATUS[0]}" -eq 0 ] || envfail "zypper could not install the harness's own tools."
+  # Our .rpm isn't signed yet.
+  zypper --non-interactive install --no-recommends --allow-unsigned-rpm "$ART" 2>&1 | tail -12
   rc=${PIPESTATUS[0]}
 else
   dnf makecache -q 2>&1 | tail -2
@@ -115,8 +127,8 @@ echo "=== [4b] tray library (dlopen'd, invisible to ldd) ==="
 # The tray does not link its appindicator library: libappindicator-sys
 # dlopen()s it when the tray is built, so [4] passes a package whose tray
 # library is absent. What the package must guarantee is that the loader can
-# find one of the names libappindicator-sys tries -- this list is its 0.9.0
-# list, in its order (backcompat on; src-tauri/Cargo.lock pins 0.9.0, and
+# find one of the names libappindicator-sys tries -- this list is its 0.10.0
+# list, in its order (backcompat on; src-tauri/Cargo.lock pins 0.10.0, and
 # tests/scripts/linux-package-smoke-wiring.test.ts fails if that moves). Exact field
 # match, never a substring: the ayatana soname contains "appindicator3.so.1".
 #
@@ -167,6 +179,8 @@ echo
 echo "=== [7] uninstall ==="
 if [ "$MODE" = deb ]; then
   apt-get purge -y "$PKG" 2>&1 | tail -3; rc=${PIPESTATUS[0]}
+elif [ -n "$ZYPPER" ]; then
+  zypper --non-interactive remove "$PKG" 2>&1 | tail -3; rc=${PIPESTATUS[0]}
 else
   dnf remove -y "$PKG" 2>&1 | tail -3; rc=${PIPESTATUS[0]}
 fi

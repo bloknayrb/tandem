@@ -1,0 +1,24 @@
+# The libraries tandem-desktop may link to, checked by release-trial.yml on the
+# binary that the release build makes. Each has to be there on every distribution in
+# linux-distros.txt, including the next ones. Before you add a line, find the package
+# that brings the library in on each family, and add it to `depends` in
+# src-tauri/tauri.conf.json unless one that Tauri always declares already needs it.
+#
+# glibc and GCC, part of every system:
+ld-linux-x86-64.so.2
+libc.so.6
+libgcc_s.so.1
+libm.so.6
+# WebKitGTK and GTK, which Tauri declares:
+libgtk-3.so.0
+libjavascriptcoregtk-4.1.so.0
+libwebkit2gtk-4.1.so.0
+# Needed by those two:
+libcairo.so.2
+libdbus-1.so.3
+libgdk-3.so.0
+libgdk_pixbuf-2.0.so.0
+libgio-2.0.so.0
+libglib-2.0.so.0
+libgobject-2.0.so.0
+libsoup-3.0.so.0

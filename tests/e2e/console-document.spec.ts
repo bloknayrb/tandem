@@ -275,6 +275,65 @@ test("the section title is not cut off, and a notice clears the chat box", async
     .toBe(true);
 });
 
+for (const colors of COLOR_SETS) {
+  test(`the chat's header names who answers, with its keys clear of the frame (${colors})`, async ({
+    page,
+  }) => {
+    await page.route("**/api/models/chat-answerer", (route) =>
+      route.fulfill({
+        json: { answerer: "local", runGeneration: "x", localModelState: "usable", localSince: 1 },
+      }),
+    );
+    await boot(page, colors);
+    await openChat(page);
+    const head = page.locator(".console-chat-head");
+    await expect(head).toHaveText("Chat: Local model");
+    await page.getByTestId("chat-composer-input").fill("Hello");
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("clear-chat-btn")).toBeVisible();
+
+    for (const width of [200, 288, 420]) {
+      const bad = await page.getByTestId("chat-panel").evaluate((panel, w) => {
+        panel.style.cssText += `;width:${w}px;height:600px;max-width:none;flex:none`;
+        const row = panel.querySelector(".chat-head-row") as HTMLElement;
+        // A long first key too, which makes the row wrap in a narrow panel.
+        if (!row.querySelector(".long")) {
+          const long = row.querySelector("button")?.cloneNode(true) as HTMLElement;
+          long.classList.add("long");
+          long.textContent = "Turn off Tandem's Claude";
+          row.prepend(long);
+        }
+        const box = (el: Element) => el.getBoundingClientRect();
+        const [name, ...bars] = [...panel.querySelectorAll(".console-chat-head > *")];
+        const keys = [...row.querySelectorAll("button")];
+        const stem = box(row).left + 12;
+        const list = panel.querySelector(".chat-head-row ~ div:not(.chat-owner-line)");
+        return [
+          box(name).right > box(row).right + 0.5 && "name past the edge",
+          box(name).bottom > box(bars[2]).top + 0.5 && "name on a bar",
+          ...keys.flatMap((key) => [
+            box(key).left < stem && "key on the stem",
+            box(key).right > box(row).right + 0.5 && "key past the edge",
+            box(key).top < box(bars[7]).bottom && "key on a bar",
+            list && box(key).bottom > box(list).top && "key on the messages",
+          ]),
+        ].filter(Boolean);
+      }, width);
+      expect(bad, `${width}px`).toEqual([]);
+    }
+
+    for (const [height, shown] of [
+      [360, true],
+      [359, false],
+    ] as const) {
+      await page
+        .getByTestId("chat-panel")
+        .evaluate((panel, h) => void (panel.style.height = `${h}px`), height);
+      await expect(head).toBeVisible({ visible: shown });
+    }
+  });
+}
+
 /** Slate's frame against what it runs beside, from the page's own boxes. */
 const slateFrame = (page: Page) =>
   page.evaluate(() => {

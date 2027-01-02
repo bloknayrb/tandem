@@ -15,6 +15,7 @@
  */
 import { onMount, tick, untrack } from "svelte";
 import type { OwnershipSummary, PublishedOwnerFields } from "../../shared/ownership-published";
+import { fingerRows } from "../actions/finger-rows";
 import {
   badgeOffersStart,
   canRelease,
@@ -199,6 +200,7 @@ async function run(action: "release" | "assign", ownerLabel?: string) {
 
 <div
   bind:this={el}
+  use:fingerRows
   class="owner-popover console-menu"
   role="dialog"
   tabindex="-1"

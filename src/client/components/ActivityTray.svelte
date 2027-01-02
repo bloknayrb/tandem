@@ -910,8 +910,7 @@ onDestroy(() => {
     cursor: pointer;
     display: inline-grid;
     place-items: center;
-    opacity: 0;
-    transition: opacity 100ms, background 100ms, color 100ms;
+    transition: background 100ms, color 100ms;
   }
   /* Reduced motion — literal durations. */
   :global(body.tandem-reduce-motion) .toast-row .dismiss {
@@ -922,14 +921,9 @@ onDestroy(() => {
       transition: none;
     }
   }
-  .toast-row:hover .dismiss,
-  .toast-row .dismiss:focus-visible {
-    opacity: 0.9;
-  }
   .toast-row .dismiss:hover {
     background: var(--tandem-surface-sunk);
     color: var(--tandem-fg);
-    opacity: 1;
   }
 
   /* Reduced motion — ANIMATION guard only. This block covers the three

@@ -30,6 +30,7 @@
  */
 
 import type * as Y from "yjs";
+import { Y_MAP_CONTENT_REPLACED, Y_MAP_DOCUMENT_META } from "../../shared/constants.js";
 
 const generations = new WeakMap<Y.Doc, number>();
 
@@ -38,7 +39,12 @@ export function contentGeneration(doc: Y.Doc): number {
   return generations.get(doc) ?? 0;
 }
 
-/** Record a content replacement. Call inside the transaction that replaces it. */
+/**
+ * Record a content replacement, here and for the windows that have the document
+ * open (`Y_MAP_CONTENT_REPLACED`). Call inside the transaction that replaces it.
+ */
 export function bumpContentGeneration(doc: Y.Doc): void {
-  generations.set(doc, contentGeneration(doc) + 1);
+  const next = contentGeneration(doc) + 1;
+  generations.set(doc, next);
+  doc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_CONTENT_REPLACED, next);
 }

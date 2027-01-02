@@ -11,8 +11,10 @@
  * drag strip are one component and not four.
  */
 import type { Snippet } from "svelte";
+import { isHoverPointer } from "../editor/proximity";
 import type { DragResizeState } from "../hooks/useDragResize.svelte";
 import { PANEL_MAX_WIDTH, PANEL_MIN_WIDTH } from "../panel-layout";
+import { StripTouch } from "./strip-touch";
 
 let {
   side,
@@ -62,6 +64,21 @@ let {
 const STEP = 16;
 const BIG_STEP = 80;
 
+/** A finger can't hover: its tap opens the panel, and a hover reveal on top of that would
+    open it twice. Leaving stays a mouse event, because a tap elsewhere sends one. */
+function onPointerEnter(e: PointerEvent) {
+  if (isHoverPointer(e.pointerType)) onEnter();
+}
+
+const touch = new StripTouch();
+function onHandlePointerDown(e: PointerEvent) {
+  touch.press(e);
+  drag.handleResizeStart(e);
+}
+function onHandlePointerMove(e: PointerEvent) {
+  touch.move(e, drag.handleResizeCancel);
+}
+
 function onHandleKeydown(e: KeyboardEvent) {
   let delta: number | null = null;
   if (e.key === "ArrowRight" || e.key === "ArrowUp") delta = STEP;
@@ -99,7 +116,7 @@ function onHandleKeydown(e: KeyboardEvent) {
   class:pin-snap={pinSnap}
   data-testid={floating ? (side === "left" ? "rail-float-left" : "rail-float-right") : undefined}
   style={visible ? `width: ${drag.width}px;` : ""}
-  onmouseenter={onEnter}
+  onpointerenter={onPointerEnter}
   onmouseleave={onLeave}
   onfocusin={onFocusIn}
   onfocusout={onFocusOut}
@@ -127,6 +144,8 @@ function onHandleKeydown(e: KeyboardEvent) {
 {#if side === "left" && visible}{@render resizeHandle()}{/if}
 
 {#snippet resizeHandle()}
+  <!-- The cancelled mousedown keeps the focus where it was. Cancelling the pointerdown
+       instead would drop the mousedown that closes an open menu. -->
   <div
     data-testid={side === "left" ? "left-panel-resize-handle" : "panel-resize-handle"}
     class="rail-resize-handle"
@@ -137,7 +156,10 @@ function onHandleKeydown(e: KeyboardEvent) {
     aria-valuemin={0}
     aria-valuemax={100}
     tabindex="0"
-    onmousedown={(e) => drag.handleResizeStart(e)}
+    onpointerdown={onHandlePointerDown}
+    onpointermove={onHandlePointerMove}
+    onmousedown={(e) => e.preventDefault()}
+    onclick={() => touch.click()}
     onkeydown={onHandleKeydown}
   ></div>
 {/snippet}
@@ -226,7 +248,25 @@ function onHandleKeydown(e: KeyboardEvent) {
     width: 4px;
     background: transparent;
     cursor: col-resize;
+    /* The browser would scroll nothing here. What a finger does is in strip-touch.ts. */
+    touch-action: none;
     transition: background 0.15s;
+  }
+  /* A finger needs more than 4px. While one is in use (`data-finger`, input-mode.ts) the
+     strip reaches over the editor's side padding, and never over its own panel, whose
+     buttons start at the edge in the Console theme. A mouse gets that padding back with
+     its first move: the scroll bar, the wheel and text selection all need it. The level
+     is above the Pages view that covers the text (2), and below a floating panel. */
+  :global(html[data-finger]) .rail-resize-handle {
+    z-index: 3;
+  }
+  :global(html[data-finger]) .rail-resize-handle::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 0 calc(-1 * min(var(--tandem-space-5), 20px));
+  }
+  :global(html[data-finger]) .rail-shell-left + .rail-resize-handle::before {
+    inset: 0 calc(-1 * min(var(--tandem-space-5), 20px)) 0 0;
   }
   .rail-resize-handle:hover {
     background: var(--tandem-border-strong);

@@ -6,6 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  answererName,
   badgeOffersStart,
   badgeView,
   canRelease,
@@ -397,6 +398,30 @@ describe("take-back names (design §8.2, §10.2)", () => {
     expect(names).toEqual(["a.md"]);
     expect(takeBackText(names)).toBe("Starting takes back “a.md”");
     expect(takeBackText([])).toBeNull();
+  });
+});
+
+describe("answererName", () => {
+  it("is the name on the composer's line, without its arrow or its state", () => {
+    const named = (owner: PublishedOwner, over: Partial<OwnershipSummary> = {}) =>
+      answererName(composerLine(fields({ owner }), summary(over)));
+    expect(named(TANDEM)).toBe("Tandem's Claude");
+    expect(named(TANDEM, { tandemRunning: false })).toBe("Tandem's Claude");
+    for (const stale of ["disconnected", "not-checking-in"] as const) {
+      expect(answererName(composerLine(fields({ stale }), summary()))).toBe("Terminal owner-k7qx");
+    }
+    expect(answererName({ kind: "to", text: "→ Your local model" })).toBe("Local model");
+    const line = "→ terminal owner (laptop)";
+    expect(answererName({ kind: "to", text: line })).toBe("Terminal owner (laptop)");
+    expect(answererName({ kind: "to", text: `${line} (disconnected)` })).toBe(
+      "Terminal owner (laptop)",
+    );
+  });
+
+  it("is null where no one is named", () => {
+    expect(answererName(null)).toBeNull();
+    expect(answererName(composerLine(undefined, summary({ tandemPresent: false })))).toBeNull();
+    expect(answererName({ kind: "none", text: "No AI will answer" })).toBeNull();
   });
 });
 

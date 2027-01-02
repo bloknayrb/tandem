@@ -124,12 +124,13 @@ The revenue question is settled in [ADR-040](decisions.md#adr-040-audience-and-m
 **Don't say:** "No more copy-paste", or that Claude can't open your files (Claude Code edits files directly; see What they use today)
 **Don't say:** "Nothing changes until you accept" (Claude can also edit directly; those edits are marked in its colour)
 **Don't say:** that you must "upload" a file to Claude Docs (the help page says Claude in the terminal can make a Doc and hand you its link; the honest word is "copy")
+**Don't say:** that only Tandem sees what you select (Claude Code in VS Code does too; the download page's question about it says what Tandem adds)
 
-**Lead with:** "Your own files, on your disk — your Claude works on them in place." Since Claude Docs (2026-09-16), seeing and editing the document is no longer enough to set Tandem apart, so the lines below follow this one rather than lead.
+**Lead with:** "Select text, and your AI can see it." This is why Bryan made Tandem (his call, 2027-01-01). Write it as what you can do. Copy and paste is only ever what you skip ("with nothing to copy and paste"), never the opening: a post that led with it drew "are you using Claude from 2024?" in December 2026.
+**Follow with:** "Your own files, on your disk — your Claude works on them in place." Claude Docs (2026-09-16) also sees and edits its document, so where the file lives is what sets Tandem apart from it.
 
-**Do say:** "Claude Code can already edit your files. Tandem is where you talk it over: comment on your own file like a shared doc, and its suggested rewrites wait beside the text until you accept or dismiss them."
+**Do say:** "Claude Code can already edit your files. Tandem is where you talk them over: ask about a passage or comment on it like a shared doc, and the suggested rewrites wait beside the text until you accept or dismiss them."
 **Do say:** "Your full Claude — or any MCP-capable AI you bring, or (from v0.32.0) a local model — just now it can see and edit your document too"
-**Do say:** "Point at text, the AI sees it, iterate together"
 
 The narrower and more specific the positioning, the stronger it is. The broadest defensible claim: **Tandem connects your full AI, via MCP, to the document file on your own disk, so you discuss and revise the text on the file itself — and the AI's suggestions are first-class, addressable, persistent objects you can accept, dismiss, and converse about.**
 

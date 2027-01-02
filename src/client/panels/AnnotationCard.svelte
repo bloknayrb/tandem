@@ -1,9 +1,11 @@
 <script lang="ts">
 import type { Annotation, AnnotationReply } from "../../shared/types";
 import { getVisibleReplies } from "../annotations/replies";
+import { isAnnotationUnsent } from "../hooks/unsent-changes.svelte";
 import { createAgentLabel } from "../hooks/useAgentLabel.svelte";
 import { createChatAnswerer } from "../hooks/useChatAnswerer.svelte";
-import { recipientKind } from "../status/tandem-agent.svelte";
+import { localCommentWaitsText } from "../status/addressed-ai-notice";
+import { recipientInProse, recipientKind } from "../status/tandem-agent.svelte";
 import { activationKeydown } from "../utils/keyboard-activate";
 import AnnotationCardActions from "./AnnotationCardActions.svelte";
 import AnnotationEditForm from "./AnnotationEditForm.svelte";
@@ -11,8 +13,10 @@ import { goneText, isTextGone } from "./anchor-gone";
 import { getCardLabel, getCardTint, getDisplayAuthor } from "./annotation-card-helpers";
 import { dismissLabel, isAcceptBlocked, needsRemoveConfirm } from "./annotation-context-menu";
 import CommentCard from "./CommentCard.svelte";
+import ConsoleCardTabs from "./ConsoleCardTabs.svelte";
 import type { Density } from "./cardDensity";
 import { cardEnter, cardExit } from "./cardMotion";
+import { cardTabs } from "./console-card-tabs";
 import HighlightCard from "./HighlightCard.svelte";
 import ImportedCard from "./ImportedCard.svelte";
 import NoteCard from "./NoteCard.svelte";
@@ -147,9 +151,7 @@ const cardLabel = $derived(getCardLabel(annotation));
 const waiting = $derived(
   waitsForAssistant(annotation, replies, chatAnswerer.localSince, aiDisabled),
 );
-// Privacy: getVisibleReplies returns [] for non-comment annotations, so
-// note/highlight cards never surface the reply disclosure (A13 #798 — the
-// toggle, count, and replies block all gate on this inside ReplyThread).
+// Highlights have no thread; a note shows its own private replies (#1000).
 const visibleReplies = $derived(getVisibleReplies(annotation, replies));
 
 // `stub` wins over everything: the ~28px stub track can't hold an edit form any
@@ -162,6 +164,15 @@ const visibleReplies = $derived(getVisibleReplies(annotation, replies));
 // lockstep with `cardDensity`, whose stub-geometry rule already ignores editing.
 const resolvedDensity = $derived<Density>(
   density === "stub" ? "stub" : isEditing ? "full" : density,
+);
+const tabs = $derived(
+  cardTabs({
+    annotation,
+    waitingTitle: waiting ? localCommentWaitsText(recipientInProse()) : null,
+    unsent: isAnnotationUnsent(annotation.id),
+    replyCount: visibleReplies.length,
+    threadShown: resolvedDensity === "full",
+  }),
 );
 
 // #999: react to the native context menu's Reply…/Edit… request. Plain-`let`
@@ -297,6 +308,8 @@ function onCardMouseDown(event: MouseEvent) {
   data-annotation-type={annotation.type}
   data-density={resolvedDensity}
   data-suggestion={hasSuggestedText || undefined}
+  data-console-tabs={tabs.length > 0 || visibleReplies.length > 0 ? "" : undefined}
+  style:--tabs={tabs.length}
   data-claude-typing={claudeTyping ? "true" : undefined}
   role="listitem"
   aria-label={cardLabel}
@@ -307,6 +320,7 @@ function onCardMouseDown(event: MouseEvent) {
 >
   <span class="console-annotation-rail" aria-hidden="true" hidden></span>
   <span class="console-annotation-foot" aria-hidden="true" hidden></span>
+  <ConsoleCardTabs {tabs} />
   {#if claudeTyping}
     <!--
       #651: Claude typing-presence indicator. Renders as a three-dot pulse in

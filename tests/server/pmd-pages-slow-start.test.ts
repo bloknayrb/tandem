@@ -37,6 +37,7 @@ vi.mock(import("../../src/server/file-io/bounded-worker"), async (importOriginal
 });
 
 import {
+  checkSource,
   LAYOUT_TIME_LIMIT_MS,
   layOut,
   PmdPagesError,
@@ -102,5 +103,24 @@ describe("a pages worker slow to start", () => {
     // And the same input again, ten minutes on.
     vi.setSystemTime(Date.now() + 10 * 60_000 + 1);
     await tries("big", 8);
+  });
+
+  it("a source check that ran out of time twice rests, though each text is another", {
+    timeout: 30_000,
+  }, async () => {
+    answerInit = true;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const disk = "%PMD-0.1\n%PMD:body\nbig\n%PMD:end\n";
+    const tries = async (id: string, body: string, sent: number) => {
+      const failed = failureOf(checkSource(id, disk, body, []));
+      await postedCount(sent);
+      await vi.advanceTimersByTimeAsync(LAYOUT_TIME_LIMIT_MS + 1);
+      expect(await failed).toBe("time");
+    };
+    await tries("doc", "b", 2);
+    await tries("doc", "bi", 4);
+    expect(await failureOf(checkSource("doc", disk, "bigger", []))).toBe("time");
+    expect(posted).toHaveLength(4);
+    await tries("another", "b", 6);
   });
 });

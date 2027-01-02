@@ -1003,6 +1003,145 @@
 :root[data-theme="console"] .console-readout ~ .pmd-pages-host > .scroll-pill-track {
   top: calc(var(--readout-bottom) + 12px);
 }
+/* The scale (shell/console-scale.ts sets the attribute, never with forced colors
+   or high contrast): the pill's track is its lane, and the thumb the part of the
+   document on screen. In the padding while slim; the full one gets room of its own. */
+:root[data-theme="console"][data-console-scale] {
+  --scale-lane: 12px;
+  --scale-right: max(4px, calc(var(--tandem-space-2) - 2px));
+  --scale-end: 14px;
+  /* What the padding leaves beside the lane: 2px in the compact density. */
+  --scale-arm: min(6px, calc(var(--tandem-space-5) + 2px - var(--scale-right) - var(--scale-lane)));
+  --scale-bar: 5px;
+}
+:root[data-theme="console"][data-console-scale="full"] {
+  --scale-lane: 14px;
+  --scale-right: 36px;
+  --scale-end: 18px;
+  --scale-arm: 18px;
+  --scale-bar: 9px;
+}
+:root[data-theme="console"][data-console-scale="full"] .editor-scroll {
+  padding-right: calc(var(--tandem-space-5) + 60px) !important;
+}
+:root[data-theme="console"][data-console-scale] .editor-column-wrap > .scroll-pill-track,
+:root[data-theme="console"] .console-scale {
+  top: calc(var(--readout-bottom) + 12px + var(--scale-end));
+  right: var(--scale-right);
+  bottom: calc(var(--tandem-space-3) + var(--scale-end));
+  width: var(--scale-lane);
+}
+:root[data-theme="console"][data-console-scale] .editor-column-wrap > .scroll-pill-track {
+  background: var(--tandem-lcars-lilac);
+}
+:root[data-theme="console"][data-console-scale]
+  .editor-column-wrap
+  > .scroll-pill-track[data-fits] {
+  background: var(--tandem-lcars-pale, var(--tandem-lcars-tan));
+}
+:root[data-theme="console"][data-console-scale]
+  .editor-column-wrap
+  > .scroll-pill-track
+  > .scroll-pill-thumb::before {
+  inset-inline: 0;
+  background: var(--bar, var(--tandem-lcars-pale, var(--tandem-lcars-tan)));
+  box-shadow:
+    0 -3px 0 var(--tandem-lcars-ink),
+    0 3px 0 var(--tandem-lcars-ink);
+}
+.console-scale {
+  position: absolute;
+  pointer-events: none;
+}
+:root:not([data-console-scale]) .console-scale > * {
+  display: none;
+}
+.console-scale :is(.lane, .mark, .tick, .marker, .end) {
+  position: absolute;
+}
+.console-scale .lane {
+  inset: 0;
+}
+/* The bracket's ends. */
+.console-scale .end {
+  top: calc(-1 * var(--scale-end));
+  right: 0;
+  box-sizing: border-box;
+  width: calc(var(--scale-arm) + var(--scale-lane));
+  height: calc(var(--scale-end) - 3px);
+  border: 0 solid var(--tandem-lcars-amber);
+  border-width: var(--scale-bar) var(--scale-lane) 0 0;
+  border-top-right-radius: 16px;
+}
+.console-scale .end.foot {
+  top: auto;
+  bottom: calc(-1 * var(--scale-end));
+  scale: 1 -1;
+}
+.console-scale .mark {
+  left: 0;
+  width: 100%;
+  height: 8px;
+  margin-top: -4px;
+  background: var(--tandem-author-user);
+  box-shadow:
+    0 -2px 0 var(--tandem-lcars-ink),
+    0 2px 0 var(--tandem-lcars-ink);
+}
+.console-scale .mark[data-kind="claude"] {
+  background: var(--tandem-author-claude);
+}
+.console-scale .mark[data-kind="suggest"] {
+  background: var(--tandem-suggestion);
+}
+.console-scale .mark[data-kind="hl"] {
+  background: var(--tandem-highlight-yellow);
+}
+.console-scale .mark[data-kind="import"] {
+  background: var(--tandem-fg-muted);
+}
+.console-scale .tick {
+  left: calc(100% + 11px);
+  color: var(--tandem-lcars-bluegrey);
+  height: 20px;
+  font: 500 15px / 20px var(--tandem-font-sans);
+  translate: 0 -50%;
+}
+.console-scale .tick::before {
+  content: "";
+  position: absolute;
+  top: calc(50% - 1px);
+  left: -8px;
+  width: 6px;
+  height: 2px;
+  background: var(--tandem-lcars-amber);
+}
+.console-scale .tick.current {
+  color: var(--tandem-lcars-orange);
+}
+/* The cursor: a bar across the lane, with an arm where there is room for one. */
+.console-scale .marker::before,
+.console-scale .marker::after {
+  content: "";
+  position: absolute;
+  top: -5px;
+  right: calc(100% + 3px);
+  width: 19px;
+  height: 10px;
+  background: var(--tandem-lcars-white, var(--tandem-lcars-cream));
+}
+.console-scale .marker::after {
+  right: auto;
+  left: -3px;
+  width: calc(var(--scale-lane) + 3px);
+  box-shadow: 0 0 0 2px var(--tandem-lcars-ink);
+}
+:root[data-console-scale="slim"] .console-scale .tick {
+  display: none;
+}
+:root[data-console-scale="slim"] .console-scale .marker::before {
+  display: none;
+}
 :root[data-theme="console"] .tandem-editor {
   --tandem-h1-size: 2.2em;
   --tandem-h2-size: 1.55em;
@@ -1653,6 +1792,12 @@
   color: var(--tandem-lcars-ink);
   box-shadow: none;
 }
+/* Both labels and a count fit a 200px rail only in smaller type. */
+@container rail-tabs (width < 270px) {
+  :root[data-theme="console"] .rail-full-right .rail-tab {
+    font-size: 15px;
+  }
+}
 /* A count, not a fault: red stays for errors. */
 :root[data-theme="console"] .rail-tab-badge {
   border-radius: 0;
@@ -2019,6 +2164,7 @@
     .ach-row,
     .console-annotation-rail,
     .console-annotation-foot,
+    .console-card-tabs,
     .aca-row,
     .aca-undo-row,
     .aca-standalone
@@ -2304,6 +2450,7 @@
       .ach-row,
       .console-annotation-rail,
       .console-annotation-foot,
+      .console-card-tabs,
       .aca-row,
       .aca-undo-row,
       .aca-standalone
@@ -2315,6 +2462,125 @@
   :root[data-theme="console"] .console-card > .art-root > .art-reply {
     grid-row: 10 / 11;
     margin-top: 6px !important;
+  }
+}
+/* Tabs in the card's spine: held, edited, how many replies. They echo marks the
+   card has anyway, which then only a screen reader needs, and where the thread
+   shows, its own toggle is the last tab. A card too narrow for them keeps the
+   marks where they were. */
+@media (forced-colors: none) {
+  @container console-card (width >= 220px) {
+    :root[data-theme="console"] .console-card > .console-card-tabs {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      grid-area: 2 / 1 / 11 / 2;
+      place-self: start;
+      margin-bottom: 4px;
+    }
+    :root[data-theme="console"] .console-card .console-card-tab,
+    :root[data-theme="console"] .console-card > .art-root > .art-toggle {
+      position: relative;
+      z-index: 1;
+      box-sizing: border-box;
+      width: 62px;
+      min-height: 20px;
+      margin: 0;
+      padding: 1px 6px 1px 2px;
+      background: var(--tandem-lcars-tan);
+      /* The black between a tab and the spine it cuts. */
+      box-shadow:
+        0 -3px 0 var(--tandem-lcars-ink),
+        0 3px 0 var(--tandem-lcars-ink);
+      color: var(--tandem-lcars-ink);
+      font: 500 13px / 18px var(--tandem-font-sans);
+      text-align: right;
+      text-transform: uppercase;
+    }
+    /* One line each: the thread's own tab is placed by how many there are. */
+    :root[data-theme="console"] .console-card .console-card-tab {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    :root[data-theme="console"] .console-card .console-card-tab[data-kind="mark"] {
+      background: var(--tandem-warning);
+    }
+    :root[data-theme="console"] .console-card .console-card-tab[data-kind="replies"],
+    :root[data-theme="console"] .console-card > .art-root > .art-toggle {
+      background: var(--tandem-lcars-blue);
+    }
+    :root[data-theme="console"] .console-card > .art-root > .art-toggle {
+      grid-area: 2 / 1 / 11 / 2;
+      place-self: start;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 0 3px;
+      margin: calc(var(--tabs) * 23px) 0 4px;
+    }
+    :root[data-theme="console"] .console-card > .art-root > .art-toggle:is(:hover, :focus-visible) {
+      background: var(--tandem-lcars-orange);
+    }
+    :root[data-theme="console"] .console-card > .art-root > .art-toggle .art-new {
+      color: inherit;
+    }
+    /* The words start clear of them. */
+    :root[data-theme="console"]
+      .console-card[data-console-tabs]
+      > :not(
+        .tandem-annotation-pick,
+        .ach-row,
+        .console-annotation-rail,
+        .console-annotation-foot,
+        .console-card-tabs,
+        .aca-row,
+        .aca-undo-row,
+        .aca-standalone,
+        .art-root
+      ),
+    :root[data-theme="console"]
+      .console-card[data-console-tabs]
+      > div
+      > div
+      > .ach-row
+      ~ :not(.ach-row) {
+      margin-left: 46px !important;
+    }
+    :root[data-theme="console"]
+      .console-card[data-console-tabs]
+      .ach-row
+      :is(.ach-held-pill, .ach-edited) {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  }
+  /* The words need more than the keys and the tabs would leave them. */
+  @container console-card (220px <= width < 316px) {
+    :root[data-theme="console"]
+      .tandem-annotation-card.console-card[data-console-tabs]
+      > :not(
+        .tandem-annotation-pick,
+        .ach-row,
+        .console-annotation-rail,
+        .console-annotation-foot,
+        .console-card-tabs,
+        .aca-row,
+        .aca-undo-row,
+        .aca-standalone
+      ) {
+      grid-column: 2 / 4;
+      margin-right: var(--words-end, 10px) !important;
+    }
+    :root[data-theme="console"]
+      .console-card[data-console-tabs]
+      > :is(.aca-row, .aca-undo-row, .aca-standalone),
+    :root[data-theme="console"] .console-card[data-console-tabs] > .art-root > .art-reply {
+      grid-row: 10 / 11;
+      margin-top: 6px !important;
+    }
   }
 }
 /* `:where()`, or the reply selector's weight would carry over to the action keys
@@ -2567,6 +2833,136 @@
 }
 :root[data-theme="console"] .chat-anchor-quote:not(:hover, :focus-visible) {
   max-height: calc(3.9em + 4px);
+}
+/* The panel's own height, not the window's: a banner over the panel and a second
+   row in the bottom bar both come out of it. */
+:root[data-theme="console"] [data-testid="chat-panel"] {
+  container: console-chat / size;
+}
+:root[data-theme="console"] .chat-head-row {
+  flex-wrap: wrap;
+}
+/* When the rows around it leave less room than a long message wants, the message
+   box gives way and scrolls, so its foot and Send stay in the panel. The least it
+   keeps is one line, or two of a longer message. Its height and whether it scrolls
+   are inline (chat-composer-size.ts). */
+:root[data-theme="console"] .chat-input-area {
+  --least: 36px;
+  flex-shrink: 1;
+  min-height: calc(var(--least) + 2 * var(--tandem-space-3));
+}
+:root[data-theme="console"] .chat-input-area:has([data-multiline="true"]) {
+  /* The 16px is the box's own padding. */
+  --least: calc(2 * var(--tandem-ui-leading) * var(--tandem-text-base) + 16px);
+}
+:root[data-theme="console"] .chat-input-area .chat-textarea {
+  max-height: 100%;
+}
+/* Two sweeps over the chat, with who answers between them. The row of keys sits
+   in the lower one, whose stem is the row's own: it grows when the keys wrap. */
+@media (forced-colors: none) {
+  @container console-chat (height >= 360px) {
+    :root[data-theme="console"] .console-chat-head {
+      --stem: 12px;
+      --bar: 9px;
+      --bend: 26px;
+      display: grid;
+      grid-template: 42px var(--bar) 22px / minmax(0, 13fr) minmax(0, 4fr) minmax(0, 3fr);
+      gap: 0 4px;
+      flex: none;
+      margin: 0 var(--tandem-space-4) 0 var(--tandem-space-3);
+    }
+    :root[data-theme="console"] .console-chat-head > p {
+      grid-area: 1 / 1 / 2 / 4;
+      overflow: hidden;
+      margin: 0 0 0 var(--bend);
+      color: var(--tandem-lcars-lilac);
+      font: 500 22px / 38px var(--tandem-font-sans);
+      letter-spacing: 0.02em;
+      text-align: right;
+      text-overflow: ellipsis;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    /* A name is written as its owner writes it. */
+    :root[data-theme="console"] .console-chat-head > p > span {
+      color: var(--tandem-lcars-peach);
+      text-transform: none;
+    }
+    :root[data-theme="console"] .console-chat-head > i {
+      height: var(--bar);
+    }
+    /* A bend and its bar are two pieces that overlap. As one box they would lie
+       under the words, which the contrast check then can't read. */
+    :root[data-theme="console"] .console-chat-head > i:nth-of-type(4n + 1) {
+      box-sizing: border-box;
+      width: var(--bend);
+      border: 0 solid;
+    }
+    :root[data-theme="console"] .console-chat-head > i:nth-of-type(4n + 2) {
+      margin-left: calc(var(--bend) - 6px);
+    }
+    :root[data-theme="console"] .console-chat-head > i:nth-of-type(1) {
+      grid-area: 1 / 1 / 3 / 2;
+      height: auto;
+      border-color: var(--tandem-lcars-amber);
+      border-width: 0 0 var(--bar) var(--stem);
+      border-bottom-left-radius: 20px;
+    }
+    :root[data-theme="console"] .console-chat-head > i:nth-of-type(2) {
+      grid-area: 2 / 1;
+      background: var(--tandem-lcars-amber);
+    }
+    :root[data-theme="console"] .console-chat-head > i:nth-of-type(3) {
+      grid-area: 2 / 2;
+      height: 4px;
+      background: var(--tandem-lcars-lilac);
+    }
+    :root[data-theme="console"] .console-chat-head > i:nth-of-type(4) {
+      grid-area: 2 / 3;
+      background: var(--tandem-lcars-peach);
+    }
+    :root[data-theme="console"] .console-chat-head > i:nth-of-type(n + 5) {
+      margin-top: 5px;
+    }
+    :root[data-theme="console"] .console-chat-head > i:nth-of-type(5) {
+      grid-area: 3 / 1;
+      height: 30px;
+      border-color: var(--tandem-lcars-lilac);
+      border-width: var(--bar) 0 0 var(--stem);
+      border-top-left-radius: 20px;
+    }
+    :root[data-theme="console"] .console-chat-head > i:nth-of-type(6) {
+      grid-area: 3 / 1;
+      margin-right: 58%;
+      background: var(--tandem-lcars-lilac);
+    }
+    :root[data-theme="console"] .console-chat-head > i:nth-of-type(7) {
+      grid-area: 3 / 1 / 4 / 3;
+      /* From the end of that bar, at 42% of its column, and one gap on. */
+      margin-left: calc((100% - 4px) * 13 / 17 * 0.42 + 4px);
+      background: var(--tandem-lcars-amber);
+    }
+    :root[data-theme="console"] .console-chat-head > i:nth-of-type(8) {
+      grid-area: 3 / 3;
+      background: var(--tandem-lcars-blue);
+    }
+    :root[data-theme="console"] .console-chat-head + .chat-head-row {
+      position: relative;
+      margin: -8px var(--tandem-space-4) 0 var(--tandem-space-3);
+      padding: 5px 0 5px 26px !important;
+      border: 0 !important;
+    }
+    /* Over the end of the sweep's stem, below its curve: two edges that only met
+       would let a line through. */
+    :root[data-theme="console"] .console-chat-head + .chat-head-row::before {
+      content: "";
+      position: absolute;
+      inset: 13px auto 0 0;
+      width: 12px;
+      background: var(--tandem-lcars-lilac);
+    }
+  }
 }
 :root[data-theme="console"] .chat-header-action {
   padding: 4px 12px;

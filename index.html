@@ -476,9 +476,10 @@
          are intentionally excluded — they're user-owned color flags.
          Cards and their leader lines only: the marks in the text carry the
          same attribute and have their own fade below, and the two together
-         left 20%. */
-      [data-tandem-mode="solo"] .tandem-annotation-card[data-annotation-type="comment"],
-      [data-tandem-mode="solo"] .tandem-annotation-card[data-annotation-type="note"],
+         left 20%. A card in the margin fades with its bubble, for the same
+         reason. */
+      [data-tandem-mode="solo"] .tandem-annotation-card[data-annotation-type="comment"]:not(.margin-bubble *),
+      [data-tandem-mode="solo"] .tandem-annotation-card[data-annotation-type="note"]:not(.margin-bubble *),
       [data-tandem-mode="solo"] [data-testid="margin-column-left"] .margin-bubble,
       [data-tandem-mode="solo"] [data-testid="margin-column-right"] .margin-bubble,
       [data-tandem-mode="solo"] [data-testid="margin-leaders-left"],
@@ -492,8 +493,8 @@
          the guard would silently do nothing. `filter`/`transition` need no
          vendor prefix, which matters here because this file's <style> is
          emitted verbatim (nothing autoprefixes index.html). */
-      body.tandem-reduce-motion [data-tandem-mode="solo"] .tandem-annotation-card[data-annotation-type="comment"],
-      body.tandem-reduce-motion [data-tandem-mode="solo"] .tandem-annotation-card[data-annotation-type="note"],
+      body.tandem-reduce-motion [data-tandem-mode="solo"] .tandem-annotation-card[data-annotation-type="comment"]:not(.margin-bubble *),
+      body.tandem-reduce-motion [data-tandem-mode="solo"] .tandem-annotation-card[data-annotation-type="note"]:not(.margin-bubble *),
       body.tandem-reduce-motion [data-tandem-mode="solo"] [data-testid="margin-column-left"] .margin-bubble,
       body.tandem-reduce-motion [data-tandem-mode="solo"] [data-testid="margin-column-right"] .margin-bubble,
       body.tandem-reduce-motion [data-tandem-mode="solo"] [data-testid="margin-leaders-left"],
@@ -501,8 +502,8 @@
         transition: none;
       }
       @media (prefers-reduced-motion: reduce) {
-        [data-tandem-mode="solo"] .tandem-annotation-card[data-annotation-type="comment"],
-        [data-tandem-mode="solo"] .tandem-annotation-card[data-annotation-type="note"],
+        [data-tandem-mode="solo"] .tandem-annotation-card[data-annotation-type="comment"]:not(.margin-bubble *),
+        [data-tandem-mode="solo"] .tandem-annotation-card[data-annotation-type="note"]:not(.margin-bubble *),
         [data-tandem-mode="solo"] [data-testid="margin-column-left"] .margin-bubble,
         [data-tandem-mode="solo"] [data-testid="margin-column-right"] .margin-bubble,
         [data-tandem-mode="solo"] [data-testid="margin-leaders-left"],
@@ -800,6 +801,8 @@
         --tandem-lcars-blue: #99ccff;
         --tandem-lcars-green: #99cc99;
         --tandem-lcars-pink: #ff99cc;
+        /* The cursor on the scale. */
+        --tandem-lcars-cream: #fff3d6;
         /* Frame pieces and plain keys. Red itself marks errors and removal. */
         --tandem-lcars-trim: #cc6666;
         /* Rules and quote bars in the document. */

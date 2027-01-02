@@ -11,7 +11,13 @@ import type {
   RootContent,
   Text,
 } from "mdast";
-import { defaultHandlers, type Info, type State } from "mdast-util-to-markdown";
+import {
+  defaultHandlers,
+  type Handle,
+  type Info,
+  type Options,
+  type State,
+} from "mdast-util-to-markdown";
 import remarkFrontmatter from "remark-frontmatter";
 import remarkGfm from "remark-gfm";
 import remarkStringify from "remark-stringify";
@@ -43,6 +49,8 @@ import {
 import { crossNodeDollars, settleMaybeBlocks, shieldMath } from "./math-save.js";
 import { FRONTMATTER_FLAVOURS, mdParser } from "./md-parser.js";
 import { FRONTMATTER_ATTR, mdastToYDoc, yDocToMdast } from "./mdast-ydoc.js";
+import { escapePmdMarks } from "./pmd/backup.js";
+import { withSeparator } from "./table-separator.js";
 
 /**
  * Normalize a reference label the way micromark compares labels: whitespace
@@ -161,6 +169,16 @@ export function saveMarkdown(doc: Y.Doc, options?: { math?: boolean }): string {
   return restoreBom(doc, restoreLineEndings(doc, markdown));
 }
 
+/** The text of a `.pmd`'s unsaved-edits backup: `pmd/backup.ts`. */
+export function pmdBackupText(doc: Y.Doc): string {
+  try {
+    pmdMarks = true;
+    return saveMarkdown(doc, { math: false }); // SPEC has no math: `$*a*$` is text.
+  } finally {
+    pmdMarks = false;
+  }
+}
+
 /**
  * Saved Markdown whose first block only looks like the start of front matter: a
  * rule spelled `---` with another one further down, a paragraph `+++`, or a raw
@@ -207,6 +225,8 @@ let writer: Writer = "now";
 const isNow = (): boolean => writer === "now";
 /** 1.6.1 or later: the rules that came with document model 9. */
 const since161 = (): boolean => writer === "now" || writer === "1.6.1";
+/** Escape what a `.pmd` reads as a mark of its own, set and safe on the same terms. */
+let pmdMarks = false;
 /** Dollars to escape in that tree, set and safe on the same terms (`math-save.ts`). */
 let activeDollars: ReadonlyMap<Nodes, readonly number[]> = new Map();
 /** What surrounds each text in that tree, on the same terms (`escape-noise.ts`). */
@@ -236,13 +256,7 @@ const RAW_REF_DEFS: Record<Writer, RegExp> = {
   "1.2.1": RAW_REF_DEF_12,
 };
 
-/**
- * The project's configured markdown stringifier, frozen once (mirrors the
- * `mdParser` pattern). The custom `text` handler reads `activeRefDefs` at call
- * time, so the same frozen processor serves every tree.
- */
-const mdStringifier = unified()
-  .use(remarkFrontmatter, FRONTMATTER_FLAVOURS)
+const GFM = {
   // `tablePipeAlign: false` MUST go on remarkGfm, not on remarkStringify below.
   // Tables are a GFM extension and it owns their serialization, so the option
   // placed on remarkStringify — which is where this repo puts every other
@@ -255,10 +269,33 @@ const mdStringifier = unified()
   // Width-padding every cell to the widest value in its column is what made a
   // one-word edit produce a 262-line diff: change any cell and every row in the
   // table reflows. This decouples the delimiter and body rows from cell width.
-  // It does NOT reproduce hand-authored `|---|---|` geometry, and no option can
-  // — mdast carries no source markers — so compact delimiter rows still change
-  // once, and only once.
-  .use(remarkGfm, { tablePipeAlign: false })
+  // The delimiter row the file came with is put back by `withSeparator`.
+  tablePipeAlign: false,
+};
+
+/** GFM's own way to write `type`, for a handler here that only adds to it. */
+function gfmHandler(type: "table" | "inlineCode"): Handle {
+  const find = (extensions: readonly Options[]): Handle | undefined => {
+    for (const extension of extensions) {
+      const own = extension.handlers?.[type] ?? find(extension.extensions ?? []);
+      if (own) return own;
+    }
+  };
+  const handler = find(unified().use(remarkGfm, GFM).freeze().data().toMarkdownExtensions ?? []);
+  if (!handler) throw new Error(`remark-gfm no longer says how to write ${type}`);
+  return handler;
+}
+const gfmTable = gfmHandler("table");
+const gfmInlineCode = gfmHandler("inlineCode");
+
+/**
+ * The project's configured markdown stringifier, frozen once (mirrors the
+ * `mdParser` pattern). The custom `text` handler reads `activeRefDefs` at call
+ * time, so the same frozen processor serves every tree.
+ */
+const mdStringifier = unified()
+  .use(remarkFrontmatter, FRONTMATTER_FLAVOURS)
+  .use(remarkGfm, GFM)
   .use(remarkStringify, {
     ...stringifyOptions,
     join: [
@@ -271,6 +308,18 @@ const mdStringifier = unified()
           state.unsafe = narrowUnsafe(state.unsafe, writer === "1.6.0");
         }
         return defaultHandlers.root(node, parent, state, info);
+      },
+      table(node, parent, state, info) {
+        const table = gfmTable(node, parent, state, info);
+        return isNow() ? withSeparator(table, node) : table;
+      },
+      // A line feed in code is a space, and in a cell it would end the row.
+      inlineCode(node, parent, state, info) {
+        const value =
+          isNow() && state.stack.includes("tableCell")
+            ? node.value.replace(/\r\n?|\n/g, " ")
+            : node.value;
+        return gfmInlineCode({ ...node, value }, parent, state, info);
       },
       // Source kept as it stood, a picture's or a tag's. One written outside a table
       // has its bars bare, and in a cell each of those would start another column.
@@ -420,7 +469,7 @@ const mdStringifier = unified()
         //    `info.before` / `info.after` extend it across the node boundary,
         //    where an adjacent `delete` node's own `~~` lives — same reason
         //    rule 1 consults `info.after` for a following `[`.
-        s = freeTildes(s, info, isNow() && activeNoise.facts.get(node)?.strikes === true);
+        s = looseTildes(s, node, info);
 
         // 5. `\@` only where the following text is NOT host-shaped. remark-gfm
         //    escapes `@` whenever a word-ish local-part char precedes it
@@ -454,6 +503,7 @@ const mdStringifier = unified()
           if (isNow()) s = freeNames(s, math.restore, defined);
         }
 
+        if (pmdMarks) s = escapePmdMarks(s, info.before, state.stack.includes("headingAtx"));
         return math.restore(s);
       },
       // A `$$` block keeps the layout it was read with. Text that could not be
@@ -466,6 +516,12 @@ const mdStringifier = unified()
     },
   })
   .freeze();
+
+/** `freeTildes`, but to a `.pmd` reader `~x~` is struck text, so there they all stay. */
+function looseTildes(s: string, node: Text, info: Info): string {
+  if (pmdMarks) return s;
+  return freeTildes(s, info, isNow() && activeNoise.facts.get(node)?.strikes === true);
+}
 
 /** A link that `<...>` cannot hold, as `looseAddress` says to write it. */
 function linkForm(
@@ -489,7 +545,8 @@ function withAltMath<N extends Image | ImageReference>(
   },
 ) {
   const handle = (node: N, parent: Parents | undefined, state: State, info: Info): string => {
-    if (!isNow() || !node.alt) return write(node, parent, state, info);
+    // A `.pmd` has no formulas.
+    if (!isNow() || pmdMarks || !node.alt) return write(node, parent, state, info);
     const inCell = state.stack.includes("tableCell");
     const place = { inCell, startsBlock: false, startsLine: false, endsLine: false };
     const beside = "url" in node ? `${node.url}${node.title}` : `${node.label}`;
@@ -509,7 +566,7 @@ function withAltMath<N extends Image | ImageReference>(
  */
 export function serializeMdast(tree: Root, { math = true, whole = true } = {}): string {
   if (writer === "1.2.1") math = false;
-  if (isNow()) plainNames(tree);
+  if (isNow() && !pmdMarks) plainNames(tree);
   activeNoise =
     writer === "1.2.1" ? { ...NO_NOISE_CONTEXT, definitions: false } : noiseContext(tree, whole);
   activeRefDefs = treeRefDefs(tree);

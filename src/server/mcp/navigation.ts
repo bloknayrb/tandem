@@ -335,7 +335,9 @@ export function registerNavigationTools(server: ToolHost): void {
 
   server.tool(
     "tandem_getContext",
-    "Read content around a range without pulling the full document. Reduces token usage.",
+    "Read content around a range without pulling the full document. Reduces token usage. " +
+      "`selection` is the whole text of the range, so it is also how to read all of a quote or " +
+      "selection that tandem_checkInbox returned cut, with `...` at its end.",
     {
       from: z.number().int().describe("Start position"),
       to: z.number().int().describe("End position"),

@@ -62,6 +62,12 @@ let {
     justify-content: center;
     font-weight: 700;
   }
+  /* In a narrow rail the label reaches the corner the count sits in. */
+  @container rail-tabs (width < 270px) {
+    .rail-tab:has(.rail-tab-badge) {
+      padding-inline: 4px 20px;
+    }
+  }
   /* Reduce motion (#1425): a colour-only crossfade. The `@media` guard has the
      same specificity as `.rail-tab`, so it wins only by being declared after
      it; `.rail-tab.on` and `.rail-tab:hover:not(.on)` declare no `transition`

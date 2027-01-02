@@ -1,5 +1,11 @@
-import { API_DOCUMENT_RAW, API_DOCUMENT_RELOAD } from "../../shared/api-paths.js";
+import {
+  API_DOCUMENT_RAW,
+  API_DOCUMENT_RELOAD,
+  API_PMD_SOURCE,
+  API_PMD_SOURCE_CHECK,
+} from "../../shared/api-paths.js";
 import { DOCUMENT_CHANGED, type MarkdownSource } from "../../shared/markdown-source.js";
+import type { SourceCheck } from "../../shared/pmd/source-check.js";
 import { API_BASE } from "../utils/fileUpload.js";
 import { type Clash, mergeSource } from "../utils/merge-source.js";
 import { type SyncState, waitForSync } from "../utils/wait-for-sync.js";
@@ -83,9 +89,42 @@ function refusal(res: Response, body: Record<string, unknown>): SourceError {
   return new SourceError(message, typeof body.error === "string" ? body.error : undefined);
 }
 
+/** Where a document's source is read and applied. A `.pmd` is applied without being saved. */
+const sourceRoutes = (format: string) =>
+  format === "pmd"
+    ? { read: API_PMD_SOURCE, apply: API_PMD_SOURCE }
+    : { read: API_DOCUMENT_RAW, apply: API_DOCUMENT_RELOAD };
+
+const postJson = (body: unknown): RequestInit => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+/** What stops a `.pmd` with this text from having pages, or null when that can't be told now. */
+export async function checkSource(
+  documentId: string,
+  markdown: string,
+  signal: AbortSignal,
+): Promise<SourceCheck | null> {
+  try {
+    const res = await fetch(`${API_BASE}${API_PMD_SOURCE_CHECK}`, {
+      ...postJson({ documentId, markdown }),
+      signal,
+    });
+    const check = (await bodyOf(res)) as Partial<SourceCheck>;
+    return res.ok && Array.isArray(check.problems) && !check.unchecked
+      ? (check as SourceCheck)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The document's source as the server has it now. */
-export async function loadSource(documentId: string): Promise<MarkdownSource> {
-  const res = await askServer(`${API_DOCUMENT_RAW}?documentId=${encodeURIComponent(documentId)}`);
+export async function loadSource(documentId: string, format = "md"): Promise<MarkdownSource> {
+  const { read } = sourceRoutes(format);
+  const res = await askServer(`${read}?documentId=${encodeURIComponent(documentId)}`);
   const body = await bodyOf(res);
   const source = res.ok ? asSource(body) : null;
   if (!source) throw refusal(res, body);
@@ -115,8 +154,9 @@ export async function applySource(
   draft: SourceDraft,
   provider: SyncState,
   isGone: () => boolean,
+  format = "md",
 ): Promise<Applied> {
-  const answer = send(documentId, draft, provider, isGone);
+  const answer = send(documentId, draft, provider, isGone, sourceRoutes(format).apply);
   applying.set(documentId, answer);
   try {
     return await answer;
@@ -130,6 +170,7 @@ async function send(
   draft: SourceDraft,
   provider: SyncState,
   isGone: () => boolean,
+  route: string,
 ): Promise<Applied> {
   // An edit of this window's that arrived after the text went in would be lost.
   if (!(await waitForSync(provider))) {
@@ -139,11 +180,10 @@ async function send(
   }
   let { text, base } = draft;
   for (let attempt = 0; attempt < MAX_TRIES; attempt++) {
-    const res = await askServer(API_DOCUMENT_RELOAD, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ documentId, markdown: text, revision: base.revision }),
-    });
+    const res = await askServer(
+      route,
+      postJson({ documentId, markdown: text, revision: base.revision }),
+    );
     const body = await bodyOf(res);
     const source = asSource(body);
     if (res.ok && source) return { kind: "applied", source, merged: attempt > 0 };

@@ -9,6 +9,7 @@ import {
   createFixtureDir,
   McpTestClient,
   openChat,
+  selectTextStable,
 } from "./helpers";
 
 /** Typing while a document is not there yet, or while the server restarts under it. */
@@ -184,4 +185,22 @@ test("a server restart does not take the focus from the chat", async ({ page }) 
   await swapped;
   await page.keyboard.type("hello");
   await expect(chat).toHaveValue("hello");
+});
+
+test("a quote waiting above the chat box stays through a server restart", async ({ page }) => {
+  test.setTimeout(60_000);
+  const server = await serverThatRestarts(page);
+  await page.goto("/");
+  const editor = page.locator(".tandem-editor");
+  await expect(editor).toContainText("first paragraph", { timeout: 15_000 });
+  await openChat(page);
+  await selectTextStable(editor.locator("p").first());
+  await page.getByTestId("chat-composer-input").click();
+  await expect(page.getByTestId("chat-quote")).toContainText("first paragraph");
+
+  const stale = await editor.elementHandle();
+  await server.restart();
+  await expect.poll(() => stale?.evaluate((el) => el.isConnected), { timeout: 30_000 }).toBe(false);
+  await expect(editor).toContainText("first paragraph", { timeout: 15_000 });
+  await expect(page.getByTestId("chat-quote")).toContainText("first paragraph");
 });

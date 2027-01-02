@@ -25,7 +25,10 @@ test.beforeEach(async ({ page }) => {
   await mcp.connect();
   tmpDir = createFixtureDir("sample.md");
   await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample.md") });
-  await standInForDesktopShell(page, { context_menu_items: EDITOR_CONTEXT_MENU_ITEMS });
+  await standInForDesktopShell(page, {
+    context_menu_items: EDITOR_CONTEXT_MENU_ITEMS,
+    tab_context_menu_items: [{ type: "item", id: "ctx:tab:close", label: "Close", enabled: true }],
+  });
   await page.addInitScript(() => {
     let down = false;
     let asked: MouseEvent | null = null;
@@ -99,4 +102,11 @@ test("holding a finger on a word, selected or not, brings the popup and the menu
     await page.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);
   }
+});
+
+test("holding a finger on a tab brings its menu", async ({ page }) => {
+  const tab = (await page.locator(".tab-flip").first().boundingBox())!;
+  await longPress(page, await finger(page), tab.x + tab.width / 2, tab.y + tab.height / 2);
+  await expect(page.getByTestId("context-menu")).toBeVisible();
+  await expect(page.locator("[data-lifted='true']")).toHaveCount(0);
 });

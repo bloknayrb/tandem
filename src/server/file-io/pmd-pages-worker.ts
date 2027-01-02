@@ -21,6 +21,7 @@
 import { parentPort } from "node:worker_threads";
 import type { Root } from "mdast";
 import type { PageSize } from "../../shared/pmd/copy.js";
+import type { SourceCheck } from "../../shared/pmd/source-check.js";
 import {
   type BlockRun,
   type EditorBlocks,
@@ -73,6 +74,7 @@ import { checkPdf } from "./pmd/pdf-check.js";
 import { recordLayout } from "./pmd/record-layout.js";
 import { PmdSaveError } from "./pmd/save-error.js";
 import { StepClock } from "./pmd/slow-layout.js";
+import { stoppersInBody, withBody } from "./pmd/source-check.js";
 
 /** Laid-out files kept for drawing: each holds up to the module's memory cap. */
 export const MAX_KEPT = 2;
@@ -114,6 +116,15 @@ export type PagesRequest =
       without: number[];
     }
   | { id: number; kind: "drop"; key: string }
+  /** The source view's text as the file's body: what first stops it from having pages. */
+  | {
+      id: number;
+      kind: "check";
+      diskText: string;
+      body: string;
+      kept: readonly FormAnswer[];
+      maxBytes: number;
+    }
   /** A kept layout's font assets (`pmd/font-assets.ts`); only the set's hash if it is `have`. */
   | { id: number; kind: "fonts-source"; key: string; have: string }
   /** Those assets rebuilt for the window, in a worker of its own (`pmd-fonts.ts`). */
@@ -213,6 +224,7 @@ export type PagesReply =
       /** `new-read`: the pictures the caller must fetch. */
       pictures?: string[];
       copy?: WrittenCopy;
+      check?: SourceCheck;
     }
   | { id: number; ok: false; failure: PagesFailure; links?: string[] };
 
@@ -297,7 +309,8 @@ function dispatch(message: PagesRequest): PagesReply {
       return { id, ok: true };
     case "layout":
     case "live":
-      return engine ? layoutReply(id, engine, message) : { id, ok: false, failure: "gone" };
+    case "check":
+      return layoutReply(id, message);
     case "page":
       return pageReply(id, message.key, message.index);
     case "page-without":
@@ -338,9 +351,10 @@ function failed(message: PagesRequest, err: unknown): PagesReply {
 
 function layoutReply(
   id: number,
-  engine: WasmModule,
-  message: Extract<PagesRequest, { kind: "layout" | "live" }>,
+  message: Extract<PagesRequest, { kind: "layout" | "live" | "check" }>,
 ): PagesReply {
+  if (!engine) return { id, ok: false, failure: "gone" };
+  if (message.kind === "check") return checkReply(id, engine, message);
   return message.kind === "live"
     ? liveReply(id, engine, message)
     : layOutText(id, engine, message.key, message.text, true);
@@ -369,6 +383,26 @@ function liveReply(
   if (want && reply.ok && !keptRuns.has(want.token))
     keepRuns(want.token, { key, runs: null, cause: "refused" });
   return reply.ok ? { ...reply, key } : reply;
+}
+
+/** Nothing is kept: no page of this text is ever asked for. */
+function checkReply(
+  id: number,
+  engine: WasmModule,
+  message: Extract<PagesRequest, { kind: "check" }>,
+): PagesReply {
+  const text = withBody(message.diskText, message.body, message.kept);
+  const prepared = text === null ? null : prepareForLayout(text);
+  if (!prepared?.ok) return { id, ok: false, failure: "not-pmd" };
+  if (Buffer.byteLength(prepared.text) > message.maxBytes) {
+    return { id, ok: false, failure: "too-large" };
+  }
+  const { info } = new PmdLayout(engine, prepared.text);
+  const check = {
+    problems: info.pages === 0 ? stoppersInBody(prepared.container, info.problems) : [],
+    carriesFonts: carriesFonts(prepared.container),
+  };
+  return { id, ok: true, check };
 }
 
 /** What `layOutText` calls with the record it read for hits, to match runs from the same read. */

@@ -389,6 +389,7 @@ describe("C: client-written activity is narrowed to the declared types", () => {
       cursor: null,
       lastEdit: null,
       selectedText: "Hello",
+      selectionRange: { from: 0, to: 5 },
       selectionAt: null,
     });
   });
@@ -692,6 +693,7 @@ describe("G: an unreadable active document is still named by activity", () => {
       cursor: null,
       lastEdit: null,
       selectedText: null,
+      selectionRange: null,
       selectionAt: null,
     });
   });

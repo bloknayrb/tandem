@@ -158,6 +158,7 @@ import BannerStack from "./shell/BannerStack.svelte";
 import CollaborationControls from "./shell/CollaborationControls.svelte";
 import ConsoleFooter from "./shell/ConsoleFooter.svelte";
 import ConsoleReadout from "./shell/ConsoleReadout.svelte";
+import ConsoleScale from "./shell/ConsoleScale.svelte";
 import { createConsoleSounds } from "./shell/console-sound-events.svelte";
 import FormattingBar from "./shell/FormattingBar.svelte";
 import TitleBar from "./shell/TitleBar.svelte";
@@ -276,20 +277,18 @@ const layoutModel = createLayoutModel({
   getAnnotations: () => visibleAnnotations,
 });
 // What the rail SHOWS, next to the model for whether it is shown (ADR-035 Unit
-// 10c). **Since #1719 the reference runs one way only**: this model reads
-// `layoutModel.activeRailTab` through a thunk, and `createLayoutModel` no
-// longer references `railContent` at all -- the injected `closeTransientChat`
-// is gone, because a tab switch made from inside a chat reveal is not a reason
-// to tear the reveal down. Built second, after the `const` it reads, so there
-// is no temporal-dead-zone question left in either direction.
+// 10c). Neither references the other: a tab switch inside a chat reveal does not
+// close it (#1719), and a selection is quoted whichever tab is open.
 const railContent = createRailContentModel({
-  getActiveRailTab: () => layoutModel.activeRailTab,
   getEffectiveRightVisible: () => effectiveRightVisible,
   getFindBarOpen: () => findBarOpen,
   getEditor: () => editor,
   getActiveTabId: () => yjsSync.activeTabId,
+  getOpenDocumentIds: () =>
+    yjsSync.ctrlInitialSyncComplete ? yjsSync.tabs.map((t) => t.id) : null,
   getVisibleAnnotations: () => visibleAnnotations,
   getFirstReviewTarget: () => review.getReviewTargets()[0],
+  getLocalPeriodNow: () => chatAnswererView.localPeriodKnown,
   onEscapeClose: () => railFloat.dropRight(),
 });
 const connectionBanner = createConnectionBanner(
@@ -728,13 +727,10 @@ function openLicenseSettings() {
 }
 
 function focusChat(): void {
-  // Command/native focus is intentionally context-free. Only the explicit
-  // Chat-tab selection capture path may attach an anchor to a message.
-  railContent.setCapturedAnchor(null);
+  // What is selected here is quoted when the composer takes the focus below.
+  railContent.dropForeignQuote();
   layoutModel.selectRailTab("chat");
-  // `openReveal` is a no-op over a pinned rail -- see the guard at its
-  // definition, which is where the "pinned rails simply switch to Chat" rule
-  // now lives.
+  // A no-op over a pinned rail, which simply switches to Chat: see its definition.
   railContent.openReveal();
   // #2014's other entry order. The reveal arm of `maybeHideFloat`
   // (`layout/rail-float.svelte.ts`) only stops the
@@ -1491,7 +1487,7 @@ function sendChatMessage(text: string): boolean {
   if (licenseStore.ui.aiOff) return false;
   const { documentId, anchor } = railContent.chatContext();
   if (!chatState.send(text, documentId ?? undefined, anchor)) return false;
-  railContent.setCapturedAnchor(null);
+  railContent.quoteSent();
   // Before the dispatch below, whose no-agent toast reads it (#2196).
   claudeControls.resume.noteSent();
   window.dispatchEvent(new CustomEvent("tandem:addressed-ai", { detail: { via: "chat" } }));
@@ -1900,8 +1896,10 @@ const tutorial = createTutorial(
             activeDocId={yjsSync.activeTabId}
             {openDocs}
             capturedAnchor={railContent.capturedAnchor}
+            quoteDocumentId={railContent.quoteDocumentId}
             onCapturedAnchorChange={(a) => railContent.setCapturedAnchor(a)}
             onSend={sendChatMessage}
+            onComposerFocus={() => railContent.captureSelectionForChat()}
             onClear={() => chatState.clear()}
             onExport={() => exportChatToScratchpad(chatState.messages, chatState.documentFileNames)}
             onInsert={insertChatMessage}
@@ -2144,7 +2142,7 @@ const tutorial = createTutorial(
         }}
         onClearAnnotation={() => railContent.setActiveAnnotationId(null)}
         onSlashCommandMenuChange={(open) => (slashCommandMenuOpen = open)}
-        onFocusChat={focusChat}
+        onFocusChat={() => { railContent.captureSelectionForChat({ again: true }); focusChat(); }}
         onComposeAnnotation={requestAnnotationComposer}
         onNotify={(n) => notifications.push(n)}
         removeHighlights={highlightRemoverForTab(activeTab, notifications.push)}
@@ -2202,7 +2200,7 @@ const tutorial = createTutorial(
            a fresh SourceView with that tab's own text or draft, never a shared one. -->
       {#key activeTab.id}
         <SourceView
-          documentId={activeTab.id}
+          documentId={activeTab.id} format={activeTab.format}
           ydoc={activeYdoc!}
           provider={activeTab.provider}
           initialDraft={documentWorkspace.sourceDrafts.get(activeTab.id)}
@@ -2312,15 +2310,14 @@ const tutorial = createTutorial(
     {/if}
     {/if}
     </div>
-    <!-- Siblings of the scroll container, never children, so they float over the
-         editor column without scrolling with it (mount-point note in `ScrollPill.svelte`).
-         The two bars decide for themselves whether they show. -->
+    <!-- Siblings of the scroller, so they don't scroll with it. The two bars decide if they show. -->
     <ScrollPill
       scrollEl={editorScrollEl}
       enabled={scrollPillEnabled && !pagesOverText}
       reduceMotion={settingsState.settings.reduceMotion}
-      data-testid="editor-scroll-pill"
+      data-testid="editor-scroll-pill" hasScale
     />
+    {#if consoleTheme && editor && scrollPillEnabled && pmdView.pmdPagesMode(activeTab?.id) === "text"}<ConsoleScale {editor} ydoc={activeYdoc} scroller={editorScrollEl} annotations={visibleAnnotations} headings={headingsState.headings} index={sectionIndex} />{/if}
     <DirectEditsBar {editor} />
     <FindReplaceBar
       {editor}

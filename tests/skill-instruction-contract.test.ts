@@ -219,11 +219,12 @@ function expectPerSessionAutoArmContract(skill: string): void {
   // 53 is the plugin's own wake (#2015), INSIDE the wake section: the plugin starts a turn with
   // one fixed sentence instead of a monitor event. The skill says that turn is not the user, and
   // that it proves the plugin wakes this session, so no watch is armed beside it.
+  // 55 says how to read all of a quote or selection that arrived cut. Outside the wake section.
   // 54 is the shorter skill: 8,200 words down to about 5,100, with what has to survive a compaction
   // moved to the front (pinned in "keeps its first 5,000 tokens…" below). It rewrites the wake
   // section: each rule is said once, no case was dropped, and every wake assertion below was
   // re-read against the new text.
-  expect(skill).toMatch(/^version:\s*54$/m);
+  expect(skill).toMatch(/^version:\s*55$/m);
   expect(wake).toMatch(/hand-started session/i);
   // The anchor is source-agnostic but still a SINGLE moment. `first` is the whole bound —
   // without it, four tools returning `wakeUrl` read as four standing invitations to arm.
@@ -650,7 +651,7 @@ describe("shipped Tandem skill instruction contract", () => {
       "skills/tandem/SKILL.md changed. Bump its frontmatter `version:` AND update BOTH " +
         "literals here in the same commit — the installed copy only refreshes when the " +
         "bundled version is newer, so a body edit at an unchanged version never ships.",
-    ).toEqual({ version: "54", bodyHash: "dbb3d7e79723" });
+    ).toEqual({ version: "55", bodyHash: "19c02332a2b8" });
   });
 
   // #2782: Claude Code reconnects by itself after a Tandem restart (measured 2026-12-24, 2.1.310

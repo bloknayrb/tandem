@@ -473,7 +473,9 @@ describe("resendLostChat", () => {
     resendLostChat(held(rows), ctrl);
     expect(ids(ctrl).sort()).toEqual(["acknowledged", "arrived", "lost"]);
     // Only what a window may write: the server undoes a row with more.
-    expect(ctrl.getMap(Y_MAP_CHAT).get("lost")).toEqual(row("lost", { documentId: "d" }));
+    expect(ctrl.getMap(Y_MAP_CHAT).get("lost")).toEqual(
+      row("lost", { documentId: "d", noQuote: true }),
+    );
     expect(ctrl.getMap(Y_MAP_CHAT_DOCUMENT_NAMES).get("d")).toBe("plan.md");
   });
 

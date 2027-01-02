@@ -1,8 +1,12 @@
 import type { Request, Response } from "express";
 
 import { API_DOCUMENT_RELOAD } from "../../../shared/api-paths.js";
-import { DOCUMENT_CHANGED } from "../../../shared/markdown-source.js";
-import { DocumentChangedError, readMarkdownSource } from "../../documents/markdown-source.js";
+import {
+  DocumentChangedError,
+  MAX_SOURCE_BYTES,
+  REVISION,
+  readMarkdownSource,
+} from "../../documents/markdown-source.js";
 import { hasDoc } from "../../documents/registry.js";
 import { reloadDocumentFromMarkdown } from "../../documents/reload-family.js";
 import {
@@ -10,18 +14,7 @@ import {
   assertOriginAllowlisted,
 } from "../../integrations/api-routes.js";
 import { getDocument } from "../../yjs/provider.js";
-import { isValidDocumentId, sendApiError } from "./_shared.js";
-
-/**
- * 1 MB cap on the inline `markdown` field. Markdown over 4,096 characters is
- * parsed in a bounded worker (#2610), but one file at a time, so the route's 8 MB body limit
- * (`reloadBody`, sized for JSON escaping) is far too loose
- * for an inline reload argument — this mirrors `tandem_appendContent`'s cap.
- */
-const MAX_RELOAD_MARKDOWN_BYTES = 1_000_000;
-
-/** A `revision` as `GET /api/document/raw` gives it: SHA-256 in hex. */
-const REVISION = /^[0-9a-f]{64}$/;
+import { isValidDocumentId, sendApiError, sendDocumentChanged } from "./_shared.js";
 
 /**
  * POST /api/document/reload — replace a document's content from a user-supplied
@@ -62,7 +55,7 @@ export async function handleReloadFromMarkdown(req: Request, res: Response): Pro
     });
     return;
   }
-  if (Buffer.byteLength(markdown, "utf-8") > MAX_RELOAD_MARKDOWN_BYTES) {
+  if (Buffer.byteLength(markdown, "utf-8") > MAX_SOURCE_BYTES) {
     res
       .status(413)
       .json({ error: "PAYLOAD_TOO_LARGE", message: "Markdown exceeds the 1MB reload limit." });
@@ -79,8 +72,7 @@ export async function handleReloadFromMarkdown(req: Request, res: Response): Pro
     // Read here, not carried by the error: nothing from a thrown error goes out beside the text.
     const doc = err instanceof DocumentChangedError ? getDocument(documentId) : undefined;
     if (doc) {
-      const message = "The document changed after this text was read. Nothing was applied.";
-      res.status(409).json({ error: DOCUMENT_CHANGED, message, ...readMarkdownSource(doc) });
+      sendDocumentChanged(res, readMarkdownSource(doc));
       return;
     }
     sendApiError(res, err);
